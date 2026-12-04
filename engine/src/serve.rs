@@ -105,3 +105,9 @@ mod tests;
 
 #[cfg(test)]
 mod web_foundation_tests;
+
+/// The reader routes `run` mounts beside `/api`.
+#[cfg(test)]
+pub(crate) fn test_public_site(state: Arc<AppState>) -> Router {
+    bootstrap::reader_routes(state)
+}

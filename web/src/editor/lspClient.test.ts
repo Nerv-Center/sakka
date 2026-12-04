@@ -1,12 +1,19 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import http from 'node:http'
-import { languageServer } from 'codemirror-languageserver'
+import { languageServerWithTransport } from 'codemirror-languageserver'
 import { cleanSnippet, hasSnippetSyntax, postDocumentPath, typstLspExtension } from './lspClient'
+import { MarkdownHoverTransport } from './lspTransport'
 import { expectSignedInUser } from '../api/http-request'
 
-// Ticket and URI construction are local contracts. The language-server adapter
-// opens a WebSocket immediately, so keep its transport outside this unit test.
-vi.mock('codemirror-languageserver', () => ({ languageServer: vi.fn(() => []) }))
+// Ticket and URI construction are local contracts. The library's transport
+// opens a WebSocket immediately, so this unit test replaces it with one that
+// only keeps its URI.
+vi.mock('codemirror-languageserver', () => ({
+  languageServerWithTransport: vi.fn(() => []),
+  WebSocketTransport: class {
+    constructor(readonly uri: string) {}
+  },
+}))
 afterEach(() => vi.restoreAllMocks())
 
 describe('typstLspExtension', () => {
@@ -21,10 +28,13 @@ describe('typstLspExtension', () => {
       headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ space: 'alpha' }),
     }))
-    expect(languageServer).toHaveBeenCalledWith(expect.objectContaining({
-      serverUri: 'ws://localhost:3000/api/lsp?token=t',
+    expect(languageServerWithTransport).toHaveBeenCalledWith(expect.objectContaining({
+      transport: expect.any(MarkdownHoverTransport),
       rootUri: 'file:///D:/site',
       documentUri: 'file:///D:/site/content/alpha/blog/my-post.typ',
+    }))
+    expect(languageServerWithTransport).toHaveBeenCalledWith(expect.objectContaining({
+      transport: expect.objectContaining({ uri: 'ws://localhost:3000/api/lsp?token=t' }),
     }))
     expect(httpRequest).not.toHaveBeenCalled()
     httpRequest.mockRestore()

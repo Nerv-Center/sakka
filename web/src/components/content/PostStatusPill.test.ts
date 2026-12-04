@@ -5,6 +5,7 @@ import en from '@/i18n/locales/en.json'
 import type { PostStatus } from '../../api/generated'
 import { formatDateTime, formatRelative } from '../../utils/time-format'
 import PostStatusPill from './PostStatusPill.vue'
+import Badge from '../ui/Badge.vue'
 import { useLocale } from '../../composables/useLocale'
 
 // happy-dom has no popover API; the fake toggles AnchoredPanel from its trigger.
@@ -14,7 +15,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => { useLocale().setLocale(null); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 const publishedAt = 1_794_492_120
 function status(overrides: Partial<PostStatus> = {}): PostStatus {
-  return { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
+  return { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
     live: { version: 3, publishedAt, publishedBy: { id: 7, name: 'Mara Lindqvist' } }, ...overrides }
 }
 function mountPill(value: PostStatus, interactive = false) {
@@ -29,6 +30,14 @@ async function openPopover(wrapper: VueWrapper) {
 }
 const rows = (popover: HTMLElement) => [...popover.querySelectorAll('dl > div')].map(row => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent])
 const named = (root: HTMLElement, name: string) => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === name)
+
+it('shows an invalid publish time as a warning badge with the stored value in its title', () => {
+  const wrapper = mountPill(status({ state: 'invalidPublishAt', invalidPublishAt: '2099-06-01 09:00' }))
+  const badge = wrapper.getComponent(Badge)
+  expect([badge.props('variant'), badge.text(), badge.attributes('title')])
+    .toEqual(['warning', 'Invalid publish time', 'Stored value: 2099-06-01 09:00'])
+  expect(wrapper.find('.status-pill').exists()).toBe(false)
+})
 
 it('shows one Published pill when the draft matches', async () => {
   const wrapper = mountPill(status(), true)

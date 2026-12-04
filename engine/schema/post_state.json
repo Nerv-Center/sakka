@@ -5,6 +5,7 @@
   "enum": [
     "published",
     "draft",
-    "scheduled"
+    "scheduled",
+    "invalidPublishAt"
   ]
 }

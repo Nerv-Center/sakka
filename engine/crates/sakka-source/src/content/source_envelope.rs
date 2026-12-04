@@ -108,6 +108,11 @@ impl SourceEnvelope {
         if document.frontmatter.raw.is_empty() {
             draft.frontmatter = envelope.draft.frontmatter.clone();
         }
+        crate::content::publish_at::check_change(
+            envelope.draft.metadata.publish_at.as_deref(),
+            draft.metadata.publish_at.as_deref(),
+        )
+        .map_err(invalid)?;
         envelope.apply(&draft)
     }
     /// Parse a complete file without repairing or normalizing any original bytes.

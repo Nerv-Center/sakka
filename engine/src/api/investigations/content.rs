@@ -117,10 +117,10 @@ pub(super) async fn post_snapshot(
     let private = !matches!(space_visibility.as_str(), "public" | "unlisted")
         || !matches!(visibility.as_str(), "public" | "unlisted")
         || draft
-        || crate::api::posts::is_future_publish_at(publish_at.as_deref())
+        || sakka_content::content::publish_at::hidden_by_publish_at(publish_at.as_deref())
         || fm.draft
         || !fm.visibility.is_readable_without_grant()
-        || sakka_content::content::graph::is_future_publish_at(&fm);
+        || sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
     if !private {
         return Err(missing());
     }

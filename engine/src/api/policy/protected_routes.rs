@@ -110,12 +110,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
-        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        path: "/spaces/{space}/post-documents/resolve/{category}/{document_slug}",
         auth: SpaceWrite,
     },
     RoutePolicy {
         method: Method::POST,
-        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        path: "/spaces/{space}/post-documents/resolve/{category}/{document_slug}",
         auth: SpaceWrite,
     },
     RoutePolicy {
@@ -170,7 +170,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
-        path: "/spaces/{space}/post-documents/resolve/{category}/{slug}/source",
+        path: "/spaces/{space}/post-documents/resolve/{category}/{document_slug}/source",
         auth: SpaceWrite,
     },
     // ── Protected: content management ────────────────────────────────
@@ -414,12 +414,12 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::POST,
-        path: "/trash/{space}/{category}/{slug}",
+        path: "/trash/{space}/{category}/{trashed_slug}",
         auth: Admin,
     },
     RoutePolicy {
         method: Method::DELETE,
-        path: "/trash/{space}/{category}/{slug}",
+        path: "/trash/{space}/{category}/{trashed_slug}",
         auth: Admin,
     },
     // ── Protected: git ───────────────────────────────────────────────

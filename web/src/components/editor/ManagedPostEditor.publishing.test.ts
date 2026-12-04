@@ -21,7 +21,7 @@ vi.mock('../../api/client', async importOriginal => (await import('./ManagedPost
 /** A published post at live version 3 whose saved draft differs from it, or whose live copy changed outside the editor. */
 function publishedState(overrides: Partial<PostDocumentState['status']> = {}): PostDocumentState {
   return { ...postFixture(documentFixture('Draft text')), publishedRevision: '1', liveVersion: 3,
-    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null }, ...overrides } }
+    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null }, ...overrides } }
 }
 const comparison = { liveSource: 'Changed elsewhere', draftSource: 'Draft text', liveVersion: 4, liveChanged: true, baseSource: 'Live', baseVersion: 3 }
 const liveChanged = () => new HttpError('Live copy changed', 409, 'live_changed')

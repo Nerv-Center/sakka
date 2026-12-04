@@ -40,9 +40,9 @@ vi.mock('@/api/client', () => ({
   confirmTotpSetup: (...a: unknown[]) => confirmTotpSetup(...a),
 }))
 
-const startRegistration = vi.fn()
-vi.mock('@simplewebauthn/browser', () => ({
-  startRegistration: (...a: unknown[]) => startRegistration(...a),
+const registerPasskey = vi.fn()
+vi.mock('@/utils/webauthn', () => ({
+  registerPasskey: (...a: unknown[]) => registerPasskey(...a),
 }))
 
 import ProfileSection from './ProfileSection.vue'
@@ -79,7 +79,7 @@ beforeEach(() => {
   finishPasskeyRegistration.mockReset()
   startTotpSetup.mockReset()
   confirmTotpSetup.mockReset()
-  startRegistration.mockReset()
+  registerPasskey.mockReset()
 
   const { user } = useAuth()
   user.value = {
@@ -177,7 +177,7 @@ describe('ProfileSection — passkeys', () => {
 
   it('registering a passkey runs the WebAuthn ceremony (via the composable) and adds it to the list', async () => {
     startPasskeyRegistration.mockResolvedValue({ state_id: 's1', options: { publicKey: {} } })
-    startRegistration.mockResolvedValue({ id: 'cred1' })
+    registerPasskey.mockResolvedValue({ id: 'cred1' })
     finishPasskeyRegistration.mockResolvedValue({ id: 9, name: 'YubiKey', created_at: 1700000000, last_used_at: null })
 
     const w = mountProfile()

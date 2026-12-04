@@ -5,15 +5,15 @@ Usage:
     python scripts/_tests.py            # all (Rust + Vue/Vitest)
     python scripts/_tests.py all
     python scripts/_tests.py engine     # cargo test --workspace
-    python scripts/_tests.py web        # pnpm test (Vitest)
+    python scripts/_tests.py web        # Vitest in the container
     python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
     python scripts/_tests.py editor-browser  # editor browser specs on fixture pages
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
-database; `all` does not include it. editor-browser needs web/node_modules
-and Playwright's Chromium (scripts/_editor_browser.py); `all` does not include
-it either.
+database; `all` does not include it. editor-browser needs `just web install`
+and `just web image` (scripts/_editor_browser.py); `all` does not include it
+either.
 
 engine and postgres can run in two parts. --no-bin-tests builds every test
 and runs all except the unit tests of binary targets; --bin-tests then runs
@@ -31,12 +31,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _web
 from _editor_browser import run_editor_browser_tests
 from _test_workers import select_test_workers
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_DIR = REPO_ROOT / "web"
 
 # These tests observe process-wide handles/recovery or require free slots in
 # the shared compiler admission budget. Builders can occupy both slots, so
@@ -217,12 +217,7 @@ def main() -> None:
 
     if scope in ("all", "web"):
         print("Running frontend tests (pnpm test)...")
-        # String form + shell=True works on BOTH platforms. A list with
-        # shell=True is broken on POSIX: sh -c receives only "pnpm" and the
-        # rest become the shell's positional params, so pnpm runs bare,
-        # exits 0, and the suite false-greens without testing anything.
-        result = subprocess.run("pnpm test", cwd=WEB_DIR, shell=True)
-        if result.returncode != 0:
+        if _web.run("check", ["pnpm", "test"]) != 0:
             failed.append("web")
         else:
             print("Frontend tests passed.")

@@ -2,7 +2,7 @@
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
     ApiError, ApiState, access, auth, client_ip, csrf, errors::unauthorized_response,
-    operator_access, policy, require_admin, require_space_admin, require_space_write,
+    operator_access, policy, require_admin,
 };
 use axum::response::IntoResponse;
 use kiban::{
@@ -278,17 +278,44 @@ impl SakkaWebHost {
                     "You do not have access to this. If you should, ask a site admin.",
                 ));
             };
+            use access::Need;
             use policy::AuthLevel;
+            // A route naming a space resolves it first, at every level, so a
+            // space the caller cannot see answers like a missing one before
+            // any role decides. A route naming a post resolves the post too.
+            let named = |class: policy::ScopeParam| {
+                target.params.as_ref().and_then(|params| {
+                    params
+                        .iter()
+                        .find(|(name, _)| policy::scope_param(name) == Some(class))
+                        .map(|(_, value)| value.as_str())
+                })
+            };
+            let param = |name: &str| {
+                target
+                    .params
+                    .as_ref()
+                    .and_then(|params| params.get(name))
+                    .map(String::as_str)
+            };
+            let scope = match named(policy::ScopeParam::Space) {
+                Some(space) => {
+                    Some(access::SpaceScope::resolve(&self.state.pool, Some(user), space).await?)
+                }
+                None => None,
+            };
+            if let (Some(space), Some(category), Some(slug)) = (
+                named(policy::ScopeParam::Space),
+                param("category"),
+                param("slug"),
+            ) {
+                access::require_post_in_view(&self.state, user, space, category, slug).await?;
+            }
             match level {
                 AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => Ok(()),
                 level @ (AuthLevel::Admin | AuthLevel::Operator) => {
-                    if let Some(space) = target
-                        .params
-                        .as_ref()
-                        .and_then(|params| params.get("space"))
-                    {
-                        access::require_space_read(&self.state, Some(user), space).await?;
-                        require_space_admin(&self.state.pool, user, space).await?;
+                    if let Some(scope) = &scope {
+                        scope.require(Need::Admin)?;
                     }
                     if level == AuthLevel::Operator {
                         operator_access::require(&self.state.pool, user).await
@@ -297,28 +324,16 @@ impl SakkaWebHost {
                     }
                 }
                 level @ (AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite | AuthLevel::SpaceRead) => {
-                    let params = target.params.as_ref().ok_or_else(|| {
+                    let scope = scope.ok_or_else(|| {
                         ApiError::forbidden(
                             "You do not have access to this. If you should, ask a site admin.",
                         )
                     })?;
-                    let space = params.get("space").ok_or_else(|| {
-                        ApiError::forbidden(
-                            "You do not have access to this. If you should, ask a site admin.",
-                        )
-                    })?;
-                    match level {
-                        AuthLevel::SpaceAdmin => {
-                            require_space_admin(&self.state.pool, user, space).await
-                        }
-                        AuthLevel::SpaceWrite => {
-                            require_space_write(&self.state.pool, user, space).await
-                        }
-                        AuthLevel::SpaceRead => {
-                            access::require_space_read(&self.state, Some(user), space).await
-                        }
-                        _ => unreachable!(),
-                    }
+                    scope.require(match level {
+                        AuthLevel::SpaceAdmin => Need::Admin,
+                        AuthLevel::SpaceWrite => Need::Write,
+                        _ => Need::Read,
+                    })
                 }
             }
         }

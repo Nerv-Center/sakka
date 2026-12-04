@@ -53,6 +53,7 @@ pub async fn published_document(
 pub async fn search(
     pool: &Pool,
     current_owner: &str,
+    viewer: i64,
     filter: Search<'_>,
 ) -> Result<Vec<DestinationRow>, sqlx::Error> {
     let Search {
@@ -70,7 +71,7 @@ pub async fn search(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    sqlx::query_as(sq("WITH input AS (SELECT $1 AS current_owner,$2 AS selected_owner,$3 AS kind,$4 AS pattern,$5 AS cursor,$6 AS key), choices AS (
+    let sql = format!("WITH input AS (SELECT $1 AS current_owner,$2 AS selected_owner,$3 AS kind,$4 AS pattern,$5 AS cursor,$6 AS key,$8 AS viewer), choices AS (
         SELECT r.key,r.kind,o.key AS owner_key,o.slug AS owner_slug,s.space_type,r.category,
         CASE WHEN r.kind='page' THEN COALESCE(sp.published_slug,sp.draft_slug) ELSE r.slug END AS slug,
         CASE r.kind WHEN 'space' THEN s.name WHEN 'category' THEN c.name WHEN 'post' THEN p.title
@@ -89,9 +90,22 @@ pub async fn search(
         AND (s.visibility='public' OR o.key=input.current_owner)
         AND (r.kind='space' OR (r.kind='category' AND c.slug IS NOT NULL)
           OR (r.kind='page' AND sp.id IS NOT NULL AND (sp.published_revision IS NOT NULL OR o.key=input.current_owner))
-          OR (r.kind='post' AND p.slug IS NOT NULL AND ((p.draft=FALSE AND p.visibility='public') OR o.key=input.current_owner)))
-        ) SELECT choices.* FROM choices,input WHERE choices.title LIKE input.pattern ESCAPE '\\' ORDER BY choices.key LIMIT $7"))
-        .bind(current_owner).bind(selected_owner).bind(kind).bind(pattern).bind(cursor).bind(key).bind(limit.clamp(1,101)).fetch_all(pool).await
+          OR (r.kind='post' AND p.slug IS NOT NULL AND {post} AND (p.visibility='public' OR o.key=input.current_owner)
+            AND (o.key=input.current_owner OR {due})))
+        ) SELECT choices.* FROM choices,input WHERE choices.title LIKE input.pattern ESCAPE '\\' ORDER BY choices.key LIMIT $7",
+        post = crate::reach::post("input.viewer", "p"),
+        due = crate::reach::due("p.publish_at"));
+    sqlx::query_as(sq(&sql))
+        .bind(current_owner)
+        .bind(selected_owner)
+        .bind(kind)
+        .bind(pattern)
+        .bind(cursor)
+        .bind(key)
+        .bind(limit.clamp(1, 101))
+        .bind(viewer)
+        .fetch_all(pool)
+        .await
 }
 
 #[cfg(test)]

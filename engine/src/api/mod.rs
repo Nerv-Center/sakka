@@ -261,6 +261,8 @@ mod password_revocation_tests;
 #[cfg(test)]
 mod rbac_http_test;
 #[cfg(test)]
+mod read_access_walk;
+#[cfg(test)]
 mod write_after_revocation;
 
 #[cfg(test)]

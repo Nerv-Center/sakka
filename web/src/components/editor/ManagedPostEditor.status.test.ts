@@ -19,7 +19,7 @@ vi.mock('../../api/client', async importOriginal => (await import('./ManagedPost
 /** A published post whose saved draft matches the live post, or differs from it. */
 function publishedState(draftDiffers: boolean, body = 'Draft text', revision = '1'): PostDocumentState {
   return { ...postFixture(documentFixture(body), revision), publishedRevision: '1', liveVersion: 3,
-    status: { state: 'published', draftDiffers, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
+    status: { state: 'published', draftDiffers, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
 }
 const statusPill = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'PostStatusPill' })
 

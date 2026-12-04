@@ -26,6 +26,22 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
       Type.Union([
         Type.Object(
           {
+            invalid_publish_times: Type.Array(
+              Type.Object(
+                {
+                  post: Type.String({
+                    description: "The post's address, `space/category/slug`.",
+                  }),
+                  publish_at: Type.String({
+                    description: "Its `publish_at` text, as stored.",
+                  }),
+                },
+                {
+                  description:
+                    "A post the site build hid because its `publish_at` is not a time.",
+                }
+              )
+            ),
             theme_exclusions: Type.Array(
               Type.Object(
                 { reason: Type.String(), theme: Type.String() },
@@ -38,7 +54,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           },
           {
             description:
-              "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+              "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, and which posts the\nbuild hid because their `publish_at` is not a time.",
           }
         ),
         Type.Null(),
@@ -56,9 +72,28 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
     $defs: {
       BuildReport: {
         description:
-          "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+          "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, and which posts the\nbuild hid because their `publish_at` is not a time.",
         type: "object",
         properties: {
+          invalid_publish_times: {
+            type: "array",
+            items: {
+              description:
+                "A post the site build hid because its `publish_at` is not a time.",
+              type: "object",
+              properties: {
+                post: {
+                  description: "The post's address, `space/category/slug`.",
+                  type: "string",
+                },
+                publish_at: {
+                  description: "Its `publish_at` text, as stored.",
+                  type: "string",
+                },
+              },
+              required: ["post", "publish_at"],
+            },
+          },
           theme_exclusions: {
             type: "array",
             items: {
@@ -73,11 +108,27 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
             },
           },
         },
-        required: ["theme_exclusions"],
+        required: ["theme_exclusions", "invalid_publish_times"],
       },
       BuildStatus: {
         type: "string",
         enum: ["queued", "building", "succeeded", "failed"],
+      },
+      InvalidPublishAt: {
+        description:
+          "A post the site build hid because its `publish_at` is not a time.",
+        type: "object",
+        properties: {
+          post: {
+            description: "The post's address, `space/category/slug`.",
+            type: "string",
+          },
+          publish_at: {
+            description: "Its `publish_at` text, as stored.",
+            type: "string",
+          },
+        },
+        required: ["post", "publish_at"],
       },
       ThemeExclusion: {
         description:

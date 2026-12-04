@@ -151,8 +151,9 @@ non-root user, executable hashes, offline Tinymist and media encoders. The
 temporary image tag and archive are removed after verification.
 
 The runner requires Python 3.11+, `scripts/requirements-ci.txt`, Woodpecker CLI
-3.19 and an existing Linux Podman installation. Configure the checkout's Git
-directory (`git rev-parse --git-dir`) with `sakka-local-ci.json`:
+3.19 and an existing Linux Podman installation. Configure the clone's common Git
+directory (`git rev-parse --git-common-dir`; all worktrees of a clone share it)
+with `sakka-local-ci.json`:
 
 ```json
 {
@@ -177,6 +178,37 @@ untracked files, and rejects inputs changed during validation. Logs and a result
 record are retained under `.superpowers/local-release-checks/`. A missing,
 skipped or empty required check fails validation. Use `just bump` to create the
 release, then `just push` when ready to publish.
+
+### Web commands
+
+`just web` commands run in a podman container. On Windows the container runs
+in the WSL distribution named by `wsl_distribution` in `sakka-local-ci.json`
+(see Local release checks). `wsl_user` is the user that runs podman; the setup
+the release check uses runs it as `root`. On Linux the container runs under
+local podman.
+
+Run `just web install` after a clone and after each change to
+`web/pnpm-lock.yaml`.
+
+- `just web install`: install `web/node_modules` from the lockfile
+- `just web add <package>`, `just web remove <package>` and
+  `just web update <package>`: change dependencies, then install
+- `just web lock`: update `web/pnpm-lock.yaml` after an edit to `web/package.json`,
+  then install
+- `just web pnpm <arguments>`: run any other pnpm command
+- `just web lint-fix`: fix lint errors in `web/src`, then list the changed files
+- `just web grammar`: build the Typst parser
+- `just web vendor`: refresh the vendored highlight.js files
+- `just web image`: build the Playwright image that `just test editor-browser` uses
+- `just web volumes`: list the volumes and their sizes
+- `just web forget-windows`: delete the Windows `web/node_modules`
+- `just web dev`: run the Vite dev server without the backend
+
+`just dev` runs Vite in the same container; the CMS is at
+http://localhost:5173/_kanri/. Its proxy reaches the backend on port 4444
+only; for another port, use `just static port=<port>`. On Windows, web
+commands and `just dev` stop while `web/node_modules` holds packages installed
+on Windows; delete them with `just web forget-windows`.
 
 ### Repair an existing release image
 
@@ -239,8 +271,8 @@ just kill
 # Run tests (engine, web, or both)
 just test            # all
 just test engine     # cargo test --workspace
-just test web        # pnpm test
-just test editor-browser  # editor browser specs on fixture pages (Chromium)
+just test web        # Vitest in the container
+just test editor-browser  # editor browser specs on fixture pages (Chromium); needs just web install and just web image
 
 # Lint with each feature set CI builds (code for this OS only)
 just check clippy

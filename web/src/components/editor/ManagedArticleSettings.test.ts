@@ -22,7 +22,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 const media = (url: string | null = '/media/blog/cat.png'): EditorMediaOperations => ({ list: async () => [], resolve: vi.fn(async () => url ?? undefined), upload: async () => { throw new Error('not used') } })
-const published: PostStatus = { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } }
+const published: PostStatus = { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } }
 const waiting: PostSchedule = { version: '3', savedRevision: '4', state: 'waiting', dueAt: '2026-11-14T09:00:00Z', operationId: null }
 type Props = InstanceType<typeof ManagedArticleSettings>['$props']
 /** `realParentPicker` renders the post list instead of a stub. */

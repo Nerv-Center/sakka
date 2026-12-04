@@ -7,9 +7,9 @@ vi.mock('@/api/client', () => ({
   finishPasskeyRegistration: (...args: unknown[]) => finishPasskeyRegistration(...args),
 }))
 
-const startRegistration = vi.fn()
-vi.mock('@simplewebauthn/browser', () => ({
-  startRegistration: (...args: unknown[]) => startRegistration(...args),
+const registerPasskey = vi.fn()
+vi.mock('@/utils/webauthn', () => ({
+  registerPasskey: (...args: unknown[]) => registerPasskey(...args),
 }))
 
 import { usePasskeyEnrollment } from './usePasskeyEnrollment'
@@ -25,7 +25,7 @@ describe('usePasskeyEnrollment', () => {
   beforeEach(() => {
     startPasskeyRegistration.mockReset().mockResolvedValue({ state_id: 's1', options: { publicKey: {} } })
     finishPasskeyRegistration.mockReset().mockResolvedValue(FAKE_INFO)
-    startRegistration.mockReset().mockResolvedValue({ id: 'cred1' })
+    registerPasskey.mockReset().mockResolvedValue({ id: 'cred1' })
   })
 
   it('starts idle: not adding, no error', () => {
@@ -50,7 +50,7 @@ describe('usePasskeyEnrollment', () => {
     await p
 
     expect(startPasskeyRegistration).toHaveBeenCalledTimes(1)
-    expect(startRegistration).toHaveBeenCalledWith({ optionsJSON: {} })
+    expect(registerPasskey).toHaveBeenCalledWith({ publicKey: {} })
     expect(finishPasskeyRegistration).toHaveBeenCalledWith('s1', 'MacBook', { id: 'cred1' })
     expect(onEnrolled).toHaveBeenCalledWith(FAKE_INFO)
     expect(enrollment.adding.value).toBe(false)
@@ -74,7 +74,7 @@ describe('usePasskeyEnrollment', () => {
   })
 
   it('a user-cancelled ceremony (message containing "cancel") is swallowed, not surfaced', async () => {
-    startRegistration.mockRejectedValue(new Error('The operation either timed out or was not allowed, cancelled'))
+    registerPasskey.mockRejectedValue(new Error('The operation either timed out or was not allowed, cancelled'))
     const { enrollment, onEnrolled } = make()
     await enrollment.addPasskey('Key')
     expect(enrollment.error.value).toBe('')
@@ -82,7 +82,7 @@ describe('usePasskeyEnrollment', () => {
   })
 
   it('an aborted ceremony (message containing "abort") is swallowed too', async () => {
-    startRegistration.mockRejectedValue(new Error('AbortError: signal was aborted'))
+    registerPasskey.mockRejectedValue(new Error('AbortError: signal was aborted'))
     const { enrollment } = make()
     await enrollment.addPasskey('Key')
     expect(enrollment.error.value).toBe('')

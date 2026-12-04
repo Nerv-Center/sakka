@@ -128,7 +128,7 @@ const signedOutDialog = (props: Partial<InstanceType<typeof SignedOutDialog>['$p
     unsaved: true, savedAt: 100_000, neverSaved: false, copy: { at: 200_000_000 }, beforeMetadata: documentFixture().metadata, afterMetadata: documentFixture().metadata,
     defaultLicense: 'CC BY 4.0', ...props } as InstanceType<typeof SignedOutDialog>['$props'], global, attachTo: document.body })).element
 
-const postStatus = (overrides: Partial<PostStatus> = {}): PostStatus => ({ state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100,
+const postStatus = (overrides: Partial<PostStatus> = {}): PostStatus => ({ state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100,
   live: { version: 3, publishedAt: 100, publishedBy: { id: 7, name: 'Ada Lovelace' } }, ...overrides })
 const pill = (status: PostStatus, open = false) => async () => {
   const wrapper = keep(mount(PostStatusPill, { props: { status, interactive: true }, global, attachTo: document.body }))
@@ -143,7 +143,7 @@ const components: [string, () => Promise<Element>][] = [
   ['PostStatusPill with its popover open', pill(postStatus(), true)],
   ['PostStatusPill with its popover open and no publisher', pill(postStatus({ live: { version: 3, publishedAt: 100, publishedBy: null } }), true)],
   ['PostStatusPill for a draft', pill(postStatus({ state: 'draft', live: null }))],
-  ['PostStatusPill for a scheduled post', pill(postStatus({ state: 'scheduled', live: null, scheduledFor: '2026-11-14T09:00:00Z' }))],
+  ['PostStatusPill for a scheduled post', pill(postStatus({ state: 'scheduled', live: null, scheduledFor: '2026-11-14T09:00:00Z', invalidPublishAt: null }))],
   ['LiveComparisonDialog comparing the draft', comparison('draft')],
   ['LiveComparisonDialog for changes made outside the editor', comparison('outside')],
   ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', primaryDisabled: false, blocked: false, status: postStatus() }, global })).element],

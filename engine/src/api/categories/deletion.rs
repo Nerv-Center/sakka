@@ -112,7 +112,7 @@ pub async fn delete(
                 && moves_to_private_space
                 && !fm.draft
                 && fm.visibility.is_readable_without_grant()
-                && !sakka_content::content::graph::is_future_publish_at(&fm);
+                && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
             let old =
                 sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
             if sakka_db::posts::managed_at_in(&mut tx, &space, &slug, &post.slug).await?.is_some() {

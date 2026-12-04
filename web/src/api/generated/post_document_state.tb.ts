@@ -227,6 +227,16 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           Type.Number({ format: "int64" }),
           Type.Null({ format: "int64" }),
         ]),
+        invalidPublishAt: Type.Union([
+          Type.String({
+            description:
+              "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+          }),
+          Type.Null({
+            description:
+              "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+          }),
+        ]),
         live: Type.Union([
           Type.Object(
             {
@@ -250,6 +260,7 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           Type.Literal("published"),
           Type.Literal("draft"),
           Type.Literal("scheduled"),
+          Type.Literal("invalidPublishAt"),
         ]),
       },
       { additionalProperties: false }
@@ -612,12 +623,20 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
         type: "string",
         enum: ["waiting", "blocked", "cancelled", "admitted"],
       },
-      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostState: {
+        type: "string",
+        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+      },
       PostStatus: {
         type: "object",
         properties: {
           draftDiffers: { type: "boolean" },
           draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          invalidPublishAt: {
+            description:
+              "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+            type: ["string", "null"],
+          },
           live: {
             anyOf: [
               {
@@ -648,12 +667,16 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           },
           liveChanged: { type: "boolean" },
           scheduledFor: { type: ["string", "null"] },
-          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+          state: {
+            type: "string",
+            enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+          },
         },
         additionalProperties: false,
         required: [
           "state",
           "scheduledFor",
+          "invalidPublishAt",
           "draftDiffers",
           "liveChanged",
           "live",

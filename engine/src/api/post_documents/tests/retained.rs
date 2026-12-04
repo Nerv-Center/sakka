@@ -159,7 +159,7 @@ async fn retained_managed_source_and_bundle_exports_are_owner_scoped_after_delet
         ))
         .await
         .unwrap();
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

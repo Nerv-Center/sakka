@@ -122,7 +122,7 @@ it('reports a pending save as a failure code', async () => {
 /** A published post whose live copy is at version 3. */
 function publishedFixture(): PostDocumentState {
   return { ...postFixture(), publishedRevision: '1', liveVersion: 3,
-    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
+    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
 }
 it('publish sends the note and the live version it was based on', async () => {
   const publish = vi.fn().mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })

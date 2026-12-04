@@ -99,7 +99,7 @@ async fn post_document_http_private_create_save_and_conflict() {
         .oneshot(get_request(&uri, Some(&other)))
         .await
         .unwrap();
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
     let mut forged = body;
     forged["space"] = "other".into();
     let rejected = router
@@ -205,9 +205,10 @@ mod retained;
 mod public_output;
 
 mod publication_status;
-/// User 0 holds no space grant, so its writes get the answer of a caller without
-/// one. It presents no credential of its own, so that answer is never 401. A post-id
-/// route gives the route policy no space to check, so the store answers here.
+/// User 0 holds no space grant and owns no post, so its writes find no post, as
+/// for any caller who is not the owner. It presents no credential of its own, so
+/// that answer is never 401. A post-id route gives the route policy no space to
+/// check, so the store answers here.
 #[tokio::test]
 async fn post_document_http_global_token_write_gets_no_grant_answer() {
     let tmp = TempDir::new().unwrap();
@@ -228,7 +229,7 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
         .unwrap()
         .draft();
     for (space, expected) in [
-        ("news", StatusCode::FORBIDDEN),
+        ("news", StatusCode::NOT_FOUND),
         ("hidden", StatusCode::NOT_FOUND),
     ] {
         let saved = sakka_db::post_documents::create_document(

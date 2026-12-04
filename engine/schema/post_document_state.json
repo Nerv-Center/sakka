@@ -328,7 +328,8 @@
       "enum": [
         "published",
         "draft",
-        "scheduled"
+        "scheduled",
+        "invalidPublishAt"
       ]
     },
     "PostStatus": {
@@ -343,6 +344,13 @@
             "null"
           ],
           "format": "int64"
+        },
+        "invalidPublishAt": {
+          "description": "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "live": {
           "anyOf": [
@@ -371,6 +379,7 @@
       "required": [
         "state",
         "scheduledFor",
+        "invalidPublishAt",
         "draftDiffers",
         "liveChanged",
         "live",

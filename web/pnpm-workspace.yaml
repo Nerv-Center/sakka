@@ -1,0 +1,23 @@
+# pnpm settings for web/, the only project here, so there is no packages
+# list. pnpm 10 reads minimumReleaseAge from this file or .npmrc, not from
+# the "pnpm" field in package.json.
+
+# Refuse versions published less than 7 days ago (the value is in minutes).
+# Malicious versions published from hijacked maintainer accounts in 2025
+# were found and removed within hours to days. The check covers transitive
+# dependencies too, and applies when pnpm resolves a version (add, update,
+# a changed package.json or override); versions already in the lockfile
+# install without it.
+minimumReleaseAge: 10080
+
+# Versions exempt from minimumReleaseAge, as exact "name@version" entries
+# ("name@1.2.3 || 1.2.4" for several). Add them only for a security fix
+# whose release is younger than 7 days, one entry for each young package
+# the fix pulls in, and remove them once those releases are 7 days old.
+minimumReleaseAgeExclude:
+  # Advisory fixes forced by the overrides in package.json. All four are
+  # 7 days old by 2026-12-08; remove them then.
+  - ws@8.23.1
+  - cross-spawn@7.1.2
+  - glob@14.0.7
+  - minimatch@11.0.10

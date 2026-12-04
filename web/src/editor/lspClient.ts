@@ -1,6 +1,7 @@
-import { languageServer } from 'codemirror-languageserver'
+import { languageServerWithTransport } from 'codemirror-languageserver'
 import { EditorState, type Extension } from '@codemirror/state'
 import { expectedUserHeaders } from '@/api/http-request'
+import { MarkdownHoverTransport } from '@/editor/lspTransport'
 
 /**
  * Strip LSP snippet placeholders from inserted text.
@@ -85,7 +86,7 @@ export async function typstLspExtension(
     // Ticket endpoint unreachable — wsToken stays empty, WS will likely fail
   }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsUrl = `${proto}//${location.host}/api/lsp?token=${encodeURIComponent(wsToken)}` as `wss://${string}` | `ws://${string}`
+  const wsUrl = `${proto}//${location.host}/api/lsp?token=${encodeURIComponent(wsToken)}`
 
   // Construct the documentUri that points to the actual .typ file on disk.
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
@@ -96,8 +97,9 @@ export async function typstLspExtension(
   const documentUri = `${projectRootUri}/${documentPath}`
 
   return [
-    languageServer({
-      serverUri: wsUrl,
+    languageServerWithTransport({
+      // tinymist's hover docs arrive as plain strings; the transport marks them as Markdown.
+      transport: new MarkdownHoverTransport(wsUrl),
       rootUri: projectRootUri,
       workspaceFolders: null,
       documentUri,

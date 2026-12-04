@@ -389,7 +389,7 @@ async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
             &uuid::Uuid::new_v4().to_string()
         )
         .await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     let req = uuid::Uuid::new_v4().to_string();
     enqueue_post(&p, a.grant(), &first.post_id, "1", &req)

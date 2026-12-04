@@ -4,7 +4,8 @@ use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::mutations::{insert_head, lock_key, save_authorized_in};
 use crate::post_documents::proofs::validate_legacy_bindings;
 use crate::post_documents::storage::{
-    Head, authorize, find_id, hash, insert_revision, load_head, state_at, valid_id, valid_location,
+    Head, HeadScope, authorize, find_id, hash, insert_revision, readable_head, state_at, valid_id,
+    valid_location,
 };
 use crate::post_documents::{
     DocumentError, NewVersion, PostDocumentState, PostLocation, SaveMode, VersionOrigin,
@@ -88,14 +89,7 @@ pub async fn create_from_file(
         if old_hash != request_hash {
             return Err(DocumentError::Conflict);
         }
-        let mut head = load_head(&mut tx, &post).await?;
-        authorize(
-            &mut tx,
-            actor.user_id(),
-            &head.location(),
-            Some(head.owner_id),
-        )
-        .await?;
+        let mut head = readable_head(&mut tx, actor.user_id(), &post, HeadScope::Active).await?;
         let (space, category, slug): (String, String, String) = sqlx::query_as(sq("SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
             .bind(&post).bind(revision).fetch_one(&mut **tx).await?;
         head.space = space;

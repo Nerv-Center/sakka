@@ -769,9 +769,22 @@ pub(super) fn render_with_portals(
             println!("  - {}: {}", ex.theme, ex.reason);
         }
     }
+    let invalid_publish_times = graph.invalid_publish_times().to_vec();
+    if !invalid_publish_times.is_empty() {
+        println!(
+            "{} post(s) hidden until publish_at is an RFC 3339 time with a timezone:",
+            invalid_publish_times.len()
+        );
+        for post in &invalid_publish_times {
+            println!("  - {}: {:?}", post.post, post.publish_at);
+        }
+    }
 
     Ok((
-        BuildReport { theme_exclusions },
+        BuildReport {
+            theme_exclusions,
+            invalid_publish_times,
+        },
         graph.public_owned_snapshots(),
     ))
 }

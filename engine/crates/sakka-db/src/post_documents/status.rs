@@ -13,6 +13,10 @@ pub enum PostState {
     Published,
     Draft,
     Scheduled,
+    // Not a draft, but `publish_at` holds text that is not a time, which
+    // hides the post until it is fixed. A plain comment keeps the schema a
+    // flat string enum.
+    InvalidPublishAt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -35,6 +39,8 @@ pub struct LiveInfo {
 pub struct PostStatus {
     pub state: PostState,
     pub scheduled_for: Option<String>,
+    /// The stored `publish_at` text when `state` is `InvalidPublishAt`.
+    pub invalid_publish_at: Option<String>,
     pub draft_differs: bool,
     pub live_changed: bool,
     pub live: Option<LiveInfo>,
@@ -45,16 +51,20 @@ pub fn file_status(draft: bool, publish_at: Option<&str>, now: i64) -> PostStatu
     let scheduled_for = publish_at.filter(|at| {
         sakka_content::dates::parse_rfc3339(at).is_ok_and(|at| at.unix_parts() > (now, 0))
     });
-    let (state, scheduled_for) = if draft {
-        (PostState::Draft, None)
+    let invalid = publish_at.filter(|at| sakka_content::content::publish_at::is_invalid(at));
+    let (state, scheduled_for, invalid_publish_at) = if draft {
+        (PostState::Draft, None, None)
+    } else if let Some(text) = invalid {
+        (PostState::InvalidPublishAt, None, Some(text.to_owned()))
     } else if let Some(at) = scheduled_for {
-        (PostState::Scheduled, Some(at.to_owned()))
+        (PostState::Scheduled, Some(at.to_owned()), None)
     } else {
-        (PostState::Published, None)
+        (PostState::Published, None, None)
     };
     PostStatus {
         state,
         scheduled_for,
+        invalid_publish_at,
         draft_differs: false,
         live_changed: false,
         live: None,
@@ -95,6 +105,7 @@ pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
     if let Some(due) = input.waiting_due_at {
         status.state = PostState::Scheduled;
         status.scheduled_for = Some(due.to_owned());
+        status.invalid_publish_at = None;
     }
     status.draft_saved_at = input.draft_saved_at;
     status

@@ -42,9 +42,9 @@ function afterPublication(store: DocumentStore, publication: RecordedPublication
   const base = { postId, location: latest?.location ?? { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision, document: latest?.document ?? publishedDraft, schedule: null, addressFollowsTitle: false }
   return publication.kind === 'publish'
     ? { ...base, publishedRevision: draftRevision, liveVersion: version,
-      status: { state: 'published', scheduledFor: null, draftDiffers: false, liveChanged: false, live: { version, publishedAt: now, publishedBy }, draftSavedAt: latest?.status.draftSavedAt ?? now } }
+      status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: { version, publishedAt: now, publishedBy }, draftSavedAt: latest?.status.draftSavedAt ?? now } }
     : { ...base, publishedRevision: null, liveVersion: null,
-      status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: latest?.status.draftSavedAt ?? now } }
+      status: { state: 'draft', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: latest?.status.draftSavedAt ?? now } }
 }
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
@@ -76,7 +76,7 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       store.saves.push(payload.document)
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: followedSlug(payload.document.metadata.title) },
         draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null,
-        status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: true }
+        status: { state: 'draft', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: true }
       store.record(state); await route.fulfill({ json: state }); return
     }
     // A post whose address follows its title moves with each save that changes the title.
@@ -101,7 +101,7 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
     if (url.pathname.endsWith('/discard') && method === 'POST') {
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' },
         draftRevision: String(Number((body as { expectedRevision: string }).expectedRevision) + 1), publishedRevision: '1', document: liveDocument, schedule: null,
-        status: { state: 'published', scheduledFor: null, draftDiffers: false, liveChanged: false, live: { version: 1, publishedAt: 1_794_492_120, publishedBy: { id: 7, name: 'Lea Sørensen' } }, draftSavedAt: 1_794_492_120 },
+        status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: { version: 1, publishedAt: 1_794_492_120, publishedBy: { id: 7, name: 'Lea Sørensen' } }, draftSavedAt: 1_794_492_120 },
         liveVersion: 1, addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
     }

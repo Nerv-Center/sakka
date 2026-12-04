@@ -11,20 +11,17 @@ import? 'just/common.just'
 # Plain X.Y.Z annotated tags (no `v` prefix). Stored literally; cog expands {{version}}.
 tag_template := "{{version}}"
 
-# Default backend port. Override per-invocation: `just dev port=8080`
-# (or for podman: `just port=8080 podman`).
+# Default backend port. Override per-invocation: `just static port=8080`
+# (or for podman: `just port=8080 podman`). `just dev` and `just release` run
+# the Vite dev server, which proxies to 4444 only.
 port := "4444"
 
 # Default when you type bare `just`: debug build + Vite HMR.
 default: dev
 
-# `port=8080` to override (default 4444).
-
 # Debug build + start backend + Vite HMR (fast iteration).
 dev port=port:
     {{python}} scripts/_dev.py --profile debug --port {{port}}
-
-# `port=8080` to override.
 
 # Release build + start backend + Vite HMR (optimized binary).
 release port=port:
@@ -45,11 +42,21 @@ kill target="all":
 # `just test` (all), `just test engine` (Rust), `just test web` (Vitest),
 # `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL),
 # `just test editor-browser` (editor specs in Chromium on fixture pages built
-# for the run; needs web/node_modules and Playwright's Chromium).
+# for the run; needs `just web install` and `just web image`).
 
 # Run test suites.
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
+
+# `just web install` (after a clone and after each change to web/pnpm-lock.yaml),
+# `just web add -D vitest`, `just web remove vitest`, `just web update vitest`, `just web lock`,
+# `just web pnpm exec vitest --version`,
+# `just web lint-fix`, `just web grammar`, `just web vendor`, `just web image`,
+# `just web volumes`, `just web forget-windows`, `just web dev`.
+
+# Run web commands (pnpm, lint fixes, generated files) in a podman container.
+web *args:
+    {{python}} scripts/_web_cli.py {{args}}
 
 # `just check release` (default) runs the complete local Woodpecker release
 # checks before creating a tag. `just check clippy` runs clippy with each

@@ -83,7 +83,24 @@ pub(crate) async fn scope_key(
     )
 }
 
+/// The space, category and slug of the post an event names.
+pub(crate) fn post_address<'a>(
+    kind: Option<&str>,
+    id: Option<&'a str>,
+) -> Option<(&'a str, &'a str, &'a str)> {
+    if kind != Some("post") {
+        return None;
+    }
+    let mut parts = id?.split('/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(space), Some(category), Some(slug), None) => Some((space, category, slug)),
+        _ => None,
+    }
+}
+
 /// A private content event requires current explicit space administration.
+/// An event naming a post shows only while the reader may see that post; once
+/// the post is gone, only to the user who acted.
 pub async fn list(
     pool: &Pool,
     actor: i64,
@@ -99,6 +116,13 @@ pub async fn list(
         WHERE r.key=a.scope_key AND r.kind='space' AND r.state=0 AND (
         s.visibility IN ('public','unlisted') OR EXISTS (SELECT 1 FROM space_permissions p
         WHERE p.space_slug=s.slug AND p.user_id=actor.id AND p.role IN ('space-admin','admin')))))");
+    query.push(format!(
+        " AND (a.post_space IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.space=a.post_space
+        AND p.category=a.post_category AND p.slug=a.post_slug AND {})
+        OR (a.user_id=actor.id AND NOT EXISTS (SELECT 1 FROM posts gone
+        WHERE gone.space=a.post_space AND gone.category=a.post_category AND gone.slug=a.post_slug)))",
+        crate::reach::post("actor.id", "p")
+    ));
     if let Some(user) = user {
         query.push(" AND a.user_id=").push_bind(user);
     }

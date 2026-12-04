@@ -70,6 +70,9 @@ pub(crate) async fn create_post_in_db(
 async fn update_bypasses_space_write_permission() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    // Both spaces exist; the author holds a role only in "allowed".
+    create_public_space_in_db(&state.pool, "allowed").await;
+    create_public_space_in_db(&state.pool, "restricted").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -139,6 +142,9 @@ async fn update_bypasses_space_write_permission() {
 async fn move_post_bypasses_target_space_write_permission() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    // Both spaces exist; the author holds a role only in "allowed".
+    create_public_space_in_db(&state.pool, "allowed").await;
+    create_public_space_in_db(&state.pool, "restricted").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -200,6 +206,9 @@ async fn move_post_bypasses_target_space_write_permission() {
 async fn delete_bypasses_space_write_permission() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    // Both spaces exist; the author holds a role only in "allowed".
+    create_public_space_in_db(&state.pool, "allowed").await;
+    create_public_space_in_db(&state.pool, "restricted").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,

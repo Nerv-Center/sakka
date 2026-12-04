@@ -25,33 +25,25 @@ pub(crate) fn require_owner_or_admin(
     auth_core::require_owner_or_admin(user, author_id).map_err(ApiError::from_auth)
 }
 
-/// Enforce space-level write permission for the calling user.
-///
-/// Loads the user's `space_permissions` rows from the DB and delegates to
-/// `db::permissions::can_write_to_space`.  Write access requires an explicit
-/// per-space role (`author` / `editor` / `space-admin`) in the requested space.
-/// A system admin does NOT auto-pass — per the model they need an explicit
-/// per-space role too (space creators are auto-granted `space-admin`).
+/// Enforce space-level write permission for the calling user: an explicit
+/// `author`, `editor` or `space-admin` role in the space. A system admin does
+/// not pass on the system role alone. A space the caller cannot see answers
+/// like a missing one.
 pub(crate) async fn require_space_write(
     pool: &sakka_db::Pool,
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    require_visible_space(pool, user, space_slug).await?;
-    let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
-    if sakka_db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
-        #[cfg(test)]
-        crate::api::write_after_revocation::check_point(
-            "request_policy::require_space_write",
-            &user.username,
-        )
-        .await;
-        Ok(())
-    } else {
-        Err(ApiError::forbidden(format!(
-            "no write access to space '{space_slug}'"
-        )))
-    }
+    access::SpaceScope::resolve(pool, Some(user), space_slug)
+        .await?
+        .require(access::Need::Write)?;
+    #[cfg(test)]
+    crate::api::write_after_revocation::check_point(
+        "request_policy::require_space_write",
+        &user.username,
+    )
+    .await;
+    Ok(())
 }
 
 /// Hold current personal credential and explicit space writer authority until
@@ -134,50 +126,19 @@ pub(crate) async fn require_any_space_writer(
 }
 
 /// Administer a private space only with an explicit space-admin role.
-/// Instance admins retain administration of public and unlisted spaces.
+/// Instance admins retain administration of public and unlisted spaces. A
+/// space the caller cannot see answers like a missing one.
 pub(crate) async fn require_space_admin(
     pool: &sakka_db::Pool,
     user: &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    require_visible_space(pool, user, space_slug).await?;
-    let public = sakka_db::spaces::get(pool, space_slug)
+    access::SpaceScope::resolve(pool, Some(user), space_slug)
         .await?
-        .is_some_and(|space| space.visibility.is_readable_without_role());
-    if (public && user.role == "admin")
-        || sakka_db::permissions::has_space_admin_role(pool, user.id, space_slug).await?
-    {
-        #[cfg(test)]
-        crate::api::write_after_revocation::check_point(
-            "request_policy::require_space_admin",
-            &user.username,
-        )
-        .await;
-        Ok(())
-    } else {
-        Err(ApiError::forbidden(format!(
-            "requires space-admin of '{space_slug}'"
-        )))
-    }
-}
-
-/// Hide private spaces from callers without a recognized membership.
-async fn require_visible_space(
-    pool: &sakka_db::Pool,
-    user: &auth::AuthUser,
-    space: &str,
-) -> Result<(), ApiError> {
-    if let Some(row) = sakka_db::spaces::get(pool, space).await?
-        && !row.visibility.is_readable_without_role()
-        && sakka_db::permissions::get(pool, user.id, space)
-            .await?
-            .is_none_or(|permission| access::SpaceRole::from_str(&permission.role).is_none())
-    {
-        return Err(ApiError::not_found("Space not found"));
-    }
+        .require(access::Need::Admin)?;
     #[cfg(test)]
     crate::api::write_after_revocation::check_point(
-        "request_policy::require_visible_space",
+        "request_policy::require_space_admin",
         &user.username,
     )
     .await;

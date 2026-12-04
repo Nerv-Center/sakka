@@ -95,6 +95,7 @@ pub mod post_shares;
 mod postgres_tests;
 pub mod posts;
 pub mod publications;
+pub mod reach;
 #[cfg(test)]
 mod restart_tests;
 pub mod sessions;

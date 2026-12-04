@@ -3,7 +3,7 @@
 // fetch() call site fails here until it either routes through request() or
 // is allowlisted below with its reason.
 import { describe, it, expect } from 'vitest'
-import { readdirSync, readFileSync } from 'fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, dirname } from 'path'
 import { fileURLToPath } from 'url'
 
@@ -21,27 +21,42 @@ const ALLOWED: Record<string, string> = {
   'components/ui/FixturePreview.vue': 'best-effort load of the server-rendered home-spaces partial for the theme preview fixture; any failure must silently leave the cache empty so the fixture falls back to static markup, not throw or redirect the admin out of the theme editor via request()\'s 401 handling',
 }
 
-function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true, recursive: true })
+async function walk(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true })
+  return entries
     .filter(d => d.isFile() && /\.(ts|vue)$/.test(d.name) && !/\.(test|spec)\.ts$/.test(d.name))
     .map(d => join(d.parentPath, d.name))
 }
 
+// Reads overlap in slices: each synchronous read over a mounted drive waits
+// on its own round trip, so one file at a time makes the walk slow.
+const READ_BATCH_SIZE = 64
+
+async function readAll(files: string[]): Promise<string[]> {
+  const texts: string[] = []
+  for (let i = 0; i < files.length; i += READ_BATCH_SIZE) {
+    texts.push(...await Promise.all(files.slice(i, i + READ_BATCH_SIZE).map(f => readFile(f, 'utf8'))))
+  }
+  return texts
+}
+
 describe('direct fetch() allowlist', () => {
-  it('every fetch() call site is allowlisted with a reason', () => {
+  it('every fetch() call site is allowlisted with a reason', async () => {
     const offenders: string[] = []
-    for (const file of walk(SRC)) {
+    const files = await walk(SRC)
+    const texts = await readAll(files)
+    files.forEach((file, i) => {
       const rel = relative(SRC, file).replaceAll('\\', '/')
-      if (!/\bfetch\s*\(/.test(readFileSync(file, 'utf8'))) continue
+      if (!/\bfetch\s*\(/.test(texts[i]!)) return
       if (!(rel in ALLOWED)) offenders.push(rel)
-    }
+    })
     expect(offenders, 'new direct fetch() call sites — route through request() or allowlist with a reason').toEqual([])
   })
 
-  it('the allowlist has no stale entries', () => {
-    const stale = Object.keys(ALLOWED).filter(rel => {
-      try { return !/\bfetch\s*\(/.test(readFileSync(join(SRC, rel), 'utf8')) } catch { return true }
-    })
+  it('the allowlist has no stale entries', async () => {
+    const rels = Object.keys(ALLOWED)
+    const texts = await Promise.all(rels.map(rel => readFile(join(SRC, rel), 'utf8').catch(() => null)))
+    const stale = rels.filter((_, i) => texts[i] === null || !/\bfetch\s*\(/.test(texts[i]!))
     expect(stale, 'allowlisted files no longer call fetch() — remove them').toEqual([])
   })
 })

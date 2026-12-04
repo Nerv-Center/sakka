@@ -251,11 +251,11 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
                 .delete(crate::api::post_documents::cancel_schedule),
         )
         .route(
-            "/spaces/{space}/post-documents/resolve/{category}/{slug}/source",
+            "/spaces/{space}/post-documents/resolve/{category}/{document_slug}/source",
             get(crate::api::post_documents::download_source),
         )
         .route(
-            "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+            "/spaces/{space}/post-documents/resolve/{category}/{document_slug}",
             get(crate::api::post_documents::resolve).post(crate::api::post_documents::first_save),
         )
         .route(
@@ -473,7 +473,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
                 .delete(addons::delete_placement),
         )
         .route(
-            "/trash/{space}/{category}/{slug}",
+            "/trash/{space}/{category}/{trashed_slug}",
             post(trash::restore).delete(trash::destroy_route),
         )
         .route("/trash", get(trash::list))

@@ -2,9 +2,11 @@
 
 These specs answer every server call from recorded data, so they need no
 sakka binary. They need the editor's WASM modules in target/editor-syntax and
-target/post-file, which are built when either is missing or stale, and three
-Vite fixture builds, which go
-into a new temporary directory that is removed after the run.
+target/post-file, which are built on the host when either is missing or stale,
+and three Vite fixture builds, which go into a new directory under target/web
+that is removed after the run. The fixture builds and the specs run through
+the web container runner (scripts/_web.py); the specs need the Playwright
+image from `just web image`.
 
 Tests tagged @timing assert time budgets (typing latency, parse time), which
 other browsers on the same machine raise. They run after the other tests,
@@ -24,9 +26,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
 import _editor_syntax
+import _web
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = REPO_ROOT / "web"
@@ -34,7 +36,6 @@ E2E_DIR = WEB_DIR / "e2e"
 # The fixture configs for the managed editor import these paths directly.
 PARSER_ASSETS = REPO_ROOT / "target" / "editor-syntax"
 POST_FILE_ASSETS = REPO_ROOT / "target" / "post-file"
-PNPM = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
 TIMING_TAG = "@timing"
 
 # Each Vite config and the variable naming its output directory. The managed
@@ -77,22 +78,22 @@ def build_wasm(env: dict[str, str]) -> int:
                           cwd=REPO_ROOT, env=env).returncode
 
 
-def build_fixtures(env: dict[str, str]) -> int:
+def build_fixtures(env: dict[str, Path]) -> int:
     for config, _ in FIXTURE_BUILDS:
         print(f"Building fixture {config}...", flush=True)
-        result = subprocess.run([PNPM, "exec", "vite", "build", "--logLevel", "warn", "-c", config], cwd=WEB_DIR, env=env)
-        if result.returncode != 0:
-            return result.returncode
+        code = _web.run("build", ["pnpm", "exec", "vite", "build", "--logLevel", "warn", "-c", config], env=env)
+        if code != 0:
+            return code
     return 0
 
 
-def run_browser(specs: list[str], env: dict[str, str], report: Path, output: Path, options: tuple[str, ...]) -> int:
-    command = [PNPM, "exec", "playwright", "test", *("e2e/" + name for name in specs),
-               "--reporter=line,json", f"--output={output}", *options]
-    return subprocess.run(command, cwd=WEB_DIR, env={**env, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)}).returncode
+def run_browser(specs: list[str], env: dict[str, Path], report: Path, name: str, options: tuple[str, ...]) -> int:
+    command = ["pnpm", "exec", "playwright", "test", *("e2e/" + spec for spec in specs),
+               "--reporter=line,json", f"--output=test-results/{name}", *options]
+    return _web.run("e2e", command, env={**env, "PLAYWRIGHT_JSON_OUTPUT_FILE": report})
 
 
-def run_passes(specs: list[str], env: dict[str, str], work: Path, timing: bool) -> int:
+def run_passes(specs: list[str], env: dict[str, Path], work: Path, timing: bool) -> int:
     passes = (("editor-browser", "Running the editor browser tests...", ("--grep-invert", TIMING_TAG)),
               ("editor-browser-timing", "Running the @timing tests with one worker...",
                ("--grep", TIMING_TAG, "--workers=1", "--pass-with-no-tests")))
@@ -103,7 +104,7 @@ def run_passes(specs: list[str], env: dict[str, str], work: Path, timing: bool) 
     for name, message, options in passes:
         print(message, flush=True)
         report = work / f"{name}.json"
-        code = run_browser(specs, env, report, WEB_DIR / "test-results" / name, options)
+        code = run_browser(specs, env, report, name, options)
         try:
             counts, files = read_report(report)
         except (OSError, ValueError, KeyError, TypeError):
@@ -133,11 +134,20 @@ def run_editor_browser_tests(timing: bool = True) -> int:
     if not specs:
         print("No spec under web/e2e reads a fixture variable", file=sys.stderr)
         return 1
-    work = Path(tempfile.mkdtemp(prefix="sakka-editor-browser-"))
-    env = {**os.environ, "SAKKA_EDITOR_SYNTAX_ASSETS": str(PARSER_ASSETS), "SAKKA_POST_FILE_ASSETS": str(POST_FILE_ASSETS),
-           **{variable: str(work / directory) for variable, directory in FIXTURE_DIRECTORIES.items()}}
+    work = REPO_ROOT / "target" / "web" / f"editor-browser-{os.getpid()}"
+    env = {"SAKKA_EDITOR_SYNTAX_ASSETS": PARSER_ASSETS, "SAKKA_POST_FILE_ASSETS": POST_FILE_ASSETS,
+           **{variable: work / directory for variable, directory in FIXTURE_DIRECTORIES.items()}}
+    # A run killed before its cleanup can leave a directory under a reused process id.
     try:
-        code = build_wasm(env)
+        shutil.rmtree(work)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        print(f"Could not remove the old fixtures in {work}: {error}", file=sys.stderr)
+        return 1
+    work.mkdir(parents=True)
+    try:
+        code = build_wasm({**os.environ, **{variable: str(path) for variable, path in env.items()}})
         if code == 0:
             code = build_fixtures(env)
         if code == 0:

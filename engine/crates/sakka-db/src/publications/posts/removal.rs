@@ -53,7 +53,7 @@ pub async fn enqueue_post_removal(
     let mut tx = begin_write(pool).await?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let (head, grant) = lock_head(&mut tx, &actor, post, HeadScope::Retained).await?;
+    let (head, grant) = lock_visible_head(&mut tx, &actor, post, HeadScope::Retained).await?;
     if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }

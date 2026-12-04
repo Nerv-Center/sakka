@@ -29,7 +29,9 @@ impl tokio_stream::Stream for ObservedBody {
     }
 }
 
-async fn seed_private_post(pool: &sakka_db::Pool) {
+/// A private post by `author` with its source file, so the reader shows it to
+/// its author and the shared gate lets the author's requests through.
+async fn seed_private_post(pool: &sakka_db::Pool, project_dir: &std::path::Path, author: i64) {
     sakka_db::spaces::insert(
         pool,
         &sakka_db::spaces::SpaceRow {
@@ -75,12 +77,20 @@ async fn seed_private_post(pool: &sakka_db::Pool) {
             parent_slug: None,
             tags: "[]".into(),
             file_mtime: 1000,
-            author_id: None,
+            author_id: Some(author),
             license: None,
             cover: None,
         },
     )
     .await
+    .unwrap();
+    let category = project_dir.join("content").join("example").join("general");
+    std::fs::create_dir_all(&category).unwrap();
+    std::fs::write(
+        category.join("private-post.typ"),
+        "---\ntitle = \"Synthetic private post\"\ndate = \"2026-10-30\"\n\
+         visibility = \"private\"\n---\n\nSynthetic body.\n",
+    )
     .unwrap();
 }
 
@@ -88,13 +98,13 @@ async fn seed_private_post(pool: &sakka_db::Pool) {
 async fn revoked_admin_session_cannot_mint_private_share_link() {
     let tmp = tempfile::tempdir().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
-    let (_, session) = crate::api::rbac_http_test::create_test_user(
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
         "share-admin",
         sakka_db::users::Role::Admin,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let app = crate::api::router(state.clone());
     let payload = json!({"ttl_hours":1}).to_string().into_bytes();
     let (tx, rx) = tokio::sync::mpsc::channel(2);
@@ -154,16 +164,16 @@ async fn revoked_admin_session_cannot_mint_private_share_link() {
 }
 
 #[tokio::test]
-async fn current_admin_and_global_token_can_still_mint_share_links() {
+async fn current_admin_can_still_mint_share_links_the_global_token_cannot() {
     let tmp = tempfile::tempdir().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
-    let (_, session) = crate::api::rbac_http_test::create_test_user(
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
         "share-admin-control",
         sakka_db::users::Role::Admin,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let app = crate::api::router(state.clone());
     let path = "/admin/posts/example/general/private-post/share";
     let personal = app
@@ -185,6 +195,8 @@ async fn current_admin_and_global_token_can_still_mint_share_links() {
         "{}",
         String::from_utf8_lossy(&personal_body)
     );
+    // The global token acts for no account, so the admin's private post is
+    // hidden from it like a missing one.
     let global = app
         .oneshot(
             Request::builder()
@@ -198,14 +210,14 @@ async fn current_admin_and_global_token_can_still_mint_share_links() {
         )
         .await
         .unwrap();
-    assert_eq!(global.status(), StatusCode::OK);
+    assert_eq!(global.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn revoked_admin_session_cannot_grant_private_post_access() {
     let tmp = tempfile::tempdir().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
-    let (_, session) = crate::api::rbac_http_test::create_test_user(
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
         "grant-admin",
         sakka_db::users::Role::Admin,
@@ -217,7 +229,7 @@ async fn revoked_admin_session_cannot_grant_private_post_access() {
         sakka_db::users::Role::User,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let app = crate::api::router(state.clone());
     let payload = json!({"user_id":reader_id}).to_string().into_bytes();
     let (tx, rx) = tokio::sync::mpsc::channel(2);
@@ -283,10 +295,10 @@ async fn revoked_admin_session_cannot_grant_private_post_access() {
 }
 
 #[tokio::test]
-async fn current_admin_and_global_token_can_still_grant_private_post_access() {
+async fn current_admin_can_still_grant_private_post_access_the_global_token_cannot() {
     let tmp = tempfile::tempdir().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
-    let (_, session) = crate::api::rbac_http_test::create_test_user(
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
         "grant-admin-control",
         sakka_db::users::Role::Admin,
@@ -298,7 +310,7 @@ async fn current_admin_and_global_token_can_still_grant_private_post_access() {
         sakka_db::users::Role::User,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let app = crate::api::router(state.clone());
     let path = "/admin/posts/example/general/private-post/access";
     let personal = app
@@ -311,6 +323,8 @@ async fn current_admin_and_global_token_can_still_grant_private_post_access() {
         .await
         .unwrap();
     assert_eq!(personal.status(), StatusCode::OK);
+    // The global token acts for no account, so the admin's private post is
+    // hidden from it like a missing one.
     let global = app
         .oneshot(
             Request::builder()
@@ -324,7 +338,7 @@ async fn current_admin_and_global_token_can_still_grant_private_post_access() {
         )
         .await
         .unwrap();
-    assert_eq!(global.status(), StatusCode::OK);
+    assert_eq!(global.status(), StatusCode::NOT_FOUND);
     let bit_index =
         sakka_db::post_access::get_bit_index(&state.pool, "example", "general", "private-post")
             .await
@@ -353,7 +367,7 @@ async fn revoked_admin_session_cannot_revoke_private_reader_access() {
         sakka_db::users::Role::User,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let index =
         sakka_db::post_access::ensure_bit_index(&state.pool, "example", "general", "private-post")
             .await
@@ -410,7 +424,7 @@ async fn revoked_admin_session_cannot_revoke_private_share_links() {
         sakka_db::users::Role::Admin,
     )
     .await;
-    seed_private_post(&state.pool).await;
+    seed_private_post(&state.pool, tmp.path(), admin_id).await;
     let nonce = sakka_db::post_access::ensure_share_nonce(
         &state.pool,
         "example",

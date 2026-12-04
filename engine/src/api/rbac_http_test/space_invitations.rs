@@ -83,6 +83,7 @@ async fn space_invitations_list_non_space_admin_gets_403() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
+    seed_space(&state.pool, tmp.path(), "myspace", "public").await;
     let (uid, token) =
         create_test_user(&state.pool, "editor-inv", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "myspace", "editor").await;

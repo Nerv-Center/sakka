@@ -73,6 +73,21 @@ describe('DashboardBody post counts', () => {
   })
 })
 
+describe('DashboardBody with an invalid publish time', () => {
+  const cards = (w: ReturnType<typeof render>) => w.findAllComponents(StatCard).map(card => [card.props('label'), card.props('value')])
+  it('counts the post in its own card, shown only above zero', () => {
+    expect(cards(render([post('live')])).map(([label]) => label)).not.toContain('Invalid publish time')
+    expect(cards(render([post('bad', { publish_at: '2099-06-01 09:00' }), post('live')]))).toEqual([
+      ['Total posts', 2], ['Published', 1], ['Scheduled', 0], ['Drafts', 0], ['Invalid publish time', 1], ['Spaces', 0],
+    ])
+  })
+  it('labels the post in the recent list with the stored value in its title', () => {
+    const badge = render([post('bad', { publish_at: '2099-06-01 09:00' })]).getComponent(Badge)
+    expect([badge.props('variant'), badge.text(), badge.attributes('title')])
+      .toEqual(['warning', 'Invalid publish time', 'Stored value: 2099-06-01 09:00'])
+  })
+})
+
 describe('DashboardBody with a post state it does not know', () => {
   const unknown = () => post('archived', { status: { state: 'archived' } as unknown as PostEntry['status'] })
   it('counts the post in the total only', () => {

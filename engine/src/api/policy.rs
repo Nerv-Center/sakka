@@ -147,3 +147,173 @@ pub(crate) fn lookup(method: &Method, path: &str) -> Option<AuthLevel> {
     let p = path.strip_prefix("/api").unwrap_or(path);
     map().get(&format!("{method} {p}")).copied()
 }
+
+/// What a route path parameter names, by parameter name. The shared gate and
+/// the existence walk read it, so a parameter that names a space, post or
+/// managed document is checked by one rule wherever it appears.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ScopeParam {
+    /// A space slug: the gate resolves it before any role check.
+    Space,
+    /// A category or post slug. With `space`, `category` and `slug` together
+    /// the route names a post; alone it names a page, sidebar or bundle.
+    PostPart,
+    /// A managed document id: the document store answers a hidden one as
+    /// missing.
+    Document,
+    /// Names something else. The reason says what, and what guards it.
+    Opaque(&'static str),
+}
+
+pub(crate) const SCOPE_PARAMS: &[(&str, ScopeParam)] = &[
+    ("space", ScopeParam::Space),
+    ("category", ScopeParam::PostPart),
+    ("slug", ScopeParam::PostPart),
+    ("postId", ScopeParam::Document),
+    (
+        "trashed_slug",
+        ScopeParam::Opaque("a post in the trash: no live source; trash routes need space admin"),
+    ),
+    (
+        "document_slug",
+        ScopeParam::Opaque(
+            "address of a managed document: the document store hides it from non-owners",
+        ),
+    ),
+    (
+        "name",
+        ScopeParam::Opaque("theme, library, component or sign-in provider: instance inventory"),
+    ),
+    (
+        "id",
+        ScopeParam::Opaque("row id under an admin route, or under a space the gate resolved"),
+    ),
+    (
+        "key",
+        ScopeParam::Opaque("page, section, card or setting key under a resolved space or theme"),
+    ),
+    (
+        "filename",
+        ScopeParam::Opaque("media storage name: the media read gate checks its space prefix"),
+    ),
+    (
+        "path",
+        ScopeParam::Opaque("file path inside a theme or a media name checked by the media gate"),
+    ),
+    (
+        "codename",
+        ScopeParam::Opaque("Git remote name: operators only"),
+    ),
+    ("ip", ScopeParam::Opaque("firewall entry: admins only")),
+    (
+        "user_id",
+        ScopeParam::Opaque("user id under a post the gate resolved"),
+    ),
+    (
+        "username",
+        ScopeParam::Opaque("share recipient under a post the gate resolved"),
+    ),
+    (
+        "identity",
+        ScopeParam::Opaque("public profile the user opted in to"),
+    ),
+    (
+        "scope",
+        ScopeParam::Opaque("theme assignment scope: admins only"),
+    ),
+    (
+        "token",
+        ScopeParam::Opaque("signed capability: the token is the authorization"),
+    ),
+    (
+        "token_hash",
+        ScopeParam::Opaque("invitation hash: admins only"),
+    ),
+    (
+        "cap",
+        ScopeParam::Opaque("signed media capability: the token is the authorization"),
+    ),
+    ("style", ScopeParam::Opaque("theme style name: admins only")),
+    (
+        "theme",
+        ScopeParam::Opaque("theme name inside a signed preview capability"),
+    ),
+    (
+        "format",
+        ScopeParam::Opaque("encoding output format: admins only"),
+    ),
+    (
+        "commit_id",
+        ScopeParam::Opaque("Git commit under a post the handler resolves"),
+    ),
+    (
+        "revision",
+        ScopeParam::Opaque("revision of a managed document the store resolves"),
+    ),
+    (
+        "version",
+        ScopeParam::Opaque("published version of a managed document the store resolves"),
+    ),
+    (
+        "slot",
+        ScopeParam::Opaque("draft slot of a managed document the store resolves"),
+    ),
+    (
+        "operationId",
+        ScopeParam::Opaque("publication operation of a managed document the store resolves"),
+    ),
+];
+
+/// How `name` is declared, or `None` for a name no one classified.
+pub(crate) fn scope_param(name: &str) -> Option<ScopeParam> {
+    SCOPE_PARAMS
+        .iter()
+        .find(|(declared, _)| *declared == name)
+        .map(|(_, param)| *param)
+}
+
+/// Parameter names in a route template, without the `*` of a wildcard.
+#[cfg(test)]
+pub(crate) fn path_params(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/').filter_map(|segment| {
+        segment
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+            .map(|name| name.trim_start_matches('*'))
+    })
+}
+
+#[cfg(test)]
+mod scope_param_tests {
+    use super::*;
+
+    #[test]
+    fn every_route_param_is_classified() {
+        let paths = ROUTE_POLICIES
+            .iter()
+            .map(|route| route.path)
+            .chain(OTHER_AUTHED_ROUTES.iter().map(|route| route.path));
+        let mut unlisted = Vec::new();
+        for path in paths {
+            for name in path_params(path) {
+                if scope_param(name).is_none() {
+                    unlisted.push(format!("{name} in {path}"));
+                }
+            }
+        }
+        assert!(
+            unlisted.is_empty(),
+            "route parameters missing from SCOPE_PARAMS:\n  {}",
+            unlisted.join("\n  ")
+        );
+    }
+
+    #[test]
+    fn no_opaque_reason_is_empty() {
+        for (name, param) in SCOPE_PARAMS {
+            if let ScopeParam::Opaque(reason) = param {
+                assert!(!reason.trim().is_empty(), "{name} has no reason");
+            }
+        }
+    }
+}

@@ -15,25 +15,29 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _web
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_DIR = REPO_ROOT / "web"
 
-# (label, argv, cwd, shell) — mirrors .woodpecker/main.yml audit-deps + the web audit.
-# cargo tools run from the workspace root (root Cargo.lock + deny.toml +
-# supply-chain/); pnpm needs shell=True so Windows resolves pnpm.cmd.
-CHECKS: list[tuple[str, list[str], Path, bool]] = [
-    ("cargo deny",  ["cargo", "deny", "check"],                     REPO_ROOT, False),
-    ("cargo audit", ["cargo", "audit"],                             REPO_ROOT, False),
-    ("cargo vet",   ["cargo", "vet", "--locked"],                   REPO_ROOT, False),
-    ("pnpm audit",  ["pnpm", "audit", "--audit-level", "moderate"], WEB_DIR,   True),
+# (label, argv) for the cargo tools, mirroring .woodpecker/main.yml audit-deps.
+# They run from the workspace root (root Cargo.lock + deny.toml + supply-chain/).
+CARGO_CHECKS: list[tuple[str, list[str]]] = [
+    ("cargo deny",  ["cargo", "deny", "check"]),
+    ("cargo audit", ["cargo", "audit"]),
+    ("cargo vet",   ["cargo", "vet", "--locked"]),
 ]
+PNPM_AUDIT = ["pnpm", "audit", "--audit-level", "moderate"]
 
 
-def run(label: str, argv: list[str], cwd: Path, shell: bool) -> bool:
+def banner(label: str, argv: list[str]) -> None:
     print(f"\n{'=' * 72}\n  {label}  ({' '.join(argv)})\n{'=' * 72}", flush=True)
+
+
+def run_cargo(label: str, argv: list[str]) -> bool:
+    banner(label, argv)
     try:
-        return subprocess.run(argv, cwd=cwd, shell=shell).returncode == 0
+        return subprocess.run(argv, cwd=REPO_ROOT).returncode == 0
     except FileNotFoundError:
         print(
             f"  ERROR: `{argv[0]}` not found on PATH "
@@ -43,8 +47,14 @@ def run(label: str, argv: list[str], cwd: Path, shell: bool) -> bool:
         return False
 
 
+def run_pnpm_audit() -> bool:
+    banner("pnpm audit", PNPM_AUDIT)
+    return _web.run("audit", PNPM_AUDIT) == 0
+
+
 def main() -> None:
-    results = [(label, run(label, argv, cwd, shell)) for label, argv, cwd, shell in CHECKS]
+    results = [(label, run_cargo(label, argv)) for label, argv in CARGO_CHECKS]
+    results.append(("pnpm audit", run_pnpm_audit()))
 
     print(f"\n{'=' * 72}\n  SUMMARY\n{'=' * 72}")
     for label, ok in results:

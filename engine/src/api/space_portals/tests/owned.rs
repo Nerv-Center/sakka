@@ -552,3 +552,70 @@ async fn page_and_navigation_routes_require_owner_customization_and_script_privi
             .is_empty()
     );
 }
+
+/// Three posts in the space `other`, each published at `publish_at` and
+/// written by `author`, and the first page of two of `other`'s posts that
+/// `token` finds from `news`.
+async fn first_destination_page_of_other_posts(
+    state: Arc<crate::serve::AppState>,
+    token: &str,
+    author: Option<i64>,
+    publish_at: &str,
+) -> Value {
+    for slug in ["first", "second", "third"] {
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at,author_id) \
+             VALUES('other','general',$1,$1,'2026-01-01','blog',0,$2,$3)",
+        ))
+        .bind(slug)
+        .bind(publish_at)
+        .bind(author)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+    sakka_db::content_references::backfill(&state.pool)
+        .await
+        .unwrap();
+    let other = sakka_db::content_references::at_address(&state.pool, "space", "", "", "other")
+        .await
+        .unwrap()
+        .unwrap();
+    let (status, page) = call(
+        state,
+        token,
+        "GET",
+        &format!(
+            "/spaces/news/destinations?kind=post&owner={}&limit=2",
+            other.key
+        ),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page
+}
+
+/// A post the destination list leaves out for its publication time is left
+/// out by the query, so a page with a next cursor is never cut short.
+#[tokio::test]
+async fn a_destination_page_is_not_cut_short_by_an_unreadable_publication_time() {
+    let (_tmp, state, admin) = app().await;
+    let page = first_destination_page_of_other_posts(state, &admin, None, "not a time").await;
+    let items = page["items"].as_array().unwrap().len();
+    assert!(items == 2 || page["next_cursor"].is_null(), "{page}");
+}
+
+/// Its author may read a scheduled post, but another space's scheduled post
+/// is no destination: the query leaves it out rather than counting it toward
+/// the page.
+#[tokio::test]
+async fn a_destination_page_is_not_cut_short_by_its_viewers_scheduled_posts() {
+    let (_tmp, state, _) = app().await;
+    let (writer, token) = user(&state.pool, "writer", sakka_db::users::Role::Admin).await;
+    let page =
+        first_destination_page_of_other_posts(state, &token, Some(writer), "9999-12-31T23:59:59Z")
+            .await;
+    assert_eq!(page["items"], json!([]), "{page}");
+    assert!(page["next_cursor"].is_null(), "{page}");
+}

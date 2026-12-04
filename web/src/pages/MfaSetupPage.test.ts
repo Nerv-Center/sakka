@@ -15,9 +15,9 @@ vi.mock('@/api/client', () => ({
   confirmTotpSetup: (...a: unknown[]) => confirmTotpSetup(...a),
 }))
 
-const startRegistration = vi.fn()
-vi.mock('@simplewebauthn/browser', () => ({
-  startRegistration: (...a: unknown[]) => startRegistration(...a),
+const registerPasskey = vi.fn()
+vi.mock('@/utils/webauthn', () => ({
+  registerPasskey: (...a: unknown[]) => registerPasskey(...a),
 }))
 
 const push = vi.fn()
@@ -34,7 +34,7 @@ beforeEach(() => {
   finishPasskeyRegistration.mockReset().mockResolvedValue({ id: 1, name: 'Key', created_at: 0, last_used_at: null })
   startTotpSetup.mockReset().mockResolvedValue({ secret: 'ABC123', otpauth_uri: 'otpauth://totp/x' })
   confirmTotpSetup.mockReset().mockResolvedValue(undefined)
-  startRegistration.mockReset().mockResolvedValue({ id: 'cred1' })
+  registerPasskey.mockReset().mockResolvedValue({ id: 'cred1' })
   push.mockReset()
 })
 

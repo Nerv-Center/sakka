@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PostStatus } from '@/api/generated'
-import { postStatus } from './post-status'
+import { postStatus, statusVariant, storedPublishAt } from './post-status'
 
 const now = Date.parse('2026-11-19T12:00:00Z')
 const serverStatus = (state: PostStatus['state']): PostStatus => ({
-  state, draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: null, live: null,
+  state, draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: null, live: null,
 })
 
 describe('postStatus', () => {
@@ -15,5 +15,27 @@ describe('postStatus', () => {
     expect(postStatus({ draft: true, publish_at: null }, now)).toBe('draft')
     expect(postStatus({ draft: false, publish_at: '2026-11-20T00:00:00Z' }, now)).toBe('scheduled')
     expect(postStatus({ draft: false, publish_at: '2026-11-18T00:00:00Z' }, now)).toBe('published')
+  })
+  it('shows a publish time that is not a time as invalid without a server status', () => {
+    for (const publishAt of ['2026-11-20', '2026-11-20T00:00:00', 'soon']) {
+      expect(postStatus({ draft: false, publish_at: publishAt }, now), publishAt).toBe('invalidPublishAt')
+    }
+    expect(postStatus({ draft: true, publish_at: 'soon' }, now)).toBe('draft')
+    expect(postStatus({ draft: false, publish_at: '' }, now)).toBe('published')
+  })
+})
+
+describe('statusVariant', () => {
+  it('shows an invalid publish time as a warning and every other state as itself', () => {
+    expect(statusVariant('invalidPublishAt')).toBe('warning')
+    for (const state of ['published', 'draft', 'scheduled'] as const) expect(statusVariant(state)).toBe(state)
+  })
+})
+
+describe('storedPublishAt', () => {
+  it('reads the server status when present, else publish_at', () => {
+    const status = { ...serverStatus('invalidPublishAt'), invalidPublishAt: 'soon' }
+    expect(storedPublishAt({ publish_at: 'later', status })).toBe('soon')
+    expect(storedPublishAt({ publish_at: 'soon' })).toBe('soon')
   })
 })

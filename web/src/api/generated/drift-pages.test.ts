@@ -280,7 +280,7 @@ describe('FrozenResponse (/api/bundles/:slug/freeze)', () => {
 })
 
 describe('BuildOperation (/api/build)', () => {
-  const valid = { id: 'build-id', status: 'succeeded', result: { theme_exclusions: [{ theme: 'ghost', reason: "space.kernel: theme 'ghost' not found" }] }, error: null }
+  const valid = { id: 'build-id', status: 'succeeded', result: { theme_exclusions: [{ theme: 'ghost', reason: "space.kernel: theme 'ghost' not found" }], invalid_publish_times: [{ post: 'blog/misc/notes', publish_at: '2099-06-01 09:00' }] }, error: null }
   it('accepts a complete payload, including an empty theme_exclusions array', () => {
     expect(Value.Check(BuildOperation, valid)).toBe(true)
     expect(Value.Check(BuildOperation, { id: 'build-id', status: 'queued', result: null, error: null })).toBe(true)

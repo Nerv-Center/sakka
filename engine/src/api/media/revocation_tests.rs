@@ -18,6 +18,7 @@ async fn revoked_space_writer_cannot_delete_own_scoped_private_media() {
     )
     .await
     .unwrap();
+    crate::api::posts::tests::create_public_space_in_db(&state.pool, "private-proof").await;
     sakka_db::permissions::set(&state.pool, user_id, "private-proof", "author")
         .await
         .unwrap();

@@ -56,11 +56,13 @@ pub struct ThemeExclusion {
     pub reason: String,
 }
 
-/// Outcome of a build beyond plain success/failure: right now, just which
-/// themes (if any) were silently excluded and fell back to the default.
+/// Outcome of a build beyond plain success/failure: which themes (if any)
+/// were silently excluded and fell back to the default, and which posts the
+/// build hid because their `publish_at` is not a time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct BuildReport {
     pub theme_exclusions: Vec<ThemeExclusion>,
+    pub invalid_publish_times: Vec<sakka_content::content::publish_at::InvalidPublishAt>,
 }
 
 /// Build one theme's editor assets outside the public output generation.

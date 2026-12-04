@@ -48,6 +48,15 @@ async fn revoked_author_session_cannot_remove_draft_reader() {
     )
     .await
     .unwrap();
+    // The source file, so the reader shows the draft to its author.
+    let category = tmp.path().join("content").join("example").join("general");
+    std::fs::create_dir_all(&category).unwrap();
+    std::fs::write(
+        category.join("confidential-draft.typ"),
+        "---\ntitle = \"Confidential draft\"\ndate = \"2026-10-30\"\ndraft = true\n\
+         visibility = \"private\"\n---\n\nSynthetic body.\n",
+    )
+    .unwrap();
     sakka_db::post_shares::add(
         &state.pool,
         "example",

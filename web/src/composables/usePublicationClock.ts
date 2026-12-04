@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import type { PostEntry } from '@/api/types'
+import { parseRfc3339 } from '@/utils/rfc3339'
 
 /** Wake only at the next scheduled publication, with no per-row intervals. */
 export function usePublicationClock(posts: () => PostEntry[]) {
@@ -11,8 +12,8 @@ export function usePublicationClock(posts: () => PostEntry[]) {
     let next = Infinity
     for (const post of posts()) {
       if (post.draft || !post.publish_at) continue
-      const at = Date.parse(post.publish_at)
-      if (at > now.value) next = Math.min(next, at)
+      const at = parseRfc3339(post.publish_at)
+      if (at !== null && at > now.value) next = Math.min(next, at)
     }
     if (Number.isFinite(next)) timer = setTimeout(schedule, Math.min(next - now.value, 2_147_483_647))
   }

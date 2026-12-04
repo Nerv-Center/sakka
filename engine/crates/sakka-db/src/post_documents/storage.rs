@@ -2,7 +2,7 @@
 //! Revision allocation survives pruning; publication transforms do not write files.
 use super::*;
 use crate::content_references::Connection;
-use crate::grant_authority::SpaceGrant;
+use crate::grant_authority::{GrantError, SpaceGrant};
 use sha2::{Digest, Sha256};
 pub(super) type Tx<'a> = sqlx::Transaction<'a, Db>;
 pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,legacy_baseline_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
@@ -119,7 +119,7 @@ pub(crate) async fn allocate_revision_on(
     if let Some(next) = next {
         return Ok(next);
     }
-    load_retained_head(conn, post).await?;
+    read_head(conn, post, false).await?;
     Err(DocumentError::Limit)
 }
 pub(super) fn valid_id(id: &str) -> Result<(), DocumentError> {
@@ -221,7 +221,7 @@ impl HeadScope {
 /// decision uses the locked read. A head whose space changed between the two reads
 /// answers a conflict: this transaction holds the old space's grant, and taking the
 /// new space's after the head would break the order.
-pub(crate) async fn lock_head(
+async fn lock_head(
     tx: &mut sqlx::Transaction<'_, Db>,
     actor: &WriteActor,
     post: &str,
@@ -229,7 +229,9 @@ pub(crate) async fn lock_head(
 ) -> Result<(Head, SpaceGrant), DocumentError> {
     let unlocked = read_head(tx, post, false).await?;
     scope.check(&unlocked)?;
-    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &unlocked.space).await?;
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &unlocked.space)
+        .await
+        .map_err(|error| without_grant(&unlocked, actor.user_id(), error))?;
     let head = read_head(tx, post, true).await?;
     if head.space != unlocked.space {
         return Err(DocumentError::Conflict);
@@ -237,34 +239,85 @@ pub(crate) async fn lock_head(
     scope.check(&head)?;
     Ok((head, grant))
 }
-/// [`lock_head`] with the document store's answers for the grant it took.
+/// Lock the head of `post` for a write by `actor`, with the grant it took. A
+/// post the actor may not see answers [`DocumentError::Missing`], as one that
+/// does not exist; the caller checks what the grant allows.
+pub(crate) async fn lock_visible_head(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: &WriteActor,
+    post: &str,
+    scope: HeadScope,
+) -> Result<(Head, SpaceGrant), DocumentError> {
+    let (head, grant) = lock_head(tx, actor, post, scope).await?;
+    require_visible(&head, actor.user_id(), &grant)?;
+    Ok((head, grant))
+}
+/// [`lock_visible_head`] with the document store's answers for the grant it took.
 pub(super) async fn lock_writable_head(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
     post: &str,
     scope: HeadScope,
 ) -> Result<Head, DocumentError> {
-    let (head, grant) = lock_head(tx, actor, post, scope).await?;
+    let (head, grant) = lock_visible_head(tx, actor, post, scope).await?;
     check_grant(&grant, actor.user_id(), Some(head.owner_id))?;
     Ok(head)
 }
-pub(super) async fn load_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
-    let head = load_retained_head(tx, post).await?;
-    HeadScope::Active.check(&head)?;
+/// The head of `post` when `user_id` may read it, checked against the current
+/// owner and space grant inside the caller's transaction.
+///
+/// The owner and a site admin holding a write role may learn the document
+/// exists. Anyone else gets `Missing`, the same answer as for an id that never
+/// existed: no grant in a missing or private space, no grant in a readable
+/// space, or a grant without ownership. Only the owner hears `Denied`, when
+/// the owner's write role is gone.
+pub(super) async fn readable_head(
+    tx: &mut Tx<'_>,
+    user_id: i64,
+    post: &str,
+    scope: HeadScope,
+) -> Result<Head, DocumentError> {
+    let head = read_head(tx, post, false).await?;
+    scope.check(&head)?;
+    let grant = crate::grant_authority::space_grant(tx, user_id, &head.space)
+        .await
+        .map_err(|error| without_grant(&head, user_id, error))?;
+    require_visible(&head, user_id, &grant)?;
+    check_grant(&grant, user_id, Some(head.owner_id))?;
     Ok(head)
 }
-/// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(
-    conn: &mut Connection,
-    post: &str,
-) -> Result<Head, DocumentError> {
-    read_head(conn, post, false).await
+/// The answer for a caller with no grant in the head's space.
+fn without_grant(head: &Head, user_id: i64, error: GrantError) -> DocumentError {
+    match error {
+        GrantError::Denied if head.owner_id == Some(user_id) => DocumentError::Denied,
+        GrantError::Denied | GrantError::Hidden => DocumentError::Missing,
+        other => other.into(),
+    }
 }
-pub(super) async fn read_head(
-    conn: &mut Connection,
+/// A grant that does not let `user_id` see the head answers as missing.
+fn require_visible(head: &Head, user_id: i64, grant: &SpaceGrant) -> Result<(), DocumentError> {
+    if head.owner_id == Some(user_id) || (grant.can_write() && grant.is_site_admin()) {
+        Ok(())
+    } else {
+        Err(DocumentError::Missing)
+    }
+}
+/// Where a head points and whether it is a tombstone, without its content or
+/// an authority check: for routing a location to the identity that owns it.
+pub(super) async fn head_address(
+    tx: &mut Tx<'_>,
     post: &str,
-    lock: bool,
-) -> Result<Head, DocumentError> {
+) -> Result<(PostLocation, bool), DocumentError> {
+    let head = read_head(tx, post, false).await?;
+    Ok((head.location(), head.deleted_at.is_some()))
+}
+/// Lock the head for maintenance that acts for no user, such as upgrading a
+/// stored record. Request paths read heads through [`readable_head`] or
+/// [`lock_writable_head`].
+pub(super) async fn maintenance_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
+    read_head(tx, post, true).await
+}
+async fn read_head(conn: &mut Connection, post: &str, lock: bool) -> Result<Head, DocumentError> {
     let sql = format!("SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1");
     #[cfg(feature = "postgres")]
     let sql = if lock {

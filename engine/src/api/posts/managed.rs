@@ -181,8 +181,12 @@ pub(super) async fn authorized_record(
             sakka_db::post_documents::DocumentError::Denied => {
                 ApiError::forbidden("Document access denied")
             }
+            // Every caller serves a route naming this post, which the shared
+            // gate lets through only for a post the caller can see. A record
+            // the store hides from a non-owner is then one the reader shows,
+            // so refusing the write reveals nothing.
             sakka_db::post_documents::DocumentError::Missing => {
-                ApiError::not_found("Post not found")
+                ApiError::forbidden("Document access denied")
             }
             other => ApiError::internal(other),
         })?;

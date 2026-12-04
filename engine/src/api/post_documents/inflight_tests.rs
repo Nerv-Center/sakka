@@ -421,7 +421,7 @@ async fn admitted_managed_purge_cannot_commit_after_password_change() {
     f.revoke_session().await;
     let admitted = Router::new()
         .route(
-            "/trash/{space}/{category}/{slug}",
+            "/trash/{space}/{category}/{trashed_slug}",
             delete(crate::api::trash::destroy_route),
         )
         .layer(Extension(AuthUser {

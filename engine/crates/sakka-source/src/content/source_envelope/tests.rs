@@ -364,3 +364,32 @@ fn source_envelope_transient_draft_preserves_header_and_initializes_only_blank_b
     assert_eq!(initialized.draft().body, new.body);
     assert!(!initialized.draft().frontmatter.raw.contains("custom"));
 }
+
+#[test]
+fn source_envelope_refuses_a_new_publication_time_that_is_not_a_time() {
+    let e = SourceEnvelope::parse(raw()).unwrap();
+    for refused in ["2000-01-01", "2000-01-01T00:00:00", "soon", " "] {
+        let mut d = e.draft();
+        d.metadata.publish_at = Some(refused.into());
+        assert!(
+            matches!(SourceEnvelope::from_draft(&d), Err(SourceError::Invalid(_))),
+            "{refused:?}"
+        );
+    }
+    for accepted in ["2030-01-01T09:00:00Z", "2030-01-01 09:00:00.5+09:00", ""] {
+        let mut d = e.draft();
+        d.metadata.publish_at = Some(accepted.into());
+        assert!(SourceEnvelope::from_draft(&d).is_ok(), "{accepted:?}");
+    }
+    // A stored value that is not a time stays editable around it.
+    let stored = SourceEnvelope::parse(raw().replacen(
+        "title = 'Old'",
+        "publish_at = 'soon'\r\ntitle = 'Old'",
+        1,
+    ))
+    .unwrap();
+    let mut d = stored.draft();
+    assert_eq!(d.metadata.publish_at.as_deref(), Some("soon"));
+    d.metadata.title = "New".into();
+    assert!(SourceEnvelope::from_draft(&d).is_ok());
+}
