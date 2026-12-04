@@ -38,7 +38,7 @@ const hintId = `${id}-hint`
       <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
     </label>
     <slot :id="id" :hint-id="hintId" />
-    <div v-if="hint" class="text-[10px] text-admin-muted mt-0.5">{{ hint }}</div>
+    <div v-if="hint" :id="hintId" :role="invalid ? 'alert' : undefined" class="text-[10px] mt-0.5" :class="invalid ? 'text-admin-danger' : 'text-admin-muted'">{{ hint }}</div>
   </div>
 </template>
 

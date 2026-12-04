@@ -23,6 +23,7 @@ import { getUserList } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+import { systemRoleBadgeVariant } from '@/utils/roleBadge'
 import { useUiDates } from '@/composables/useUiDates'
 
 const { t } = useI18n()
@@ -120,11 +121,6 @@ function handleAllowanceSaved(allowance: UploadAllowance) {
   if (idx !== -1) users.value[idx] = { ...users.value[idx]!, upload_allowance: allowance }
 }
 
-function roleBadgeVariant(role: string): string {
-  const map: Record<string, string> = { admin: 'red', user: 'indigo' }
-  return map[role] ?? 'gray'
-}
-
 async function handleRoleChange(user: UserEntry, newRole: string) {
   if (newRole === user.role) return
   try {
@@ -199,7 +195,7 @@ async function confirmDelete() {
             <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            <Badge :variant="systemRoleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '—' }}</td>
           <td class="px-4 py-2.5">
@@ -247,7 +243,7 @@ async function confirmDelete() {
               <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
               <div v-if="row.display_name" class="text-xs text-admin-muted truncate">{{ row.display_name }}</div>
             </div>
-            <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            <Badge class="shrink-0" :variant="systemRoleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </div>
           <div class="data-card-field">
             <span class="data-card-label">Email</span>

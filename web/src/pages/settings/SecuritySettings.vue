@@ -9,6 +9,8 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
+import Badge from '@/components/ui/Badge.vue'
+import { systemRoleBadgeVariant } from '@/utils/roleBadge'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import SecurityZonePolicy from './SecurityZonePolicy.vue'
 import type { UserEntry } from '@/api/types'
@@ -315,7 +317,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
         <p v-if="usersUnavailable" class="policy-help mb-4">{{ t('settings.securitySettings.userOverrides.lookupUnavailable') }}</p>
         <div v-for="(override, idx) in userOverrides" :key="override.userId" :data-user-id="override.userId" class="override-policy">
           <div class="override-heading">
-            <h3>{{ accountLabel(override.userId) }}<span v-if="accountRole(override.userId)" class="account-role">{{ t(`roles.${accountRole(override.userId)}`) }}</span></h3>
+            <h3>{{ accountLabel(override.userId) }} <Badge v-if="accountRole(override.userId)" :variant="systemRoleBadgeVariant(accountRole(override.userId)!)" size="xs">{{ t(`roles.${accountRole(override.userId)}`) }}</Badge></h3>
             <button class="btn-secondary text-xs" data-testid="security-remove-override" :disabled="pageBusy" @click="removeUserOverride(idx)">{{ t('settings.securitySettings.userOverrides.remove') }}</button>
           </div>
           <p v-if="wanWarning(override.policies, accountRole(override.userId))" class="policy-warning">
@@ -365,8 +367,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 .override-policy { padding: .75rem 0; border-top: 1px solid var(--admin-border); }
 .override-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .override-heading h3 { color: var(--admin-fg); font-size: .8125rem; overflow-wrap: anywhere; min-width: 0; }
-.account-role { display: inline-block; margin-left: .5rem; padding: .0625rem .5rem; border-radius: 999px; background: var(--admin-accent-soft); font-size: .75rem; font-weight: 400; color: var(--admin-muted); }
-.form-field--row.override-add { grid-template-columns: minmax(0, 1fr) auto; }
-.override-add :deep(.form-field__control) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.override-add__input { width: 320px; max-width: 100%; }
+.form-field--row.override-add { border-top: 1px solid var(--admin-border); }
+.override-add :deep(.form-field__control) { display: flex; align-items: center; gap: .5rem; }
+.override-add__input { flex: 1 1 0; min-width: 0; }
 </style>

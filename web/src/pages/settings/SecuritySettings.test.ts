@@ -200,6 +200,11 @@ describe('SecuritySettings — whole-policy commits', () => {
     expect(wrapper.find('[data-testid="security-policy-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-user-id="999"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-testid="security-remove-override"]')).toHaveLength(1)
+    const input = wrapper.get<HTMLInputElement>('[data-testid="security-new-user-id"]')
+    expect(input.element.value).toBe('999')
+    expect(input.attributes('aria-describedby')).toBe(row.get('[role="alert"]').attributes('id'))
+    const buttons = row.findAll('button').map(button => button.text())
+    expect(buttons).toEqual(['Add', 'Cancel'])
   })
 
   it('adds a valid account from the row and shows its heading row with name, role and Remove', async () => {
@@ -218,7 +223,8 @@ describe('SecuritySettings — whole-policy commits', () => {
     expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
     const heading = wrapper.get('[data-user-id="17"] .override-heading')
     expect(heading.text()).toContain('Mira Okafor')
-    expect(heading.text()).toContain('Admin')
+    expect(heading.text()).toContain('Mira Okafor Admin')
+    expect(heading.getComponent({ name: 'Badge' }).text()).toBe('Admin')
     expect(heading.get('[data-testid="security-remove-override"]').text()).toBe('Remove')
     expect(wrapper.find('[data-testid="security-add-row"]').exists()).toBe(false)
   })

@@ -108,3 +108,27 @@ describe('FormField', () => {
     })
   })
 })
+
+describe('FormField hint state', () => {
+  const slot = '<template #default="{ hintId }"><input data-testid="ctl" :data-hint-id="hintId"></template>'
+  it.each(['row', 'stacked'] as const)('shows an invalid hint as an alert in danger colour (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
+    const hint = w.get('[role="alert"]')
+    expect(hint.text()).toBe('Not found')
+    expect(hint.classes()).toContain('text-admin-danger')
+  })
+
+  it.each(['row', 'stacked'] as const)('shows a plain hint without alert or danger colour (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Digits only', layout }, slots: { default: slot } })
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.text()).toContain('Digits only')
+    expect(w.html()).not.toContain('text-admin-danger')
+  })
+
+  it.each(['row', 'stacked'] as const)('gives the hint the id the slot receives (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
+    const hintId = w.get('[data-testid="ctl"]').attributes('data-hint-id')!
+    expect(hintId).toBeTruthy()
+    expect(w.get('[role="alert"]').attributes('id')).toBe(hintId)
+  })
+})
