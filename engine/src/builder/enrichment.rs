@@ -166,6 +166,9 @@ pub(super) async fn build_in_generation(
                 post_override = Some(post);
                 (None, None, None, None, None)
             }
+            Some(sakka_db::publications::Input::HomePortal(_)) => {
+                anyhow::bail!("Home Portal publications cannot be built yet")
+            }
             None => (None, None, None, None, None),
         };
     let active_post = post_override.as_ref().map(|input| input.post_id.clone());

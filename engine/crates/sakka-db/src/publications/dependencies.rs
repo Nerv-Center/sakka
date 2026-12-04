@@ -158,6 +158,19 @@ pub(super) async fn capture(conn: &mut refs::Connection, op: &Operation) -> Resu
                 .await?;
             }
         }
+        "home_portal" => {
+            let draft: sakka_content::home_portal::HomePortalDraft =
+                serde_json::from_str(&op.snapshot_json)?;
+            links::capture_for_owner(
+                conn,
+                &op.resource_kind,
+                op.resource_id,
+                "",
+                &links::document_links(&draft.document)?,
+                None,
+            )
+            .await?;
+        }
         _ => anyhow::bail!("Unsupported document publisher"),
     }
     Ok(())

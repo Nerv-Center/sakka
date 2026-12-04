@@ -1,7 +1,8 @@
 use super::*;
-use crate::test_support::{cleanup, pool, rule_writer};
+use crate::test_support::{cleanup, pool, rule_writer, seed};
 use sakka_content::home_portal::HomePortalDraft;
 use sakka_content::page_document::{PageDocument, PageSectionProps};
+use serde_json::json;
 
 fn draft(css: &str) -> HomePortalDraft {
     HomePortalDraft {
@@ -21,6 +22,19 @@ async fn save(
     let saved = writer.save_home_portal(draft, expected).await?;
     writer.commit().await?;
     Ok(saved)
+}
+
+async fn enqueue(
+    pool: &crate::Pool,
+    expected: i64,
+    request: &str,
+) -> anyhow::Result<Option<crate::publications::Operation>> {
+    let mut writer = rule_writer(pool).await;
+    let operation = writer
+        .enqueue_home_portal_publication(expected, request)
+        .await?;
+    writer.commit().await?;
+    Ok(operation)
 }
 
 #[tokio::test]
@@ -285,5 +299,147 @@ async fn the_upgrade_keeps_post_publication_claims_and_their_trigger() {
             .await
             .unwrap();
     assert_eq!(claim_count, 0);
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn publication_captures_one_revision_and_promotes_it() {
+    let pool = pool().await;
+    migrate_home_sections(&pool).await.unwrap();
+    save(&pool, &draft("& {color:blue}"), 1)
+        .await
+        .unwrap()
+        .unwrap();
+    let r0 = crate::build_revision::read(&pool).await.unwrap();
+
+    let first = enqueue(&pool, 2, "request-a").await.unwrap().unwrap();
+    assert_eq!(first.resource_kind, "home_portal");
+    assert_eq!(first.resource_id, 1);
+    assert_eq!(first.revision, 2);
+    assert_eq!(first.status, "queued");
+    let second = enqueue(&pool, 2, "request-a").await.unwrap().unwrap();
+    assert_eq!(second.id, first.id);
+    assert!(enqueue(&pool, 3, "request-a").await.unwrap().is_none());
+
+    let latest = crate::publications::latest_home_portal(&pool)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(latest.id, first.id);
+    let input = crate::publications::input(&pool, &latest).await.unwrap();
+    let crate::publications::Input::HomePortal(snapshot) = input else {
+        panic!("expected a home Portal input");
+    };
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.draft.document.css, "& {color:blue}");
+    assert_eq!(crate::build_revision::read(&pool).await.unwrap(), r0);
+
+    save(&pool, &draft("& {color:green}"), 2)
+        .await
+        .unwrap()
+        .unwrap();
+    crate::publications::start(&pool, &first.id, "generation-a")
+        .await
+        .unwrap();
+    assert!(
+        crate::publications::succeed(&pool, &first.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let snapshot = published(&pool).await.unwrap().unwrap();
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.draft.document.css, "& {color:blue}");
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.revision, 3);
+    assert_eq!(state.published_revision, Some(2));
+    assert_eq!(state.draft.document.css, "& {color:green}");
+    assert!(crate::build_revision::read(&pool).await.unwrap() > r0);
+
+    let retry = enqueue(&pool, 3, "request-b").await.unwrap().unwrap();
+    crate::publications::terminal(&pool, &retry.id, "failed", "Build failed.")
+        .await
+        .unwrap();
+    assert_eq!(published(&pool).await.unwrap().unwrap().revision, 2);
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn publication_records_and_promotes_link_dependencies() {
+    let pool = pool().await;
+    seed(&pool).await;
+    let key: String = sqlx::query_scalar(crate::sq(
+        "SELECT key FROM content_references WHERE kind='space' AND slug='game' AND state=0",
+    ))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let linked = HomePortalDraft {
+        document: serde_json::from_value(json!({
+            "version": 3,
+            "sections": [{
+                "id": "links",
+                "name": "Links",
+                "type": "buttons",
+                "items": [{
+                    "label": "Game",
+                    "target": {"kind": "portal", "scope": {"kind": "space", "key": key}}
+                }]
+            }]
+        }))
+        .unwrap(),
+    };
+    save(&pool, &linked, 0).await.unwrap().unwrap();
+    let operation = enqueue(&pool, 1, "links").await.unwrap().unwrap();
+    let pending: Vec<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT source_owner,phase FROM content_dependencies WHERE source_kind='home_portal' AND source_id=1",
+    ))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, vec![(String::new(), "pending".into())]);
+    crate::publications::start(&pool, &operation.id, "generation-links")
+        .await
+        .unwrap();
+    crate::publications::succeed(&pool, &operation.id)
+        .await
+        .unwrap();
+    let published_dependencies: Vec<(String, String)> = sqlx::query_as(crate::sq(
+        "SELECT source_owner,phase FROM content_dependencies WHERE source_kind='home_portal' AND source_id=1",
+    ))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        published_dependencies,
+        vec![(String::new(), "published".into())]
+    );
+
+    let contextual = HomePortalDraft {
+        document: serde_json::from_value(json!({
+            "version": 3,
+            "sections": [{
+                "id": "links",
+                "name": "Links",
+                "type": "buttons",
+                "items": [{
+                    "label": "Context",
+                    "target": {"kind": "portal", "scope": {"kind": "this_space"}}
+                }]
+            }]
+        }))
+        .unwrap(),
+    };
+    save(&pool, &contextual, 1).await.unwrap().unwrap();
+    let error = enqueue(&pool, 2, "contextual").await.unwrap_err();
+    assert_eq!(error.to_string(), "This link requires an owning space");
+    assert_eq!(
+        crate::publications::latest_home_portal(&pool)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        operation.id
+    );
     cleanup(pool).await;
 }
