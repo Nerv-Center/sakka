@@ -157,7 +157,7 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
 
 #[cfg(feature = "postgres")]
 pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
-    let pool = schema_pool().await;
+    let pool = schema_pool(FIXTURE_MAX_CONNECTIONS).await;
     // Each schema has its own migration history; SQLx's advisory lock is
     // database-wide and would serialize unrelated fixtures. Production keeps it.
     migrations.set_locking(false).run(&pool).await.unwrap();
@@ -168,19 +168,41 @@ pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> cr
 /// tables there. The schema is cleaned up like any other fixture schema.
 #[cfg(feature = "postgres")]
 pub async fn empty_pool() -> crate::Pool {
-    schema_pool().await
+    schema_pool(FIXTURE_MAX_CONNECTIONS).await
+}
+
+/// [`empty_pool`] with one connection, for a caller that runs one statement
+/// at a time. sqlx hands a released connection back to its pool from a
+/// spawned task, so a pool that may open more connections opens a second
+/// one when the next statement starts before that task has run, and keeps
+/// it until the pool closes.
+#[cfg(feature = "postgres")]
+pub async fn empty_pool_with_one_connection() -> crate::Pool {
+    schema_pool(1).await
 }
 
 /// A new pool on the fixture schema `pool` is on, set up as every fixture
 /// pool is. It runs no migrations.
 #[cfg(feature = "postgres")]
 pub async fn reconnect(pool: &crate::Pool) -> crate::Pool {
-    connect((*pool.connect_options()).clone()).await
+    connect((*pool.connect_options()).clone(), FIXTURE_MAX_CONNECTIONS).await
 }
+
+/// [`reconnect`] with one connection, for a caller that runs one statement
+/// at a time; see [`empty_pool_with_one_connection`].
+#[cfg(feature = "postgres")]
+pub async fn reconnect_with_one_connection(pool: &crate::Pool) -> crate::Pool {
+    connect((*pool.connect_options()).clone(), 1).await
+}
+
+/// Connections a fixture pool may open, so a test can hold one connection
+/// while another waits on it.
+#[cfg(feature = "postgres")]
+const FIXTURE_MAX_CONNECTIONS: u32 = 4;
 
 /// A pool on a new fixture schema, named after it.
 #[cfg(feature = "postgres")]
-async fn schema_pool() -> crate::Pool {
+async fn schema_pool(max_connections: u32) -> crate::Pool {
     use sqlx::Connection;
     use std::str::FromStr;
     let url = std::env::var("SAKKA_TEST_DATABASE_URL")
@@ -211,7 +233,11 @@ async fn schema_pool() -> crate::Pool {
     .execute(&mut admin)
     .await
     .unwrap();
-    let pool = connect(options.options([("search_path", schema.as_str())])).await;
+    let pool = connect(
+        options.options([("search_path", schema.as_str())]),
+        max_connections,
+    )
+    .await;
     admin.close().await.unwrap();
     pool
 }
@@ -219,9 +245,9 @@ async fn schema_pool() -> crate::Pool {
 /// One connection stays open for the pool's lifetime, so the schema keeps a
 /// named session until the fixture is dropped.
 #[cfg(feature = "postgres")]
-async fn connect(options: sqlx::postgres::PgConnectOptions) -> crate::Pool {
+async fn connect(options: sqlx::postgres::PgConnectOptions, max_connections: u32) -> crate::Pool {
     sqlx::postgres::PgPoolOptions::new()
-        .max_connections(4)
+        .max_connections(max_connections)
         .min_connections(1)
         .connect_with(options)
         .await

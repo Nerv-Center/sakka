@@ -7,6 +7,7 @@ import unittest
 import yaml
 
 from _ci_pipeline import CHECKS, WAITS, local_pipeline, verify_results, assembly_step, workflow_name
+from _test_workers import MAX_WORKERS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -304,15 +305,29 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertNotIn('services', self.config)
         self.assertEqual({'postgres'}, set(self.postgres['services']))
 
-    def test_the_test_database_does_not_wait_for_the_disk(self):
-        # Each PostgreSQL test migrates its own schema, and with the server's
-        # defaults every commit waits for a disk flush.
+    def database_settings(self) -> dict:
+        """The `-c` settings the test database starts with."""
         command = self.postgres['services']['postgres']['entrypoint']
         self.assertEqual(['docker-entrypoint.sh', 'postgres'], command[:2])
         settings = dict(setting.split('=', 1) for flag, setting in zip(command[2::2], command[3::2]) if flag == '-c')
+        self.assertEqual(len(command), 2 + 2 * len(settings))
+        return settings
+
+    def test_the_test_database_does_not_wait_for_the_disk(self):
+        # Each PostgreSQL test migrates its own schema, and with the server's
+        # defaults every commit waits for a disk flush.
+        settings = self.database_settings()
+        settings.pop('max_connections', None)
         self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off',
                           'dynamic_shared_memory_type': 'mmap'}, settings)
-        self.assertEqual(len(command), 2 + 2 * len(settings))
+
+    def test_the_test_database_admits_every_connection_the_test_threads_hold(self):
+        # A write_after_revocation fixture holds up to 21 connections (see
+        # engine/src/api/write_after_revocation/restore.rs) and the read access
+        # walk's shared world up to 8, for the whole run. PostgreSQL's default
+        # of 100 failed runs with "sorry, too many clients already".
+        settings = self.database_settings()
+        self.assertGreaterEqual(int(settings.get('max_connections', '100')), MAX_WORKERS * 21 + 8)
 
 
 class PipelineTests(unittest.TestCase):

@@ -18,8 +18,8 @@ const MAX_IDENTIFIER_BYTES: usize = 63;
 
 /// One fixture's captured tables, all in one base fixture schema.
 pub(super) struct Store {
-    /// Pool on the base schema, from the first capture until
-    /// [`Store::release`] drops the schema. Its open connection keeps the
+    /// Pool of one connection on the base schema, from the first capture
+    /// until [`Store::release`] drops the schema. The connection keeps the
     /// schema named, so the cleanup of abandoned fixture schemas leaves it
     /// alone.
     base: Option<sakka_db::Pool>,
@@ -43,7 +43,7 @@ impl Store {
         let base = match &self.base {
             Some(base) => base.clone(),
             None => {
-                let base = sakka_db::test_support::empty_pool().await;
+                let base = sakka_db::test_support::empty_pool_with_one_connection().await;
                 let mut connection = base.acquire().await.expect("database connection");
                 require_replication_role(&mut connection).await;
                 drop(connection);
@@ -204,9 +204,12 @@ pub(super) async fn open(target: &Pools) -> Pools {
 }
 
 /// The fixture's own pools on `target`'s schemas, which restores load and
-/// snapshots read through.
+/// snapshots read through, one statement at a time: one connection each.
 pub(super) async fn fixture_pools(target: &Pools) -> Option<Pools> {
-    Some(open(target).await)
+    Some(Pools {
+        main: sakka_db::test_support::reconnect_with_one_connection(&target.main).await,
+        firewall: sakka_db::test_support::reconnect_with_one_connection(&target.firewall).await,
+    })
 }
 
 /// Tables in schema `$1` that the restore script cannot bring back as a
@@ -602,6 +605,40 @@ mod tests {
         assert!(
             message.contains(&role) && message.contains("superuser"),
             "{message}"
+        );
+    }
+
+    /// The base pool and the fixture's own pools run one statement at a
+    /// time, so each needs one connection. sqlx hands a released connection
+    /// back from a spawned task; a pool that may open more starts a second
+    /// connection when the next statement comes first, and keeps it idle
+    /// until the fixture ends. Eight fixtures run at once, so those idle
+    /// connections count against the server's limit eight times.
+    #[tokio::test]
+    async fn the_base_and_fixture_pools_hold_one_connection_each() {
+        use crate::api::write_after_revocation::restore::Worlds;
+        use crate::api::write_after_revocation::snapshot::Snapshot;
+        use crate::api::write_after_revocation::world::World;
+
+        let mut worlds = Worlds::new();
+        let id = worlds.capture(World::build().await).await;
+        for _ in 0..2 {
+            let world = worlds.restore(id).await;
+            Snapshot::take(&world).await;
+            Snapshot::take(&world).await;
+        }
+        let base = worlds.store.base.as_ref().expect("a captured world");
+        let fixture = &worlds
+            .shared
+            .as_ref()
+            .expect("PostgreSQL fixture pools")
+            .pools;
+        let sizes = (base.size(), fixture.main.size(), fixture.firewall.size());
+        worlds.release().await;
+        assert_eq!(
+            sizes,
+            (1, 1, 1),
+            "connections of the base pool and the fixture's main and firewall pools"
         );
     }
 }

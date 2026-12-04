@@ -35,7 +35,11 @@ when:
 # ends anyway. Dynamic shared memory goes to files in the data directory
 # instead of /dev/shm: a container's /dev/shm holds 64 MB, and with hundreds of
 # tests migrating at once PostgreSQL ran out of it ("could not resize shared
-# memory segment ... No space left on device").
+# memory segment ... No space left on device"). The steps run eight test
+# threads, and a write_after_revocation fixture holds up to 21 connections
+# (engine/src/api/write_after_revocation/restore.rs), so eight of them at once
+# exceeded the default max_connections of 100 ("sorry, too many clients
+# already").
 services:
   postgres:
     image: postgres:16
@@ -44,7 +48,7 @@ services:
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
     entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
-                 -c, dynamic_shared_memory_type=mmap]
+                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=200]
 
 # test-engine-postgres builds every test and runs all but the binaries' unit
 # tests, mostly sakka's own, which take most of the time; test-engine-postgres-bins
