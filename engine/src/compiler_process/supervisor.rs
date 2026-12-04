@@ -9,7 +9,10 @@ use crate::compiler_process::{
     raster::{self, CardOutcome, CardRequest},
 };
 #[cfg(any(feature = "serve", test))]
-use crate::compiler_process::{RASTER_UPLOAD_PERMITS, raster::CleanOutcome};
+use crate::compiler_process::{
+    RASTER_UPLOAD_PERMITS,
+    raster::{CleanOutcome, WebpOutcome},
+};
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -476,7 +479,7 @@ impl CompilerService {
         )
     }
     /// A WebP variant of `source` at `quality`, made in a confined worker, or
-    /// `None` when the worker makes none. A full pool answers
+    /// the reason the worker made none. A full pool answers
     /// [`CompileError::Busy`] at once.
     #[cfg(any(feature = "serve", test))]
     pub fn webp_variant(
@@ -484,7 +487,7 @@ impl CompilerService {
         source: impl AsRef<[u8]> + Send + 'static,
         quality: f32,
         cancel: CancelSignal,
-    ) -> Result<Option<Vec<u8>>, CompileError> {
+    ) -> Result<WebpOutcome, CompileError> {
         raster::check_webp_request(quality, source.as_ref())?;
         let permit = self.try_reserve()?;
         let deadline = Instant::now() + self.0.timeout;

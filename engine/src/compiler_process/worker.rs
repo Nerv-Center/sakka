@@ -7,7 +7,7 @@
 use crate::compiler_process::MAX_RASTER_INPUT_BYTES;
 use crate::compiler_process::raster::{self, CardInput, CardOutcome, fit_text};
 #[cfg(any(feature = "serve", test))]
-use crate::compiler_process::raster::{CleanOutcome, CleanRequest, WebpRequest};
+use crate::compiler_process::raster::{CleanOutcome, CleanRequest, WebpOutcome, WebpRequest};
 use crate::compiler_process::{CompileError, MAX_DIAGNOSTIC_BYTES, MAX_HTML_BYTES, protocol};
 use sakka_content::render::og;
 use std::ffi::OsString;
@@ -39,7 +39,7 @@ pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result
         }
         #[cfg(any(feature = "serve", test))]
         protocol::WorkerRequest::Webp(request) => {
-            return raster::write_webp_outcome(&mut output, webp(request).as_deref());
+            return raster::write_webp_outcome(&mut output, &webp(request));
         }
         protocol::WorkerRequest::Card(input) => {
             return raster::write_card_outcome(&mut output, &card(input));
@@ -73,19 +73,18 @@ fn clean(request: CleanRequest) -> CleanOutcome {
     }
 }
 
-/// A variant the response cannot carry is left out, as a failed encode is.
+/// Any `to_webp` error, from decoding, a decoder limit or encoding, is
+/// returned as the reason no variant was made.
 #[cfg(any(feature = "serve", test))]
-fn webp(request: WebpRequest) -> Option<Vec<u8>> {
-    let config = baitai_media::ConvertConfig {
-        webp_enabled: true,
-        webp_quality: request.quality,
-        avif_enabled: false,
-        jxl_enabled: false,
-        ..Default::default()
-    };
-    baitai_media::generate_image_variants(&request.data, &config)
-        .webp
-        .filter(|webp| webp.len() <= MAX_RASTER_INPUT_BYTES)
+fn webp(request: WebpRequest) -> WebpOutcome {
+    match baitai_media::image::to_webp(&request.data, request.quality) {
+        Ok(None) => WebpOutcome::NotSmaller,
+        Ok(Some(webp)) if webp.len() > MAX_RASTER_INPUT_BYTES => {
+            WebpOutcome::Refused("WebP variant exceeds the size limit".into())
+        }
+        Ok(Some(webp)) => WebpOutcome::Variant(webp),
+        Err(error) => WebpOutcome::Refused(fit_text(format!("{error:#}"))),
+    }
 }
 
 /// An icon that cannot be read is left out with a warning; a cover that cannot

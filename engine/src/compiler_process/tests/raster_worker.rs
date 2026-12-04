@@ -5,8 +5,9 @@
 
 use crate::compiler_process::{
     raster::{
-        CardOutcome, CardRequest, CardText, CleanOutcome, read_card_outcome, read_clean_outcome,
-        read_webp_outcome, write_card_request, write_clean_request, write_webp_request,
+        CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome, read_card_outcome,
+        read_clean_outcome, read_webp_outcome, write_card_request, write_clean_request,
+        write_webp_request,
     },
     tests::support::{blank_png, png_header, png_size, test_png},
     worker::run_worker,
@@ -37,7 +38,7 @@ fn clean(filename: &str, data: &[u8]) -> CleanOutcome {
     read_clean_outcome(&mut answer(request)).unwrap()
 }
 
-fn webp(quality: f32, data: &[u8]) -> Option<Vec<u8>> {
+fn webp(quality: f32, data: &[u8]) -> WebpOutcome {
     let mut request = Vec::new();
     write_webp_request(&mut request, quality, data).unwrap();
     read_webp_outcome(&mut answer(request)).unwrap()
@@ -135,22 +136,48 @@ fn a_png_over_the_allocation_limit_is_refused() {
 }
 
 #[test]
-fn a_webp_variant_matches_generate_image_variants_at_the_requested_quality() {
+fn a_webp_variant_matches_to_webp_at_the_requested_quality() {
     let png = test_png(256, 256);
-    let config = |quality| baitai_media::ConvertConfig {
-        webp_enabled: true,
-        webp_quality: quality,
-        avif_enabled: false,
-        jxl_enabled: false,
-        ..Default::default()
-    };
-    let expected = baitai_media::generate_image_variants(&png, &config(30.0))
-        .webp
+    let expected = baitai_media::image::to_webp(&png, 30.0)
+        .unwrap()
         .expect("a WebP variant");
     assert!(expected.starts_with(b"RIFF"));
-    let default_quality = baitai_media::generate_image_variants(&png, &config(80.0)).webp;
+    let default_quality = baitai_media::image::to_webp(&png, 80.0).unwrap();
     assert_ne!(default_quality.as_ref(), Some(&expected));
-    assert_eq!(webp(30.0, &png), Some(expected));
+    assert_eq!(webp(30.0, &png), WebpOutcome::Variant(expected));
+}
+
+#[test]
+fn a_webp_variant_not_smaller_than_its_source_is_not_kept() {
+    let png = test_png(4, 4);
+    assert_eq!(baitai_media::image::to_webp(&png, 100.0).unwrap(), None);
+    assert_eq!(webp(100.0, &png), WebpOutcome::NotSmaller);
+}
+
+#[test]
+fn a_corrupt_image_refuses_the_webp_variant_with_the_decoder_reason() {
+    let outcome = webp(80.0, b"\x89PNG\r\n\x1a\nnot a png");
+    assert!(
+        matches!(&outcome, WebpOutcome::Refused(reason)
+            if reason.starts_with("Failed to decode image for WebP conversion: ")),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn an_image_over_the_decode_limits_refuses_the_webp_variant() {
+    let outcome = webp(80.0, &test_png(30_001, 1));
+    assert!(
+        matches!(&outcome, WebpOutcome::Refused(reason)
+            if reason.starts_with("Failed to decode image for WebP conversion: ")),
+        "{outcome:?}"
+    );
+    let over = png_header(OVER_UPLOAD_ALLOCATION, OVER_UPLOAD_ALLOCATION);
+    let outcome = webp(80.0, &over);
+    assert!(
+        matches!(&outcome, WebpOutcome::Refused(reason) if reason.contains(MEMORY_LIMIT)),
+        "{outcome:?}"
+    );
 }
 
 #[test]

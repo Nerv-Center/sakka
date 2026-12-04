@@ -108,10 +108,14 @@ fn each_response_round_trips() {
         );
     }
 
-    for webp in [None, Some(vec![4, 5, 6])] {
+    for outcome in [
+        WebpOutcome::NotSmaller,
+        WebpOutcome::Variant(vec![4, 5, 6]),
+        WebpOutcome::Refused("WebP encoder init failed".into()),
+    ] {
         let mut bytes = vec![];
-        write_webp_outcome(&mut bytes, webp.as_deref()).unwrap();
-        assert_eq!(read_webp_outcome(&mut Cursor::new(bytes)).unwrap(), webp);
+        write_webp_outcome(&mut bytes, &outcome).unwrap();
+        assert_eq!(read_webp_outcome(&mut Cursor::new(bytes)).unwrap(), outcome);
     }
 
     for outcome in [
@@ -265,14 +269,19 @@ fn response_lengths_over_their_caps_are_output_limits() {
             Err(CompileError::OutputLimit)
         ));
     }
-    let bytes = frame(
-        b"SAKKAX01",
-        &[&[1], &length(MAX_RASTER_INPUT_BYTES as u64 + 1)],
-    );
-    assert!(matches!(
-        read_webp_outcome(&mut Cursor::new(bytes)),
-        Err(CompileError::OutputLimit)
-    ));
+    let frames = [
+        frame(
+            b"SAKKAX01",
+            &[&[1], &length(MAX_RASTER_INPUT_BYTES as u64 + 1)],
+        ),
+        frame(b"SAKKAX01", &[&[2], &length(MAX_REFUSAL_BYTES as u64 + 1)]),
+    ];
+    for bytes in frames {
+        assert!(matches!(
+            read_webp_outcome(&mut Cursor::new(bytes)),
+            Err(CompileError::OutputLimit)
+        ));
+    }
     let frames = [
         frame(b"SAKKAP01", &[&[1], &length(MAX_CARD_PNG_BYTES as u64 + 1)]),
         frame(
@@ -301,7 +310,17 @@ fn response_lengths_over_their_caps_are_output_limits() {
         Err(CompileError::OutputLimit)
     ));
     assert!(matches!(
-        write_webp_outcome(&mut vec![], Some(&vec![0; MAX_RASTER_INPUT_BYTES + 1])),
+        write_webp_outcome(
+            &mut vec![],
+            &WebpOutcome::Variant(vec![0; MAX_RASTER_INPUT_BYTES + 1])
+        ),
+        Err(CompileError::OutputLimit)
+    ));
+    assert!(matches!(
+        write_webp_outcome(
+            &mut vec![],
+            &WebpOutcome::Refused("x".repeat(MAX_REFUSAL_BYTES + 1))
+        ),
         Err(CompileError::OutputLimit)
     ));
     assert!(matches!(
@@ -321,7 +340,7 @@ fn wrong_magic_status_and_trailing_bytes_are_invalid() {
     let mut clean = vec![];
     write_clean_outcome(&mut clean, &CleanOutcome::Refused("no".into())).unwrap();
     let mut webp = vec![];
-    write_webp_outcome(&mut webp, Some(&[1])).unwrap();
+    write_webp_outcome(&mut webp, &WebpOutcome::Variant(vec![1])).unwrap();
     let mut card = vec![];
     write_card_outcome(&mut card, &CardOutcome::Refused("no".into())).unwrap();
 
@@ -388,6 +407,12 @@ fn refusal_text_loses_control_characters() {
     assert_eq!(
         read_clean_outcome(&mut Cursor::new(bytes)).unwrap(),
         CleanOutcome::Refused("bad[31mname".into())
+    );
+    let mut bytes = vec![];
+    write_webp_outcome(&mut bytes, &WebpOutcome::Refused(text.into())).unwrap();
+    assert_eq!(
+        read_webp_outcome(&mut Cursor::new(bytes)).unwrap(),
+        WebpOutcome::Refused("bad[31mname".into())
     );
     let mut bytes = vec![];
     write_card_outcome(&mut bytes, &CardOutcome::Refused(text.into())).unwrap();

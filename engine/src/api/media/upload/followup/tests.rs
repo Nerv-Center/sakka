@@ -311,8 +311,68 @@ async fn a_failed_webp_worker_keeps_the_original_without_a_variant() {
         ProcessLimits::RASTER,
         Duration::from_secs(30),
     );
-    let written = run_followup(test_png(64, 48), raster).await;
+    let written = run_followup(test_png(64, 48), raster.clone()).await;
     assert!(written.is_empty(), "a variant was written: {written:?}");
+    assert_ne!(raster.last_pid(), 0, "no worker was asked for the variant");
+}
+
+#[tokio::test]
+async fn an_image_the_worker_cannot_decode_keeps_the_original_without_a_variant() {
+    let raster = CompilerService::standalone_raster_uploads();
+    let written = run_followup(test_png(30_001, 1), raster.clone()).await;
+    assert!(written.is_empty(), "a variant was written: {written:?}");
+    assert_ne!(raster.last_pid(), 0, "no worker was asked for the variant");
+}
+
+/// Log lines written while `work` runs on this thread.
+fn logged(work: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Logs {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, work);
+    String::from_utf8(logs.0.lock().unwrap().clone()).unwrap()
+}
+
+#[test]
+fn webp_failures_are_logged_and_a_variant_not_smaller_is_not() {
+    let logs = logged(|| {
+        let refused = WebpOutcome::Refused("WebP encoder init failed".into());
+        assert_eq!(webp_variant(Ok(refused), "a.png"), None);
+    });
+    assert!(logs.contains("WARN"), "{logs}");
+    assert!(logs.contains("WebP encoder init failed"), "{logs}");
+    assert!(logs.contains("a.png"), "{logs}");
+
+    let logs = logged(|| {
+        assert_eq!(
+            webp_variant(Err(CompileError::ResourceLimit), "b.png"),
+            None
+        );
+    });
+    assert!(logs.contains("WARN") && logs.contains("b.png"), "{logs}");
+
+    let logs = logged(|| {
+        assert_eq!(webp_variant(Ok(WebpOutcome::NotSmaller), "c.png"), None);
+        assert_eq!(
+            webp_variant(Ok(WebpOutcome::Variant(vec![1])), "d.png"),
+            Some(vec![1])
+        );
+    });
+    assert_eq!(logs, "");
 }
 
 #[tokio::test]

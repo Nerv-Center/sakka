@@ -2,7 +2,7 @@
 
 use crate::compiler_process::{
     CompileError, MAX_RASTER_INPUT_BYTES, MAX_STORED_IMAGE_BYTES, ProcessLimits,
-    raster::{CardOutcome, CardRequest, CardText, CleanOutcome},
+    raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{assert_child_gone, probe_path, test_png},
 };
@@ -55,9 +55,24 @@ fn a_png_is_cleaned_by_a_worker_that_then_exits() {
 fn a_webp_variant_comes_from_a_worker() {
     let service = CompilerService::standalone_raster_uploads();
     let result = service.webp_variant(test_png(256, 256), 80.0, CancelSignal::default());
-    let webp = result.unwrap().expect("a WebP variant");
+    let Ok(WebpOutcome::Variant(webp)) = result else {
+        panic!("no WebP variant: {result:?}");
+    };
     assert_eq!(&webp[..4], b"RIFF");
     assert_eq!(&webp[8..12], b"WEBP");
+    assert_child_gone(&service);
+    assert_ne!(service.last_pid(), 0);
+}
+
+#[test]
+fn a_webp_refusal_from_the_worker_carries_its_reason() {
+    let service = CompilerService::standalone_raster_uploads();
+    let result = service.webp_variant(test_png(30_001, 1), 80.0, CancelSignal::default());
+    assert!(
+        matches!(&result, Ok(WebpOutcome::Refused(reason))
+            if reason.starts_with("Failed to decode image for WebP conversion: ")),
+        "{result:?}"
+    );
     assert_child_gone(&service);
     assert_ne!(service.last_pid(), 0);
 }

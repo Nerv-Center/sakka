@@ -68,9 +68,10 @@ pub(crate) fn confined(kind: &str, path: &Path) {
         #[cfg(feature = "serve")]
         "webp" => supervisor::raster_uploads()
             .webp_variant(data, WEBP_QUALITY, cancel)
-            .map(|webp| match webp {
-                Some(webp) => format!("variant, {} bytes", webp.len()),
-                None => "no variant".to_owned(),
+            .map(|outcome| match outcome {
+                raster::WebpOutcome::Variant(webp) => format!("variant, {} bytes", webp.len()),
+                raster::WebpOutcome::NotSmaller => "no variant".to_owned(),
+                raster::WebpOutcome::Refused(reason) => format!("refused: {reason}"),
             }),
         "card" => supervisor::card_renderer()
             .render_card(card_request(data), cancel)

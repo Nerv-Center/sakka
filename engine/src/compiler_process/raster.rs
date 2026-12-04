@@ -36,6 +36,16 @@ pub(crate) enum CleanOutcome {
     Refused(String),
 }
 
+#[cfg(any(feature = "serve", test))]
+#[derive(Debug, PartialEq)]
+pub(crate) enum WebpOutcome {
+    /// The variant would not be smaller than the source, so none is kept.
+    NotSmaller,
+    Variant(Vec<u8>),
+    /// Why no variant could be made: a decode or encode error, or a limit.
+    Refused(String),
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum CardOutcome {
     Drawn {
@@ -434,38 +444,45 @@ pub(crate) fn read_clean_outcome(input: &mut impl Read) -> Result<CleanOutcome, 
 #[cfg(any(feature = "serve", test))]
 pub(crate) fn write_webp_outcome(
     output: &mut impl Write,
-    webp: Option<&[u8]>,
+    outcome: &WebpOutcome,
 ) -> Result<(), CompileError> {
-    if webp.is_some_and(|webp| webp.len() > MAX_RASTER_INPUT_BYTES) {
+    if matches!(outcome, WebpOutcome::Variant(webp) if webp.len() > MAX_RASTER_INPUT_BYTES)
+        || matches!(outcome, WebpOutcome::Refused(text) if text.len() > MAX_REFUSAL_BYTES)
+    {
         return Err(CompileError::OutputLimit);
     }
     let mut output = BufWriter::with_capacity(IO_BUFFER_BYTES, output);
     output.write_all(WEBP_RESPONSE_MAGIC).map_err(io_error)?;
-    match webp {
-        None => output.write_all(&[0]).map_err(io_error)?,
-        Some(webp) => {
+    match outcome {
+        WebpOutcome::NotSmaller => output.write_all(&[0]).map_err(io_error)?,
+        WebpOutcome::Variant(webp) => {
             output.write_all(&[1]).map_err(io_error)?;
             write_sized(&mut output, webp)?;
+        }
+        WebpOutcome::Refused(text) => {
+            output.write_all(&[2]).map_err(io_error)?;
+            write_message(&mut output, text)?;
         }
     }
     output.flush().map_err(io_error)
 }
 
 #[cfg(any(feature = "serve", test))]
-pub(crate) fn read_webp_outcome(input: &mut impl Read) -> Result<Option<Vec<u8>>, CompileError> {
+pub(crate) fn read_webp_outcome(input: &mut impl Read) -> Result<WebpOutcome, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, WEBP_RESPONSE_MAGIC, "WebP response")?;
-    let webp = match read_byte(&mut input)? {
-        0 => None,
-        1 => Some(read_sized(
+    let outcome = match read_byte(&mut input)? {
+        0 => WebpOutcome::NotSmaller,
+        1 => WebpOutcome::Variant(read_sized(
             &mut input,
             MAX_RASTER_INPUT_BYTES,
             output_limit,
         )?),
+        2 => WebpOutcome::Refused(read_message(&mut input)?),
         _ => return Err(invalid("Invalid WebP response status")),
     };
     expect_end(&mut input, "WebP response")?;
-    Ok(webp)
+    Ok(outcome)
 }
 
 pub(crate) fn write_card_outcome(
