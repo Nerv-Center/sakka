@@ -10,11 +10,9 @@ const props = withDefaults(defineProps<{
   groups: ResolvedGroupDef[]
   activeId: string
   label: string
-  /** Width-testing canvases must never lose a column to navigation. */
-  alwaysHorizontal?: boolean
   /** Leave out the navigation and render only the page (the phone menu replaces it). */
   hideNav?: boolean
-}>(), { alwaysHorizontal: false, hideNav: false })
+}>(), { hideNav: false })
 const emit = defineEmits<{ navigate: [path: string] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -23,8 +21,7 @@ const availableWidth = ref(0)
 // Yield the sidebar before it forces split editors into compact mode. Otherwise
 // removing it later gives them enough space to expand as the window gets smaller.
 const sidebarWidth = 208
-const horizontal = computed(() => props.alwaysHorizontal
-  || availableWidth.value <= sidebarWidth + EDITOR_SPLIT_MIN_WIDTH)
+const horizontal = computed(() => availableWidth.value <= sidebarWidth + EDITOR_SPLIT_MIN_WIDTH)
 let observer: ResizeObserver | undefined
 onMounted(() => {
   if (!root.value) return

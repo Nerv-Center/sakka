@@ -290,7 +290,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <WorkspaceNavigation class="kanri-body"
         :groups="shell.subnav" :active-id="shell.view"
         :label="t('kanri.shell.hybridShell.subnavAriaLabel')"
-        :always-horizontal="shell.view === 'layout'" :hide-nav="phone"
+        :hide-nav="phone"
         @navigate="goView">
         <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll || isVisualEditor }">
           <RouterView v-slot="{ Component, route }">

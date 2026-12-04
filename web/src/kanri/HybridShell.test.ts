@@ -554,3 +554,17 @@ describe('phone menu', () => {
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(true)
   })
 })
+
+describe('Layout screen navigation', () => {
+  const rect = HTMLElement.prototype.getBoundingClientRect
+  afterEach(() => { HTMLElement.prototype.getBoundingClientRect = rect })
+
+  it('keeps the side navigation on the Layout screen at a wide window', async () => {
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { width: 1280, height: 800, top: 0, left: 0, right: 1280, bottom: 800, x: 0, y: 0, toJSON() {} } as DOMRect
+    }
+    const wrapper = await mountShell('/admin/layout', 'layout')
+    expect(wrapper.find('[data-testid="kanri-view-layout"]').exists()).toBe(true)
+    expect(wrapper.find('.workspace-layout--horizontal').exists()).toBe(false)
+  })
+})
