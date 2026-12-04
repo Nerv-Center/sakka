@@ -467,6 +467,7 @@ pub(crate) fn write_card_outcome(
         CardOutcome::Drawn { png, warning } => {
             output.write_all(&[1]).map_err(io_error)?;
             write_sized(&mut output, png)?;
+            // Length 0 means no warning, so an empty warning is written as none.
             write_message(&mut output, warning.as_deref().unwrap_or(""))?;
         }
         CardOutcome::Refused(text) => {

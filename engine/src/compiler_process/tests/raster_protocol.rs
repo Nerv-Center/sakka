@@ -129,6 +129,23 @@ fn each_response_round_trips() {
         write_card_outcome(&mut bytes, &outcome).unwrap();
         assert_eq!(read_card_outcome(&mut Cursor::new(bytes)).unwrap(), outcome);
     }
+
+    let mut bytes = vec![];
+    write_card_outcome(
+        &mut bytes,
+        &CardOutcome::Drawn {
+            png: vec![1],
+            warning: Some(String::new()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read_card_outcome(&mut Cursor::new(bytes)).unwrap(),
+        CardOutcome::Drawn {
+            png: vec![1],
+            warning: None,
+        }
+    );
 }
 
 #[test]
@@ -205,6 +222,29 @@ fn request_lengths_are_checked_before_allocating() {
     };
     assert!(matches!(
         write_card_request(&mut vec![], &request),
+        Err(CompileError::InputLimit)
+    ));
+
+    // Raw text under the cap whose JSON escaping takes it over.
+    let mut text = card_text();
+    text.summary = "\"".repeat(600 * 1024);
+    let manifest = serde_json::to_vec(&text).unwrap();
+    assert!(text.summary.len() < MAX_CARD_TEXT_BYTES && manifest.len() > MAX_CARD_TEXT_BYTES);
+    let request = CardRequest {
+        text,
+        icon: None,
+        cover: None,
+    };
+    assert!(matches!(
+        write_card_request(&mut vec![], &request),
+        Err(CompileError::InputLimit)
+    ));
+    let bytes = frame(
+        b"SAKKAO01",
+        &[&length(manifest.len() as u64), &manifest, &[0, 0]],
+    );
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(bytes)),
         Err(CompileError::InputLimit)
     ));
 }
@@ -375,11 +415,18 @@ fn refusal_text_loses_control_characters() {
 
 #[test]
 fn long_text_is_cut_at_a_character_boundary() {
-    let input = "é".repeat(600);
-    let cut = fit_text(input.clone());
-    assert!(cut.len() <= MAX_REFUSAL_BYTES);
-    assert_eq!(cut.len(), MAX_REFUSAL_BYTES);
-    assert!(input.starts_with(&cut));
+    // The cut at 1024 bytes falls on a boundary for the first input and
+    // inside a character for the other two.
+    for (input, kept) in [
+        ("é".repeat(600), MAX_REFUSAL_BYTES),
+        (format!("a{}", "é".repeat(600)), MAX_REFUSAL_BYTES - 1),
+        ("€".repeat(400), MAX_REFUSAL_BYTES - 1),
+    ] {
+        let cut = fit_text(input.clone());
+        assert_eq!(cut.len(), kept);
+        assert!(std::str::from_utf8(cut.as_bytes()).is_ok());
+        assert!(input.starts_with(&cut));
+    }
     assert_eq!(fit_text("short".into()), "short");
 }
 
