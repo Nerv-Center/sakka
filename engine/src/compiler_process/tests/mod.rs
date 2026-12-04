@@ -1,5 +1,6 @@
 //! Regression tests use real child processes, not simulated isolation status.
 
+mod raster;
 mod raster_worker;
 pub(crate) mod support;
 mod svg;

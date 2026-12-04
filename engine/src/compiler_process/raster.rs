@@ -62,10 +62,6 @@ pub(crate) struct CardText {
 }
 
 impl CardText {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no server code sends raster requests yet")
-    )]
     fn text_bytes(&self) -> usize {
         [
             &self.site_title,
@@ -85,10 +81,6 @@ impl CardText {
 }
 
 /// The server's card request; the images are shared with the caller's cache.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code sends raster requests yet")
-)]
 pub(crate) struct CardRequest {
     pub text: CardText,
     pub icon: Option<Arc<Vec<u8>>>,
@@ -149,10 +141,6 @@ fn read_byte(input: &mut impl Read) -> Result<u8, CompileError> {
     Ok(byte[0])
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 fn read_magic(input: &mut impl Read, magic: &[u8; 8], what: &str) -> Result<(), CompileError> {
     let mut found = [0; 8];
     input.read_exact(&mut found).map_err(io_error)?;
@@ -195,20 +183,12 @@ fn input_limit() -> CompileError {
     CompileError::InputLimit
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 fn output_limit() -> CompileError {
     CompileError::OutputLimit
 }
 
 /// Refusal or warning text with every control character removed, so it can
 /// reach a log line or a response unchanged.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 fn read_message(input: &mut impl Read) -> Result<String, CompileError> {
     let text = read_sized_utf8(input, MAX_REFUSAL_BYTES, output_limit)?;
     Ok(text.chars().filter(|c| !c.is_control()).collect())
@@ -236,20 +216,52 @@ fn write_message(output: &mut impl Write, text: &str) -> Result<(), CompileError
     write_sized(output, text.as_bytes())
 }
 
+/// Refuses, before a worker starts, a clean request its writer would refuse.
 #[cfg(any(feature = "serve", test))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code sends raster requests yet")
-)]
+pub(crate) fn check_clean_request(filename: &str, data: &[u8]) -> Result<(), CompileError> {
+    // Bound the name before JSON escaping can expand it.
+    if filename.len() > MAX_MANIFEST_BYTES || data.len() > MAX_RASTER_INPUT_BYTES {
+        return Err(CompileError::InputLimit);
+    }
+    Ok(())
+}
+
+/// Refuses, before a worker starts, a WebP request its writer would refuse.
+#[cfg(any(feature = "serve", test))]
+pub(crate) fn check_webp_request(quality: f32, data: &[u8]) -> Result<(), CompileError> {
+    if !quality.is_finite() {
+        return Err(invalid("WebP quality is not a finite number"));
+    }
+    if data.len() > MAX_RASTER_INPUT_BYTES {
+        return Err(CompileError::InputLimit);
+    }
+    Ok(())
+}
+
+/// Refuses, before a worker starts, a card whose text or images are over
+/// their limits. Only lengths are read, so a shared image is never copied.
+pub(crate) fn check_card_request(request: &CardRequest) -> Result<(), CompileError> {
+    // Bound the text before JSON escaping can expand it.
+    if request.text.text_bytes() > MAX_CARD_TEXT_BYTES {
+        return Err(CompileError::InputLimit);
+    }
+    if [&request.icon, &request.cover]
+        .into_iter()
+        .flatten()
+        .any(|image| image.len() > MAX_STORED_IMAGE_BYTES)
+    {
+        return Err(CompileError::InputLimit);
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "serve", test))]
 pub(crate) fn write_clean_request(
     output: &mut impl Write,
     filename: &str,
     data: &[u8],
 ) -> Result<(), CompileError> {
-    // Bound the name before JSON escaping can expand it.
-    if filename.len() > MAX_MANIFEST_BYTES || data.len() > MAX_RASTER_INPUT_BYTES {
-        return Err(CompileError::InputLimit);
-    }
+    check_clean_request(filename, data)?;
     let manifest = serde_json::to_vec(&CleanManifest {
         filename: filename.to_owned(),
     })
@@ -258,31 +270,18 @@ pub(crate) fn write_clean_request(
 }
 
 #[cfg(any(feature = "serve", test))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code sends raster requests yet")
-)]
 pub(crate) fn write_webp_request(
     output: &mut impl Write,
     quality: f32,
     data: &[u8],
 ) -> Result<(), CompileError> {
-    if !quality.is_finite() {
-        return Err(invalid("WebP quality is not a finite number"));
-    }
-    if data.len() > MAX_RASTER_INPUT_BYTES {
-        return Err(CompileError::InputLimit);
-    }
+    check_webp_request(quality, data)?;
     let manifest = serde_json::to_vec(&WebpManifest { quality })
         .map_err(|_| invalid("Invalid WebP metadata"))?;
     write_request(output, WEBP_REQUEST_MAGIC, &manifest, data)
 }
 
 #[cfg(any(feature = "serve", test))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code sends raster requests yet")
-)]
 fn write_request(
     output: &mut impl Write,
     magic: &[u8; 8],
@@ -299,26 +298,12 @@ fn write_request(
     output.flush().map_err(io_error)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code sends raster requests yet")
-)]
 pub(crate) fn write_card_request(
     output: &mut impl Write,
     request: &CardRequest,
 ) -> Result<(), CompileError> {
-    // Bound the text before JSON escaping can expand it.
-    if request.text.text_bytes() > MAX_CARD_TEXT_BYTES {
-        return Err(CompileError::InputLimit);
-    }
+    check_card_request(request)?;
     let images = [request.icon.as_deref(), request.cover.as_deref()];
-    if images
-        .iter()
-        .flatten()
-        .any(|image| image.len() > MAX_STORED_IMAGE_BYTES)
-    {
-        return Err(CompileError::InputLimit);
-    }
     let manifest =
         serde_json::to_vec(&request.text).map_err(|_| invalid("Invalid card metadata"))?;
     if manifest.len() > MAX_CARD_TEXT_BYTES {
@@ -413,10 +398,6 @@ pub(crate) fn write_clean_outcome(
 }
 
 #[cfg(any(feature = "serve", test))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 pub(crate) fn read_clean_outcome(input: &mut impl Read) -> Result<CleanOutcome, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, CLEAN_RESPONSE_MAGIC, "image response")?;
@@ -455,10 +436,6 @@ pub(crate) fn write_webp_outcome(
 }
 
 #[cfg(any(feature = "serve", test))]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 pub(crate) fn read_webp_outcome(input: &mut impl Read) -> Result<Option<Vec<u8>>, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, WEBP_RESPONSE_MAGIC, "WebP response")?;
@@ -508,10 +485,6 @@ pub(crate) fn write_card_outcome(
     output.flush().map_err(io_error)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no server code reads raster responses yet")
-)]
 pub(crate) fn read_card_outcome(input: &mut impl Read) -> Result<CardOutcome, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, CARD_RESPONSE_MAGIC, "card response")?;

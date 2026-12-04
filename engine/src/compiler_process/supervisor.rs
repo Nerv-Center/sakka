@@ -2,11 +2,14 @@
 //! process-and-pipe lifetime, including termination and reaping on failure.
 
 use crate::compiler_process::{
-    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
+    CARD_PERMITS, CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
     os::{self, LaunchSpec},
     process::OwnedProcess,
     protocol,
+    raster::{self, CardOutcome, CardRequest},
 };
+#[cfg(any(feature = "serve", test))]
+use crate::compiler_process::{RASTER_UPLOAD_PERMITS, raster::CleanOutcome};
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -22,6 +25,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(any(feature = "serve", test))]
 const SVG_TIMEOUT: Duration = Duration::from_secs(10);
+const RASTER_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a card waits for a free permit before it fails with
+/// [`CompileError::Busy`].
+const CARD_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub(crate) struct CancelSignal(Arc<AtomicBool>);
@@ -87,6 +94,25 @@ pub(crate) fn svg_validator() -> &'static CompilerService {
     SERVICE.get_or_init(|| CompilerService::svg_pool(worker_image()))
 }
 
+/// The process-wide pool that cleans uploaded images and makes their WebP
+/// variants. A full pool answers [`CompileError::Busy`] at once.
+#[cfg(any(feature = "serve", test))]
+pub(crate) fn raster_uploads() -> &'static CompilerService {
+    static SERVICE: OnceLock<CompilerService> = OnceLock::new();
+    SERVICE.get_or_init(|| CompilerService::raster_pool(worker_image(), RASTER_UPLOAD_PERMITS))
+}
+
+/// The process-wide social card pool, apart from uploads so a build's cards
+/// never take an upload's permit. Cards wait for a free permit.
+#[cfg_attr(
+    not(any(feature = "serve", test)),
+    expect(dead_code, reason = "site builds do not draw cards in a worker yet")
+)]
+pub(crate) fn card_renderer() -> &'static CompilerService {
+    static SERVICE: OnceLock<CompilerService> = OnceLock::new();
+    SERVICE.get_or_init(|| CompilerService::raster_pool(worker_image(), CARD_PERMITS))
+}
+
 fn worker_image() -> PathBuf {
     #[cfg(test)]
     let image = crate::compiler_process::tests::support::probe_path();
@@ -119,6 +145,32 @@ impl CompilerService {
     #[cfg(test)]
     pub(crate) fn standalone_svg() -> Self {
         Self::svg_pool(crate::compiler_process::tests::support::probe_location())
+    }
+    /// A pool with the settings of [`raster_uploads`] that only its owner uses.
+    #[cfg(test)]
+    pub(crate) fn standalone_raster_uploads() -> Self {
+        Self::raster_pool(
+            crate::compiler_process::tests::support::probe_location(),
+            RASTER_UPLOAD_PERMITS,
+        )
+    }
+    /// A pool with the settings of [`card_renderer`] that only its owner uses.
+    #[cfg(test)]
+    pub(crate) fn standalone_cards() -> Self {
+        Self::raster_pool(
+            crate::compiler_process::tests::support::probe_location(),
+            CARD_PERMITS,
+        )
+    }
+    fn raster_pool(image: PathBuf, capacity: usize) -> Self {
+        Self::new(
+            image,
+            vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+            ProcessPolicy::Compiler,
+            ProcessLimits::RASTER,
+            capacity,
+            RASTER_TIMEOUT,
+        )
     }
     #[cfg(any(feature = "serve", test))]
     fn svg_pool(image: PathBuf) -> Self {
@@ -191,13 +243,22 @@ impl CompilerService {
         cancel: CancelSignal,
     ) -> Result<String, CompileError> {
         protocol::validate_request(&request)?;
-        let deadline = Instant::now() + COMPILE_TIMEOUT;
-        let permit = loop {
+        let permit = self.reserve_waiting(Instant::now() + COMPILE_TIMEOUT, &cancel)?;
+        self.compile_reserved(permit, request, cancel)
+    }
+    /// Waits for a free permit until `deadline`, then answers
+    /// [`CompileError::Busy`]. Cancellation and shutdown end the wait.
+    fn reserve_waiting(
+        &self,
+        deadline: Instant,
+        cancel: &CancelSignal,
+    ) -> Result<CompilePermit, CompileError> {
+        loop {
             if cancel.is_cancelled() {
                 return Err(CompileError::Cancelled);
             }
             match self.try_reserve() {
-                Ok(permit) => break permit,
+                Ok(permit) => return Ok(permit),
                 Err(CompileError::Busy) => {
                     if Instant::now() >= deadline {
                         return Err(CompileError::Busy);
@@ -215,8 +276,7 @@ impl CompilerService {
                 }
                 Err(error) => return Err(error),
             }
-        };
-        self.compile_reserved(permit, request, cancel)
+        }
     }
     #[cfg(any(feature = "serve", test))]
     pub fn shutdown(&self) {
@@ -396,6 +456,81 @@ impl CompilerService {
             &cancel,
             move |mut stdin| protocol::write_svg_request(&mut stdin, data.as_ref()),
             |mut stdout| protocol::read_svg_verdict(&mut stdout),
+        )
+    }
+    /// Cleans an uploaded image in a confined worker. A full pool answers
+    /// [`CompileError::Busy`] at once.
+    #[cfg(any(feature = "serve", test))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "uploads do not clean images in a worker yet")
+    )]
+    pub fn clean_image(
+        &self,
+        data: impl AsRef<[u8]> + Send + 'static,
+        filename: &str,
+        cancel: CancelSignal,
+    ) -> Result<CleanOutcome, CompileError> {
+        raster::check_clean_request(filename, data.as_ref())?;
+        let permit = self.try_reserve()?;
+        let deadline = Instant::now() + self.0.timeout;
+        let filename = filename.to_owned();
+        self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_clean_request(&mut stdin, &filename, data.as_ref()),
+            |mut stdout| raster::read_clean_outcome(&mut stdout),
+        )
+    }
+    /// A WebP variant of `source` at `quality`, made in a confined worker, or
+    /// `None` when the worker makes none. A full pool answers
+    /// [`CompileError::Busy`] at once.
+    #[cfg(any(feature = "serve", test))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "uploads do not make WebP variants in a worker yet"
+        )
+    )]
+    pub fn webp_variant(
+        &self,
+        source: impl AsRef<[u8]> + Send + 'static,
+        quality: f32,
+        cancel: CancelSignal,
+    ) -> Result<Option<Vec<u8>>, CompileError> {
+        raster::check_webp_request(quality, source.as_ref())?;
+        let permit = self.try_reserve()?;
+        let deadline = Instant::now() + self.0.timeout;
+        self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_webp_request(&mut stdin, quality, source.as_ref()),
+            |mut stdout| raster::read_webp_outcome(&mut stdout),
+        )
+    }
+    /// Draws a social card in a confined worker, waiting up to
+    /// [`CARD_ADMISSION_TIMEOUT`] for a free permit.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "site builds do not draw cards in a worker yet")
+    )]
+    pub fn render_card(
+        &self,
+        request: CardRequest,
+        cancel: CancelSignal,
+    ) -> Result<CardOutcome, CompileError> {
+        raster::check_card_request(&request)?;
+        let permit = self.reserve_waiting(Instant::now() + CARD_ADMISSION_TIMEOUT, &cancel)?;
+        let deadline = Instant::now() + self.0.timeout;
+        self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_card_request(&mut stdin, &request),
+            |mut stdout| raster::read_card_outcome(&mut stdout),
         )
     }
     fn check_budget(&self, cancel: &CancelSignal, deadline: Instant) -> Result<(), CompileError> {

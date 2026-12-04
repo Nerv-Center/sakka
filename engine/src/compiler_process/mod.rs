@@ -30,6 +30,11 @@ pub(crate) const MAX_CARD_TEXT_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_CARD_PNG_BYTES: usize = 4 * 1024 * 1024;
 /// Refusal and warning text in UTF-8.
 pub(crate) const MAX_REFUSAL_BYTES: usize = 1024;
+/// Concurrent upload cleanings and WebP variants, equal to the media
+/// conversion task limit.
+#[cfg(any(feature = "serve", test))]
+pub(crate) const RASTER_UPLOAD_PERMITS: usize = 4;
+pub(crate) const CARD_PERMITS: usize = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ProcessLimits {
@@ -50,6 +55,12 @@ impl ProcessLimits {
     pub const SVG_VALIDATOR: Self = Self {
         memory_bytes: 512 * 1024 * 1024,
         cpu_seconds: 5,
+    };
+    /// Image cleaning, WebP variants and social cards. Cards are drawn in
+    /// builds without the server, so this is not gated.
+    pub const RASTER: Self = Self {
+        memory_bytes: 1024 * 1024 * 1024,
+        cpu_seconds: 20,
     };
     #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
     pub const LANGUAGE_SERVER: Self = Self {
