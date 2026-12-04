@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { listTrash } from '@/api/client'
+import { listTrash, listSpaces, listCategories } from '@/api/client'
 import { restoreTrashedPost, destroyTrashedPost, trashedPostKey } from '@/api/trash-actions'
 import type { TrashedPost } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -10,6 +10,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DataTable from '@/components/ui/DataTable.vue'
+import RowMenu from '@/components/ui/RowMenu.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import DateFilterSelect from '@/components/ui/DateFilterSelect.vue'
@@ -28,13 +29,38 @@ const { date, dateTime } = useUiDates()
 const items = ref<TrashedPost[]>([])
 const error = ref('')
 
+// Names for the location cell. A lookup that fails, or a space or category deleted since the post was
+// trashed, is simply absent and the cell shows the slug.
+const spaceNames = ref<Record<string, string>>({})
+const categoryNames = ref<Record<string, string>>({})
+
+const spaceLabel = (space: string) => spaceNames.value[space] ?? space
+const categoryLabel = (space: string, category: string) => categoryNames.value[`${space}/${category}`] ?? category
+const locationLabel = (p: TrashedPost) => `${spaceLabel(p.space)} / ${categoryLabel(p.space, p.category)}`
+const locationPath = (p: TrashedPost) => `${p.space}/${p.category}`
+
+async function loadLocationNames(posts: TrashedPost[]) {
+  const spaces = [...new Set(posts.map(p => p.space))]
+  const [spaceList, ...categoryLists] = await Promise.allSettled([listSpaces(), ...spaces.map(s => listCategories(s))])
+  if (spaceList.status === 'fulfilled') {
+    spaceNames.value = Object.fromEntries(spaceList.value.map(s => [s.slug, s.name]))
+  }
+  const names: Record<string, string> = {}
+  categoryLists.forEach((result, i) => {
+    if (result.status !== 'fulfilled') return
+    for (const c of result.value) names[`${spaces[i]}/${c.slug}`] = c.name
+  })
+  categoryNames.value = names
+}
+
 const { loading } = usePageLoad(async () => {
   items.value = await listTrash()
+  await loadLocationNames(items.value)
 }, error)
 
 const headerCount = computed(() => t('pages.trashPage.headerCount', { n: items.value.length }))
 
-const loc = useLocationFilter(items, p => p.space, p => p.category)
+const loc = useLocationFilter(items, p => p.space, p => p.category, { space: spaceLabel, category: categoryLabel })
 
 const dateFilter = useDateFilter([
   { value: '7', label: t('pages.trashPage.date7Days'), days: 7 },
@@ -193,19 +219,12 @@ async function executeDestroy() {
               <DateFilterSelect :filter="dateFilter" :placeholder="t('pages.trashPage.filterAnyTime')" :range-label="t('pages.trashPage.customRange')" icon="i-carbon-calendar" />
             </template>
             <template #bulkActions>
-              <button
-                class="px-2.5 py-1 text-xs rounded-md bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors border-none flex items-center gap-1"
-                :disabled="restoring"
-                @click="restoreSelected"
-              >
-                <div class="i-carbon-undo text-xs"></div>
+              <button class="btn-secondary" :disabled="restoring" @click="restoreSelected">
+                <span class="i-carbon-undo" aria-hidden="true" />
                 {{ t('pages.trashPage.restore') }}
               </button>
-              <button
-                class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
-                @click="askDestroySelected"
-              >
-                <div class="i-carbon-trash-can text-xs"></div>
+              <button class="btn-danger" @click="askDestroySelected">
+                <span class="i-carbon-trash-can" aria-hidden="true" />
                 {{ t('pages.trashPage.deletePermanently') }}
               </button>
             </template>
@@ -223,29 +242,23 @@ async function executeDestroy() {
               >{{ tag }}</span>
             </div>
           </td>
-          <td class="px-4 py-2.5 font-mono text-xs text-admin-muted">
-            {{ row.space }}/{{ row.category }}
+          <td class="px-4 py-2.5 text-xs text-admin-muted" :title="locationPath(row)">
+            {{ locationLabel(row) }}
           </td>
           <td class="px-4 py-2.5 text-admin-muted text-xs" :title="dateTime(row.deleted_at)">
             {{ date(row.deleted_at) }}
           </td>
           <td class="px-4 py-2.5 text-right">
-            <div class="flex items-center justify-end gap-0.5">
-              <button
-                class="text-admin-muted hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
-                :disabled="restoring"
-                :title="t('pages.trashPage.restore')"
-                @click="restoreOne(row)"
-              >
-                <div class="i-carbon-undo block text-sm"></div>
+            <div class="flex items-center justify-end gap-2">
+              <button class="btn-secondary" :disabled="restoring" @click="restoreOne(row)">
+                <span class="i-carbon-undo" aria-hidden="true" />
+                {{ t('pages.trashPage.restore') }}
               </button>
-              <button
-                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-                :title="t('pages.trashPage.deletePermanently')"
-                @click.stop="askDestroyOne(row)"
-              >
-                <div class="i-carbon-close block text-sm"></div>
-              </button>
+              <RowMenu
+                :label="t('common.actions')"
+                :items="[{ id: 'destroy', label: t('pages.trashPage.deletePermanently'), icon: 'i-carbon-trash-can', danger: true }]"
+                @select="askDestroyOne(row)"
+              />
             </div>
           </td>
         </template>
@@ -274,18 +287,11 @@ async function executeDestroy() {
           </div>
           <div class="data-card-field">
             <span class="data-card-label">{{ t('pages.trashPage.cardLocation') }}</span>
-            <span class="data-card-value font-mono">{{ row.space }}/{{ row.category }}</span>
+            <span class="data-card-value" :title="locationPath(row)">{{ locationLabel(row) }}</span>
           </div>
           <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-emerald-50 text-emerald-600 border-none cursor-pointer hover:bg-emerald-100"
-              :disabled="restoring"
-              @click.stop="restoreOne(row)"
-            >{{ t('pages.trashPage.restore') }}</button>
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
-              @click.stop="askDestroyOne(row)"
-            >{{ t('pages.trashPage.delete') }}</button>
+            <button class="btn-secondary" :disabled="restoring" @click.stop="restoreOne(row)">{{ t('pages.trashPage.restore') }}</button>
+            <button class="btn-danger" @click.stop="askDestroyOne(row)">{{ t('pages.trashPage.delete') }}</button>
           </div>
         </template>
 
