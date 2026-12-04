@@ -16,6 +16,10 @@ const resolved = computed(() => {
   return resolveLicense(license.value, space, siteConfig.value)
 })
 
+const licenseLabel = computed(() =>
+  resolved.value.fromDefault ? t('editor.licenseBlock.siteDefault', { value: resolved.value.name }) : resolved.value.name,
+)
+
 function handleUpdate(val: string) {
   license.value = val || null
 }
@@ -27,7 +31,7 @@ function handleUpdate(val: string) {
     <div class="flex items-center gap-2">
       <div class="i-carbon-license text-sm text-admin-muted shrink-0"></div>
       <span class="text-xs text-admin-muted">
-        {{ resolved.name }}<span v-if="resolved.fromDefault" class="italic text-admin-muted"> {{ t('editor.licenseBlock.siteDefault') }}</span>
+        <span :class="resolved.fromDefault ? 'italic' : ''">{{ licenseLabel }}</span>
       </span>
     </div>
   </template>
@@ -39,11 +43,11 @@ function handleUpdate(val: string) {
       <LicensePicker
         :model-value="license ?? ''"
         size="medium"
-        :placeholder="t('editor.licenseBlock.siteDefaultPlaceholder')"
+        :placeholder="t('editor.licenseBlock.siteDefaultPlaceholder', { value: resolved.name })"
         @update:model-value="handleUpdate"
       />
       <p v-if="resolved.fromDefault" class="text-xs text-admin-muted mt-2">
-        {{ t('editor.licenseBlock.inheritedHint', { name: resolved.name }) }}
+        {{ t('editor.licenseBlock.inheritedHint', { value: resolved.name }) }}
       </p>
     </div>
   </template>

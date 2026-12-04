@@ -49,8 +49,8 @@ test.describe('Site default theme', () => {
 
     await page.goto('/_kanri/admin/themes')
     const card = (slug: string) => page.locator('.theme-card').filter({ has: page.locator('.theme-name', { hasText: new RegExp(`^${slug}$`) }) })
-    await expect(card(THEME).getByRole('link', { name: 'Site default' })).toHaveAttribute('href', /\/admin\/settings\/appearance$/)
-    await expect(card('vanilla-base').getByRole('link', { name: 'Site default' })).toHaveCount(0)
+    await expect(card(THEME).getByRole('link', { name: 'Instance default' })).toHaveAttribute('href', /\/admin\/settings\/appearance$/)
+    await expect(card('vanilla-base').getByRole('link', { name: 'Instance default' })).toHaveCount(0)
 
     const refused = await request.delete(`/api/themes/${THEME}`)
     expect(refused.status()).toBe(409)

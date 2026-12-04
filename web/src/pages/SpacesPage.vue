@@ -85,7 +85,7 @@ async function _handleCreateSpace() {
 }
 
 const themeOptions = computed(() => [
-  { name: t('pages.spacesPage.siteDefault', { theme: defaultTheme.value }), slug: '' },
+  { name: t('pages.spacesPage.siteDefault', { value: defaultTheme.value }), slug: '' },
   ...themes.value.filter(x => x !== defaultTheme.value).map(x => ({ name: x, slug: x })),
 ])
 </script>
@@ -128,7 +128,7 @@ const themeOptions = computed(() => [
             </div>
             <div class="w-full sm:w-36">
               <FormField :label="t('pages.spacesPage.form.labelTheme')">
-                <SearchSelect :aria-label="t('pages.spacesPage.form.labelTheme')" :disabled="creatingSpace" v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault')" />
+                <SearchSelect :aria-label="t('pages.spacesPage.form.labelTheme')" :disabled="creatingSpace" v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault', { value: defaultTheme })" />
               </FormField>
             </div>
             <button
@@ -163,7 +163,7 @@ const themeOptions = computed(() => [
                     full-width
                     :model-value="sb.theme ?? ''"
                     :options="themeOptions"
-                    :placeholder="t('pages.spacesPage.form.siteDefault')"
+                    :placeholder="t('pages.spacesPage.form.siteDefault', { value: defaultTheme })"
                     @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
                   />
                 </div>

@@ -104,7 +104,7 @@ const confirmLabel = computed(() =>
         <div class="row">
           <span class="row-label">{{ t('editor.publishModal.license') }}</span>
           <span class="row-value">
-            {{ resolved.name }}<span v-if="resolved.fromDefault" class="row-value-default-suffix"> ({{ t('editor.publishModal.licenseDefault') }})</span>
+            {{ resolved.fromDefault ? t('editor.publishModal.licenseDefault', { value: resolved.name }) : resolved.name }}
           </span>
         </div>
       </div>
@@ -179,7 +179,6 @@ const confirmLabel = computed(() =>
 }
 .row-value-strong { font-weight: 500; }
 .row-value-muted { color: var(--admin-muted); font-style: italic; }
-.row-value-default-suffix { color: var(--admin-muted); font-style: italic; font-size: 12px; margin-left: 4px; }
 .row-value-url {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12.5px;

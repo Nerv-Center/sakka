@@ -191,7 +191,7 @@ describe('SettingsSurface', () => {
     vi.mocked(getSpaceScopedSettings).mockResolvedValue({ values: { ...VALUES, default_license: null } })
     const customize = await mountSurface()
     const theme = customize.get('[data-setting-id="theme"]')
-    expect(theme.get('[data-description]').text()).toContain('Instance default: vanilla-base')
+    expect(theme.get('[data-description]').text()).toContain('Instance default (vanilla-base)')
     expect(theme.get('button.select-trigger').text()).toBe('vanilla-base')
     await theme.get('[data-action="override"]').trigger('click')
     await flushPromises()
@@ -200,7 +200,7 @@ describe('SettingsSurface', () => {
     expect(theme.get('button.select-trigger').text()).toBe('vanilla-base')
 
     const settings = await mountSurface(SPACE, 'settings')
-    expect(settings.get('[data-setting-id="default_license"] [data-description]').text()).toContain('Instance default: None')
+    expect(settings.get('[data-setting-id="default_license"] [data-description]').text()).toContain('Instance default (None)')
   })
 
   it('forwards inherited license row status to the focusable picker control', async () => {

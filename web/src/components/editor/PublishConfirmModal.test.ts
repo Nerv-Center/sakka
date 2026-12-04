@@ -121,13 +121,13 @@ describe('PublishConfirmModal', () => {
   it('resolves post license when explicitly set', () => {
     const w = makeWrapper({ license: 'CC-BY-4.0' })
     expect(w.text()).toContain('CC BY 4.0')
-    expect(w.find('.row-value-default-suffix').exists()).toBe(false)
+    expect(w.text()).not.toContain('Default (')
   })
 
   it('falls back to default license when post license is null', () => {
     const w = makeWrapper({ license: null })
-    expect(w.text()).toContain('All Rights Reserved')
-    expect(w.get('.row-value-default-suffix').text()).toContain('default')
+    expect(w.text()).toContain('Default (All Rights Reserved)')
+    expect(w.text()).not.toContain('Site default')
   })
 
   // The engine reads any value other than public or unlisted as private.

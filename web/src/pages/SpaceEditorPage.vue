@@ -26,6 +26,7 @@ import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+import { resolveLicense } from '@/editor/resolveLicense'
 import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -39,6 +40,7 @@ const slug = route.params.slug as string
 const space = ref<SpaceInfo | null>(null)
 const themes = ref<string[]>([])
 const defaultTheme = ref('vanilla-base')
+const instanceLicense = ref('')
 const { saving, saveStatus, error, save } = useSaveState()
 
 const spaceName = ref('')
@@ -183,6 +185,7 @@ const { loading } = usePageLoad(async () => {
   gitRemotes.value = remotes
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
+  instanceLicense.value = resolveLicense(null, undefined, settings.config).name
   categories.value = cats
   allSpaces.value = spaces
   takeSnapshot()
@@ -429,7 +432,7 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionLicense') }}</h3>
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelDefaultLicense') }}</label>
-            <LicensePicker v-model="spaceDefaultLicense" size="small" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault')" />
+            <LicensePicker v-model="spaceDefaultLicense" size="small" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault', { value: instanceLicense })" />
           </div>
         </SectionCard>
 
@@ -437,7 +440,7 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionMedia') }}</h3>
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault')" :clearable="false" pinned="" />
+            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.backendOptionSiteDefault')" :clearable="false" pinned="" />
             <p class="text-xs text-admin-muted mt-1">
               {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>

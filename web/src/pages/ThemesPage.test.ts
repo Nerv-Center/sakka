@@ -213,7 +213,7 @@ describe('theme gallery site default', () => {
     const wrapper = await render()
     expect(defaultButtons(wrapper)).toHaveLength(0)
     const label = (slug: string) => card(wrapper, slug).findAll('a.theme-site-default')
-    expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
+    expect(label('editorial').map(a => [a.text(), a.attributes('href')])).toEqual([['Instance default', '/admin/settings/appearance']])
     for (const slug of ['codex', 'terminal', 'vanilla-base']) expect(label(slug), slug).toHaveLength(0)
   })
 

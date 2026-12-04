@@ -94,7 +94,7 @@ describe('theme page site default', () => {
     const wrapper = await render()
     expect(defaultButtons(wrapper)).toHaveLength(0)
     const label = wrapper.findAll('a.site-default')
-    expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
+    expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Instance default', '/admin/settings/appearance']])
   })
 })
 

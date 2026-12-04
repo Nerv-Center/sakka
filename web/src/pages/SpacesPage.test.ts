@@ -104,3 +104,12 @@ it('opens a space on its home page when its name is clicked', async () => {
   await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/s/kyoto')
 })
+
+describe('instance default theme', () => {
+  it('names the instance theme in the theme field and its blank option', async () => {
+    const { wrapper } = await render('?create=space')
+    const select = wrapper.findComponent(SearchSelect)
+    expect(select.props('placeholder')).toBe('Instance default (vanilla-base)')
+    expect((select.props('options') as { name: string }[])[0]!.name).toBe('Instance default (vanilla-base)')
+  })
+})

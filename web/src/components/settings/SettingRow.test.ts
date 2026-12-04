@@ -366,6 +366,7 @@ describe('space scope inherit', () => {
       instanceDefault: '', label: 'Default license', description: 'License for new posts.',
     })
     expect(w.get('[data-description]').text()).toContain(tr('settings.row.instanceDefault', { value: 'None' }))
+    expect(w.get('[data-description]').text()).toContain('Instance default (None)')
   })
 
   it('treats an empty string as an explicit override', () => {

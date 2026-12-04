@@ -221,7 +221,7 @@
       "visibilityUnlisted": "Unlisted",
       "visibilityPrivate": "Private",
       "license": "License",
-      "licenseDefault": "Site default",
+      "licenseDefault": "Default ({value})",
       "cover": "Cover",
       "coverNone": "(none)",
       "scheduleAt": "Schedule",
@@ -430,10 +430,10 @@
       "manageModules": "Manage modules"
     },
     "licenseBlock": {
-      "siteDefault": "(Site default)",
+      "siteDefault": "Default ({value})",
       "license": "License",
-      "siteDefaultPlaceholder": "Site default",
-      "inheritedHint": "Site default: {name}"
+      "siteDefaultPlaceholder": "Default ({value})",
+      "inheritedHint": "Default ({value})"
     },
     "quickSettings": {
       "heading": "Quick settings",
@@ -1660,7 +1660,7 @@
       "override": "Override",
       "cancel": "Cancel",
       "reset": "Reset to inherited",
-      "instanceDefault": "Instance default: {value}",
+      "instanceDefault": "Instance default ({value})",
       "noValue": "None",
       "restart": "restart",
       "secretSet": "set",
@@ -2165,7 +2165,6 @@
   "theme": {
     "assignThemeModal": {
       "title": "Assign: {theme}",
-      "hint": "Unchecked items use the site default.",
       "login": "Login",
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
@@ -2527,13 +2526,13 @@
       "cancel": "Cancel",
       "newSpace": "New space",
       "loading": "Loading spaces...",
-      "siteDefault": "Site default ({theme})",
+      "siteDefault": "Instance default ({value})",
       "empty": "No spaces yet.",
       "form": {
         "labelName": "Name",
         "namePlaceholder": "e.g. Anime",
         "labelTheme": "Theme",
-        "siteDefault": "Site default",
+        "siteDefault": "Instance default ({value})",
         "create": "Create"
       },
       "colSpace": "Space",
@@ -2564,7 +2563,7 @@
       "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
-      "siteDefault": "Site default",
+      "siteDefault": "Instance default",
       "assignToScopes": "Assign theme",
       "duplicate": "Duplicate",
       "export": "Export",
@@ -2587,7 +2586,7 @@
       "breadcrumbThemes": "Themes",
       "badgeToken": "Visual theme",
       "badgeBuiltin": "Built-in",
-      "badgeSiteDefault": "Site default",
+      "badgeSiteDefault": "Instance default",
       "inherits": "Inherits",
       "appliedTo": "applied to {n} spaces | applied to {n} space | applied to {n} spaces",
       "palette": "Palette",
@@ -3088,7 +3087,7 @@
       "defaultVisibilityUnlisted": "Unlisted",
       "sectionLicense": "License",
       "labelDefaultLicense": "Default license for posts",
-      "placeholderSiteDefault": "Site default",
+      "placeholderSiteDefault": "Instance default ({value})",
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
       "mediaBackendHint": "Requires a site rebuild to take effect.",
@@ -3123,7 +3122,7 @@
       "revoke": "Revoke",
       "deleteCategoryEmptyMsg": "This category is empty. It will be permanently deleted.",
       "delete": "Delete",
-      "themeOptionSiteDefault": "Site default ({theme})",
+      "themeOptionSiteDefault": "Instance default ({value})",
       "backendOptionSiteDefault": "Site default"
     },
     "remixEditorPage": {
