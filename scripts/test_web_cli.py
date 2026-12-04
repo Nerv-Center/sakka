@@ -378,6 +378,19 @@ class ForgetWindowsTests(WebRunTestCase):
                 contextlib.redirect_stdout(self.stdout):
             return _web.forget_windows(repo=self.repo, platform=platform, ask=ask)
 
+    def patch_folder_lstat(self, result: mock.Mock):
+        """Make os.lstat report `result` for web/node_modules only.
+
+        Path.resolve() also calls os.lstat on POSIX, and Python 3.11 then reads every
+        reported link with os.readlink, which fails on real directories such as /tmp.
+        """
+        real_lstat = _web.os.lstat
+        folder = self.repo.resolve() / 'web' / 'node_modules'
+
+        def lstat(path, *args, **kwargs):
+            return result if Path(path) == folder else real_lstat(path, *args, **kwargs)
+        return mock.patch.object(_web.os, 'lstat', side_effect=lstat)
+
     def test_forget_windows_asks_before_deleting(self):
         self.populate()
         self.assertEqual(0, self.forget('n'))
@@ -460,7 +473,7 @@ class ForgetWindowsTests(WebRunTestCase):
     def test_refuses_a_symbolic_link(self):
         self.populate()
         link = mock.Mock(st_mode=stat.S_IFLNK | 0o777, st_reparse_tag=0, spec=['st_mode', 'st_reparse_tag'])
-        with mock.patch.object(_web.os, 'lstat', return_value=link):
+        with self.patch_folder_lstat(link):
             self.assertEqual(1, self.forget())
         self.assertIn('link', self.stderr.getvalue())
         self.assertEqual([], self.prompts)
@@ -470,7 +483,7 @@ class ForgetWindowsTests(WebRunTestCase):
         self.populate()
         junction = mock.Mock(st_mode=stat.S_IFDIR, st_reparse_tag=_web.MOUNT_POINT_TAG,
                              spec=['st_mode', 'st_reparse_tag'])
-        with mock.patch.object(_web.os, 'lstat', return_value=junction):
+        with self.patch_folder_lstat(junction):
             self.assertEqual(1, self.forget())
         self.assertEqual([], self.prompts)
         self.assertTrue(self.folder.exists())
