@@ -1,5 +1,6 @@
 {
   "spaces": "Spaces",
+  "menu": "Menu",
   "searchSpaces": "Search spaces…",
   "spaceError": "Could not load spaces. Try again.",
   "noSpaces": "No spaces yet",

@@ -12,7 +12,9 @@ const props = withDefaults(defineProps<{
   label: string
   /** Width-testing canvases must never lose a column to navigation. */
   alwaysHorizontal?: boolean
-}>(), { alwaysHorizontal: false })
+  /** Leave out the navigation and render only the page (the phone menu replaces it). */
+  hideNav?: boolean
+}>(), { alwaysHorizontal: false, hideNav: false })
 const emit = defineEmits<{ navigate: [path: string] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -63,7 +65,7 @@ watchPostEffect(() => {
 <template>
   <div ref="root" class="workspace-navigation" :style="{ '--workspace-sidebar-width': `${sidebarWidth}px` }">
     <div class="workspace-layout" :class="{ 'workspace-layout--horizontal': horizontal }">
-      <nav v-if="groups.length" ref="nav" class="kanri-subnav" :aria-label="label">
+      <nav v-if="groups.length && !hideNav" ref="nav" class="kanri-subnav" :aria-label="label">
         <div v-for="group in groups" :key="group.id" class="navigation-group" role="group" :aria-label="t(group.titleKey)">
           <div v-if="groups.length > 1" class="kanri-subnav-sec" aria-hidden="true">{{ t(group.titleKey) }}</div>
           <button v-for="view in group.views" :key="view.id" type="button"

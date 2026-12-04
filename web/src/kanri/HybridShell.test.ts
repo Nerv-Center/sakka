@@ -447,3 +447,58 @@ describe('space creation rail shortcut', () => {
     expect(wrapper.find('[data-testid="kanri-rail-new"]').exists()).toBe(false)
   })
 })
+
+describe('phone menu', () => {
+  const realMatchMedia = window.matchMedia
+  function setWidth(phone: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: phone && query.includes('max-width: 600px'), media: query,
+      addEventListener() {}, removeEventListener() {},
+      addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+  }
+  afterEach(() => { window.matchMedia = realMatchMedia })
+
+  it('replaces the rail, area tabs and view strip with a menu button on a phone', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    expect(wrapper.find('.kanri-rail').exists()).toBe(false)
+    expect(wrapper.find('.kanri-tabs').exists()).toBe(false)
+    expect(wrapper.find('.kanri-subnav').exists()).toBe(false)
+    const button = wrapper.get('[data-testid="kanri-menu-button"]')
+    expect(button.attributes('aria-label')).toBe('Menu')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.kanri-kind').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="kanri-jump"]').attributes('aria-label')).toBeTruthy()
+  })
+
+  it('keeps the rail, tabs and view strip, and has no menu button, above 600 px', async () => {
+    setWidth(false)
+    const wrapper = await mountShell('/s/alpha/overview')
+    expect(wrapper.find('[data-testid="kanri-menu-button"]').exists()).toBe(false)
+    expect(wrapper.find('.kanri-rail').exists()).toBe(true)
+    expect(wrapper.find('.kanri-tabs').exists()).toBe(true)
+    expect(wrapper.find('.kanri-subnav').exists()).toBe(true)
+  })
+
+  it('opens the menu, goes to the chosen view and unmounts the drawer', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="kanri-menu-button"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="kanri-menu-view-themes"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/admin/themes')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+  })
+
+  it('opens the Spaces list from the scope row and closes the menu', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await wrapper.get('[data-testid="kanri-menu-scope"]').trigger('click')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(true)
+  })
+})
