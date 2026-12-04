@@ -20,6 +20,21 @@ test.describe('Auth guard — unauthenticated', () => {
     await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
   })
 
+  test('login page shows the さ mark and keeps Sign in readable on any accent', async ({ page }) => {
+    await page.goto('/_kanri/login')
+    await expect(page.locator('.auth-card .logo')).toHaveText('さ')
+
+    const signIn = page.getByRole('button', { name: /^sign in$/i })
+    const white = /^(color\(srgb-linear 1 1 1\)|rgb\(255, 255, 255\))$/
+    const black = /^(color\(srgb-linear 0 0 0\)|rgb\(0, 0, 0\))$/
+    const cases: Array<[string, RegExp]> = [['#2563eb', white], ['#60a5fa', black], ['#f5d90a', black]]
+    for (const [accent, expected] of cases) {
+      await page.locator('.auth-card').evaluate((el, value) => el.style.setProperty('--accent', value, 'important'), accent)
+      const colour = await signIn.evaluate(el => getComputedStyle(el).color)
+      expect(colour, `Sign in text on ${accent}`).toMatch(expected)
+    }
+  })
+
   test('password login succeeds and redirects to dashboard', async ({ page }) => {
     await page.goto('/_kanri/login')
     await page.getByLabel('Username').fill('e2e_admin')

@@ -304,6 +304,17 @@ export const AUTH_STYLES = `
       cursor: pointer; transition: background 0.15s;
     }
     .auth-card .btn-primary { background: var(--accent); color: #fff; }
+    /* Sign in text is white or black, whichever contrasts more with the accent.
+       0.1791 is the accent luminance where both give 4.58:1. */
+    @supports (color: color(from red srgb-linear clamp(0, r * 2, 1) g b)) {
+      .auth-card .btn-primary {
+        color: color(from var(--accent) srgb-linear
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          / 1);
+      }
+    }
     .auth-card .btn-outline {
       background: transparent; border: 1px solid var(--border); color: var(--fg);
       margin-top: 0.5rem;
