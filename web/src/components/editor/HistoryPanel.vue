@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { VersionEntry } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { useI18n } from 'vue-i18n'
 
 defineProps<{
@@ -14,7 +14,7 @@ const emit = defineEmits<{
   'enter-diff': [entry: VersionEntry]
 }>()
 
-const { formatRelative } = useLocale()
+const { relative: formatRelative } = useUiDates()
 const { t } = useI18n()
 
 function commitLabel(message: string): string {

@@ -33,7 +33,7 @@ import {
 } from './firewallState'
 import type { LayerState, GraphBar } from './firewallState'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 // Narrows vue-i18n's `t` to the plain shape the pure firewallState.ts
 // functions accept — same threading pattern as LogsPage.vue's `tr` for
 // logs/adapters.ts.
@@ -127,7 +127,7 @@ function barHeightPct(bar: GraphBar): number {
 }
 
 function barTimeLabel(bar: GraphBar): string {
-  return new Date(bar.hourStart * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(bar.hourStart * 1000).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 }
 
 /** The native `title` attribute — an accessible/no-JS fallback. The hover

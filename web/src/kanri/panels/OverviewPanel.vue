@@ -9,7 +9,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
@@ -21,7 +21,7 @@ const props = defineProps<{ space: SpaceInfo; role: string | null; canWrite: boo
 const emit = defineEmits<{ openTab: [id: string] }>()
 
 const router = useRouter()
-const { formatDate } = useLocale()
+const { date: formatDate } = useUiDates()
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
 

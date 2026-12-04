@@ -6,7 +6,7 @@ import { useInvestigationI18n } from './i18n'
 import { formatRemaining, formatTime } from './presentation'
 const props = defineProps<{ grant: InvestigationRecord; post: InvestigationPostContent | null; file: InvestigationFile | null; loading: boolean; ending: boolean; error: string; remaining: number; isOpen: boolean }>()
 defineEmits<{ end: []; close: []; again: [] }>()
-const { t } = useInvestigationI18n()
+const { t, locale } = useInvestigationI18n()
 const objectUrl = ref('')
 const mediaKind = computed(() => {
   const type = props.file?.contentType.split(';')[0]?.trim().toLowerCase()
@@ -27,7 +27,7 @@ onUnmounted(release)
   <button class="inv-button inv-back" @click="$emit('close')"><span class="i-carbon-arrow-left" aria-hidden="true" />{{ t('history') }}</button>
   <header class="inv-heading"><h1>{{ t(grant.reference.kind === 'post' ? 'reportedPost' : 'reportedFile') }}</h1><span class="inv-badge">{{ t('readOnly') }}</span></header>
   <div v-if="grant.status === 'active'" class="inv-access-banner">
-    <div><strong>{{ t('remaining') }} {{ formatRemaining(remaining) }}</strong><p>{{ t('expires') }} {{ formatTime(grant.expires_at) }}</p></div>
+    <div><strong>{{ t('remaining') }} {{ formatRemaining(remaining) }}</strong><p>{{ t('expires') }} {{ formatTime(grant.expires_at, locale) }}</p></div>
     <button data-end-access class="inv-button" :disabled="ending" @click="$emit('end')">{{ ending ? t('ending') : t('end') }}</button>
   </div>
   <p v-if="error" class="inv-alert" role="alert">{{ error }}</p>

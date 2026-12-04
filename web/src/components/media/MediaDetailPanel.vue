@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '@/api/types'
 import { classifyMedia, mediaIcon, isPreviewable } from '@/utils/mediaTypes'
 import { formatSize, isImage, isVideo } from '@/components/media/media-file'
@@ -37,6 +38,7 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const { t } = useI18n()
+const { date: formatDate, dateTime } = useUiDates()
 
 const bulkTotalSize = computed(() => {
   let total = 0
@@ -56,11 +58,6 @@ async function copySnippet(filename: string) {
   } catch { /* clipboard API not available */ }
 }
 
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-  })
-}
 </script>
 
 <template>
@@ -162,7 +159,7 @@ function formatDate(ts: number): string {
           </div>
           <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
             <span class="text-admin-muted">Uploaded</span>
-            <span class="text-admin-fg font-medium">{{ formatDate(selected.uploaded_at) }}</span>
+            <span class="text-admin-fg font-medium" :title="dateTime(selected.uploaded_at)">{{ formatDate(selected.uploaded_at) }}</span>
           </div>
           <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
             <span class="text-admin-muted">By</span>

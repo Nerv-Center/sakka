@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import TabBar from '@/components/ui/TabBar.vue'
@@ -19,6 +20,7 @@ import EncodingPresets from '@/components/encoding/EncodingPresets.vue'
 import { editableParams, encodingLabel, paramLabel } from '@/encoding/recipe'
 
 const { t } = useI18n()
+const { dateTime } = useUiDates()
 const route = useRoute()
 const router = useRouter()
 const activeTab = computed<'jobs' | 'presets'>(() => route.query.tab === 'presets' ? 'presets' : 'jobs')
@@ -282,7 +284,7 @@ function relativeTime(unixSecs: number): string {
 
 function formatTs(unixSecs: number | null | undefined): string {
   if (!unixSecs) return '—'
-  return new Date(unixSecs * 1000).toLocaleString()
+  return dateTime(unixSecs)
 }
 
 function statusVariant(status: string): string {

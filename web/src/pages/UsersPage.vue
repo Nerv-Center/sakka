@@ -23,8 +23,10 @@ import { getUserList } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+import { useUiDates } from '@/composables/useUiDates'
 
 const { t } = useI18n()
+const { date: formatDate, dateTime } = useUiDates()
 const roleLabel = useRoleLabel()
 
 const users = ref<UserEntry[]>([])
@@ -148,10 +150,6 @@ async function confirmDelete() {
     deleting.value = false
   }
 }
-
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString()
-}
 </script>
 
 <template>
@@ -218,7 +216,7 @@ function formatDate(ts: number): string {
               :default-allowance-bytes="defaultAllowanceBytes"
             />
           </td>
-          <td class="px-4 py-2.5 text-admin-muted">{{ formatDate(row.created_at) }}</td>
+          <td class="px-4 py-2.5 text-admin-muted" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
               <select
@@ -271,7 +269,7 @@ function formatDate(ts: number): string {
               />
             </span>
             <span class="data-card-label">Created</span>
-            <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
+            <span class="data-card-value" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</span>
           </div>
           <div class="mt-2.5 pt-2 border-t border-admin-border">
             <select

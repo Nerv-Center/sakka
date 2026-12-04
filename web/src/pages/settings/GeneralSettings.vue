@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useOperator } from '@/composables/useOperator'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import { getInstanceSettings, exportSettings, importSettings } from '@/api/client'
 import type { SettingsExport } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -15,6 +16,7 @@ import { toErrorMessage } from '@/utils/error'
 import { downloadBlob } from '@/utils/download'
 
 const { t } = useI18n()
+const { date } = useUiDates()
 const { isOperator } = useOperator()
 const { setLocale, setDateFormat } = useLocale()
 
@@ -137,7 +139,7 @@ function cancelImport() {
             {{ t('settings.generalSettings.exportImport.reviewImport', { count: Object.keys(importPreview.settings).length }) }}
           </p>
           <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
-            {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ new Date(importPreview.exported_at).toLocaleDateString() }}
+            {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ date(importPreview.exported_at) }}
           </p>
           <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-amber-100">
             <table class="w-full text-xs">

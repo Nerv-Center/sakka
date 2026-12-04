@@ -1,4 +1,5 @@
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, unref } from 'vue'
+import i18n from '@/i18n'
 
 export interface DatePreset {
   value: string
@@ -36,7 +37,7 @@ export function useDateFilter(presets: DatePreset[]) {
     if (preset.value !== 'custom') return undefined
     if (!customFrom.value && !customTo.value) return 'Custom range'
     const fmt = (d: string) =>
-      new Date(d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      new Date(d + 'T00:00').toLocaleDateString(unref(i18n.global.locale), { month: 'short', day: 'numeric' })
     if (customFrom.value && customTo.value) return `${fmt(customFrom.value)} – ${fmt(customTo.value)}`
     if (customFrom.value) return `From ${fmt(customFrom.value)}`
     return `Until ${fmt(customTo.value)}`

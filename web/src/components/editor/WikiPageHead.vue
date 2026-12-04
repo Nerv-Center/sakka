@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { countWords } from '@/utils/word-count'
 
 interface Contributor {
@@ -42,7 +42,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { formatRelative } = useLocale()
+const { relative: formatRelative } = useUiDates()
 
 const wordCount = computed(() => countWords(props.body))
 

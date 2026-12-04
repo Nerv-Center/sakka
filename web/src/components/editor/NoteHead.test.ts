@@ -31,7 +31,7 @@ describe('NoteHead — shell', () => {
     const w = mount(NoteHead, { props: makeProps(), global: { plugins: [i18n] } })
     const meta = w.find('[data-testid="notehead-meta"]').text()
     expect(meta).toMatch(/edited/i)
-    expect(meta).toMatch(/(min|m)\sago|2m/i)
+    expect(meta).toMatch(/2 minutes ago/i)
   })
 
   it('shows "Never edited" placeholder when updatedAt is null', () => {

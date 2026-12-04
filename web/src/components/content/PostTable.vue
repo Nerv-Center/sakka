@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { useSelection } from '@/composables/useSelection'
 import { licenseName } from '@/data/licenses'
 import AnchoredPanel from '@/components/ui/AnchoredPanel.vue'
@@ -16,7 +16,7 @@ import { comparePublicationDates } from '@/utils/publication-date'
 
 
 const { t } = useI18n()
-const { formatDate } = useLocale()
+const { date: formatDate, dateTime } = useUiDates()
 
 const props = withDefaults(defineProps<{
   posts: PostEntry[]
@@ -56,7 +56,7 @@ function statusTitle(post: PostEntry): string | undefined {
   return postStatus(post, publicationNow.value) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
 }
 function modifiedDate(post: PostEntry) {
-  return post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—'
+  return post.modified && post.modified > 0 ? formatDate(post.modified / 1000) : '—'
 }
 
 // --- Tree building (only used when tree prop is true) ---
@@ -338,7 +338,7 @@ onMounted(() => { if (props.tree) expandAll() })
                   </div>
                 </td>
                 <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><div class="post-location"><span class="post-category" :title="postLocation(post)">{{ postLocation(post) }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></div></td>
-                <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time>{{ modifiedDate(post) }}</time></td>
+                <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time :title="post.modified ? dateTime(post.modified / 1000) : undefined">{{ modifiedDate(post) }}</time></td>
                 <td v-if="isVisible('date')" class="date-cell"><time>{{ postStatus(post, publicationNow) === 'draft' ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">

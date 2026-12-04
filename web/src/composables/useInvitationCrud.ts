@@ -132,21 +132,6 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     return 'active'
   }
 
-  // ── Formatters ──
-
-  function formatRelative(ts: number) {
-    const diff = ts * 1000 - Date.now()
-    if (diff < 0) return 'expired'
-    const days = Math.floor(diff / 86400000)
-    const hours = Math.floor((diff % 86400000) / 3600000)
-    if (days > 0) return `${days}d ${hours}h`
-    return `${hours}h`
-  }
-
-  function formatDate(ts: number) {
-    return new Date(ts * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
-  }
-
   return {
     // Data
     allInvitations,
@@ -172,7 +157,5 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     isActive,
     statusVariant,
     statusLabel,
-    formatRelative,
-    formatDate,
   }
 }

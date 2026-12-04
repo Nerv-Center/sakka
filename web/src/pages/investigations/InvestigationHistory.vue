@@ -8,7 +8,7 @@ import { useInvestigationI18n } from './i18n'
 import { formatTime, formatEnd } from './presentation'
 const props = withDefaults(defineProps<{ revision?: number; space?: string }>(), { revision: 0 })
 defineEmits<{ open: [grant: api.InvestigationRecord]; end: [grant: api.InvestigationRecord] }>()
-const { t } = useInvestigationI18n()
+const { t, locale } = useInvestigationI18n()
 const grants = ref<api.InvestigationRecord[]>([])
 const record = ref<api.InvestigationRecord | null>(null)
 const loading = ref(true)
@@ -40,7 +40,7 @@ onUnmounted(() => { ++sequence; controller?.abort() })
       <p v-else-if="!grants.length" class="inv-state inv-muted">{{ t(space ? 'activityEmpty' : 'historyEmpty') }}</p>
       <article v-for="item in grants" :key="item.id" class="inv-grant-row">
         <div class="inv-grant-content"><p class="inv-muted">{{ t(item.reference.kind === 'post' ? 'reportedPost' : 'reportedFile') }}</p><p class="inv-reference">{{ item.canonical_reference }}</p><Reason :reason="item.reason" /><p v-if="space" class="inv-muted">{{ t('investigator') }}: {{ item.actor_name }}</p></div>
-        <div class="inv-grant-status"><span class="inv-badge" :class="{ 'inv-badge-active': item.status === 'active' }">{{ t(item.status) }}</span><p>{{ t('started') }} {{ formatTime(item.created_at) }}</p><p>{{ t(item.status === 'active' ? 'expires' : 'ended') }} {{ item.status === 'active' ? formatTime(item.expires_at) : formatEnd(item) }}</p></div>
+        <div class="inv-grant-status"><span class="inv-badge" :class="{ 'inv-badge-active': item.status === 'active' }">{{ t(item.status) }}</span><p>{{ t('started') }} {{ formatTime(item.created_at, locale) }}</p><p>{{ t(item.status === 'active' ? 'expires' : 'ended') }} {{ item.status === 'active' ? formatTime(item.expires_at, locale) : formatEnd(item, locale) }}</p></div>
         <div class="inv-grant-actions"><template v-if="!space && item.status === 'active'"><button class="inv-button" @click="$emit('open', item)">{{ t('open') }}</button><button class="inv-button" @click="$emit('end', item)">{{ t('end') }}</button></template><button v-else class="inv-button" @click="record = item">{{ t('record') }}</button><span class="inv-muted">{{ t('views') }}: {{ item.views }}</span></div>
       </article>
       <footer class="inv-history-footer"><span v-if="!space" class="inv-muted">{{ t('everyView') }}</span><div><button class="inv-button" :disabled="loading || offset === 0" @click="offset = Math.max(0, offset - limit)">{{ t('previous') }}</button><button class="inv-button" :disabled="loading || grants.length < limit" @click="offset += limit">{{ t('next') }}</button></div></footer>

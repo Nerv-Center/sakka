@@ -132,7 +132,7 @@ describe('PostTable interactions', () => {
       state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 2000, live: null,
     } }
     const w = render(undefined, { posts: [live], columns: [...DEFAULT_POST_COLUMNS, 'date'] })
-    expect(w.get('tbody td.date-cell').text()).toBe('2026-03-04')
+    expect(w.get('tbody td.date-cell').text()).toBe('Mar 4, 2026')
   })
   it('keeps the Draft badge for a draft row', () => {
     const draft: PostEntry = { ...first, draft: true, status: {

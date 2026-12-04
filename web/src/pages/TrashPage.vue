@@ -17,13 +17,13 @@ import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { useLocationFilter } from '@/composables/useLocationFilter'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
-const { formatRelative } = useLocale()
+const { date, dateTime } = useUiDates()
 
 const items = ref<TrashedPost[]>([])
 const error = ref('')
@@ -226,8 +226,8 @@ async function executeDestroy() {
           <td class="px-4 py-2.5 font-mono text-xs text-admin-muted">
             {{ row.space }}/{{ row.category }}
           </td>
-          <td class="px-4 py-2.5 text-admin-muted text-xs">
-            {{ formatRelative(row.deleted_at) }}
+          <td class="px-4 py-2.5 text-admin-muted text-xs" :title="dateTime(row.deleted_at)">
+            {{ date(row.deleted_at) }}
           </td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-0.5">
@@ -263,7 +263,7 @@ async function executeDestroy() {
               />
               <span class="font-medium text-sm text-admin-fg">{{ row.title }}</span>
             </div>
-            <span class="text-xs text-admin-muted">{{ formatRelative(row.deleted_at) }}</span>
+            <span class="text-xs text-admin-muted" :title="dateTime(row.deleted_at)">{{ date(row.deleted_at) }}</span>
           </div>
           <div v-if="row.tags?.length" class="flex flex-wrap gap-1 mb-2">
             <span

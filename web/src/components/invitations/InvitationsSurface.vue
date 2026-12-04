@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import type { SpaceInfo } from '@/api/types'
 import { useInvitationCrud } from '@/composables/useInvitationCrud'
+import { useUiDates } from '@/composables/useUiDates'
 import { useInvitationForm } from '@/composables/useInvitationForm'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -22,7 +23,7 @@ const {
   table,
   selectInvitation: rawSelectInvitation, backToCreate,
   handleRevoke, handlePurge,
-  isActive, statusVariant, statusLabel, formatRelative, formatDate,
+  isActive, statusVariant, statusLabel,
 } = useInvitationCrud(scopeRef)
 
 const formError = ref('')
@@ -35,6 +36,7 @@ const {
 } = form
 
 const { t } = useI18n()
+const { date: formatDate, dateTime, relative: formatRelative } = useUiDates()
 const roleLabel = useRoleLabel()
 const tabs = computed(() => [
   { key: 'all' as const, label: 'All', count: undefined },
@@ -229,8 +231,8 @@ function copyLink(url: string) {
             <td class="px-4 py-2.5 text-xs text-admin-muted">
               {{ row.use_count }}/{{ row.max_uses >= 999999 ? '∞' : row.max_uses }}
             </td>
-            <td class="px-4 py-2.5 text-xs text-admin-muted">
-              {{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}
+            <td class="px-4 py-2.5 text-xs text-admin-muted" :title="dateTime(row.expires_at)">
+              {{ formatDate(row.expires_at) }}
             </td>
             <td class="px-4 py-2.5 text-right">
               <IconButton
@@ -276,7 +278,7 @@ function copyLink(url: string) {
               <span class="data-card-label">Uses</span>
               <span class="data-card-value">{{ row.use_count }}/{{ row.max_uses >= 999999 ? '∞' : row.max_uses }}</span>
               <span class="data-card-label">Expires</span>
-              <span class="data-card-value">{{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}</span>
+              <span class="data-card-value" :title="dateTime(row.expires_at)">{{ formatDate(row.expires_at) }}</span>
             </div>
             <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
               <button

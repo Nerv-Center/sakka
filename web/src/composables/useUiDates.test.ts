@@ -1,0 +1,47 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { createApp, defineComponent, h, type Ref } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { useUiDates } from './useUiDates'
+
+process.env.TZ = 'UTC'
+
+function mountDates(locale: string) {
+  const i18n = createI18n({ legacy: false, locale: locale as 'en-US', messages: { 'en-US': {} } })
+  let dates!: ReturnType<typeof useUiDates>
+  const host = document.createElement('div')
+  createApp(defineComponent({ setup() { dates = useUiDates(); return () => h('i') } })).use(i18n).mount(host)
+  return { dates, i18n }
+}
+
+describe('useUiDates', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('formats with the UI language, not the browser language', () => {
+    vi.stubGlobal('navigator', { ...navigator, language: 'sv-SE', languages: ['sv-SE'] })
+    const { dates } = mountDates('en')
+    expect(dates.date(1792591509)).toBe('Oct 21, 2026')
+    expect(dates.dateTime(1792591509)).toBe('Oct 21, 2026, 2:05 PM')
+  })
+
+  it('reads the language each call so a language switch applies', () => {
+    const { dates, i18n } = mountDates('en')
+    ;(i18n.global.locale as unknown as Ref<string>).value = 'de'
+    expect(dates.date(1792591509)).toBe('21. Okt. 2026')
+  })
+
+  it('accepts date strings', () => {
+    const { dates } = mountDates('en')
+    expect(dates.date('2026-10-21T14:05:09Z')).toBe('Oct 21, 2026')
+  })
+
+  it('keeps a bare calendar day on its own day in any time zone', () => {
+    const { dates } = mountDates('en')
+    expect(dates.date('2026-10-21')).toBe('Oct 21, 2026')
+  })
+
+  it('words a distance from now', () => {
+    const { dates } = mountDates('en')
+    expect(dates.relative(Math.floor(Date.now() / 1000) + 2 * 86400 + 60)).toBe('in 2 days')
+    expect(dates.relative(new Date(Date.now() + 2 * 86400000 + 60000).toISOString())).toBe('in 2 days')
+  })
+})

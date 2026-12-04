@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
@@ -11,7 +12,8 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
 const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
-const { t: tLocale, formatDate } = useLocale()
+const { t: tLocale } = useLocale()
+const { date: formatDate, dateTime } = useUiDates()
 const { t } = useI18n()
 
 const visibilityOptions = computed(() => [
@@ -92,7 +94,7 @@ const localPublishAt = computed({
         class="text-xs text-amber-500 flex items-center gap-1"
       >
         <div class="i-carbon-time text-sm"></div>
-        {{ new Date(publishAt).toLocaleString() }}
+        {{ dateTime(publishAt) }}
       </span>
     </div>
   </template>

@@ -95,11 +95,6 @@ export function useLocale() {
     dateFormat.value = f || 'short'
   }
 
-  /** Effective locale for Intl APIs (undefined = browser default). */
-  function effectiveLocale(): string | undefined {
-    return locale.value || undefined
-  }
-
   /** Get a translated UI label. */
   function t(key: string): string {
     const lang = (locale.value || navigator.language || 'en').split('-')[0] ?? 'en'
@@ -111,19 +106,5 @@ export function useLocale() {
     return formatDateForLocale(dateStr, locale.value, dateFormat.value)
   }
 
-  /** Relative time ("5m ago") with locale date fallback after 7 days. */
-  function formatRelative(iso: string): string {
-    const date = new Date(iso)
-    const diff = Date.now() - date.getTime()
-    const mins = Math.floor(diff / 60000)
-    if (mins < 1) return 'Just now'
-    if (mins < 60) return `${mins}m ago`
-    const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h ago`
-    const days = Math.floor(hours / 24)
-    if (days < 7) return `${days}d ago`
-    return date.toLocaleDateString(effectiveLocale())
-  }
-
-  return { locale, dateFormat, setLocale, setDateFormat, setSiteConfig, t, formatDate, formatRelative }
+  return { locale, dateFormat, setLocale, setDateFormat, setSiteConfig, t, formatDate }
 }

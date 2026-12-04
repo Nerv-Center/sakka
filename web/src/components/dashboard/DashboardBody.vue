@@ -12,7 +12,7 @@ import StatCard from '@/components/ui/StatCard.vue'
 import StorageWidget from '@/components/ui/StorageWidget.vue'
 import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
 
@@ -27,7 +27,7 @@ const props = defineProps<{
   showViewAll?: boolean
 }>()
 const emit = defineEmits<{ open: [post: PostEntry]; viewAll: [] }>()
-const { formatDate } = useLocale()
+const { date: formatDate } = useUiDates()
 const { t } = useI18n()
 
 const publicationNow = usePublicationClock(() => props.posts)

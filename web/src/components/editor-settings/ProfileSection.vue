@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { toErrorMessage } from '@/utils/error'
 import {
@@ -27,6 +28,7 @@ import { USER_SCOPE } from '@/settings/scope'
 import { queueUserPreferencePatch } from '@/settings/userPreferenceWriter'
 
 const { t } = useI18n()
+const { date: formatDate } = useUiDates()
 const roleLabel = useRoleLabel()
 const { user } = useAuth()
 
@@ -139,12 +141,6 @@ async function onDeletePasskey(id: number) {
   } finally {
     passkeyDeleteBusy.value = false
   }
-}
-
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  })
 }
 
 // --- Two-factor (TOTP) ---

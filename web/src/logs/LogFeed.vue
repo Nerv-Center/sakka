@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import DataTable from '@/components/ui/DataTable.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { date, dateTime } = useUiDates()
 const columns = computed<ColumnDef[]>(() => [
   { key: 'at', label: t('ui.logFeed.time') },
   { key: 'severity', label: t('pages.logsPage.severity'), sortable: false },
@@ -80,11 +82,11 @@ function timeAgo(at: number): string {
   if (diff < DAY) return t('ui.logFeed.hoursAgo', { n: Math.floor(diff / HOUR) })
   const days = Math.floor(diff / DAY)
   if (days < 7) return t('ui.logFeed.daysAgo', { n: days })
-  return new Date(at).toLocaleDateString()
+  return date(at / 1000)
 }
 
 function absoluteTime(at: number): string {
-  return new Date(at).toLocaleString()
+  return dateTime(at / 1000)
 }
 </script>
 
