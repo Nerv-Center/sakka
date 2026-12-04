@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, defineComponent, h } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
 
 // Mock the client so we can assert which list fn the composable calls.
@@ -13,9 +15,11 @@ vi.mock('@/api/client', () => ({
   revokeSpaceInvitation: vi.fn(async () => {}),
   purgeExpiredInvitations: vi.fn(async () => {}),
   listInvitationThemes: vi.fn(async () => []),
+  listSpaces: vi.fn(async () => []),
 }))
 
 import { useInvitationCrud } from './useInvitationCrud'
+import { useInvitationsI18n } from './useInvitationsI18n'
 
 const techScope: SpaceInfo = {
   slug: 'tech', name: 'Tech', description: null, theme: null, space_type: 'blog',
@@ -32,11 +36,11 @@ function mountWithCrud(scope: SpaceInfo | null) {
   let crud: ReturnType<typeof useInvitationCrud> | undefined
   const TestComponent = defineComponent({
     setup() {
-      crud = useInvitationCrud(scopeRef)
+      crud = useInvitationCrud(useInvitationsI18n().t, scopeRef)
       return () => h('div')
     },
   })
-  mount(TestComponent)
+  mount(TestComponent, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   return { crud: crud!, scopeRef }
 }
 

@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { toErrorMessage } from '@/utils/error'
+import type { InvitationsTranslate } from '@/composables/useInvitationsI18n'
 import { createInvitation, createSpaceInvitation, updateInvitation, listInvitations, listSpaceInvitations } from '@/api/client'
 import type {
   InvitationEntry,
@@ -17,10 +18,11 @@ export interface InvitationFormDeps {
   selectedInvitation: Ref<InvitationEntry | null>
   error: Ref<string>
   scope: Ref<SpaceInfo | null>
+  t: InvitationsTranslate
 }
 
 export function useInvitationForm(deps: InvitationFormDeps) {
-  const { allInvitations, counts, selectedInvitation, error, scope } = deps
+  const { allInvitations, counts, selectedInvitation, error, scope, t } = deps
 
   // ── Create form fields ──
   const formType = ref<'url' | 'email' | 'oauth'>('url')
@@ -102,7 +104,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       allInvitations.value = listResp.invitations
       counts.value = listResp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not create invitation. Try again.')
+      error.value = toErrorMessage(e, t('errors.create'))
     } finally {
       creating.value = false
     }
@@ -145,7 +147,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       selectedInvitation.value = updated
       editing.value = false
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not update invitation. Try again.')
+      error.value = toErrorMessage(e, t('errors.update'))
     } finally {
       editSaving.value = false
     }

@@ -1,27 +1,51 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo, InvitationEntry } from '@/api/types'
+import { formatDate } from '@/utils/time-format'
 
-const techInvite: InvitationEntry = {
-  token_hash: 'h1', email: null, role: 'author', invited_by: null,
-  created_at: 1, expires_at: 9_999_999_999, used_at: null,
-  identity_type: null, identity_value: null, scope_type: 'space',
-  scope_value: 'tech', max_uses: 1, use_count: 0, theme: null, message: null,
-  redeemers: [{ user_id: 7, username: 'joiner', redeemed_at: 2 }],
+const NOW = Math.floor(Date.now() / 1000)
+const DAY = 86_400
+
+function invite(over: Partial<InvitationEntry>): InvitationEntry {
+  return {
+    token_hash: 'h', email: null, role: 'user', invited_by: null,
+    created_at: NOW - DAY, expires_at: NOW + 2 * DAY + 3600, used_at: null,
+    identity_type: null, identity_value: null, scope_type: 'site',
+    scope_value: null, max_uses: 1, use_count: 0, theme: null, message: null,
+    ...over,
+  }
 }
 
-// Mock the client: space list returns the one tech invite.
+const techInvite = invite({
+  token_hash: 'h1', role: 'author', scope_type: 'space', scope_value: 'tech',
+  redeemers: [{ user_id: 7, username: 'joiner', redeemed_at: 2 }],
+})
+
+// Instance scope: one of each status and every scope kind.
+const siteLink = invite({ token_hash: 'site-link' })
+const emailToTech = invite({ token_hash: 'email-tech', identity_type: 'email', identity_value: 'mira@example.org', email: 'mira@example.org', role: 'admin', scope_type: 'space', scope_value: 'tech' })
+const usedCategory = invite({ token_hash: 'used-cat', scope_type: 'category', scope_value: 'tech/general', use_count: 1 })
+const expiredGone = invite({ token_hash: 'expired-gone', scope_type: 'space', scope_value: 'gone', max_uses: 5, expires_at: NOW - 3 * DAY })
+const instanceInvites = [siteLink, emailToTech, usedCategory, expiredGone]
+
 vi.mock('@/api/client', () => ({
   listInvitations: vi.fn(async () => ({ invitations: [], counts: { active: 0, used: 0, expired: 0 } })),
   listSpaceInvitations: vi.fn(async () => ({ invitations: [techInvite], counts: { active: 1, used: 0, expired: 0 } })),
+  listSpaces: vi.fn(async () => [{ slug: 'tech', name: 'Tech' }]),
   createInvitation: vi.fn(), createSpaceInvitation: vi.fn(),
   revokeInvitation: vi.fn(), revokeSpaceInvitation: vi.fn(),
   updateInvitation: vi.fn(), purgeExpiredInvitations: vi.fn(),
   listInvitationThemes: vi.fn(async () => []),
 }))
+// happy-dom has no modal <dialog>; the dialog's own behaviour is mood-web's and tested there.
+vi.mock('mood-web/vue', async importOriginal => {
+  const { shallowRef } = await import('vue')
+  return { ...await importOriginal<typeof import('mood-web/vue')>(), useDialog: () => ({ controller: shallowRef(null) }) }
+})
 
+import { listInvitations, listSpaceInvitations, listSpaces, createInvitation, revokeInvitation } from '@/api/client'
 import InvitationsSurface from './InvitationsSurface.vue'
 
 const techScope: SpaceInfo = {
@@ -32,119 +56,199 @@ const techScope: SpaceInfo = {
   backend_name: null, git_remote: null,
 }
 
-const i18n = createI18n({
-  legacy: false,
-  locale: 'en',
-  fallbackLocale: 'en',
-  messages: { en },
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+
+const wrappers: VueWrapper[] = []
+afterEach(() => {
+  wrappers.splice(0).forEach(w => w.unmount())
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
 })
 
-function mountSurface(scope: SpaceInfo | null) {
-  return mount(InvitationsSurface, {
+async function mountSurface(scope: SpaceInfo | null, width?: number) {
+  if (width !== undefined) vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width)
+  const w = mount(InvitationsSurface, {
     props: { scope },
     global: { plugins: [i18n], stubs: { teleport: true } },
   })
+  wrappers.push(w)
+  await flushPromises()
+  return w
 }
 
+function withInstanceInvites() {
+  vi.mocked(listInvitations).mockResolvedValueOnce({ invitations: instanceInvites, counts: { active: 2, used: 1, expired: 1 } })
+}
+
+const button = (w: VueWrapper, text: string) => w.findAll('button').find(b => b.text() === text)
+const scopeCell = (w: VueWrapper, key: string) => w.get(`tr[data-row-key="${key}"]`).findAll('td')[2]!.text()
+
 describe('InvitationsSurface', () => {
-  afterEach(() => vi.clearAllMocks())
-
   it('names the invitation role in the table', async () => {
-    const w = mountSurface(techScope)
-    await new Promise(r => setTimeout(r, 0))
-    await w.vm.$nextTick()
-    expect(w.text()).toContain('Author')
-    expect(w.text()).not.toContain('author')
+    const w = await mountSurface(techScope)
+    expect(w.get('tr[data-row-key="h1"]').text()).toContain('Author')
+    expect(w.get('tr[data-row-key="h1"]').text()).not.toContain('author')
   })
 
-  it('space scope renders the space name in the header', async () => {
-    const w = mountSurface(techScope)
-    await new Promise(r => setTimeout(r, 0))
-    await w.vm.$nextTick()
-    expect(w.text()).toContain('Tech')
+  it('puts the space name in the title in space scope', async () => {
+    const w = await mountSurface(techScope)
+    expect(w.get('h1').text()).toBe('Invitations in Tech')
   })
 
-  it('space scope offers per-space role options (author), not system roles', async () => {
-    const w = mountSurface(techScope)
-    await new Promise(r => setTimeout(r, 0))
-    await w.vm.$nextTick()
-    const optionValues = w.findAll('option').map(o => o.attributes('value'))
-    expect(optionValues).toContain('author')
-    expect(optionValues).toContain('space-admin')
-    expect(optionValues).not.toContain('admin') // no system role in a space
+  it('shows the counts line and New invitation in the page header', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(w.get('h1').text()).toBe('Invitations')
+    expect(w.text()).toContain('2 active, 1 used, 1 expired')
+    expect(button(w, 'New invitation')).toBeDefined()
   })
 
-  // Issue 2: instance-only actions must not appear in space scope -------
-
-  it('space scope: Purge button is not rendered even when expired > 0', async () => {
-    // The mock returns counts: { active: 1, used: 0, expired: 0 }; override to
-    // give expired > 0 so we can confirm the guard hides the button.
-    const { listSpaceInvitations } = await import('@/api/client')
-    vi.mocked(listSpaceInvitations).mockResolvedValueOnce({
-      invitations: [techInvite],
-      counts: { active: 0, used: 0, expired: 3 },
-    })
-    const w = mountSurface(techScope)
-    await new Promise(r => setTimeout(r, 0))
-    await w.vm.$nextTick()
-    // The purge button carries title="Purge expired" — must not exist in space scope.
-    expect(w.find('[title="Purge expired"]').exists()).toBe(false)
+  it('shows tab counts that match the invitations', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(w.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['All 4', 'Active 2', 'Used 1', 'Expired 1'])
+    await w.findAll('[role="tab"]')[3]!.trigger('click')
+    expect(w.findAll('tbody tr[data-row-key]').map(row => row.attributes('data-row-key'))).toEqual(['expired-gone'])
   })
 
-  it('instance scope: Purge button IS rendered when expired > 0', async () => {
-    const { listInvitations } = await import('@/api/client')
-    vi.mocked(listInvitations).mockResolvedValueOnce({
-      invitations: [],
-      counts: { active: 0, used: 0, expired: 2 },
-    })
-    const w = mountSurface(null)
-    await new Promise(r => setTimeout(r, 0))
-    await w.vm.$nextTick()
-    expect(w.find('[title="Purge expired"]').exists()).toBe(true)
+  it('shows Entire site, the space name, and the space name before a category path', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(listSpaces).toHaveBeenCalledOnce()
+    expect(scopeCell(w, 'site-link')).toBe('Entire site')
+    expect(scopeCell(w, 'email-tech')).toBe('Tech')
+    expect(scopeCell(w, 'used-cat')).toBe('Tech / general')
+    // A deleted space has no name to show.
+    expect(scopeCell(w, 'expired-gone')).toBe('gone')
+  })
+
+  it('falls back to the slug without an error when the spaces cannot be read', async () => {
+    withInstanceInvites()
+    vi.mocked(listSpaces).mockRejectedValueOnce(new Error('offline'))
+    const w = await mountSurface(null)
+    expect(scopeCell(w, 'email-tech')).toBe('tech')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('offline')
+  })
+
+  it('uses the scope name in space scope without reading the space list', async () => {
+    const w = await mountSurface(techScope)
+    expect(listSpaces).not.toHaveBeenCalled()
+    expect(scopeCell(w, 'h1')).toBe('Tech')
+  })
+
+  it('shows the recipient, uses and expiry date in each row', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    const link = w.get('tr[data-row-key="site-link"]').findAll('td')
+    expect(link[0]!.get('button').text()).toBe('Link')
+    expect(link[0]!.text()).toContain(`Created ${formatDate(siteLink.created_at, 'en')}`)
+    expect(link[4]!.text()).toBe('0 of 1')
+    expect(link[5]!.text()).toBe(formatDate(siteLink.expires_at, 'en'))
+    const expired = w.get('tr[data-row-key="expired-gone"]').findAll('td')
+    expect(expired[0]!.text()).toContain('Link')
+    expect(expired[3]!.text()).toBe('Expired')
+    expect(expired[5]!.text()).toBe(formatDate(expiredGone.expires_at, 'en'))
+    expect(w.get('tr[data-row-key="email-tech"]').findAll('td')[0]!.text()).toContain('mira@example.org')
+  })
+
+  it('offers a labelled Revoke in active rows only', async () => {
+    withInstanceInvites()
+    vi.mocked(revokeInvitation).mockResolvedValueOnce(undefined as never)
+    const w = await mountSurface(null)
+    const revokes = (key: string) => w.get(`tr[data-row-key="${key}"]`).findAll('button').filter(b => b.text() === 'Revoke')
+    expect(revokes('used-cat')).toHaveLength(0)
+    expect(revokes('expired-gone')).toHaveLength(0)
+    await revokes('site-link')[0]!.trigger('click')
+    await flushPromises()
+    expect(revokeInvitation).toHaveBeenCalledWith('site-link')
+    expect(w.find('[data-testid="invitation-panel"]').exists()).toBe(false)
+  })
+
+  it('offers Purge expired at instance scope when invitations have expired', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(button(w, 'Purge expired')).toBeDefined()
+  })
+
+  it('does not offer Purge expired when nothing has expired', async () => {
+    const w = await mountSurface(null)
+    expect(button(w, 'Purge expired')).toBeUndefined()
+  })
+
+  it('does not offer Purge expired in space scope', async () => {
+    vi.mocked(listSpaceInvitations).mockResolvedValueOnce({ invitations: [techInvite], counts: { active: 0, used: 0, expired: 3 } })
+    const w = await mountSurface(techScope)
+    expect(button(w, 'Purge expired')).toBeUndefined()
   })
 })
 
-it('keeps used invitation details accessible in the narrow card layout', async () => {
-  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
-  const { listSpaceInvitations } = await import('@/api/client')
-  vi.mocked(listSpaceInvitations).mockResolvedValueOnce({
-    invitations: [{ ...techInvite, use_count: 1 }],
-    counts: { active: 0, used: 1, expired: 0 },
+describe('New invitation dialog', () => {
+  it('opens the dialog and Cancel closes it without a request', async () => {
+    const w = await mountSurface(null)
+    expect(w.find('dialog').exists()).toBe(false)
+    await button(w, 'New invitation')!.trigger('click')
+    const dialog = w.get('dialog')
+    expect(dialog.get('h2').text()).toBe('New invitation')
+    expect(dialog.text()).toContain('More options')
+    await dialog.findAll('button').find(b => b.text() === 'Cancel')!.trigger('click')
+    expect(w.find('dialog').exists()).toBe(false)
+    expect(createInvitation).not.toHaveBeenCalled()
   })
-  const w = mountSurface(techScope)
-  try {
-    await flushPromises()
-    expect(w.find('table').exists()).toBe(false)
-    const details = w.findAll('button').find(button => button.text() === 'Details')
-    expect(details).toBeDefined()
-    await details!.trigger('click')
-    expect(w.get('[data-testid="invitation-panel"] h2').text()).toBe('Invitation details')
-    expect(w.get('[data-testid="invitation-panel"]').text()).toContain('joiner')
-  } finally {
-    w.unmount()
-    width.mockRestore()
-  }
-})
 
+  it('offers per-space roles and names the space in space scope', async () => {
+    const w = await mountSurface(techScope)
+    await button(w, 'New invitation')!.trigger('click')
+    const dialog = w.get('dialog')
+    const roles = dialog.findAll('[role="option"]').map(o => o.attributes('data-value'))
+    expect(roles).toEqual(expect.arrayContaining(['author', 'space-admin']))
+    expect(roles).not.toContain('admin')
+    expect(dialog.text()).toContain('This space (Tech)')
+  })
 
-it.each([500, 1200])('keeps create failures with the invitation form at width %i', async (surfaceWidth) => {
-  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(surfaceWidth)
-  const { createInvitation } = await import('@/api/client')
-  vi.mocked(createInvitation).mockRejectedValueOnce(new Error('Try again later'))
-  const w = mountSurface(null)
-  try {
+  it.each([500, 1200])('keeps create failures in the dialog at width %i', async surfaceWidth => {
+    vi.mocked(createInvitation).mockRejectedValueOnce(new Error('Try again later'))
+    const w = await mountSurface(null, surfaceWidth)
+    await button(w, 'New invitation')!.trigger('click')
+    // The teleported dialog is rendered again, so it is looked up after each step.
+    const dialog = () => w.get('dialog')
+    await dialog().findAll('button').find(b => b.text() === 'Create')!.trigger('click')
     await flushPromises()
-    const open = w.findAll('button').find(button => button.text() === 'New invitation')
-    await open!.trigger('click')
-    const panel = w.get('[data-testid="invitation-panel"]')
-    await panel.findAll('button').find(button => button.text() === 'Create')!.trigger('click')
-    await flushPromises()
-    expect(panel.text()).toContain('Try again later')
+    expect(dialog().text()).toContain('Try again later')
     expect(w.get('[data-testid="invitations-list"]').text()).not.toContain('Try again later')
-    await panel.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click')
-    expect(panel.text()).not.toContain('Try again later')
-  } finally {
-    w.unmount()
-    width.mockRestore()
-  }
+    await dialog().findAll('button').find(b => b.text() === 'Dismiss')!.trigger('click')
+    expect(dialog().text()).not.toContain('Try again later')
+  })
+})
+
+describe('Invitation details panel', () => {
+  it('opens on a row click and says when an active invitation expires', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(w.find('[data-testid="invitation-panel"]').exists()).toBe(false)
+    await w.get('tr[data-row-key="site-link"] td').trigger('click')
+    const panel = w.get('[data-testid="invitation-panel"]')
+    expect(panel.get('h2').text()).toBe('Invitation details')
+    expect(panel.text()).toContain('Expires in 2 days')
+    expect(panel.text()).toContain('Entire site')
+  })
+
+  it('says when an expired invitation expired', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    await w.get('tr[data-row-key="expired-gone"] td').trigger('click')
+    expect(w.get('[data-testid="invitation-panel"]').text()).toContain(`Expired on ${formatDate(expiredGone.expires_at, 'en')}`)
+  })
+
+  it('keeps used invitation details reachable in the narrow card layout', async () => {
+    vi.mocked(listSpaceInvitations).mockResolvedValueOnce({ invitations: [{ ...techInvite, use_count: 1 }], counts: { active: 0, used: 1, expired: 0 } })
+    const w = await mountSurface(techScope, 500)
+    expect(w.find('table').exists()).toBe(false)
+    expect(w.get('.data-card').text()).toContain('Tech')
+    await button(w, 'Details')!.trigger('click')
+    const panel = w.get('[data-testid="invitation-panel"]')
+    expect(panel.get('h2').text()).toBe('Invitation details')
+    expect(panel.text()).toContain('joiner')
+    expect(w.get('[data-testid="invitations-list"]').attributes('style')).toContain('display: none')
+  })
 })
