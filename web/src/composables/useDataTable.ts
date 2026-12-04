@@ -1,4 +1,4 @@
-import { ref, computed, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
 
 // === Sorting ===
 
@@ -127,6 +127,9 @@ export function useTablePagination<T>(
   const pageSize = ref(defaultPageSize)
 
   const totalPages = computed(() => Math.max(1, Math.ceil(rows.value.length / pageSize.value)))
+
+  // Removing rows can leave the current page past the end; step back to the last page that exists.
+  watch(totalPages, pages => { if (page.value > pages - 1) page.value = pages - 1 }, { flush: 'sync' })
 
   const paged = computed(() => {
     const start = page.value * pageSize.value

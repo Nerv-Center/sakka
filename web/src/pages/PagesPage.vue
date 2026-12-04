@@ -70,7 +70,7 @@ async function load() {
 }
 onMounted(load)
 
-const listTab = ref('pages')
+const listTab = ref<'pages' | 'sidebars'>('pages')
 const scope = ref('')
 const scopeNames = computed(() => new Map(spaces.value.map(s => [s.slug, s.name])))
 const spaceOptions = computed(() => {
@@ -129,9 +129,7 @@ const sidebarTable = useDataTable<SidebarRow>({
   rows: scopedSidebars, columns: sidebarColumns, keyFn: s => s.slug,
   searchFields: ['title', 'slug', 'used_on'], defaultSort: { column: 'title', direction: 'asc' }, pageSize: 25,
 })
-watch(scope, () => { pageTable.page.value = 0; sidebarTable.page.value = 0 })
-watch(pageTable.search, () => { pageTable.page.value = 0 })
-watch(sidebarTable.search, () => { sidebarTable.page.value = 0 })
+watch([scope, pageTable.search, sidebarTable.search], () => { pageTable.page.value = 0; sidebarTable.page.value = 0 })
 
 const spaceLabel = (p: PageSummary) => p.space ? scopeNames.value.get(p.space) || p.space : navText('noSpace')
 const modeLabel = (p: PageSummary) => {
@@ -205,7 +203,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-4 sm:p-8">
-    <TabBar v-model="listTab" :tabs="tabs" :label="t('pages.pagesPage.title')" class="mb-4" />
+    <TabBar :model-value="listTab" @update:model-value="id => listTab = id === 'sidebars' ? 'sidebars' : 'pages'" :tabs="tabs" :label="t('pages.pagesPage.title')" class="mb-4" />
     <LoadingPlaceholder v-if="loading" />
     <template v-else>
       <ErrorBanner v-if="error" :message="error" />

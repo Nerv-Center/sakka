@@ -190,6 +190,21 @@ describe('Large Pages inventory', () => {
     expect(wrapper.findAll('a[href^="/pages/"]')).toHaveLength(25)
   })
 
+  it('returns to the first table page when the only row on the last page is deleted', async () => {
+    vi.mocked(listPages).mockResolvedValue(Array.from({ length: 26 }, (_, i) => pageRow({
+      id: i, title: `Page ${String(i).padStart(2, '0')}`, slug: `page-${i}`,
+    })) as never)
+    const { wrapper } = await render()
+    await wrapper.findAll('button').find(b => b.text() === '→')!.trigger('click')
+    expect(bodyRows(wrapper)).toHaveLength(1)
+    await openRowMenu(bodyRows(wrapper)[0]!, 'Delete page')
+    ;(document.querySelector('[data-testid="confirm-modal-confirm"]') as HTMLButtonElement).click()
+    await settle()
+    expect(deletePage).toHaveBeenCalledWith('page-25')
+    expect(bodyRows(wrapper)).toHaveLength(25)
+    expect(wrapper.text()).not.toContain('No pages yet')
+  })
+
   it('filters both tabs by the Space filter, including unassigned pages', async () => {
     vi.mocked(listSpaces).mockResolvedValue([{ slug: 'circle', name: 'Circle' }] as never)
     vi.mocked(listPages).mockResolvedValue([

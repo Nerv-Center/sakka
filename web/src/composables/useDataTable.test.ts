@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ref } from 'vue'
 import fc from 'fast-check'
-import { useTableFilter, useTableSort } from './useDataTable'
+import { useTableFilter, useTableSort, useTablePagination } from './useDataTable'
 
 describe('useTableFilter', () => {
   it('returns all rows when search is empty', () => {
@@ -142,5 +142,17 @@ describe('useTableSort', () => {
         }
       },
     ))
+  })
+})
+
+describe('useTablePagination', () => {
+  it('moves back into range when removing rows leaves the current page empty', () => {
+    const rows = ref(Array.from({ length: 26 }, (_, i) => i))
+    const pager = useTablePagination(rows, 25)
+    pager.goToPage(1)
+    expect(pager.paged.value).toEqual([25])
+    rows.value = rows.value.slice(0, 25)
+    expect(pager.page.value).toBe(0)
+    expect(pager.paged.value).toHaveLength(25)
   })
 })

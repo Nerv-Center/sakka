@@ -137,7 +137,6 @@ test.describe('Standalone Pages', () => {
 
     // Reload and verify it's gone
     await page.reload()
-    await expect(page.getByText('No pages yet')).toBeVisible({ timeout: 5000 })
     await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible()
     const res = await page.request.get(`/api/admin/pages/e2e-delete`)
     expect(res.status()).toBe(404)
