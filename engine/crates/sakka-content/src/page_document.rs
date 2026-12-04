@@ -37,8 +37,8 @@ pub struct PageDocument {
 fn version() -> u32 {
     3
 }
-fn count() -> u32 {
-    6
+fn count() -> Option<u32> {
+    Some(6)
 }
 fn cards() -> String {
     "cards".into()
@@ -202,8 +202,9 @@ pub enum PageSectionProps {
     Spaces {
         #[serde(default)]
         title: String,
+        // None lists every public space.
         #[serde(default = "count")]
-        count: u32,
+        count: Option<u32>,
         #[serde(default = "cards")]
         layout: String,
         #[serde(default = "standard")]
@@ -623,8 +624,8 @@ fn validate_buttons(items: &[PageButton]) -> Result<()> {
     Ok(())
 }
 
-fn validate_collection(count: u32, layout: &str) -> Result<()> {
-    if count > 64 || !valid_identifier(layout) {
+fn validate_collection(count: Option<u32>, layout: &str) -> Result<()> {
+    if count.is_some_and(|n| n > 64) || !valid_identifier(layout) {
         bail!("Invalid collection count or layout");
     }
     Ok(())

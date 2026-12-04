@@ -953,6 +953,8 @@ use signature::content_signature;
 #[cfg(test)]
 pub(crate) use tests::build_test_graph;
 #[cfg(test)]
+pub(crate) use tests::build_test_graph_with_spaces;
+#[cfg(test)]
 pub(crate) use tests::build_visibility_test_graph;
 
 #[cfg(test)]

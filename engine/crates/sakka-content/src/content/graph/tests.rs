@@ -511,6 +511,33 @@ pub(crate) fn build_test_graph() -> ContentGraph {
     cg
 }
 
+/// `build_test_graph` plus `extra` public blog spaces `space-1` to
+/// `space-{extra}`.
+pub(crate) fn build_test_graph_with_spaces(extra: usize) -> ContentGraph {
+    let mut cg = build_test_graph();
+    let config = cg
+        .spaces()
+        .into_iter()
+        .find(|(_, s)| s.slug == "anime")
+        .expect("anime space")
+        .1
+        .config
+        .clone();
+    for n in 1..=extra {
+        let slug = format!("space-{n}");
+        let space = cg.graph.add_node(NodeKind::Space(SpaceData {
+            slug: slug.clone(),
+            config: SpaceConfig {
+                name: slug,
+                ..config.clone()
+            },
+        }));
+        cg.graph.add_edge(cg.site, space, EdgeKind::Contains);
+    }
+    cg.rebuild_slug_indexes();
+    cg
+}
+
 /// A graph for visibility tests: one public blog with a public + a private
 /// post, one unlisted blog, one private blog (each with a public post). The
 /// home hero must surface ONLY the public blog and ONLY its public post.

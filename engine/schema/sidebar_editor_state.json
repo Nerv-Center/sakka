@@ -964,7 +964,10 @@
               "default": "standard"
             },
             "count": {
-              "type": "integer",
+              "type": [
+                "integer",
+                "null"
+              ],
               "format": "uint32",
               "default": 6,
               "minimum": 0
