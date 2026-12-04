@@ -81,6 +81,12 @@ AppContainer and a Job Object; Linux requires Landlock ABI 6 or newer, seccomp
 and resource limits. Unsupported hosts fail compilation explicitly. There is no
 in-process fallback. Linux containers must allow these confinement mechanisms.
 
+Image uploads, WebP variants and social cards are decoded in these worker
+processes too. Uploads and site builds therefore require Linux 6.12 or newer
+(Landlock ABI 6) or Windows. On an older kernel or an unsupported platform, an
+image upload answers 503 "Image processing is unavailable." and a site build
+fails because its social cards cannot be drawn.
+
 Workers receive article source and bounded helper modules over pipes. They
 cannot read the live site's files or credentials, write files, use the network,
 or launch child processes. The parent validates and sanitizes returned HTML.
@@ -281,6 +287,10 @@ just check clippy
 ```
 
 ## Container
+
+The host kernel must be Linux 6.12 or newer, because image uploads and site
+builds need the worker processes described under Compiler isolation. The
+container does not carry its own kernel.
 
 Place the pre-built Linux binary in `dist/sakka-linux-x86_64` (amd64) or
 `dist/sakka-linux-aarch64` (arm64), together with the matching pinned offline

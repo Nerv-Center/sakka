@@ -2,6 +2,7 @@
 
 ## Upgrade notes
 
+- Image uploads now need the isolated worker process, so a host without it answers 503 to image uploads, as it already does to SVG uploads. Site builds already failed there. The worker needs Linux 6.12 or newer, so hosts on an older kernel are affected, including Debian 12, Ubuntu 22.04, Ubuntu 24.04 with its standard kernel and RHEL 9.
 - Submit keys created before this release now reach only what their owner can read: the lowest-id site admin, or only public and unlisted spaces when the install has no site admin. A script that sends jobs for a private space is refused until the key's owner has a role in that space. Deleting a key's owner revokes the key. List keys with `sakka baitai-key list`; change a key's owner or scope with `sakka baitai-key set-scope`.
 - Creating a submit key needs `--owner` and one of `--space`, `--all-spaces` or `--instance-media`; a key reaches only media its owner can read.
 - In hub mode, let running hub jobs finish before upgrading: jobs still running on the hub at upgrade are refused and need a retry from the admin queue.
