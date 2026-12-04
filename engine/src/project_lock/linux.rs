@@ -163,10 +163,12 @@ fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
         "Invalid default ACL"
     );
     let has_mask = bytes[4..]
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .any(|entry| u16::from_le_bytes([entry[0], entry[1]]) == 16);
     let mut effective = 0;
-    for entry in bytes[4..].chunks_exact_mut(8) {
+    for entry in bytes[4..].as_chunks_mut::<8>().0 {
         let tag = u16::from_le_bytes([entry[0], entry[1]]);
         let bits = match tag {
             1 => Some((6, 0o700)),

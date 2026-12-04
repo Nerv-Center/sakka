@@ -55,7 +55,7 @@ fn inspect(path: &Path) -> Result<Metadata, CompileError> {
     let mut interpreter = None;
     let mut dynamic = None;
     let mut loads = Vec::new();
-    for segment in table.chunks_exact(56) {
+    for segment in table.as_chunks::<56>().0 {
         let offset = u64_at(segment, 8);
         let size = u64_at(segment, 32);
         match u32_at(segment, 0) {
@@ -87,7 +87,7 @@ fn inspect(path: &Path) -> Result<Metadata, CompileError> {
     )?;
     let mut names = Vec::new();
     let (mut strings, mut string_size) = (None, 0);
-    for entry in entries.chunks_exact(16) {
+    for entry in entries.as_chunks::<16>().0 {
         let value = u64_at(entry, 8);
         match u64_at(entry, 0) {
             0 => break,
