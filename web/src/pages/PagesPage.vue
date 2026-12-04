@@ -10,20 +10,21 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
+import DataTable from '@/components/ui/DataTable.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
+import RowMenu from '@/components/ui/RowMenu.vue'
+import TabBar from '@/components/ui/TabBar.vue'
+import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useTableFilters } from '@/composables/useTableFilters'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import SectionCard from '@/components/ui/SectionCard.vue'
-import ItemRow from '@/components/ui/ItemRow.vue'
 import { listSidebars, createSidebar } from '@/api/sidebars'
 import type { SidebarSummary } from '@/api/sidebars'
 import { getPageEditorCatalog } from '@/api/page-editor'
 import pageMessages from '@/i18n/locales/page-editor.en.json'
 import navigationMessages from '@/i18n/locales/navigation.en.json'
-import FilterBar from '@/components/ui/FilterBar.vue'
-import ListPagination from '@/components/ui/ListPagination.vue'
-import SearchPalette from '@/kanri/SearchPalette.vue'
-import type { ShellSearchItem } from '@/kanri/shell-search'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -69,39 +70,83 @@ async function load() {
 }
 onMounted(load)
 
-const listTab = ref<'pages' | 'sidebars'>('pages')
-const query = ref('')
+const listTab = ref('pages')
 const scope = ref('')
-const page = ref(1)
-const rowsElement = ref<HTMLElement | null>(null)
-const pickerOpen = ref(false)
 const scopeNames = computed(() => new Map(spaces.value.map(s => [s.slug, s.name])))
-const scopeLabel = computed(() => scope.value === '__none__' ? navText('noSpace') : scopeNames.value.get(scope.value) || scope.value || navText('allSpaces'))
-const spaceItems = computed<ShellSearchItem[]>(() => {
+const spaceOptions = computed(() => {
   const slugs = new Set([...scopeNames.value.keys(), ...pages.value.flatMap(p => p.space ? [p.space] : [])])
-  const choices = [{ slug: '', name: navText('allSpaces') }, { slug: '__none__', name: navText('noSpace') },
-    ...Array.from(slugs, slug => ({ slug, name: scopeNames.value.get(slug) || slug }))]
-  return choices.map(({ slug, name }) => ({ id: slug, label: name, location: slug === '__none__' ? '' : slug, kind: 'space', path: slug, scope: slug }))
+  return [{ value: '', label: navText('allSpaces') }, { value: '__none__', label: navText('noSpace') },
+    ...Array.from(slugs, slug => ({ value: slug, label: scopeNames.value.get(slug) || slug }))]
 })
-const filterContext = { level: 'global', domain: 'manage', view: 'pages', group: 'across spaces' } as const
-function selectSpace(slug: string) { scope.value = slug; pickerOpen.value = false }
-function clearSearch() { query.value = ''; scope.value = '' }
-const needle = computed(() => query.value.trim().toLocaleLowerCase())
-const filteredPages = computed(() => pages.value.filter(p =>
-  (!scope.value || (scope.value === '__none__' ? !p.space : p.space === scope.value))
-  && [p.title, p.slug].some(value => value.toLocaleLowerCase().includes(needle.value))))
+const tabs = computed(() => [
+  { id: 'pages', label: t('pages.pagesPage.title'), count: loaded.value ? pages.value.length : undefined, domId: 'pages-tab', controls: 'pages-list' },
+  { id: 'sidebars', label: pageText('sharedSidebars'), count: loaded.value ? sidebars.value.length : undefined, domId: 'sidebars-tab', testId: 'sidebars-tab', controls: 'pages-list' },
+])
+const headerCount = computed(() => listTab.value === 'pages'
+  ? navText('pagesCount', { n: pages.value.length }) : navText('sidebarsCount', { n: sidebars.value.length }))
+
+// The sidebars list searches and shows the target slugs as one string.
+interface SidebarRow extends SidebarSummary { used_on: string; status: string }
+const sidebarItems = computed<SidebarRow[]>(() => sidebars.value.map(s => ({
+  ...s,
+  used_on: s.targets.map(target => target.slug).join(', '),
+  status: pageText(s.published_revision == null ? 'unpublished' : s.published_revision === s.revision ? 'published' : 'saved'),
+})))
 const pageSpaces = computed(() => new Map(pages.value.map(p => [p.slug, p.space])))
-const filteredSidebars = computed(() => sidebars.value.filter(s => {
-  const targets = s.targets.map(target => target.kind === 'space' ? target.slug : pageSpaces.value.get(target.slug)).filter(Boolean)
-  return (!scope.value || (scope.value === '__none__' ? !targets.length : targets.includes(scope.value)))
-    && [s.title, s.slug, ...s.targets.map(target => target.slug)].some(value => value.toLocaleLowerCase().includes(needle.value))
-}))
-const total = computed(() => listTab.value === 'pages' ? filteredPages.value.length : filteredSidebars.value.length)
-const pageRows = computed(() => filteredPages.value.slice((page.value - 1) * 25, page.value * 25))
-const sidebarRows = computed(() => filteredSidebars.value.slice((page.value - 1) * 25, page.value * 25))
-watch([query, scope, listTab], () => { page.value = 1 })
-watch(total, count => { page.value = Math.min(page.value, Math.max(1, Math.ceil(count / 25))) })
-watch([page, query, scope, listTab], () => { rowsElement.value?.scrollTo({ top: 0 }) }, { flush: 'post' })
+
+const { filtered: scopedPages, activeCount: pageFilterCount } = useTableFilters<PageSummary, [string]>(pages, [{
+  key: 'space',
+  value: scope,
+  predicate: (p, v) => !v || (v === '__none__' ? !p.space : p.space === v),
+}])
+const { filtered: scopedSidebars, activeCount: sidebarFilterCount } = useTableFilters<SidebarRow, [string]>(sidebarItems, [{
+  key: 'space',
+  value: scope,
+  predicate: (s, v) => {
+    if (!v) return true
+    const spaces = s.targets.map(target => target.kind === 'space' ? target.slug : pageSpaces.value.get(target.slug)).filter(Boolean)
+    return v === '__none__' ? !spaces.length : spaces.includes(v)
+  },
+}])
+
+const pageColumns: ColumnDef[] = [
+  { key: 'title', label: pageText('title'), sortable: true },
+  { key: 'space', label: pageText('space'), sortable: false },
+  { key: 'mode', label: navText('mode'), sortable: true },
+  { key: 'in_nav', label: navText('inNavigation'), sortable: false },
+  { key: '_actions', label: '', sortable: false },
+]
+const sidebarColumns: ColumnDef[] = [
+  { key: 'title', label: pageText('title'), sortable: true },
+  { key: 'used_on', label: pageText('usedOn'), sortable: true },
+  { key: 'status', label: navText('status'), sortable: true },
+]
+const pageTable = useDataTable<PageSummary>({
+  rows: scopedPages, columns: pageColumns, keyFn: p => p.slug,
+  searchFields: ['title', 'slug'], defaultSort: { column: 'title', direction: 'asc' }, pageSize: 25,
+})
+const sidebarTable = useDataTable<SidebarRow>({
+  rows: scopedSidebars, columns: sidebarColumns, keyFn: s => s.slug,
+  searchFields: ['title', 'slug', 'used_on'], defaultSort: { column: 'title', direction: 'asc' }, pageSize: 25,
+})
+watch(scope, () => { pageTable.page.value = 0; sidebarTable.page.value = 0 })
+watch(pageTable.search, () => { pageTable.page.value = 0 })
+watch(sidebarTable.search, () => { sidebarTable.page.value = 0 })
+
+const spaceLabel = (p: PageSummary) => p.space ? scopeNames.value.get(p.space) || p.space : navText('noSpace')
+const modeLabel = (p: PageSummary) => {
+  const known = { block: 'modeBlock', code: 'modeCode', sections: 'modeSections' } as const
+  return p.mode in known ? navText(known[p.mode as keyof typeof known]) : p.mode
+}
+const pageMenuItems = computed(() => [
+  { id: 'open', label: navText('open'), icon: 'i-carbon-launch' },
+  { id: 'delete', label: t('pages.pagesPage.deletePage'), icon: 'i-carbon-trash-can', danger: true },
+])
+function handlePageMenu(item: PageSummary, id: string) {
+  if (id === 'open') void router.push(`/pages/${item.slug}`)
+  else if (id === 'delete') askDelete(item)
+}
+function clearFilters() { pageTable.search.value = ''; sidebarTable.search.value = ''; scope.value = '' }
 
 async function openNewModal() {
   if (templates.value.length === 0) {
@@ -145,11 +190,13 @@ async function executeDelete() {
   })
 }
 
+const templateOptions = computed(() => templates.value.map(tmpl => ({ value: tmpl.id, label: tmpl.name })))
+const sidebarThemeOptions = computed(() => sidebarThemes.value.map(theme => ({ value: theme.slug, label: theme.name })))
 const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
 </script>
 
 <template>
-  <PageHeader :title="t('pages.pagesPage.title')">
+  <PageHeader :title="t('pages.pagesPage.title')" :count="headerCount">
     <template #actions>
       <button class="btn-primary text-xs" @click="listTab === 'pages' ? openNewModal() : openSidebarModal()">
         <span class="i-carbon-add mr-1" />{{ listTab === 'pages' ? t('pages.pagesPage.newPage') : pageText('newSidebar') }}
@@ -157,53 +204,137 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
     </template>
   </PageHeader>
 
-  <div class="pages-content">
-    <div class="pages-tabs" role="tablist" :aria-label="t('pages.pagesPage.title')">
-      <button id="pages-tab" type="button" role="tab" :aria-selected="listTab === 'pages'" aria-controls="pages-list" :tabindex="listTab === 'pages' ? 0 : -1" @click="listTab = 'pages'" @keydown.left.right.prevent="listTab = 'sidebars'; $nextTick(() => ($refs.sidebarTab as HTMLButtonElement).focus())" ref="pageTab">{{ t('pages.pagesPage.title') }} <span v-if="loaded">{{ pages.length }}</span></button>
-      <button id="sidebars-tab" type="button" role="tab" data-testid="sidebars-tab" :aria-selected="listTab === 'sidebars'" aria-controls="pages-list" :tabindex="listTab === 'sidebars' ? 0 : -1" @click="listTab = 'sidebars'" @keydown.left.right.prevent="listTab = 'pages'; $nextTick(() => ($refs.pageTab as HTMLButtonElement).focus())" ref="sidebarTab">{{ pageText('sharedSidebars') }} <span v-if="loaded">{{ sidebars.length }}</span></button>
-    </div>
-    <div class="pages-filters">
-      <FilterBar v-model:search="query" :placeholder="navText(listTab === 'pages' ? 'searchPages' : 'searchSidebars')" expandable="never" search-class="w-full" class="pages-search" />
-      <button class="btn-secondary pages-space-filter" data-testid="page-space-filter" :disabled="!loaded" :aria-label="`${navText('filterSpace')}: ${scopeLabel}`" :aria-expanded="pickerOpen" aria-haspopup="dialog" @click="pickerOpen = true"><span>{{ scopeLabel }}</span><span class="i-carbon-chevron-down" aria-hidden="true" /></button>
-    </div>
-    <div id="pages-list" ref="rowsElement" class="pages-rows" role="tabpanel" :aria-labelledby="listTab === 'pages' ? 'pages-tab' : 'sidebars-tab'" tabindex="0">
-      <LoadingPlaceholder v-if="loading" />
-      <template v-else>
-        <ErrorBanner v-if="error" :message="error" />
-        <button v-if="error" class="btn-secondary my-3" data-testid="retry-pages" @click="load">{{ navText('retry') }}</button>
-        <template v-if="loaded">
-          <SectionCard v-if="!total" divided>
+  <div class="flex-1 overflow-y-auto p-4 sm:p-8">
+    <TabBar v-model="listTab" :tabs="tabs" :label="t('pages.pagesPage.title')" class="mb-4" />
+    <LoadingPlaceholder v-if="loading" />
+    <template v-else>
+      <ErrorBanner v-if="error" :message="error" />
+      <button v-if="error" class="btn-secondary my-3" data-testid="retry-pages" @click="load">{{ navText('retry') }}</button>
+      <div v-if="loaded" id="pages-list" role="tabpanel" :aria-labelledby="listTab === 'pages' ? 'pages-tab' : 'sidebars-tab'">
+        <DataTable
+          v-if="listTab === 'pages'"
+          :rows="pageTable.rows.value"
+          :columns="pageTable.visibleColumns.value"
+          :sort="pageTable.sort.value"
+          :page="pageTable.page.value"
+          :total-pages="pageTable.totalPages.value"
+          :has-next="pageTable.hasNext.value"
+          :has-prev="pageTable.hasPrev.value"
+          :total-count="pageTable.filtered.value.length"
+          :key-fn="p => p.slug"
+          @sort="pageTable.toggleSort"
+          @next-page="pageTable.nextPage"
+          @prev-page="pageTable.prevPage"
+        >
+          <template #toolbar>
+            <DataTableToolbar v-model:search="pageTable.search.value" :active-filter-count="pageFilterCount" :expanded-placeholder="navText('searchPages')">
+              <template #filters>
+                <OptionSelect v-model="scope" :options="spaceOptions" :placeholder="navText('filterSpace')" :aria-label="navText('filterSpace')" icon="i-carbon-folder" :clearable="false" />
+              </template>
+            </DataTableToolbar>
+          </template>
+
+          <template #row="{ row }">
+            <td class="px-4 py-2.5 max-w-0 w-full">
+              <router-link :to="`/pages/${row.slug}`" class="font-medium text-admin-fg no-underline hover:text-admin-accent block truncate">{{ row.title }}</router-link>
+              <div class="text-[11px] text-admin-muted font-mono truncate">/{{ row.slug }}</div>
+            </td>
+            <td class="px-4 py-2.5 text-xs">{{ spaceLabel(row) }}</td>
+            <td class="px-4 py-2.5 text-xs">{{ modeLabel(row) }}</td>
+            <td class="px-4 py-2.5 text-xs">
+              <template v-if="row.in_nav">{{ navText('yes') }}</template>
+              <span v-else class="text-admin-muted">{{ navText('no') }}</span>
+            </td>
+            <td class="px-4 py-2.5 text-right">
+              <RowMenu :label="t('common.actions')" :items="pageMenuItems" @select="id => handlePageMenu(row, id)" />
+            </td>
+          </template>
+
+          <template #card="{ row }">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="min-w-0">
+                <router-link :to="`/pages/${row.slug}`" class="block font-medium text-sm text-admin-fg no-underline truncate">{{ row.title }}</router-link>
+                <span class="block text-[11px] text-admin-muted font-mono truncate">/{{ row.slug }}</span>
+              </div>
+              <RowMenu :label="t('common.actions')" :items="pageMenuItems" @select="id => handlePageMenu(row, id)" />
+            </div>
+            <div class="data-card-field">
+              <span class="data-card-label">{{ pageText('space') }}</span>
+              <span class="data-card-value">{{ spaceLabel(row) }}</span>
+            </div>
+            <div class="data-card-field">
+              <span class="data-card-label">{{ navText('mode') }}</span>
+              <span class="data-card-value">{{ modeLabel(row) }}</span>
+            </div>
+            <div class="data-card-field">
+              <span class="data-card-label">{{ navText('inNavigation') }}</span>
+              <span class="data-card-value">{{ row.in_nav ? navText('yes') : navText('no') }}</span>
+            </div>
+          </template>
+
+          <template #empty>
             <EmptyState icon="i-carbon-document-blank" compact>
-              <template v-if="query || scope">{{ navText(listTab === 'pages' ? 'noPagesFound' : 'noSidebarsFound') }}</template>
-              <template v-else>{{ listTab === 'pages' ? t('pages.pagesPage.empty') : pageText('noSidebars') }}</template>
-              <button v-if="query || scope" class="btn-secondary" data-testid="clear-page-search" @click="clearSearch">{{ navText('clearSearch') }}</button>
+              <template v-if="pageTable.search.value || scope">{{ navText('noPagesFound') }}</template>
+              <template v-else>{{ t('pages.pagesPage.empty') }}</template>
+              <button v-if="pageTable.search.value || scope" class="btn-secondary" data-testid="clear-page-search" @click="clearFilters">{{ navText('clearSearch') }}</button>
             </EmptyState>
-          </SectionCard>
-          <SectionCard v-else-if="listTab === 'pages'" :aria-label="t('pages.pagesPage.title')" divided>
-            <ItemRow v-for="item in pageRows" :key="item.slug">
-              <router-link :to="`/pages/${item.slug}`" class="page-list-link">
-                <span class="i-carbon-document text-admin-muted text-lg shrink-0" aria-hidden="true" />
-                <span class="page-list-copy"><span class="page-list-title">{{ item.title }}</span><span class="page-list-sub">/{{ item.slug }}</span></span>
-                <span class="page-list-meta"><span class="page-list-space">{{ item.space ? scopeNames.get(item.space) || item.space : navText('noSpace') }}</span><Badge v-if="item.in_nav" variant="info" size="sm">nav</Badge><Badge variant="gray" size="sm">{{ item.mode }}</Badge></span>
-              </router-link>
-              <button type="button" class="icon-btn page-delete shrink-0 hover:text-admin-danger!" :aria-label="`${t('pages.pagesPage.deletePage')}: ${item.title}`" :title="`${t('pages.pagesPage.deletePage')}: ${item.title}`" @click="askDelete(item)"><span class="i-carbon-trash-can text-sm" aria-hidden="true" /></button>
-            </ItemRow>
-          </SectionCard>
-          <SectionCard v-else :aria-label="pageText('sharedSidebars')" divided>
-            <ItemRow v-for="sidebar in sidebarRows" :key="sidebar.slug">
-              <router-link :to="`/admin/sidebars/${sidebar.slug}`" class="page-list-link">
-                <span class="i-carbon-side-panel-open text-admin-muted text-lg shrink-0" aria-hidden="true" />
-                <span class="page-list-copy"><span class="page-list-title">{{ sidebar.title }}</span><span class="page-list-sub">{{ pageText('usedOn') }}: {{ sidebar.targets.map(target => target.slug).join(', ') || pageText('notAssigned') }}</span></span>
-                <Badge variant="gray" size="sm">{{ pageText(sidebar.published_revision == null ? 'unpublished' : sidebar.published_revision === sidebar.revision ? 'published' : 'saved') }}</Badge>
-              </router-link>
-            </ItemRow>
-          </SectionCard>
-        </template>
-      </template>
-    </div>
-    <ListPagination v-if="loaded && !loading && total" v-model:page="page" :total="total" :page-size="25" :label="navText(listTab)" class="pages-pagination" />
+          </template>
+        </DataTable>
+
+        <DataTable
+          v-else
+          :rows="sidebarTable.rows.value"
+          :columns="sidebarTable.visibleColumns.value"
+          :sort="sidebarTable.sort.value"
+          :page="sidebarTable.page.value"
+          :total-pages="sidebarTable.totalPages.value"
+          :has-next="sidebarTable.hasNext.value"
+          :has-prev="sidebarTable.hasPrev.value"
+          :total-count="sidebarTable.filtered.value.length"
+          :key-fn="s => s.slug"
+          @sort="sidebarTable.toggleSort"
+          @next-page="sidebarTable.nextPage"
+          @prev-page="sidebarTable.prevPage"
+        >
+          <template #toolbar>
+            <DataTableToolbar v-model:search="sidebarTable.search.value" :active-filter-count="sidebarFilterCount" :expanded-placeholder="navText('searchSidebars')">
+              <template #filters>
+                <OptionSelect v-model="scope" :options="spaceOptions" :placeholder="navText('filterSpace')" :aria-label="navText('filterSpace')" icon="i-carbon-folder" :clearable="false" />
+              </template>
+            </DataTableToolbar>
+          </template>
+
+          <template #row="{ row }">
+            <td class="px-4 py-2.5 max-w-0 w-full">
+              <router-link :to="`/admin/sidebars/${row.slug}`" class="font-medium text-admin-fg no-underline hover:text-admin-accent block truncate">{{ row.title }}</router-link>
+            </td>
+            <td class="px-4 py-2.5 text-xs">{{ row.used_on || pageText('notAssigned') }}</td>
+            <td class="px-4 py-2.5 text-xs"><Badge variant="gray" size="sm">{{ row.status }}</Badge></td>
+          </template>
+
+          <template #card="{ row }">
+            <router-link :to="`/admin/sidebars/${row.slug}`" class="block font-medium text-sm text-admin-fg no-underline truncate mb-2">{{ row.title }}</router-link>
+            <div class="data-card-field">
+              <span class="data-card-label">{{ pageText('usedOn') }}</span>
+              <span class="data-card-value">{{ row.used_on || pageText('notAssigned') }}</span>
+            </div>
+            <div class="data-card-field">
+              <span class="data-card-label">{{ navText('status') }}</span>
+              <span class="data-card-value">{{ row.status }}</span>
+            </div>
+          </template>
+
+          <template #empty>
+            <EmptyState icon="i-carbon-document-blank" compact>
+              <template v-if="sidebarTable.search.value || scope">{{ navText('noSidebarsFound') }}</template>
+              <template v-else>{{ pageText('noSidebars') }}</template>
+              <button v-if="sidebarTable.search.value || scope" class="btn-secondary" data-testid="clear-page-search" @click="clearFilters">{{ navText('clearSearch') }}</button>
+            </EmptyState>
+          </template>
+        </DataTable>
+      </div>
+    </template>
   </div>
-  <SearchPalette v-if="pickerOpen" :title="navText('filterSpace')" :items="spaceItems" :context="filterContext" @navigate="selectSpace" @close="pickerOpen = false" />
 
   <!-- New Page Modal -->
   <BaseModal v-if="showNewModal" :title="t('pages.pagesPage.newPageModal.title')" @close="showNewModal = false">
@@ -221,9 +352,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
       </div>
       <div>
         <label class="block text-xs text-admin-muted mb-1">{{ t('pages.pagesPage.newPageModal.labelTemplate') }}</label>
-        <select v-model="newTemplate" class="input-base w-full">
-          <option v-for="tmpl in templates" :key="tmpl.id" :value="tmpl.id">{{ tmpl.name }}</option>
-        </select>
+        <OptionSelect v-model="newTemplate" :options="templateOptions" :placeholder="t('pages.pagesPage.newPageModal.labelTemplate')" :aria-label="t('pages.pagesPage.newPageModal.labelTemplate')" :clearable="false" />
       </div>
     </div>
     <template #footer>
@@ -236,7 +365,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
 
   <BaseModal v-if="sidebarModal" :title="pageText('newSidebar')" @close="sidebarModal = false">
     <div class="space-y-4"><label class="sidebar-field">{{ pageText('title') }}<input v-model="sidebarTitle" class="input-base w-full" maxlength="512" autofocus></label>
-      <label class="sidebar-field">{{ pageText('theme') }}<select v-model="sidebarTheme" class="input-base w-full"><option v-for="theme in sidebarThemes" :key="theme.slug" :value="theme.slug">{{ theme.name }}</option></select></label></div>
+      <div class="sidebar-field"><span>{{ pageText('theme') }}</span><OptionSelect v-model="sidebarTheme" :options="sidebarThemeOptions" :placeholder="pageText('theme')" :aria-label="pageText('theme')" :clearable="false" /></div></div>
     <template #footer><button type="button" class="btn-secondary" @click="sidebarModal = false">{{ t('pages.pagesPage.newPageModal.cancel') }}</button><button type="button" class="btn-primary" :disabled="sidebarCreating || !sidebarTitle.trim() || !sidebarTheme" @click="addSidebar">{{ t('pages.pagesPage.newPageModal.create') }}</button></template>
   </BaseModal>
 
@@ -252,47 +381,6 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   />
 </template>
 <style scoped>
-.pages-content { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: 20px 32px; gap: 16px; overflow: hidden; }
-.pages-tabs { display: flex; gap: 24px; flex-shrink: 0; border-bottom: 1px solid var(--admin-border); }
-.pages-tabs button { display: flex; gap: 7px; align-items: center; padding: 0 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--admin-muted); font: inherit; font-size: 13px; cursor: pointer; }
-.pages-tabs button[aria-selected=true] { color: var(--admin-fg); border-bottom-color: var(--admin-accent); }
-.pages-tabs button span { color: var(--admin-muted); font-size: 11px; }
-.pages-tabs button:focus-visible, .page-list-link:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-.pages-filters { display: flex; gap: 12px; flex-shrink: 0; align-items: center; }
-.pages-search { flex: 1; min-width: 0; max-width: 380px; }
-.pages-space-filter { display: flex; align-items: center; gap: 8px; max-width: 240px; font-size: 13px; }
-.pages-space-filter > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pages-rows { min-height: 0; overflow: auto; flex: 1; padding: 2px; }
-.page-list-link { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; min-height: 44px; color: var(--admin-fg); text-decoration: none; border-radius: 6px; }
-.page-list-link:hover { color: var(--admin-accent); }
-.page-list-copy { flex: 1; min-width: 0; }
-.page-list-title { display: block; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
-.page-list-sub { display: block; margin-top: 3px; font-size: 12px; color: var(--admin-muted); overflow-wrap: anywhere; }
-.page-list-meta { display: flex; align-items: center; gap: 8px; }
-.page-list-space { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--admin-muted); }
-.page-delete { min-width: 36px; min-height: 36px; }
-@media(max-width:600px) {
-  .pages-content { padding: 16px 12px; }
-  .pages-tabs { gap: 18px; }
-  .pages-tabs button { font-size: 12px; min-height: 44px; }
-  .pages-filters { flex-direction: column; align-items: stretch; gap: 8px; }
-  .pages-search { max-width: none; }
-  .pages-search :deep(input) { min-height: 44px; font-size: 16px; }
-  .pages-space-filter { max-width: none; min-height: 44px; justify-content: space-between; }
-  .page-list-link { flex-wrap: wrap; gap: 8px; }
-  .page-list-link > span:first-child:not(.page-list-copy) { display: none; }
-  .page-list-copy { flex-basis: 100%; }
-  .page-list-meta { width: 100%; justify-content: space-between; }
-  .page-list-space { max-width: 60%; font-size: 11px; }
-  .page-delete { min-width: 44px; min-height: 44px; }
-}
 .sidebar-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-@media(max-width:600px) { .sidebar-field input,.sidebar-field select { font-size: 16px; min-height: 44px; } }
-/* On short screens, scroll the controls with the rows instead of collapsing
-   the list between two fixed toolbars. */
-@media(max-height:600px) {
-  .pages-content { display: block; overflow-y: auto; }
-  .pages-content > * + * { margin-top: 16px; }
-  .pages-rows { overflow: visible; }
-}
+.sidebar-field :deep(.select-trigger) { width: 100%; }
 </style>

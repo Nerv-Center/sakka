@@ -44,6 +44,14 @@ test.describe('Standalone Pages', () => {
 
     // Should navigate to the page editor (lives under /admin/pages/:slug).
     await expect(page).toHaveURL(/\/_kanri\/admin\/pages\/e2e-about/, { timeout: 5000 })
+
+    // The page is listed with its title, path and space after a reload.
+    await page.goto('/_kanri/pages')
+    await page.reload()
+    const row = page.locator('tbody tr', { hasText: 'E2E About' })
+    await expect(row).toBeVisible({ timeout: 5000 })
+    await expect(row).toContainText('/e2e-about')
+    await expect(row).toContainText('No space')
   })
 
   test('create page navigates to editor and can add blocks', async ({ page }) => {
@@ -118,15 +126,21 @@ test.describe('Standalone Pages', () => {
 
     // Navigate and verify page is in list
     await page.goto('/_kanri/pages')
-    await expect(page.locator('a', { hasText: 'E2E Delete Test' })).toBeVisible({ timeout: 5000 })
+    const row = page.locator('tbody tr', { hasText: 'E2E Delete Test' })
+    await expect(row).toBeVisible({ timeout: 5000 })
 
-    // Delete via API
-    const res = await page.request.delete(`/api/admin/pages/e2e-delete`)
-    expect(res.ok()).toBe(true)
+    // Delete from the row menu and confirm
+    await row.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Delete page' }).click()
+    await page.getByTestId('confirm-modal-confirm').click()
+    await expect(row).not.toBeVisible({ timeout: 5000 })
 
     // Reload and verify it's gone
     await page.reload()
-    await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('No pages yet')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible()
+    const res = await page.request.get(`/api/admin/pages/e2e-delete`)
+    expect(res.status()).toBe(404)
   })
 
   // Create pushes /pages/:slug, which now 301-redirects to /admin/pages/:slug,
@@ -140,7 +154,8 @@ test.describe('Standalone Pages', () => {
     await page.locator('input[placeholder="about"]').fill('e2e-code')
 
     // Select code template
-    await page.locator('select').selectOption('blank-code')
+    await page.locator('dialog .select-trigger').click()
+    await page.locator('[role="option"][data-value="blank-code"]').click()
     await page.getByRole('button', { name: 'Create' }).click()
 
     // Should navigate to the page editor (lives under /admin/pages/:slug).

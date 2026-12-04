@@ -258,14 +258,14 @@ test('range sliders and the firewall rules search show the focus ring', async ({
   expect.soft((await focusStyle(search.locator('xpath=..'))).outline, 'rules search').toBe(ring)
 })
 
-test('the Pages list delete button draws the focus ring once', async ({ page }) => {
+test('the Pages list row menu button draws the focus ring once', async ({ page }) => {
   const slug = 'e2e-focus-ring'
   await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
   const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Focus ring', template: 'blank-block' } })
   expect(created.ok()).toBe(true)
   try {
     await page.goto('/_kanri/admin/pages')
-    const remove = page.getByRole('button', { name: 'Delete page: Focus ring', exact: true })
+    const remove = page.locator('tbody tr', { hasText: 'Focus ring' }).getByRole('button', { name: 'Actions', exact: true })
     await tabTo(page, remove)
     // The outline, with no second ring drawn as a shadow around it.
     expect(await focusStyle(remove)).toEqual({ outline: `solid 2px ${await tokenColour(page, '--admin-accent')}`, shadow: 'none' })

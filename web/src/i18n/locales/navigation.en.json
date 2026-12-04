@@ -20,5 +20,16 @@
   "pageOf": "Page {page} of {total}",
   "range": "{start}–{end} of {total}",
   "pages": "pages",
-  "sidebars": "sidebars"
+  "sidebars": "sidebars",
+  "pagesCount": "{n} page | {n} pages",
+  "sidebarsCount": "{n} shared sidebar | {n} shared sidebars",
+  "mode": "Mode",
+  "modeBlock": "Blocks",
+  "modeCode": "Code",
+  "modeSections": "Sections",
+  "inNavigation": "In navigation",
+  "yes": "Yes",
+  "no": "No",
+  "open": "Open",
+  "status": "Status"
 }
