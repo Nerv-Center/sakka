@@ -86,4 +86,42 @@ describe('useLocationFilter', () => {
     dynamic.value = [...dynamic.value, { space: 'b', category: 'y', title: 'T2' }]
     expect(f.spaceOptions.value.map(o => o.slug)).toEqual(['a', 'b'])
   })
+  describe('with display labels', () => {
+    const names: Record<string, string> = { blog: 'Zeta blog', wiki: 'Alpha wiki', notes: 'Notes' }
+    const catNames: Record<string, string> = { 'blog/tech': 'Technology', 'blog/life': 'Always life' }
+    const labels = {
+      space: (slug: string) => names[slug] ?? slug,
+      category: (space: string, slug: string) => catNames[`${space}/${slug}`] ?? slug,
+    }
+
+    it('names space options with the label and sorts by name, keeping the slug', () => {
+      const f = useLocationFilter(items, i => i.space, i => i.category, labels)
+      expect(f.spaceOptions.value).toEqual([
+        { name: 'Alpha wiki', slug: 'wiki' },
+        { name: 'Notes', slug: 'notes' },
+        { name: 'Zeta blog', slug: 'blog' },
+      ])
+    })
+
+    it('names category options with the label, sorts by name, and falls back to the slug', () => {
+      const f = useLocationFilter(items, i => i.space, i => i.category, labels)
+      f.space.value = 'blog'
+      expect(f.categoryOptions.value).toEqual([
+        { name: 'Always life', slug: 'life' },
+        { name: 'Technology', slug: 'tech' },
+      ])
+      f.space.value = 'wiki'
+      expect(f.categoryOptions.value).toEqual([
+        { name: 'guides', slug: 'guides' },
+        { name: 'reference', slug: 'reference' },
+      ])
+    })
+
+    it('still filters by slug', () => {
+      const f = useLocationFilter(items, i => i.space, i => i.category, labels)
+      f.space.value = 'blog'
+      f.categories.value = ['tech']
+      expect(items.value.filter(i => f.matches(i)).map(i => i.title)).toEqual(['Post 1', 'Post 3'])
+    })
+  })
 })

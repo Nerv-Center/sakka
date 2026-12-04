@@ -1,15 +1,24 @@
 import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
 
+const byName = (a: { name: string; slug: string }, b: { name: string; slug: string }) =>
+  a.name < b.name ? -1 : a.name > b.name ? 1 : a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0
+
 /**
  * Headless composable for space + category filtering with cascading reset.
  *
  * Derives unique options from item data. Selecting a space resets categories.
  * Wire `space` to a single SearchSelect, `categories` to a multi SearchSelect.
+ * Optional `labels` give options a display name and sort them by it; slugs
+ * stay the option value and the filter still matches slugs.
  */
 export function useLocationFilter<T>(
   items: Ref<T[]> | ComputedRef<T[]>,
   getSpace: (item: T) => string,
   getCategory: (item: T) => string,
+  labels?: {
+    space?: (slug: string) => string
+    category?: (space: string, slug: string) => string
+  },
 ) {
   const space = ref('')
   const categories = ref<string[]>([])
@@ -17,8 +26,10 @@ export function useLocationFilter<T>(
   watch(space, () => { categories.value = [] })
 
   const spaceOptions = computed(() => {
-    const unique = [...new Set(items.value.map(getSpace))].sort()
-    return unique.map(s => ({ name: s, slug: s }))
+    const unique = [...new Set(items.value.map(getSpace))]
+    return unique
+      .map(s => ({ name: labels?.space?.(s) ?? s, slug: s }))
+      .sort(byName)
   })
 
   const categoryOptions = computed(() => {
@@ -27,8 +38,10 @@ export function useLocationFilter<T>(
       items.value
         .filter(item => getSpace(item) === space.value)
         .map(getCategory),
-    )].sort()
-    return unique.map(c => ({ name: c, slug: c }))
+    )]
+    return unique
+      .map(c => ({ name: labels?.category?.(space.value, c) ?? c, slug: c }))
+      .sort(byName)
   })
 
   function matches(item: T): boolean {
