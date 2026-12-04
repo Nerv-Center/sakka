@@ -211,6 +211,54 @@ async fn media_backend_catalog_is_admin_only() {
 }
 
 #[tokio::test]
+async fn media_backend_catalog_names_the_default_backend() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(tmp.path().join("sakka.toml"))
+        .unwrap()
+        .write_all(
+            b"\n[media.backends.local]\ntype = 'local'\n[media.backends.ctf-private-cdn]\ntype = 'local'\n",
+        )
+        .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let admin_id = sakka_db::users::create(
+        &pool,
+        "backend-default-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin_token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &admin_token, admin_id, 3600)
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool).await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/media/backends")
+                .header("cookie", format!("sakka_session={admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "default_backend": "local",
+            "backends": ["ctf-private-cdn", "local"]
+        })
+    );
+}
+
+#[tokio::test]
 async fn anonymous_cannot_enumerate_private_space_theme_assignments() {
     let tmp = tempfile::TempDir::new().unwrap();
     config(tmp.path());

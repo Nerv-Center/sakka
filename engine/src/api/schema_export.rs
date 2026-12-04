@@ -56,8 +56,8 @@ mod export {
     use crate::api::lsp::LspStatus;
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media::{
-        AdminMediaEntry, BulkDeleteResponse, MediaUsage, MediaUseSummary, SetVisibilityResponse,
-        SpaceMediaEntry, UploadUsageResponse,
+        AdminMediaEntry, BulkDeleteResponse, MediaBackendsResponse, MediaUsage, MediaUseSummary,
+        SetVisibilityResponse, SpaceMediaEntry, UploadUsageResponse,
     };
     use crate::api::media_config::MediaConfigResponse;
     use crate::api::oidc::OidcProviderInfo;
@@ -333,6 +333,10 @@ mod export {
                 schema_for_root::<SetVisibilityResponse>(),
             ),
             ("migrate_response", schema_for_root::<MigrateResponse>()),
+            (
+                "media_backends_response",
+                schema_for_root::<MediaBackendsResponse>(),
+            ),
             (
                 "media_config_response",
                 schema_for_root::<MediaConfigResponse>(),

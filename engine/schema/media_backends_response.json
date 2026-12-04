@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaBackendsResponse",
+  "description": "The configured media backends and the one used when nothing chooses another.",
+  "type": "object",
+  "properties": {
+    "backends": {
+      "description": "The names of all configured backends, sorted.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "default_backend": {
+      "description": "The name of the instance default backend.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "default_backend",
+    "backends"
+  ]
+}

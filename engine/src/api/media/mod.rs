@@ -33,17 +33,30 @@ use sakka_media::MediaEntry;
 
 use super::{ApiError, require_owner_or_admin, require_space_write};
 
+/// The configured media backends and the one used when nothing chooses another.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct MediaBackendsResponse {
+    /// The name of the instance default backend.
+    pub default_backend: String,
+    /// The names of all configured backends, sorted.
+    pub backends: Vec<String>,
+}
+
 /// `GET /api/media/backends` — list available named media backends.
 ///
-/// Returns backend names from sakka.toml config (e.g. ["local", "bunny", "wasabi"]).
+/// Returns the default backend and the sorted backend names from sakka.toml
+/// (e.g. `{"default_backend": "local", "backends": ["bunny", "local", "wasabi"]}`).
 /// Used by the space editor to populate the CDN backend dropdown.
 pub async fn list_backends(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<String>>, ApiError> {
+) -> Result<Json<MediaBackendsResponse>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
     let mut names: Vec<String> = config.media.resolved_backends().keys().cloned().collect();
     names.sort();
-    Ok(Json(names))
+    Ok(Json(MediaBackendsResponse {
+        default_backend: config.media.default_backend_name().to_string(),
+        backends: names,
+    }))
 }
 
 /// Load media conversion settings from DB, falling back to defaults.
