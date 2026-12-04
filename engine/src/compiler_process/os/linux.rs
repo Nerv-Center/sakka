@@ -157,7 +157,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
         ))
         .map_err(unavailable)?;
     let (runtime, interpreter) = runtime_images(&image)?;
-    for path in runtime.into_iter().chain(spec.runtime_reads.into_iter()) {
+    for path in runtime.into_iter().chain(spec.runtime_reads) {
         let path = path.canonicalize().map_err(unavailable)?;
         let file = regular_file(&path)?;
         // The ELF interpreter is a kernel runtime image; other libraries are
