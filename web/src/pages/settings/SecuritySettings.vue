@@ -8,16 +8,19 @@ import { INSTANCE_SCOPE } from '@/settings/scope'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
+import FormField from '@/components/ui/FormField.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import SecurityZonePolicy from './SecurityZonePolicy.vue'
 import type { UserEntry } from '@/api/types'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import overrideMessages from '@/i18n/locales/security-overrides.en.json'
 import {
   buildMacConfig, defaultZonePolicies, hasEnforcedMfa, lowersProtection, normalizeUserId, parseMacConfig,
   type MacConfig, type UserOverride, type ZonePolicies, type ZonePolicy,
 } from './security-policy'
 
 const { t } = useI18n()
+const { t: tOverrides } = useI18n<{ message: typeof overrideMessages }, 'en'>({ useScope: 'local', messages: { en: overrideMessages } })
 
 type ZoneName = 'local' | 'lan' | 'wan'
 
@@ -68,6 +71,8 @@ interface PolicyChange {
   after: MacConfig
   role: string
   zone: string
+  /** Set when the change adds the override typed into the User ID row. */
+  addsOverride?: boolean
 }
 
 type ConfirmationKind = 'lowering' | 'override'
@@ -140,9 +145,14 @@ async function commitChange(change: PolicyChange): Promise<void> {
   await blob.commit(JSON.stringify(change.after))
   if (blob.state.value === 'error') {
     applyMacConfig(change.before)
+    if (change.addsOverride) {
+      newUserError.value = blob.error.value
+      dismissPolicyError()
+    }
   } else {
     failedChange.value = null
     saved.value = true
+    if (change.addsOverride) closeAddForm()
   }
 }
 
@@ -214,6 +224,12 @@ function dismissPolicyError(): void {
 
 // ── User override actions ──
 
+function closeAddForm() {
+  addingUser.value = false
+  newUserId.value = ''
+  newUserError.value = ''
+}
+
 function addUserOverride() {
   if (pageBusy.value || !ready.value) return
   const id = normalizeUserId(newUserId.value)
@@ -225,10 +241,7 @@ function addUserOverride() {
   const before = snapshot()
   const after = snapshot()
   after.users[id] = defaultZonePolicies()
-  newUserId.value = ''
-  newUserError.value = ''
-  addingUser.value = false
-  submitChange({ before, after, role: id, zone: 'all zones' }, undefined, undefined, true)
+  submitChange({ before, after, role: id, zone: 'all zones', addsOverride: true }, undefined, undefined, true)
 }
 
 function removeUserOverride(index: number) {
@@ -254,9 +267,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
     event.preventDefault()
     addUserOverride()
   } else if (event.key === 'Escape') {
-    addingUser.value = false
-    newUserId.value = ''
-    newUserError.value = ''
+    closeAddForm()
   }
 }
 </script>
@@ -300,7 +311,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
         </div>
       </SectionCard>
 
-      <SectionCard :title="t('settings.securitySettings.userOverrides.title')" :description="t('settings.securitySettings.userOverrides.hint')" class="mt-5">
+      <SectionCard :title="t('settings.securitySettings.userOverrides.title')" :description="tOverrides('userOverrides.description')" class="mt-5">
         <p v-if="usersUnavailable" class="policy-help mb-4">{{ t('settings.securitySettings.userOverrides.lookupUnavailable') }}</p>
         <div v-for="(override, idx) in userOverrides" :key="override.userId" :data-user-id="override.userId" class="override-policy">
           <div class="override-heading">
@@ -319,16 +330,13 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           />
         </div>
         <p v-if="!userOverrides.length" class="policy-help mb-4">{{ t('settings.securitySettings.userOverrides.none') }}</p>
-        <div v-if="addingUser" class="override-form">
-          <label for="security-new-user-id" class="text-xs text-admin-fg">{{ t('settings.securitySettings.userOverrides.placeholder') }}</label>
-          <p id="security-override-help" class="policy-help">{{ t('settings.securitySettings.userOverrides.newHelp') }}</p>
-          <input id="security-new-user-id" v-model="newUserId" type="text" inputmode="numeric" data-testid="security-new-user-id" class="input-base w-full min-w-0" :disabled="pageBusy" :aria-invalid="newUserError ? 'true' : undefined" :aria-describedby="newUserError ? 'security-override-help security-user-id-error' : 'security-override-help'" @input="newUserError = ''" @keydown="_handleAddUserKeydown">
-          <p v-if="newUserError" id="security-user-id-error" role="alert" data-testid="security-user-id-error" class="text-xs text-admin-danger">{{ newUserError }}</p>
-          <div class="flex flex-wrap gap-2">
+        <FormField v-if="addingUser" layout="row" class="override-add" data-testid="security-add-row" :label="t('settings.securitySettings.userOverrides.placeholder')" :hint="newUserError" :invalid="!!newUserError">
+          <template #default="{ id, hintId }">
+            <input :id="id" v-model="newUserId" type="text" inputmode="numeric" data-testid="security-new-user-id" class="input-base override-add__input" :disabled="pageBusy" :aria-invalid="newUserError ? 'true' : undefined" :aria-describedby="newUserError ? hintId : undefined" @input="newUserError = ''" @keydown="_handleAddUserKeydown">
             <button class="btn-primary text-xs" data-testid="security-confirm-add-override" :disabled="pageBusy" @click="addUserOverride">{{ t('settings.securitySettings.userOverrides.add') }}</button>
-            <button class="btn-secondary text-xs" :disabled="pageBusy" @click="addingUser = false; newUserId = ''; newUserError = ''">{{ t('settings.securitySettings.userOverrides.cancel') }}</button>
-          </div>
-        </div>
+            <button class="btn-secondary text-xs" :disabled="pageBusy" @click="closeAddForm">{{ t('settings.securitySettings.userOverrides.cancel') }}</button>
+          </template>
+        </FormField>
         <button v-else class="btn-secondary text-xs" data-testid="security-add-override" :disabled="pageBusy" @click="addingUser = true; newUserError = ''">
           <span class="i-carbon-add" aria-hidden="true" />{{ t('settings.securitySettings.userOverrides.addOverride') }}
         </button>
@@ -357,6 +365,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 .override-policy { padding: .75rem 0; border-top: 1px solid var(--admin-border); }
 .override-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .override-heading h3 { color: var(--admin-fg); font-size: .8125rem; overflow-wrap: anywhere; min-width: 0; }
-.account-role { display: block; font-size: .75rem; font-weight: 400; color: var(--admin-muted); }
-.override-form { display: grid; gap: .625rem; }
+.account-role { display: inline-block; margin-left: .5rem; padding: .0625rem .5rem; border-radius: 999px; background: var(--admin-accent-soft); font-size: .75rem; font-weight: 400; color: var(--admin-muted); }
+.form-field--row.override-add { grid-template-columns: minmax(0, 1fr) auto; }
+.override-add :deep(.form-field__control) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.override-add__input { width: 320px; max-width: 100%; }
 </style>

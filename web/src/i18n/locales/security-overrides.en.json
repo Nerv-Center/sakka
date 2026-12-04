@@ -1,0 +1,5 @@
+{
+  "userOverrides": {
+    "description": "Site admins always need MFA on the local network and the internet."
+  }
+}

@@ -1717,7 +1717,6 @@
       },
       "userOverrides": {
         "title": "Account overrides",
-        "hint": "Site admins still require MFA on the local network and the internet.",
         "remove": "Remove",
         "none": "All accounts use their role policy.",
         "placeholder": "User ID",
@@ -1725,7 +1724,6 @@
         "cancel": "Cancel",
         "addOverride": "Add override",
         "userLabel": "User #{id}",
-        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on the local network and the internet.",
         "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on the local network and the internet."
       },
       "confirm": {

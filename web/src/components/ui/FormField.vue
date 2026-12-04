@@ -7,6 +7,8 @@ withDefaults(defineProps<{
   hideLabel?: boolean
   /** 'row': label and hint on the left, control in a fixed right column, as in SettingRow. */
   layout?: 'stacked' | 'row'
+  /** Shows the hint as an error: danger colour, announced when it appears. */
+  invalid?: boolean
 }>(), { layout: 'stacked' })
 
 // Programmatic label association. Non-breaking for the many existing
@@ -14,6 +16,7 @@ withDefaults(defineProps<{
 // label just gains a `for` pointing at nothing until a consumer opts in via
 // the scoped slot (`#default="{ id }"` -> `:id="id"` on its own control).
 const id = useId()
+const hintId = `${id}-hint`
 </script>
 
 <template>
@@ -23,10 +26,10 @@ const id = useId()
         {{ label }}
         <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
       </label>
-      <div v-if="hint" class="text-xs text-admin-muted">{{ hint }}</div>
+      <div v-if="hint" :id="hintId" :role="invalid ? 'alert' : undefined" class="text-xs" :class="invalid ? 'text-admin-danger' : 'text-admin-muted'">{{ hint }}</div>
     </div>
     <div class="form-field__control">
-      <slot :id="id" />
+      <slot :id="id" :hint-id="hintId" />
     </div>
   </div>
   <div v-else>
@@ -34,7 +37,7 @@ const id = useId()
       {{ label }}
       <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
     </label>
-    <slot :id="id" />
+    <slot :id="id" :hint-id="hintId" />
     <div v-if="hint" class="text-[10px] text-admin-muted mt-0.5">{{ hint }}</div>
   </div>
 </template>
