@@ -17,6 +17,10 @@ const props = defineProps<{ space: string }>()
 const { t, te } = useI18n()
 const policy = ref<Awaited<ReturnType<typeof getSpaceCustomizationPolicy>> | null>(null)
 const ceiling = ref<SpaceRole | null>(null)
+// Last saved values: the row descriptions follow what the server holds,
+// so a rejected change leaves them as they were.
+const delegated = ref(false)
+const savedCeiling = ref<SpaceRole | null>(null)
 const error = ref('')
 const retrying = ref(false)
 const { loading } = usePageLoad(load, error)
@@ -38,12 +42,14 @@ async function load() {
   ])
   const errors: string[] = []
   policy.value = customization.status === 'fulfilled' ? customization.value : null
+  delegated.value = policy.value?.allow_space_admins === true
   if (customization.status === 'rejected') errors.push(toErrorMessage(customization.reason, t('settings.spacePermissions.loadError')))
   ceiling.value = null
   if (invitation.status === 'fulfilled') {
     if (isSpaceRole(invitation.value.role_ceiling)) ceiling.value = invitation.value.role_ceiling
     else errors.push(t('settings.spacePermissions.unsupportedRole'))
   } else errors.push(toErrorMessage(invitation.reason, t('settings.spacePermissions.loadError')))
+  savedCeiling.value = ceiling.value
   error.value = errors.map(message => (/[.!?]$/.test(message) ? message : `${message}.`)).join(' ')
 }
 async function _handleReload() {
@@ -77,16 +83,14 @@ async function _handleCeiling(next: unknown) {
         undoable
         control="toggle"
         :label="t('settings.spacePermissions.customizationLabel')"
+        :description="t(delegated ? 'settings.spacePermissions.delegated' : 'settings.spacePermissions.siteOnly')"
         :commit-fn="_handleCustomization"
+        @committed="delegated = $event === true"
       >
         <template #default="{ value, commit, disabled, controlAttrs }">
-          <div class="customization-control">
-            <ToggleSwitch :model-value="value === true" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
-            <span class="policy-status">{{ t(value === true ? 'settings.spacePermissions.delegated' : 'settings.spacePermissions.siteOnly') }}</span>
-          </div>
+          <ToggleSwitch :model-value="value === true" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
         </template>
       </SettingRow>
-      <p class="policy-footnote">{{ t('settings.spacePermissions.customizationPreserved') }}</p>
     </SectionCard>
 
     <SectionCard v-if="ceiling !== null" :title="t('settings.spacePermissions.rolesTitle')">
@@ -100,11 +104,12 @@ async function _handleCeiling(next: unknown) {
         commit-mode="atomic"
         multiline
         :label="t('settings.spacePermissions.ceilingLabel')"
+        :description="t('settings.spacePermissions.assignable', { roles: assignableRoles(savedCeiling) })"
         :commit-fn="_handleCeiling"
+        @committed="savedCeiling = isSpaceRole($event) ? $event : savedCeiling"
       >
         <template #default="{ value, commit, disabled, controlAttrs }">
-          <div class="role-limit-control">
-            <SearchSelect
+          <SearchSelect
               :model-value="String(value)"
               :options="roleOptions"
               :searchable="false"
@@ -117,8 +122,6 @@ async function _handleCeiling(next: unknown) {
               data-testid="role-ceiling-select"
               @update:model-value="commit"
             />
-            <p class="policy-footnote" data-testid="assignable-roles">{{ t('settings.spacePermissions.assignable', { roles: assignableRoles(value) }) }}</p>
-          </div>
         </template>
       </SettingRow>
 
@@ -128,17 +131,12 @@ async function _handleCeiling(next: unknown) {
           <dd v-if="role.description">{{ role.description }}</dd>
         </div>
       </dl>
-      <p class="policy-footnote">{{ t('settings.spacePermissions.existingUnchanged') }}</p>
     </SectionCard>
   </div>
 </template>
 
 <style scoped>
 .space-policy { display: grid; gap: 20px; min-width: 0; }
-.customization-control { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.policy-status { font-size: 0.75rem; color: var(--admin-fg); }
-.policy-footnote { margin: 8px 0 0; color: var(--admin-muted); font-size: 0.75rem; line-height: 1.6; overflow-wrap: anywhere; }
-.role-limit-control { width: 100%; padding-top: 8px; }
 .role-selector { max-width: 22rem; }
 .role-guide { margin: 20px 0 16px; border-block: 1px solid var(--admin-border); }
 .role-guide-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 16px; padding: 12px 0; }

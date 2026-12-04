@@ -1240,13 +1240,11 @@
       "unsupportedRole": "This space returned an unsupported role. Its role limit cannot be edited.",
       "customizationTitle": "Customization",
       "customizationLabel": "Allow space admins to customize",
-      "delegated": "Delegated to space admins",
-      "siteOnly": "Site admins only",
-      "customizationPreserved": "Turning this off keeps the current appearance. Site admins can always customize.",
+      "delegated": "Space admins can customize.",
+      "siteOnly": "Only site admins can customize.",
       "rolesTitle": "Member roles",
       "ceilingLabel": "Highest assignable role",
       "assignable": "Can assign: {roles}.",
-      "existingUnchanged": "Existing member roles and previously issued invitations stay unchanged.",
       "roles": {
         "reader": {
           "name": "Reader",

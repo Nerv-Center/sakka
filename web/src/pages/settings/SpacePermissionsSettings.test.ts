@@ -32,7 +32,8 @@ describe('instance space policy targets', () => {
 it('labels the space picker', async () => {
   const w = mount(SpacePermissionsSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { SpacePermissionPolicy: true } } })
   await flushPromises()
-  expect(w.get('[data-testid=policy-space-label]').text()).toBe('Space')
+  expect(w.get('label').text()).toBe('Space')
+  expect(w.get('[data-testid=space-picker-card]').text()).toContain('Space')
   expect(w.get('.select-trigger').attributes('aria-label')).toBe('Space')
 })
 
