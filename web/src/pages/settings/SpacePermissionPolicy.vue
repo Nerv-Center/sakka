@@ -102,7 +102,6 @@ async function _handleCeiling(next: unknown) {
         undoable
         control="text"
         commit-mode="atomic"
-        multiline
         :label="t('settings.spacePermissions.ceilingLabel')"
         :description="t('settings.spacePermissions.assignable', { roles: assignableRoles(savedCeiling) })"
         :commit-fn="_handleCeiling"
@@ -110,18 +109,17 @@ async function _handleCeiling(next: unknown) {
       >
         <template #default="{ value, commit, disabled, controlAttrs }">
           <SearchSelect
-              :model-value="String(value)"
-              :options="roleOptions"
-              :searchable="false"
-              :clearable="false"
-              :disabled="disabled"
-              v-bind="controlAttrs"
-              size="lg"
-              full-width
-              class="role-selector"
-              data-testid="role-ceiling-select"
-              @update:model-value="commit"
-            />
+            :model-value="String(value)"
+            :options="roleOptions"
+            :searchable="false"
+            :clearable="false"
+            :disabled="disabled"
+            v-bind="controlAttrs"
+            size="lg"
+            full-width
+            data-testid="role-ceiling-select"
+            @update:model-value="commit"
+          />
         </template>
       </SettingRow>
 
@@ -137,7 +135,6 @@ async function _handleCeiling(next: unknown) {
 
 <style scoped>
 .space-policy { display: grid; gap: 20px; min-width: 0; }
-.role-selector { max-width: 22rem; }
 .role-guide { margin: 20px 0 16px; border-block: 1px solid var(--admin-border); }
 .role-guide-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 16px; padding: 12px 0; }
 .role-guide-row + .role-guide-row { border-top: 1px solid var(--admin-border); }

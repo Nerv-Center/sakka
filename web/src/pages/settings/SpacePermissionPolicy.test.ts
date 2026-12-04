@@ -27,6 +27,10 @@ async function chooseRole(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 const customizationDescription = (w: ReturnType<typeof mount>) => w.get('[data-setting-id=allow-space-customization] [data-description]').text()
+// The row's hidden spacer always holds the base description, whatever the visible line says.
+const baseDescription = (w: ReturnType<typeof mount>, row: string) => w.get(`[data-setting-id=${row}] span.invisible[aria-hidden="true"]`).text()
+const customizationBaseDescription = (w: ReturnType<typeof mount>) => baseDescription(w, 'allow-space-customization')
+const ceilingBaseDescription = (w: ReturnType<typeof mount>) => baseDescription(w, 'space-role-ceiling')
 const ceilingDescription = (w: ReturnType<typeof mount>) => w.get('[data-setting-id=space-role-ceiling] [data-description]').text()
 
 describe('instance-owned space permissions', () => {
@@ -96,9 +100,11 @@ describe('space role explanations and limits', () => {
     await flushPromises()
     expect(w.get('[data-testid=role-ceiling-select] .select-trigger').text()).toBe('Editor')
     expect(w.text()).toContain('Role policy unavailable')
+    expect(ceilingBaseDescription(w)).toBe('Can assign: Reader, Author, Editor.')
     await w.get('[data-action=retry]').trigger('click')
     await flushPromises()
     expect(setSpaceInvitePolicy).toHaveBeenLastCalledWith('alpha', { role_ceiling: 'author' })
+    expect(ceilingBaseDescription(w)).toBe('Can assign: Reader, Author.')
     await w.get('[data-action=undo]').trigger('click')
     await flushPromises()
     expect(setSpaceInvitePolicy).toHaveBeenLastCalledWith('alpha', { role_ceiling: 'editor' })
@@ -149,6 +155,19 @@ describe('permission status in the row descriptions', () => {
     await flushPromises()
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS + 1)
     expect(customizationDescription(w)).toBe('Space admins can customize.')
+  })
+
+  it('keeps the customization description on the saved state when a write fails, then follows the retry', async () => {
+    vi.mocked(setSpaceCustomizationPolicy).mockRejectedValueOnce(new Error('Unavailable'))
+    const w = mount(SpacePermissionPolicy, { props: { space: 'alpha' } })
+    await flushPromises()
+    await w.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Unavailable')
+    expect(customizationBaseDescription(w)).toBe('Space admins can customize.')
+    await w.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+    expect(customizationBaseDescription(w)).toBe('Only site admins can customize.')
   })
 
   it('lists the roles up to the chosen limit in the role limit description', async () => {
