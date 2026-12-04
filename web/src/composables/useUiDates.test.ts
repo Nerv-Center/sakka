@@ -39,6 +39,14 @@ describe('useUiDates', () => {
     expect(dates.date('2026-10-21')).toBe('Oct 21, 2026')
   })
 
+  it('returns nothing for a missing or unreadable date instead of throwing', () => {
+    const { dates } = mountDates('en')
+    expect(dates.date('')).toBe('')
+    expect(dates.date('not a date')).toBe('')
+    expect(dates.dateTime(NaN)).toBe('')
+    expect(dates.relative('')).toBe('')
+  })
+
   it('words a distance from now', () => {
     const { dates } = mountDates('en')
     expect(dates.relative(Math.floor(Date.now() / 1000) + 2 * 86400 + 60)).toBe('in 2 days')

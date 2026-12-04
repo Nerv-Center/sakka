@@ -11,9 +11,11 @@ export function useUiDates() {
   /** A bare YYYY-MM-DD is a calendar day, so it reads as local midnight rather than UTC. */
   const calendar = (value: number | string) => typeof value === 'string' && value.length === 10 ? `${value}T00:00` : value
   const seconds = (value: number | string) => typeof value === 'number' ? value : new Date(value).getTime() / 1000
+  /** A missing or unreadable date shows nothing: Intl throws on an invalid date, which would blank the screen. */
+  const readable = (value: number | string) => Number.isFinite(seconds(calendar(value)))
   return {
-    date: (value: number | string) => formatDate(calendar(value), locale.value),
-    dateTime: (value: number | string) => formatDateTime(calendar(value), locale.value),
-    relative: (value: number | string) => formatRelative(seconds(value), Date.now(), locale.value),
+    date: (value: number | string) => readable(value) ? formatDate(calendar(value), locale.value) : '',
+    dateTime: (value: number | string) => readable(value) ? formatDateTime(calendar(value), locale.value) : '',
+    relative: (value: number | string) => readable(value) ? formatRelative(seconds(value), Date.now(), locale.value) : '',
   }
 }
