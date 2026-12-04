@@ -214,6 +214,41 @@ pub async fn render_job(
     Ok(Json(RenderResponse { job_id }))
 }
 
+/// Job record `id` and its source row, when `auth_user` may read that source
+/// through the same gates as `/media`. A missing record and a source the
+/// caller may not read both answer `missing()`, so a job route tells a hidden
+/// job apart from no job only to callers who may read its source. Nothing
+/// here asks the hub: a route syncs the record with the hub only after this.
+async fn readable_job(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    id: i64,
+    missing: impl Fn() -> ApiError,
+) -> Result<
+    (
+        sakka_db::baitai_jobs::JobRow,
+        Option<sakka_db::media::MediaRow>,
+    ),
+    ApiError,
+> {
+    let job = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .ok_or_else(&missing)?;
+    let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
+    match super::access::require_media_filename_read(
+        state,
+        auth_user,
+        &job.media_filename,
+        row.as_ref(),
+    )
+    .await
+    {
+        Ok(()) => Ok((job, row)),
+        Err(error) if error.status().is_client_error() => Err(missing()),
+        Err(error) => Err(error),
+    }
+}
+
 /// `POST /api/admin/baitai/jobs/{id}/retry`
 ///
 /// Resets a terminally-`failed` job back to `pending` so the worker
@@ -225,18 +260,16 @@ pub async fn retry_job(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
+    let missing = || ApiError::not_found(format!("no failed baitai job with id {id}"));
+    let (job, row) = readable_job(&state, &auth_user, id, missing).await?;
     // A hub job's record ends when the hub reports it ended, so follow the
     // hub first; the retry then requeues the record and sends it back to the
     // hub (`baitai_submit::submit`).
-    let job = sakka_db::baitai_jobs::get(&state.pool, id).await?;
     #[cfg(feature = "serve")]
-    let job = match job {
-        Some(job) => Some(super::hub_jobs::synced(&state, job).await?),
-        None => None,
-    };
-    let job = job
-        .filter(|job| job.status == "failed")
-        .ok_or_else(|| ApiError::not_found(format!("no failed baitai job with id {id}")))?;
+    let job = super::hub_jobs::synced(&state, job).await?;
+    if job.status != "failed" {
+        return Err(missing());
+    }
     let expected_sha256 = if let Some(raw) = job
         .params_json
         .as_deref()
@@ -249,10 +282,7 @@ pub async fn retry_job(
     } else {
         None
     };
-    let row = sakka_db::media::find(&state.pool, &job.media_filename)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
-    super::access::require_media_source_read(&state, &auth_user, &row).await?;
+    let row = row.ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
     if !source_is_current(
         &row,
         &job.backend,
@@ -315,7 +345,8 @@ pub async fn cancel_job(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
-    let record = sakka_db::baitai_jobs::get(&state.pool, id).await?;
+    let missing = || ApiError::not_found("no pending/processing baitai job with that id");
+    let (record, _) = readable_job(&state, &auth_user, id, missing).await?;
     // A hub job is canceled on the hub, found through Sakka's record. The hub
     // emits its own state change, which the SSE relay carries to admins, so
     // we don't emit locally here.
@@ -323,33 +354,23 @@ pub async fn cancel_job(
     if let (Some(hub_url), Some(admin_key), Some(record)) = (
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
-        record.as_ref().filter(|record| record.hub_routed),
+        Some(&record).filter(|record| record.hub_routed),
     ) {
-        let not_found = || ApiError::not_found("no pending/processing baitai job with that id");
-        let hub_id = super::hub_jobs::hub_job_id(record).map_err(|_| not_found())?;
+        let hub_id = super::hub_jobs::hub_job_id(record).map_err(|_| missing())?;
         let job = super::baitai_client::get_job(hub_url, admin_key, hub_id).await?;
         if let Some(job) = &job {
             super::hub_jobs::follow_hub_status(&state, id, &job.status, job.last_error.as_deref())
                 .await?;
         }
-        let job = job
-            .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
-            .ok_or_else(not_found)?;
-        let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
-        super::access::require_media_filename_read(
-            &state,
-            &auth_user,
-            &job.media_filename,
-            row.as_ref(),
-        )
-        .await?;
+        job.filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
+            .ok_or_else(missing)?;
         let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, hub_id)
             .await
             .map_err(|error| {
                 tracing::error!(%error, "baitai-hub capability lookup failed");
                 ApiError::internal("baitai-hub capability lookup failed")
             })?
-            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+            .ok_or_else(missing)?;
         if hashes.is_empty() {
             return Err(ApiError::internal(
                 "baitai-hub job has no media capabilities",
@@ -383,24 +404,17 @@ pub async fn cancel_job(
         return if canceled {
             Ok(Json(CancelResponse { canceled: true }))
         } else {
-            Err(ApiError::not_found(
-                "no pending/processing baitai job with that id",
-            ))
+            Err(missing())
         };
     }
 
-    let job = record
-        .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
-        .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
-    let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
-    super::access::require_media_filename_read(
-        &state,
-        &auth_user,
-        &job.media_filename,
-        row.as_ref(),
-    )
-    .await?;
-    let hashes = capability_hashes(job.download_url.as_deref(), job.outputs_json.as_deref())?;
+    if !matches!(record.status.as_str(), "pending" | "processing") {
+        return Err(missing());
+    }
+    let hashes = capability_hashes(
+        record.download_url.as_deref(),
+        record.outputs_json.as_deref(),
+    )?;
     let mut admission =
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
             .await?;
@@ -482,6 +496,9 @@ mod cancel_authority_tests;
 
 #[cfg(test)]
 mod retry_authority_tests;
+
+#[cfg(test)]
+mod job_source_access_tests;
 
 /// The admin queue, proxied from a standalone hub. With a hub configured,
 /// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),
