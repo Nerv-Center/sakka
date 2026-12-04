@@ -88,25 +88,25 @@ test.describe('Firewall', () => {
 
   test('tab navigation: all three tabs render at their routes, and a deep link to Automated lands on that tab', async ({ page }) => {
     await page.goto(FW)
-    await expect(page.getByTestId('fw-tab-dashboard')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-dashboard')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-tab-dashboard')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-hero')).toBeVisible()
 
     await page.getByTestId('fw-tab-rules').click()
     await expect(page).toHaveURL(/\/admin\/firewall\/rules$/)
-    await expect(page.getByTestId('fw-tab-rules')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-rules')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-rule-add')).toBeVisible()
 
     await page.getByTestId('fw-tab-automated').click()
     await expect(page).toHaveURL(/\/admin\/firewall\/automated$/)
-    await expect(page.getByTestId('fw-tab-automated')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-automated')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-master-switch')).toBeVisible()
 
     // A true full navigation (not a client-side route change) straight to
     // the Automated child route must land there directly, never falling
     // back to the dashboard's empty-path child.
     await page.goto(FW_AUTOMATED)
-    await expect(page.getByTestId('fw-tab-automated')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-automated')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-master-switch')).toBeVisible()
   })
 

@@ -45,12 +45,12 @@ function tabDomId(id: FwTab): string {
 }
 
 const tabs = computed(() => TABS.map(tab => ({
-  id: tab.id, label: t(tab.labelKey), domId: tabDomId(tab.id), testId: `fw-tab-${tab.id}`, controls: PANEL_ID,
+  id: tab.id, label: t(tab.labelKey), domId: tabDomId(tab.id), to: tab.to, testId: `fw-tab-${tab.id}`, controls: PANEL_ID,
 })))
 
 function openTab(id: string) {
   const tab = TABS.find(candidate => candidate.id === id)
-  if (tab && tab.id !== activeTab.value) void router.push(tab.to)
+  if (tab && tab.to !== route.path) void router.push(tab.to)
 }
 </script>
 
