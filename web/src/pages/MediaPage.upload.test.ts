@@ -3,7 +3,7 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import en from '@/i18n/locales/en.json'
-import { getUploadUsage, listAdminMedia, uploadMedia } from '@/api/media'
+import { getMediaConfig, getUploadUsage, listAdminMedia, uploadMedia } from '@/api/media'
 import type { UploadUsage } from '@/api/types'
 import MediaPage from './MediaPage.vue'
 
@@ -114,5 +114,20 @@ describe('MediaPage upload usage', () => {
     await wrapper.trigger('drop', { dataTransfer: { files: Object.assign([file], { item: () => file }) } })
     await flushPromises()
     expect(listAdminMedia).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('MediaPage upload backend', () => {
+  it('names the instance default backend in the backend list', async () => {
+    vi.mocked(listAdminMedia).mockResolvedValue([])
+    vi.mocked(getUploadUsage).mockResolvedValue(usage(0))
+    vi.mocked(getMediaConfig).mockResolvedValue({
+      backends: [{ name: 'local', type: 'local', path_style: false }, { name: 'archive', type: 's3', path_style: false }],
+      default_backend: 'local', s3_available: true,
+    } as never)
+    const wrapper = await render()
+    await openPanel(wrapper)
+    const options = panel(wrapper)!.findAll('select option').map(o => o.text())
+    expect(options).toEqual(['Instance default (local)', 'archive'])
   })
 })

@@ -21,9 +21,11 @@ import { classifyMedia, type MediaCategory } from '@/utils/mediaTypes'
 import { formatSize, isSystemFile } from '@/components/media/media-file'
 import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
+import mediaMessages from '@/i18n/locales/media-page.en.json'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
 const { t } = useI18n()
+const { t: mediaText } = useI18n<{ message: typeof mediaMessages }, 'en'>({ useScope: 'local', messages: { en: mediaMessages } })
 
 const files = ref<AdminMediaEntry[]>([])
 const error = ref('')
@@ -819,7 +821,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
               v-model="uploadBackend"
               class="input-base text-sm py-1.5 w-36"
             >
-              <option value="">{{ mediaConfig?.default_backend }} (default)</option>
+              <option value="">{{ mediaText('mediaPage.backendInstanceDefault', { value: mediaConfig?.default_backend }) }}</option>
               <option
                 v-for="b in mediaConfig?.backends.filter(b => b.name !== mediaConfig?.default_backend)"
                 :key="b.name"
