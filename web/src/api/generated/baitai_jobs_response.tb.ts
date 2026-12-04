@@ -155,7 +155,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
             ],
             {
               description:
-                "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+                "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`; the schema trigger that runs\nwhen a worker key is revoked → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
             }
           ),
         },
@@ -295,7 +295,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
           space: { type: ["string", "null"] },
           status: {
             description:
-              "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+              "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`; the schema trigger that runs\nwhen a worker key is revoked → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
             type: "string",
             enum: ["pending", "processing", "done", "failed", "canceled"],
           },
@@ -313,7 +313,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
       },
       JobStatus: {
         description:
-          "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+          "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`; the schema trigger that runs\nwhen a worker key is revoked → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
         type: "string",
         enum: ["pending", "processing", "done", "failed", "canceled"],
       },
