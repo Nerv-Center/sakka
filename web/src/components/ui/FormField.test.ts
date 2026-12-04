@@ -66,4 +66,45 @@ describe('FormField', () => {
     expect(labels[1]!.attributes('for')).toBeTruthy()
     expect(labels[0]!.attributes('for')).not.toBe(labels[1]!.attributes('for'))
   })
+
+  it('stays stacked by default: no row columns', () => {
+    const w = mount(FormField, {
+      props: { label: 'API Key', hint: 'Hint' },
+      slots: { default: '<input>' },
+    })
+    expect(w.find('.form-field--row').exists()).toBe(false)
+    expect(w.find('.form-field__text').exists()).toBe(false)
+    expect(w.find('.form-field__control').exists()).toBe(false)
+  })
+
+  describe('layout="row"', () => {
+    const mountRow = () => mount(FormField, {
+      props: { label: 'Region', hint: 'Leave empty for us-east-1', layout: 'row' },
+      slots: { default: '<input data-testid="ctl">' },
+    })
+
+    it('puts the label and hint in the first column and the slot in the second', () => {
+      const w = mountRow()
+      const text = w.get('.form-field__text')
+      const control = w.get('.form-field__control')
+      expect(text.get('label').text()).toBe('Region')
+      expect(text.text()).toContain('Leave empty for us-east-1')
+      expect(text.find('[data-testid="ctl"]').exists()).toBe(false)
+      expect(control.find('[data-testid="ctl"]').exists()).toBe(true)
+      expect(control.text()).not.toContain('Region')
+    })
+
+    it('keeps the label tied to the control through the scoped id', () => {
+      const w = mount(FormField, {
+        props: { label: 'Region', layout: 'row' },
+        slots: { default: '<template #default="{ id }"><input :id="id" data-testid="assoc"></template>' },
+      })
+      expect(w.get('label').attributes('for')).toBe(w.get('[data-testid="assoc"]').attributes('id'))
+    })
+
+    it('declares a container so it stacks by its own width, not the viewport', () => {
+      const w = mountRow()
+      expect(w.get('.form-field--row').classes()).toContain('form-field')
+    })
+  })
 })

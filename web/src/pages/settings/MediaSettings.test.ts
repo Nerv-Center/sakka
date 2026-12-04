@@ -3,8 +3,9 @@ import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
-import { getMediaConfig, getUploadUsage } from '@/api/media'
+import { getMediaConfig, getUploadUsage, upsertBackendConfig } from '@/api/media'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
+import FormField from '@/components/ui/FormField.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
@@ -255,6 +256,36 @@ describe('MediaSettings', () => {
       vi.mocked(getMediaConfig).mockRejectedValue(new Error('down'))
       const failed = mount(MediaSettings); await flushPromises()
       expect(failed.find('[data-setting-id="media.upload.site_cap_bytes"]').exists()).toBe(false)
+    })
+  })
+
+  describe('backend edit form', () => {
+    const S3 = { name: 'archive', type: 's3', endpoint: 'https://s3.example.com', bucket: 'media', region: 'eu-1', public_url: 'https://cdn.example.com', path_style: false, has_access_key: true, has_secret_key: true }
+    async function mountS3() {
+      vi.mocked(getMediaConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true } as never)
+      const w = mount(MediaSettings); await flushPromises()
+      return w
+    }
+
+    it('lays the fields out as rows', async () => {
+      const w = await mountS3()
+      const fields = w.findAllComponents(FormField).filter(f => f.props('layout') === 'row')
+      expect(fields.length).toBe(8)
+      expect(w.text()).toContain('Leave empty for us-east-1')
+    })
+
+    it('Save sends the whole form once', async () => {
+      vi.mocked(upsertBackendConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true } as never)
+      const w = await mountS3()
+      const card = w.findAll('section, div').find(d => d.text().startsWith('archive') && d.find('button.btn-primary'))!
+      const inputs = card.findAll('input[type="text"]')
+      await inputs[0]!.setValue('https://s3.new.example.com')
+      await card.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).toHaveBeenCalledTimes(1)
+      expect(upsertBackendConfig).toHaveBeenCalledWith(expect.objectContaining({
+        name: 'archive', type: 's3', endpoint: 'https://s3.new.example.com', bucket: 'media', region: 'eu-1',
+        public_url: 'https://cdn.example.com', path_style: false,
+      }))
     })
   })
 })
