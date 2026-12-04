@@ -46,6 +46,7 @@ describe('OptionSelect on the combobox', () => {
     const w = await mountSelect()
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
     await trigger.trigger('keydown', { key: 'ArrowDown' })
     await trigger.trigger('keydown', { key: 'Enter' })
     expect(w.emitted('update:modelValue')).toEqual([['2']])
@@ -94,14 +95,61 @@ describe('OptionSelect on the combobox', () => {
     expect(trigger.text()).toBe('Beta')
   })
 
-  it('clears when the chosen option is chosen again, unless clearable is off', async () => {
-    for (const [clearable, expected] of [[true, ''], [false, '1']] as const) {
-      const w = await mountSelect({ clearable })
-      const trigger = w.get('.select-trigger')
-      await trigger.trigger('keydown', { key: 'Enter' })
-      await trigger.trigger('keydown', { key: 'Enter' })
-      expect(w.emitted('update:modelValue')).toEqual([[expected]])
-    }
+  it('keeps the chosen value when Tab leaves the open list', async () => {
+    const w = await mountSelect()
+    const trigger = w.get('.select-trigger')
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
+    await trigger.trigger('keydown', { key: 'Tab' })
+    await settle()
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('picks nothing when Tab leaves a list opened with nothing chosen', async () => {
+    const w = await mountSelect({ modelValue: '' })
+    const trigger = w.get('.select-trigger')
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(highlighted(w)).toEqual([])
+    await trigger.trigger('keydown', { key: 'Tab' })
+    await settle()
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('opens with ArrowDown on nothing and chooses the first option with the next ArrowDown and Enter', async () => {
+    const w = await mountSelect({ modelValue: '' })
+    const trigger = w.get('.select-trigger')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await settle()
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await trigger.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:modelValue')).toEqual([['0']])
+  })
+
+  it('keeps the value when the chosen option is chosen again, and clears only from the clear button', async () => {
+    const w = await mountSelect()
+    await w.get('.select-trigger').trigger('click')
+    await settle()
+    await w.get('[role="option"][data-value="1"]').trigger('click')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await w.get('button[aria-label="Clear"]').trigger('click')
+    expect(w.emitted('update:modelValue')).toEqual([['']])
+  })
+
+  it('skips a disabled option with the arrow keys and does not choose it on click', async () => {
+    const withDisabled = [options[0]!, { ...options[1]!, disabled: true }, options[2]!]
+    const w = await mountSelect({ modelValue: '', options: withDisabled })
+    const trigger = w.get('.select-trigger')
+    expect(w.get('[role="option"][data-value="1"]').attributes('aria-disabled')).toBe('true')
+    expect(w.get('[role="option"][data-value="0"]').attributes('aria-disabled')).toBeUndefined()
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    expect(highlighted(w)).toEqual(['2'])
+    await w.get('[role="option"][data-value="1"]').trigger('click')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
   it('shows a value that changes from outside as the chosen option', async () => {

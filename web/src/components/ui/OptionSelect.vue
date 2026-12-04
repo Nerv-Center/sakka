@@ -7,13 +7,17 @@ export interface SelectOption {
   value: string
   label: string
   icon?: string
+  /** Shown but not choosable; the arrow keys skip it. */
+  disabled?: boolean
 }
 
 /**
  * A select on mood-web's select-only combobox: the trigger button and the list of options get their roles, the open
  * and highlight state, the keys, typeahead and Escape from it, and the list is a popover placed under the trigger,
  * at least as wide as it. Inside a filter sheet the options are shown as chips instead. A choice emits
- * `update:modelValue`; choosing the chosen option again clears it unless `clearable` is off.
+ * `update:modelValue`. In the list, choosing the chosen option again keeps it and the clear button clears (unless
+ * `clearable` is off); as a chip in a filter sheet, pressing the chosen chip clears it. The list opens with the chosen
+ * option highlighted and with nothing highlighted when nothing is chosen, so Tab leaving it changes nothing.
  */
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -50,14 +54,18 @@ const listEl = ref<HTMLElement | null>(null)
 const nameId = useId()
 const triggerId = useId()
 
-function choose(value: string) {
+function chooseChip(value: string) {
   emit('update:modelValue', props.clearable && value === props.modelValue ? '' : value)
 }
 
 const { controller, isOpen } = useCombobox(triggerEl, listEl, () => ({
   selected: props.modelValue || undefined,
+  // With nothing chosen the list opens with nothing highlighted, so a Tab that leaves it picks nothing. mood-web's
+  // 'none' also skips the chosen option, so that one is highlighted again once the list is shown.
+  autoHighlight: 'none' as const,
+  onToggle(open: boolean) { if (open && props.modelValue) controller.value?.setActive(props.modelValue) },
   onSelect(value: string) {
-    choose(value)
+    if (value !== props.modelValue) emit('update:modelValue', value)
     // The parent decides the value: show what it passes back, also when it keeps the old one.
     nextTick(() => controller.value?.setSelected(props.modelValue || null))
   },
@@ -145,7 +153,7 @@ const sz = computed(() => {
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         :aria-pressed="opt.value === modelValue"
         :disabled="disabled"
-        @click="choose(opt.value)"
+        @click="chooseChip(opt.value)"
       >{{ opt.label }}</button>
     </div>
     <!-- Footer (e.g. custom date range) -->
@@ -196,6 +204,7 @@ const sz = computed(() => {
         :key="opt.value"
         role="option"
         :data-value="opt.value"
+        :aria-disabled="opt.disabled ? 'true' : undefined"
         class="os-option flex items-center gap-2 rounded-md cursor-pointer transition-colors whitespace-nowrap text-admin-fg"
         :class="sz.optionPad"
       >
@@ -224,5 +233,6 @@ const sz = computed(() => {
 <style scoped>
 .has-clear { padding-right: 2rem; }
 .os-list { margin: 0; }
+.os-option[aria-disabled="true"] { opacity: .5; cursor: default; }
 .os-option[data-active] { background: var(--admin-accent-soft); color: var(--admin-accent); }
 </style>
