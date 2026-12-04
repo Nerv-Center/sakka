@@ -163,10 +163,12 @@ fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
         "Invalid default ACL"
     );
     let has_mask = bytes[4..]
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .any(|entry| u16::from_le_bytes([entry[0], entry[1]]) == 16);
     let mut effective = 0;
-    for entry in bytes[4..].chunks_exact_mut(8) {
+    for entry in bytes[4..].as_chunks_mut::<8>().0 {
         let tag = u16::from_le_bytes([entry[0], entry[1]]);
         let bits = match tag {
             1 => Some((6, 0o700)),
@@ -288,4 +290,81 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inherited_acl;
+
+    const USER_OBJ: u16 = 0x01;
+    const USER: u16 = 0x02;
+    const GROUP_OBJ: u16 = 0x04;
+    const MASK: u16 = 0x10;
+    const OTHER: u16 = 0x20;
+    const UNDEFINED_ID: u32 = u32::MAX;
+
+    /// A `system.posix_acl_*` attribute value: version 2, then one
+    /// (tag, permissions, id) entry of 8 bytes each.
+    fn acl(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut bytes = 2_u32.to_le_bytes().to_vec();
+        for (tag, permissions, id) in entries {
+            bytes.extend_from_slice(&tag.to_le_bytes());
+            bytes.extend_from_slice(&permissions.to_le_bytes());
+            bytes.extend_from_slice(&id.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn default_acl_without_mask_limits_owner_group_and_other_to_the_mode() {
+        let default = acl(&[
+            (USER_OBJ, 7, UNDEFINED_ID),
+            (GROUP_OBJ, 7, UNDEFINED_ID),
+            (OTHER, 7, UNDEFINED_ID),
+        ]);
+        let (access, mode) = inherited_acl(default, 0o750).unwrap();
+        assert_eq!(
+            access,
+            acl(&[
+                (USER_OBJ, 7, UNDEFINED_ID),
+                (GROUP_OBJ, 5, UNDEFINED_ID),
+                (OTHER, 0, UNDEFINED_ID),
+            ])
+        );
+        assert_eq!(mode, 0o750);
+    }
+
+    #[test]
+    fn default_acl_with_mask_limits_the_mask_and_keeps_group_entries() {
+        let default = acl(&[
+            (USER_OBJ, 7, UNDEFINED_ID),
+            (USER, 7, 1000),
+            (GROUP_OBJ, 7, UNDEFINED_ID),
+            (MASK, 7, UNDEFINED_ID),
+            (OTHER, 5, UNDEFINED_ID),
+        ]);
+        let (access, mode) = inherited_acl(default, 0o750).unwrap();
+        assert_eq!(
+            access,
+            acl(&[
+                (USER_OBJ, 7, UNDEFINED_ID),
+                (USER, 7, 1000),
+                (GROUP_OBJ, 7, UNDEFINED_ID),
+                (MASK, 5, UNDEFINED_ID),
+                (OTHER, 0, UNDEFINED_ID),
+            ])
+        );
+        assert_eq!(mode, 0o750);
+    }
+
+    #[test]
+    fn default_acl_with_another_version_or_a_partial_entry_is_rejected() {
+        let mut other_version = acl(&[(USER_OBJ, 7, UNDEFINED_ID)]);
+        other_version[0] = 1;
+        assert!(inherited_acl(other_version, 0o700).is_err());
+
+        let mut partial = acl(&[(USER_OBJ, 7, UNDEFINED_ID)]);
+        partial.pop();
+        assert!(inherited_acl(partial, 0o700).is_err());
+    }
 }

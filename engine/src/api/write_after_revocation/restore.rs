@@ -15,11 +15,14 @@
 //! Every restore of a fixture writes into the databases of the first world
 //! it captured. While a world is restored or a later preparation's world is
 //! built and captured, the previous run's pools are still open, so on
-//! PostgreSQL a fixture holds up to two worlds' main and firewall pools plus
-//! the base schema's pool, at most 4 connections each, and the fixture's own
-//! pools on the first world's databases. Those also allow 4 but keep their
-//! one open connection, because a fixture restores and snapshots one world
-//! at a time: at most 22 in use.
+//! PostgreSQL a fixture holds up to two worlds' main and firewall pools, at
+//! most 4 connections each, plus the base schema's pool and the fixture's
+//! own pools on the first world's databases. A fixture restores and
+//! snapshots one world at a time, so those three hold one connection each:
+//! at most 19. A run's lock watch and the creation of a world's fixture
+//! schema each add one connection for a while, so a fixture holds at most
+//! 21. `.woodpecker/postgres.yml` sizes the test database for eight
+//! fixtures at once.
 //!
 //! On PostgreSQL, restores load and restored worlds' snapshots read through
 //! the fixture's own pools, which stay open from the first capture to
