@@ -420,6 +420,30 @@ fn posts_byline_roundtrips_and_rejects_control_text() {
 }
 
 #[test]
+fn section_bands_accept_em_scroll_distances() {
+    for height in ["2em", "1.5em", "3rem", "10000em"] {
+        SectionBand {
+            sticky_height: height.into(),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap();
+    }
+    for height in ["0em", "em", "2 em", "10001em"] {
+        assert_eq!(
+            SectionBand {
+                sticky_height: height.into(),
+                ..Default::default()
+            }
+            .validate()
+            .unwrap_err()
+            .to_string(),
+            "Invalid section scroll distance"
+        );
+    }
+}
+
+#[test]
 fn spaces_count_defaults_to_six_and_null_lists_every_space() {
     let default: PageDocument = serde_json::from_value(serde_json::json!({
         "version": 3,

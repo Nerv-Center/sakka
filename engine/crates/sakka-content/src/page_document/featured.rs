@@ -34,7 +34,7 @@ impl SectionBand {
             &["png", "jpg", "jpeg", "webp", "avif", "gif", "svg"],
         )?;
         if !self.sticky_height.is_empty() {
-            let n = ["px", "vh", "vw", "%", "rem"]
+            let n = ["px", "vh", "vw", "%", "rem", "em"]
                 .iter()
                 .find_map(|unit| self.sticky_height.strip_suffix(unit));
             if !n.is_some_and(|n| {
