@@ -8,14 +8,15 @@
 
 use crate::cache::BuildCache;
 use crate::cache::multi_hash;
-use crate::compiler_process::CARD_PERMITS;
 use crate::compiler_process::raster::{CardOutcome, CardRequest, CardText};
 use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
+use crate::compiler_process::{CARD_PERMITS, CompileError, MAX_STORED_IMAGE_BYTES};
 use anyhow::Result;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::render::og;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -40,11 +41,9 @@ pub(super) fn generate_og_images(
 
     // Load site icon if configured; every card shares the one copy.
     let media_dir = project_dir.join("media");
-    let icon: Option<Arc<Vec<u8>>> = config
-        .icon
-        .as_ref()
-        .and_then(|name| std::fs::read(media_dir.join(name)).ok())
-        .map(Arc::new);
+    let icon = config.icon.as_ref().map_or(CardImage::Missing, |name| {
+        read_card_image(&media_dir.join(name), MAX_STORED_IMAGE_BYTES)
+    });
     let mut icon_warning: Option<String> = None;
 
     // Global inputs that affect all OG images
@@ -67,13 +66,13 @@ pub(super) fn generate_og_images(
         slug: String,
         date: String,
         tags: Vec<String>,
-        cover_bytes: Option<Arc<Vec<u8>>>,
+        cover: CardImage,
         og_hash: u64,
     }
 
     let site_title = &config.title;
     // Cache cover image reads: multiple posts can share the same cover file
-    let mut cover_cache: HashMap<String, Arc<Vec<u8>>> = HashMap::new();
+    let mut cover_cache: HashMap<String, CardImage> = HashMap::new();
     let posts: Vec<PostOgData> = graph
         .all_content()
         .into_iter()
@@ -97,16 +96,13 @@ pub(super) fn generate_og_images(
                 site_title,
             ]);
 
-            let cover_bytes = data
+            let cover = data
                 .frontmatter
                 .cover
                 .as_ref()
-                .map(|name| {
-                    Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                        Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                    }))
-                })
-                .filter(|b| !b.is_empty());
+                .map_or(CardImage::Missing, |name| {
+                    cached_card_image(&mut cover_cache, &media_dir, name)
+                });
 
             PostOgData {
                 title: data.frontmatter.title.clone(),
@@ -119,7 +115,7 @@ pub(super) fn generate_og_images(
                 slug: data.slug.clone(),
                 date: data.frontmatter.date.clone(),
                 tags: data.frontmatter.tags.clone(),
-                cover_bytes,
+                cover,
                 og_hash,
             }
         })
@@ -161,28 +157,25 @@ pub(super) fn generate_og_images(
     for batch in to_generate.chunks(CARD_PERMITS) {
         let drawn = std::thread::scope(|scope| -> Result<Vec<_>> {
             let mut jobs = Vec::with_capacity(batch.len());
+            let icon = &icon;
             for post in batch {
-                let request = CardRequest {
-                    text: CardText {
-                        site_card: false,
-                        site_title: site_title.clone(),
-                        title: post.title.clone(),
-                        summary: post.summary.clone(),
-                        space_name: post.space_name.clone(),
-                        category_name: post.category_name.clone(),
-                        date: post.date.clone(),
-                        tags: post.tags.iter().take(CARD_TAGS).cloned().collect(),
-                        bg: colors.bg.clone(),
-                        fg: colors.fg.clone(),
-                        accent: colors.accent.clone(),
-                    },
-                    icon: icon.clone(),
-                    cover: post.cover_bytes.clone(),
+                let text = CardText {
+                    site_card: false,
+                    site_title: site_title.clone(),
+                    title: post.title.clone(),
+                    summary: post.summary.clone(),
+                    space_name: post.space_name.clone(),
+                    category_name: post.category_name.clone(),
+                    date: post.date.clone(),
+                    tags: post.tags.iter().take(CARD_TAGS).cloned().collect(),
+                    bg: colors.bg.clone(),
+                    fg: colors.fg.clone(),
+                    accent: colors.accent.clone(),
                 };
                 jobs.push(
                     std::thread::Builder::new()
                         .name("build-card".into())
-                        .spawn_scoped(scope, move || draw_card(cards, request))?,
+                        .spawn_scoped(scope, move || draw_card(cards, text, icon, &post.cover))?,
                 );
             }
             jobs.into_iter()
@@ -235,16 +228,13 @@ pub(super) fn generate_og_images(
             .or_insert_with(|| theme_colors(themes_dir, theme_name));
 
         let prefix = type_prefix(&space.config.space_type);
-        let cover_bytes = space
+        let cover = space
             .config
             .cover
             .as_ref()
-            .map(|name| {
-                Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                    Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                }))
-            })
-            .filter(|b| !b.is_empty());
+            .map_or(CardImage::Missing, |name| {
+                cached_card_image(&mut cover_cache, &media_dir, name)
+            });
 
         let cover_debug = format!("{:?}", space.config.cover);
         let og_hash = multi_hash(&[
@@ -268,24 +258,20 @@ pub(super) fn generate_og_images(
             continue;
         }
 
-        let request = CardRequest {
-            text: CardText {
-                site_card: false,
-                site_title: site_title.clone(),
-                title: space.config.name.clone(),
-                summary: space.config.description.clone().unwrap_or_default(),
-                space_name: String::new(),
-                category_name: String::new(),
-                date: String::new(),
-                tags: Vec::new(),
-                bg: colors_for_space.bg.clone(),
-                fg: colors_for_space.fg.clone(),
-                accent: colors_for_space.accent.clone(),
-            },
-            icon: icon.clone(),
-            cover: cover_bytes,
+        let text = CardText {
+            site_card: false,
+            site_title: site_title.clone(),
+            title: space.config.name.clone(),
+            summary: space.config.description.clone().unwrap_or_default(),
+            space_name: String::new(),
+            category_name: String::new(),
+            date: String::new(),
+            tags: Vec::new(),
+            bg: colors_for_space.bg.clone(),
+            fg: colors_for_space.fg.clone(),
+            accent: colors_for_space.accent.clone(),
         };
-        let (png, warning) = draw_card(cards, request).map_err(|reason| {
+        let (png, warning) = draw_card(cards, text, &icon, &cover).map_err(|reason| {
             anyhow::anyhow!("social card for space '{cache_key}' failed: {reason}")
         })?;
         icon_warning = icon_warning.or(warning);
@@ -295,25 +281,21 @@ pub(super) fn generate_og_images(
         spaces_generated += 1;
     }
 
-    // Site-level default card (always regenerated — cheap, no cover image)
-    let request = CardRequest {
-        text: CardText {
-            site_card: true,
-            site_title: site_title.clone(),
-            title: String::new(),
-            summary: config.description.clone().unwrap_or_default(),
-            space_name: String::new(),
-            category_name: String::new(),
-            date: String::new(),
-            tags: Vec::new(),
-            bg: colors.bg.clone(),
-            fg: colors.fg.clone(),
-            accent: colors.accent.clone(),
-        },
-        icon,
-        cover: None,
+    // The site card has no cover and no cache entry, so every build draws it.
+    let text = CardText {
+        site_card: true,
+        site_title: site_title.clone(),
+        title: String::new(),
+        summary: config.description.clone().unwrap_or_default(),
+        space_name: String::new(),
+        category_name: String::new(),
+        date: String::new(),
+        tags: Vec::new(),
+        bg: colors.bg.clone(),
+        fg: colors.fg.clone(),
+        accent: colors.accent.clone(),
     };
-    let (png, warning) = draw_card(cards, request)
+    let (png, warning) = draw_card(cards, text, &icon, &CardImage::Missing)
         .map_err(|reason| anyhow::anyhow!("site social card failed: {reason}"))?;
     icon_warning = icon_warning.or(warning);
     std::fs::write(output_dir.join("og-image.png"), png)?;
@@ -328,12 +310,80 @@ pub(super) fn generate_og_images(
     Ok(icon_warning)
 }
 
+/// A cover or the site icon as the cards receive it.
+#[derive(Clone)]
+enum CardImage {
+    /// No file, a file that cannot be read, or an empty one: cards are drawn
+    /// without it.
+    Missing,
+    Read(Arc<Vec<u8>>),
+    /// Over the card frame limit: a card that needs it fails as an input over
+    /// the limit.
+    TooLarge,
+}
+
+impl CardImage {
+    fn bytes(&self) -> std::result::Result<Option<Arc<Vec<u8>>>, CompileError> {
+        match self {
+            Self::Missing => Ok(None),
+            Self::Read(bytes) => Ok(Some(Arc::clone(bytes))),
+            Self::TooLarge => Err(CompileError::InputLimit),
+        }
+    }
+}
+
+/// Reads the image at `path`, never more than `limit` bytes of it: a file
+/// whose length is over `limit`, or that grows past it while it is read, is
+/// [`CardImage::TooLarge`].
+fn read_card_image(path: &Path, limit: usize) -> CardImage {
+    let Ok(file) = std::fs::File::open(path) else {
+        return CardImage::Missing;
+    };
+    if file
+        .metadata()
+        .is_ok_and(|metadata| metadata.len() > limit as u64)
+    {
+        return CardImage::TooLarge;
+    }
+    let mut bytes = Vec::new();
+    if file.take(limit as u64 + 1).read_to_end(&mut bytes).is_err() {
+        return CardImage::Missing;
+    }
+    if bytes.len() > limit {
+        CardImage::TooLarge
+    } else if bytes.is_empty() {
+        CardImage::Missing
+    } else {
+        CardImage::Read(Arc::new(bytes))
+    }
+}
+
+/// The cover `name` from `media_dir`, read once per build.
+fn cached_card_image(
+    cache: &mut HashMap<String, CardImage>,
+    media_dir: &Path,
+    name: &str,
+) -> CardImage {
+    cache
+        .entry(name.to_owned())
+        .or_insert_with(|| read_card_image(&media_dir.join(name), MAX_STORED_IMAGE_BYTES))
+        .clone()
+}
+
 /// One card from the worker: the PNG and its icon warning, or the reason it
-/// was not drawn (the worker's refusal or the supervisor's error).
+/// was not drawn (an image over the limit, the worker's refusal or the
+/// supervisor's error).
 fn draw_card(
     cards: &CompilerService,
-    request: CardRequest,
+    text: CardText,
+    icon: &CardImage,
+    cover: &CardImage,
 ) -> std::result::Result<(Vec<u8>, Option<String>), String> {
+    let request = CardRequest {
+        text,
+        icon: icon.bytes().map_err(|error| error.to_string())?,
+        cover: cover.bytes().map_err(|error| error.to_string())?,
+    };
     match cards.render_card(request, CancelSignal::default()) {
         Ok(CardOutcome::Drawn { png, warning }) => Ok((png, warning)),
         Ok(CardOutcome::Refused(reason)) => Err(reason),

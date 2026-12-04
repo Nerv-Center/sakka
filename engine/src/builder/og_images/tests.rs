@@ -452,3 +452,37 @@ fn cards_render_while_the_upload_pool_is_full() {
     site.assert_cards(&["busy"]);
     drop(permits);
 }
+
+#[test]
+fn an_empty_icon_file_is_no_icon() {
+    let site = card_site(
+        &[("plain", None)],
+        &[("icon.png", Vec::new())],
+        Some("icon.png"),
+    );
+    assert_eq!(
+        site.build(&CompilerService::standalone_cards()).unwrap(),
+        None
+    );
+    site.assert_cards(&["plain"]);
+}
+
+#[test]
+fn a_card_image_over_the_limit_is_not_read() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("cover.png");
+    std::fs::write(&path, [1, 2, 3, 4, 5]).unwrap();
+    assert!(matches!(read_card_image(&path, 4), CardImage::TooLarge));
+    assert!(matches!(
+        read_card_image(&path, 5),
+        CardImage::Read(bytes) if *bytes == [1, 2, 3, 4, 5]
+    ));
+    std::fs::write(&path, []).unwrap();
+    assert!(matches!(read_card_image(&path, 5), CardImage::Missing));
+    let missing = dir.path().join("missing.png");
+    assert!(matches!(read_card_image(&missing, 5), CardImage::Missing));
+    assert!(matches!(
+        CardImage::TooLarge.bytes(),
+        Err(crate::compiler_process::CompileError::InputLimit)
+    ));
+}
