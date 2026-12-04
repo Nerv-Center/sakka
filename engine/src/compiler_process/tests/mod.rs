@@ -54,26 +54,66 @@ const RASTER_CALLS: &[&str] = &[
     "load_image_limited(",
     "generate_og_image(",
     "generate_site_card(",
-    "decode_cover_limited(",
     "prepare_icon(",
     "load_from_memory(",
     "ImageReader",
     "resvg::render(",
+    "to_webp(",
+    "to_jxl(",
+    "to_avif(",
+    "image::open(",
+    "image::load(",
+    "usvg::Tree::from_",
 ];
 
 #[test]
 fn the_scan_finds_a_call_outside_the_worker() {
-    let dir = tempfile::tempdir().unwrap();
-    let call = "fn f() { baitai_media::sanitize_image(&d, n); }\n";
-    for relative in ["api/x.rs", "compiler_process/worker.rs", "api/x_tests.rs"] {
-        let path = dir.path().join(relative);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, call).unwrap();
+    for call in RASTER_CALLS {
+        let dir = tempfile::tempdir().unwrap();
+        let source = format!("fn f() {{ let _ = {call}d); }}\n");
+        for relative in [
+            "api/x.rs",
+            "compiler_process/worker.rs",
+            "api/x_tests.rs",
+            "api/tests.rs",
+            "api/tests/x.rs",
+            "api/x.txt",
+        ] {
+            let path = dir.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &source).unwrap();
+        }
+        assert_eq!(
+            unconfined_calls(dir.path(), RASTER_CALLS),
+            vec!["api/x.rs".to_string()],
+            "{call}"
+        );
     }
-    assert_eq!(
-        unconfined_calls(dir.path(), RASTER_CALLS),
-        vec!["api/x.rs".to_string()]
-    );
+}
+
+/// Public calls that decode an image or parse an SVG in the calling process.
+#[test]
+fn the_scan_knows_every_public_decode_entry_point() {
+    for call in [
+        "baitai_media::image::to_webp(&data, 80.0)",
+        "baitai_media::image::to_jxl(&data)",
+        "baitai_media::image::to_avif(&data, 80)",
+        "baitai_media::image::load_image_limited(&data)",
+        "image::open(path)",
+        "image::load(reader, format)",
+        "image::load_from_memory(&data)",
+        "usvg::Tree::from_data(&data, &options)",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("api/x.rs");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("fn f() {{ let _ = {call}; }}\n")).unwrap();
+        assert_eq!(
+            unconfined_calls(dir.path(), RASTER_CALLS),
+            vec!["api/x.rs".to_string()],
+            "{call}"
+        );
+    }
 }
 
 #[test]
