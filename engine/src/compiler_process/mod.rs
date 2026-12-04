@@ -57,7 +57,9 @@ impl ProcessLimits {
         cpu_seconds: 5,
     };
     /// Image cleaning, WebP variants and social cards. Cards are drawn in
-    /// builds without the server, so this is not gated.
+    /// builds without the server, so this is not gated. Both raster pools
+    /// use it, 4 upload workers and 2 card workers, so together they can
+    /// commit up to 12 GiB.
     ///
     /// Measured on the release probe with the largest image the decoder
     /// accepts, 11,585 x 11,585: cleaning peaks at 1,151 MiB of commit on

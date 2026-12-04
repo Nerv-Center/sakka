@@ -251,7 +251,7 @@ fn an_icon_over_the_allocation_limit_is_left_out_with_a_warning() {
 
 #[test]
 fn a_cover_over_the_side_limit_refuses_the_card() {
-    // 630 rows, so filling the 1200 x 630 card does not scale the cover up.
+    // 20,000 columns is the cover decoder's side limit.
     drawn(card(card_text(false), None, Some(blank_png(20_000, 630))));
     assert_eq!(
         card(card_text(false), None, Some(blank_png(20_001, 630))),

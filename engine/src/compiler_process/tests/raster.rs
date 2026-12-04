@@ -109,7 +109,7 @@ fn an_input_over_the_limit_starts_no_worker() {
     assert_eq!(uploads.last_pid(), 0);
 
     let cards = CompilerService::standalone_cards();
-    // Zeroed pages are not touched, so this costs no memory unless copied.
+    // 513 MiB held for this test; the request is refused before any copy.
     let cover = vec![0; MAX_STORED_IMAGE_BYTES + 1];
     let result = cards.render_card(card_request(Some(cover)), CancelSignal::default());
     assert!(
@@ -120,7 +120,7 @@ fn an_input_over_the_limit_starts_no_worker() {
 }
 
 #[test]
-fn a_crashing_raster_worker_is_worker_failed() {
+fn a_crashing_raster_worker_fails_the_request() {
     let service = fault_service("crash", ProcessLimits::RASTER, Duration::from_secs(10));
     let result = clean(&service, test_png(64, 48));
     // A worker that dies before it answers is reported as the first pipe
@@ -136,7 +136,7 @@ fn a_crashing_raster_worker_is_worker_failed() {
 }
 
 #[test]
-fn a_panicking_raster_worker_is_worker_failed() {
+fn a_panicking_raster_worker_fails_the_request() {
     let service = fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10));
     let result = clean(&service, test_png(64, 48));
     // A worker that dies before it answers is reported as the first pipe

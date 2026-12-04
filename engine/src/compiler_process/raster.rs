@@ -242,7 +242,9 @@ fn write_message(output: &mut impl Write, text: &str) -> Result<(), CompileError
     write_sized(output, text.as_bytes())
 }
 
-/// Refuses, before a worker starts, a clean request its writer would refuse.
+/// Refuses, before a worker starts, a clean request whose name or image is
+/// over its limit. A name whose JSON escaping takes the manifest over its
+/// limit is refused by the writer, after the worker has started.
 #[cfg(any(feature = "serve", test))]
 pub(crate) fn check_clean_request(filename: &str, data: &[u8]) -> Result<(), CompileError> {
     // Bound the name before JSON escaping can expand it.
@@ -252,7 +254,8 @@ pub(crate) fn check_clean_request(filename: &str, data: &[u8]) -> Result<(), Com
     Ok(())
 }
 
-/// Refuses, before a worker starts, a WebP request its writer would refuse.
+/// Refuses, before a worker starts, a WebP request whose quality is not a
+/// finite number or whose image is over its limit.
 #[cfg(any(feature = "serve", test))]
 pub(crate) fn check_webp_request(quality: f32, data: &[u8]) -> Result<(), CompileError> {
     if !quality.is_finite() {
@@ -266,6 +269,8 @@ pub(crate) fn check_webp_request(quality: f32, data: &[u8]) -> Result<(), Compil
 
 /// Refuses, before a worker starts, a card whose text or images are over
 /// their limits. Only lengths are read, so a shared image is never copied.
+/// Text whose JSON escaping takes the manifest over its limit is refused by
+/// the writer, after the worker has started.
 pub(crate) fn check_card_request(request: &CardRequest) -> Result<(), CompileError> {
     // Bound the text before JSON escaping can expand it.
     if request.text.text_bytes() > MAX_CARD_TEXT_BYTES {

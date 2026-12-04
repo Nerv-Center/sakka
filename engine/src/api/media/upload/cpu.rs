@@ -126,8 +126,9 @@ fn svg_refusal(filename: &str, size: usize, error: CompileError) -> ApiError {
 }
 
 /// What the uploader gets when the worker did not finish cleaning an image.
-/// A file the worker could not finish is refused, and a pool that cannot take
-/// the file answers 503 so the upload can be repeated.
+/// A file the worker could not finish is refused. A full or slow pool answers
+/// 503 so the upload can be repeated; a pool that cannot start workers or has
+/// been stopped answers 503 as unavailable.
 fn raster_refusal(filename: &str, size: usize, error: CompileError) -> ApiError {
     match error {
         CompileError::ResourceLimit
