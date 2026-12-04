@@ -16,3 +16,20 @@ describe('input-base', () => {
     expect(base).toContain('--un-ring-color:var(--admin-control-border)')
   })
 })
+
+// Disabled controls keep their colours instead of fading to half opacity, which
+// made disabled selects unreadable in dark mode.
+const disabledStyle = 'disabled:bg-admin-bg disabled:text-admin-muted disabled:cursor-not-allowed'
+
+describe.each(['select-trigger', 'input-base'])('%s disabled state', shortcut => {
+  const shortcuts = unoConfig.shortcuts as Record<string, string>
+  const classes = shortcuts[shortcut]
+
+  it('does not fade to half opacity when disabled', () => {
+    expect(classes).not.toContain('disabled:opacity-50')
+  })
+
+  it('shows disabled controls in the admin background and muted text', () => {
+    expect(classes).toContain(disabledStyle)
+  })
+})
