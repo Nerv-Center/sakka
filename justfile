@@ -93,12 +93,12 @@ audit:
 clean:
     {{python}} scripts/_clean.py
 
-# Copy a tagged build of a shared library into web/vendor (mood-web; its checkout is MOOD_WEB_DIR, default ../mood-web).
+# Copy a tagged build of a shared library into web/vendor (mood-web; its package folder is MOOD_WEB_DIR, default ../domus/packages/mood-web).
 vendor name version:
     {{just_executable()}} _vendor-{{name}} {{version}}
 
 _vendor-mood-web version:
-    node web/scripts/vendor-mood-web.mjs "{{env('MOOD_WEB_DIR', justfile_directory() / '../mood-web')}}" "{{version}}"
+    node web/scripts/vendor-mood-web.mjs "{{env('MOOD_WEB_DIR', justfile_directory() / '../domus/packages/mood-web')}}" "{{version}}"
 
 # Build or verify the pinned offline Tinymist used by the confined LSP.
 tinymist *args:
