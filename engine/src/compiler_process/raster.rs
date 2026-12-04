@@ -194,11 +194,20 @@ fn output_limit() -> CompileError {
     CompileError::OutputLimit
 }
 
-/// Refusal or warning text with every control character removed, so it can
-/// reach a log line or a response unchanged.
+/// Refusal or warning text with every control character, line and paragraph
+/// separator and text direction override removed, so it can reach a log line
+/// or a response unchanged.
 fn read_message(input: &mut impl Read) -> Result<String, CompileError> {
     let text = read_sized_utf8(input, MAX_REFUSAL_BYTES, output_limit)?;
-    Ok(text.chars().filter(|c| !c.is_control()).collect())
+    Ok(text.chars().filter(|&c| !is_unsafe_in_text(c)).collect())
+}
+
+fn is_unsafe_in_text(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}' | '\u{2029}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
 }
 
 fn expect_end(input: &mut impl Read, what: &str) -> Result<(), CompileError> {

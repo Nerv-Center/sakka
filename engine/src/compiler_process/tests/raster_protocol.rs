@@ -414,6 +414,18 @@ fn refusal_text_loses_control_characters() {
 }
 
 #[test]
+fn refusal_text_loses_line_separators_and_direction_overrides() {
+    let text = "a\u{2028}b\u{2029}c\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}d\
+                \u{2066}\u{2067}\u{2068}\u{2069}e\u{200B}f";
+    let mut bytes = vec![];
+    write_clean_outcome(&mut bytes, &CleanOutcome::Refused(text.into())).unwrap();
+    assert_eq!(
+        read_clean_outcome(&mut Cursor::new(bytes)).unwrap(),
+        CleanOutcome::Refused("abcde\u{200B}f".into())
+    );
+}
+
+#[test]
 fn long_text_is_cut_at_a_character_boundary() {
     // The cut at 1024 bytes falls on a boundary for the first input and
     // inside a character for the other two.
