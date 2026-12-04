@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, nextTick, watch, useId } from 'vue'
+import { ref, computed, inject, nextTick, onMounted, watch, useId } from 'vue'
 import { useCombobox } from 'mood-web/vue'
 import { useI18n } from 'vue-i18n'
 
@@ -16,8 +16,9 @@ export interface SelectOption {
  * and highlight state, the keys, typeahead and Escape from it, and the list is a popover placed under the trigger,
  * at least as wide as it. Inside a filter sheet the options are shown as chips instead. A choice emits
  * `update:modelValue`. In the list, choosing the chosen option again keeps it and the clear button clears (unless
- * `clearable` is off); as a chip in a filter sheet, pressing the chosen chip clears it. The list opens with the chosen
- * option highlighted and with nothing highlighted when nothing is chosen, so Tab leaving it changes nothing.
+ * `clearable` is off); as a chip in a filter sheet, pressing the chosen chip clears it. While the list is closed its
+ * highlight is the chosen option, or nothing when nothing is chosen, so it opens there and a Tab that leaves it
+ * changes nothing.
  */
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -58,20 +59,26 @@ function chooseChip(value: string) {
   emit('update:modelValue', props.clearable && value === props.modelValue ? '' : value)
 }
 
+// mood-web keeps the last highlight when the list closes and 'none' skips highlighting on open, so the highlight is
+// set to the chosen option (or cleared) whenever the list is closed or the value changes.
+function syncChosen() {
+  controller.value?.setSelected(props.modelValue || null)
+  controller.value?.setActive(props.modelValue || null)
+}
+
 const { controller, isOpen } = useCombobox(triggerEl, listEl, () => ({
   selected: props.modelValue || undefined,
-  // With nothing chosen the list opens with nothing highlighted, so a Tab that leaves it picks nothing. mood-web's
-  // 'none' also skips the chosen option, so that one is highlighted again once the list is shown.
   autoHighlight: 'none' as const,
-  onToggle(open: boolean) { if (open && props.modelValue) controller.value?.setActive(props.modelValue) },
+  onToggle(open: boolean) { if (!open) syncChosen() },
   onSelect(value: string) {
     if (value !== props.modelValue) emit('update:modelValue', value)
     // The parent decides the value: show what it passes back, also when it keeps the old one.
-    nextTick(() => controller.value?.setSelected(props.modelValue || null))
+    nextTick(syncChosen)
   },
 }))
 
-watch(() => props.modelValue, value => controller.value?.setSelected(value || null))
+onMounted(syncChosen)
+watch(() => props.modelValue, syncChosen)
 watch(() => props.disabled, disabled => { if (disabled) close() })
 
 const selectedLabel = computed(() => {

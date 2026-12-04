@@ -152,6 +152,42 @@ describe('OptionSelect on the combobox', () => {
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
+  it('does not bring back a cleared value when Tab leaves the list reopened after Clear', async () => {
+    const w = await mountSelect({ modelValue: '', 'onUpdate:modelValue': (value: string) => w.setProps({ modelValue: value }) })
+    const trigger = w.get('.select-trigger')
+    for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) {
+      await trigger.trigger('keydown', { key })
+      await settle()
+    }
+    expect(w.emitted('update:modelValue')).toEqual([['1']])
+    await w.get('button[aria-label="Clear"]').trigger('click')
+    await settle()
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
+    await trigger.trigger('keydown', { key: 'Tab' })
+    await settle()
+    expect(w.emitted('update:modelValue')).toEqual([['1'], ['']])
+  })
+
+  it('picks nothing on Tab when the list was reopened after Escape on a highlighted option', async () => {
+    const w = await mountSelect({ modelValue: '' })
+    const trigger = w.get('.select-trigger')
+    for (const key of ['Enter', 'ArrowDown', 'Escape', 'Enter', 'Tab']) {
+      await trigger.trigger('keydown', { key })
+      await settle()
+    }
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('keeps a typed letter, Home and End from a closed list instead of the chosen option', async () => {
+    for (const [key, expected] of [['g', '2'], ['Home', '0'], ['End', '2']] as const) {
+      const w = await mountSelect({ modelValue: '1' })
+      await w.get('.select-trigger').trigger('keydown', { key })
+      await settle()
+      expect(highlighted(w), key).toEqual([expected])
+    }
+  })
+
   it('shows a value that changes from outside as the chosen option', async () => {
     const w = await mountSelect()
     await w.setProps({ modelValue: '2' })
