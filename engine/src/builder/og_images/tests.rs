@@ -169,14 +169,28 @@ fn card_site(
     media: &[(&str, Vec<u8>)],
     icon: Option<&str>,
 ) -> CardSite {
+    card_site_with(posts, media, icon, None, None)
+}
+
+/// [`card_site`] with a cover for the space and a description for the site.
+fn card_site_with(
+    posts: &[(&str, Option<&str>)],
+    media: &[(&str, Vec<u8>)],
+    icon: Option<&str>,
+    space_cover: Option<&str>,
+    site_description: Option<String>,
+) -> CardSite {
     let tmp = tempfile::TempDir::new().unwrap();
     let project = tmp.path().to_path_buf();
     let content = project.join("content");
     let category = content.join("journal").join("notes");
     std::fs::create_dir_all(&category).unwrap();
+    let space_cover = space_cover
+        .map(|cover| format!("cover = \"{cover}\"\n"))
+        .unwrap_or_default();
     std::fs::write(
         content.join("journal/_space.toml"),
-        "name = \"Journal\"\nspace_type = \"blog\"\n",
+        format!("name = \"Journal\"\nspace_type = \"blog\"\n{space_cover}"),
     )
     .unwrap();
     std::fs::write(category.join("_category.toml"), "name = \"Notes\"\n").unwrap();
@@ -202,6 +216,7 @@ fn card_site(
     std::fs::create_dir_all(&output).unwrap();
     let mut config = crate::builder::tests::minimal_config();
     config.icon = icon.map(str::to_string);
+    config.description = site_description;
     let graph = ContentGraph::load(&content, config, false, None).unwrap();
     CardSite {
         _tmp: tmp,
@@ -259,6 +274,22 @@ fn cards_are_drawn_by_the_worker() {
     assert_eq!(site.build(&cards).unwrap(), None);
     site.assert_cards(&["with-cover", "plain"]);
     assert_ne!(cards.last_pid(), 0);
+
+    let uncovered = card_site(&[("with-cover", None)], &[], None);
+    uncovered.build(&cards).unwrap();
+    assert_ne!(
+        std::fs::read(site.post_card("with-cover")).unwrap(),
+        std::fs::read(uncovered.post_card("with-cover")).unwrap(),
+        "the cover did not reach the card"
+    );
+}
+
+/// The post card of `slug` in a site whose only post is `slug` without a
+/// cover.
+fn uncovered_card(slug: &str) -> Vec<u8> {
+    let site = card_site(&[(slug, None)], &[], None);
+    site.build(&CompilerService::standalone_cards()).unwrap();
+    std::fs::read(site.post_card(slug)).unwrap()
 }
 
 #[test]
@@ -267,6 +298,46 @@ fn a_missing_cover_draws_the_card_without_it() {
     let cards = CompilerService::standalone_cards();
     assert_eq!(site.build(&cards).unwrap(), None);
     site.assert_cards(&["lost"]);
+    assert_eq!(
+        std::fs::read(site.post_card("lost")).unwrap(),
+        uncovered_card("lost")
+    );
+}
+
+#[test]
+fn an_empty_cover_draws_the_card_without_it() {
+    let site = card_site(
+        &[("empty", Some("empty.png"))],
+        &[("empty.png", Vec::new())],
+        None,
+    );
+    let cards = CompilerService::standalone_cards();
+    assert_eq!(site.build(&cards).unwrap(), None);
+    site.assert_cards(&["empty"]);
+    assert_eq!(
+        std::fs::read(site.post_card("empty")).unwrap(),
+        uncovered_card("empty")
+    );
+}
+
+#[test]
+fn a_missing_or_empty_space_cover_draws_the_space_card_without_it() {
+    let uncovered = card_site(&[], &[], None);
+    uncovered
+        .build(&CompilerService::standalone_cards())
+        .unwrap();
+    let space_card =
+        |site: &CardSite| std::fs::read(site.output.join("blogs/journal/og-image.png")).unwrap();
+    for cover in ["missing.png", "empty.png"] {
+        let site = card_site_with(&[], &[("empty.png", Vec::new())], None, Some(cover), None);
+        assert_eq!(
+            site.build(&CompilerService::standalone_cards()).unwrap(),
+            None,
+            "{cover}"
+        );
+        site.assert_cards(&[]);
+        assert_eq!(space_card(&site), space_card(&uncovered), "{cover}");
+    }
 }
 
 #[test]
@@ -280,8 +351,49 @@ fn a_cover_over_the_limits_fails_the_build_naming_the_post() {
         .build(&CompilerService::standalone_cards())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("social card for post '"), "{error}");
-    assert!(error.contains("too-wide"), "{error}");
+    assert_eq!(
+        error,
+        "social card for post 'blogs/journal/notes/too-wide' failed: \
+         failed to decode cover image"
+    );
+}
+
+#[test]
+fn a_space_cover_over_the_limits_fails_the_build_naming_the_space() {
+    let site = card_site_with(
+        &[],
+        &[("wide.png", png_header(20_001, 1))],
+        None,
+        Some("wide.png"),
+        None,
+    );
+    let error = site
+        .build(&CompilerService::standalone_cards())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "social card for space 'blogs/journal' failed: failed to decode cover image"
+    );
+}
+
+#[test]
+fn a_site_card_that_cannot_be_drawn_fails_the_build() {
+    let site = card_site_with(
+        &[],
+        &[],
+        None,
+        None,
+        Some("x".repeat(crate::compiler_process::MAX_CARD_TEXT_BYTES + 1)),
+    );
+    let error = site
+        .build(&CompilerService::standalone_cards())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "site social card failed: Compiler input exceeds the size limit."
+    );
 }
 
 #[test]
