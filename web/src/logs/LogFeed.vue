@@ -21,7 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { date, dateTime } = useUiDates()
+const { dateTime } = useUiDates()
 const columns = computed<ColumnDef[]>(() => [
   { key: 'at', label: t('ui.logFeed.time') },
   { key: 'severity', label: t('pages.logsPage.severity'), sortable: false },
@@ -82,7 +82,7 @@ function timeAgo(at: number): string {
   if (diff < DAY) return t('ui.logFeed.hoursAgo', { n: Math.floor(diff / HOUR) })
   const days = Math.floor(diff / DAY)
   if (days < 7) return t('ui.logFeed.daysAgo', { n: days })
-  return date(at / 1000)
+  return dateTime(at / 1000)
 }
 
 function absoluteTime(at: number): string {

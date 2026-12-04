@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick, ref } from 'vue'
 import en from '@/i18n/locales/en.json'
 import BaitaiPage from './BaitaiPage.vue'
+import { formatDateTime } from '@/utils/time-format'
 
 beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
@@ -58,6 +59,11 @@ describe('Encoding jobs and presets page', () => {
     expect(wrapper.text()).toContain('Encoding presets')
     expect(wrapper.text()).toContain('No saved presets')
     expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('shows the date and time a job was created in the table', async () => {
+    const { wrapper } = await render('?media=target.mp4')
+    expect(wrapper.get('tbody tr td.whitespace-nowrap').text()).toBe(formatDateTime(1, 'en'))
   })
 
   it('filters recent jobs by the Media filename query', async () => {

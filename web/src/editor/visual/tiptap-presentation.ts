@@ -35,6 +35,8 @@ export type WritingViewLabels = {
   uploadRetry: string; remove: string; notAdded: (name: string) => string; notInserted: (name: string) => string
   /** An upload's progress, from 0 to 1, as a whole percentage in the editor's locale. */
   percent: (fraction: number) => string
+  /** A date and time, as Unix seconds or any date string, in the editor's locale. */
+  dateTime: (value: number | string) => string
 }
 export type PresentationOptions = TableViewOptions & MediaViewOptions & { requestSource?: (locator: SourceLocator) => void }
 

@@ -110,7 +110,7 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
     const snapshot = node.attrs.snapshot as TableSnapshotV1 | null
     const refresh = actions.querySelector('button')!
     refresh.disabled = node.attrs.resolution !== 'linked'
-    count.textContent = labels.dataFromSource; updated.textContent = snapshot ? labels.updatedAt + ' ' + new Date(snapshot.fetchedAt).toLocaleString() : ''
+    count.textContent = labels.dataFromSource; updated.textContent = snapshot ? labels.updatedAt + ' ' + labels.dateTime(snapshot.fetchedAt) : ''
     tbody.replaceChildren(); error.hidden = true
     if (!snapshot) { errorMessage.textContent = labels.tableUnavailable; error.hidden = false; return }
     if (!snapshot.csvUtf8) { count.textContent = labels.rowCount(0); return }

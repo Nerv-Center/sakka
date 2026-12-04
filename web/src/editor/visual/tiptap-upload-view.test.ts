@@ -9,6 +9,7 @@ import { projectionFixture } from './test-projections'
 import { createSourceSession } from './source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { writingViewLabels } from '../../composables/writing-view-labels'
+import { formatDateTime } from '../../utils/time-format'
 import { dropBoundary, uploadDecorations } from './tiptap-upload-view'
 import type { UploadSlot } from './media-uploads'
 import type { Projection } from './types'
@@ -66,6 +67,11 @@ describe('uploadDecorations', () => {
     // French puts a no-break space before the sign; which one depends on the ICU data.
     expect([0xa0, 0x202f].map(code => `40${String.fromCharCode(code)}%`)).toContain(labels.percent(0.4))
     expect(writingViewLabels(key => key, () => 'en').percent(0.405)).toBe('41%')
+  })
+  it('writes the source update time in the editor locale', () => {
+    const fetchedAt = '2026-10-21T14:05:09Z'
+    expect(writingViewLabels(key => key, () => 'en').dateTime(fetchedAt)).toBe(formatDateTime(fetchedAt, 'en'))
+    expect(writingViewLabels(key => key, () => 'de').dateTime(fetchedAt)).toBe(formatDateTime(fetchedAt, 'de'))
   })
   it('shows the failure with Retry and Remove', () => {
     const dom = show([slot({ status: 'failed', error: new MediaUploadError('too_large') }), slot({ id: '2', at: 13, status: 'failed', error: new MediaUploadError('server', 'Quota reached') })])

@@ -411,7 +411,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                   </td>
                   <td class="px-4 py-3"><Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge></td>
                   <td class="px-4 py-3"><EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" /></td>
-                  <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap" :title="formatTs(job.created_at)">{{ relativeTime(job.created_at) }}</td>
+                  <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap">{{ dateTime(job.created_at) }}</td>
                   <td class="px-4 py-3">
                     <button v-if="job.status === 'failed'" class="encoding-button" :disabled="retrying" @click.stop="handleRetry(job)">{{ t('pages.baitaiPage.retry') }}</button>
                     <button v-else-if="job.status === 'pending' || job.status === 'processing'" class="encoding-button" :disabled="canceling" @click.stop="handleCancel(job)">{{ t('pages.baitaiPage.cancel') }}</button>
@@ -423,7 +423,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                       <button class="encoding-file font-mono text-sm text-admin-fg text-left break-all min-w-0" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
                       <Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge>
                     </div>
-                    <div class="flex justify-between gap-3 text-xs text-admin-muted"><span>{{ kindLabel(job.kind) }}</span><span :title="formatTs(job.created_at)">{{ relativeTime(job.created_at) }}</span></div>
+                    <div class="flex justify-between gap-3 text-xs text-admin-muted"><span>{{ kindLabel(job.kind) }}</span><span>{{ dateTime(job.created_at) }}</span></div>
                     <EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" />
                   </div>
                 </template>
