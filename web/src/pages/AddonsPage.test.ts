@@ -40,7 +40,7 @@ enableAutoUnmount(afterEach)
 function mountPage() {
   return mount(AddonsPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { FixturePreview: true, RouterLink: { template: '<a><slot /></a>' } },
+    stubs: { FixturePreview: true },
   } })
 }
 

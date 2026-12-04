@@ -166,7 +166,7 @@ describe('PostsSectionBody', () => {
     w.unmount()
   })
 
-  describe('the "+ Add a post…" picker', () => {
+  describe('the "Add a post…" picker', () => {
     it('opens on click and excludes already-picked posts even with an empty query', async () => {
       const w = mountBody({ type: 'posts', source: 'featured', slugs: ['example/general/hello-world'] })
       await w.find('[data-testid="posts-add-pick"]').trigger('click')

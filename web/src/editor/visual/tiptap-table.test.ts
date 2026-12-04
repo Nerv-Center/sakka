@@ -81,7 +81,18 @@ describe('literal table editor pipeline', () => {
     expect(wrapper.vm.undo()).toBe(true)
     expect(session.snapshot().document.body).toBe(f.body)
   })
-  it('keeps rich paste, readonly source boundaries and local composition in a cell', async () => {
+  it('labels the add row and add column buttons without a typed plus and with an add icon', async () => {
+    const f = tableFixture([['A'], ['B']]), session = tableSession(f.body)
+    const wrapper = mount(VisualDocument, { props: { session, projection: f.projection, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
+    live.push(() => wrapper.unmount()); await flushPromises()
+    for (const name of ['Add row', 'Add column']) {
+      const button = wrapper.get(`button[aria-label="${name}"]`)
+      expect(button.text()).toBe(name)
+      expect(button.get('span.i-carbon-add').attributes('aria-hidden')).toBe('true')
+    }
+  })
+
+it('keeps rich paste, readonly source boundaries and local composition in a cell', async () => {
     vi.useFakeTimers()
     const { editor, bridge, session } = fixture()
     select(editor, position(editor, 'C'))

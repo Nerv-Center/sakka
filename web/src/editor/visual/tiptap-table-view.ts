@@ -38,8 +38,12 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
   const head = document.createElement('div'); head.className = 'visual-table-head'; head.contentEditable = 'false'
   const title = document.createElement('span'); title.textContent = synced ? labels.syncedTable : labels.table
   const actions = document.createElement('div'); actions.className = 'visual-table-actions'
-  function button(label: string, action: () => void, aria = label) {
-    const element = document.createElement('button'); element.type = 'button'; element.textContent = label; element.setAttribute('aria-label', aria)
+  function button(label: string, action: () => void, aria = label, icon?: string) {
+    const element = document.createElement('button'); element.type = 'button'; element.setAttribute('aria-label', aria)
+    if (icon) {
+      const mark = document.createElement('span'); mark.className = icon; mark.setAttribute('aria-hidden', 'true')
+      element.append(mark, label)
+    } else element.textContent = label
     element.addEventListener('mousedown', event => event.preventDefault())
     element.addEventListener('click', action)
     return element
@@ -52,7 +56,7 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
   let headerButton: HTMLButtonElement | undefined
   if (synced) tools.append(button(labels.tableSource, () => send('source')))
   else {
-    tools.append(button(labels.addRow, () => send('row'), labels.addRowAria), button(labels.addColumn, () => send('column'), labels.addColumnAria))
+    tools.append(button(labels.addRow, () => send('row'), labels.addRowAria, 'i-carbon-add'), button(labels.addColumn, () => send('column'), labels.addColumnAria, 'i-carbon-add'))
     const more = document.createElement('div'); more.className = 'visual-table-more'
     const menu = document.createElement('div'); menu.className = 'visual-table-menu'; menu.hidden = true
     const moreButton = button('…', () => { menu.hidden = !menu.hidden; moreButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button')?.focus() }, labels.moreTableActions)

@@ -298,7 +298,7 @@ describe('WikiPageHead — tag interactions', () => {
     expect(w.emitted()['navigate-to-tag']).toBeFalsy()
   })
 
-  it('+ button opens an input that adds a tag on Enter', async () => {
+  it('add tag button opens an input that adds a tag on Enter', async () => {
     const w = mount(WikiPageHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="wikihead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="wikihead-tag-input"]')
@@ -309,7 +309,7 @@ describe('WikiPageHead — tag interactions', () => {
     expect(w.emitted()['update:tags']![0]).toEqual([['guide', 'onboarding', 'reference']])
   })
 
-  it('+ button does not duplicate an existing tag', async () => {
+  it('add tag button does not duplicate an existing tag', async () => {
     const w = mount(WikiPageHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="wikihead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="wikihead-tag-input"]')
@@ -318,7 +318,7 @@ describe('WikiPageHead — tag interactions', () => {
     expect(w.emitted()['update:tags']).toBeFalsy()
   })
 
-  it('+ button lowercases and trims the new tag', async () => {
+  it('add tag button lowercases and trims the new tag', async () => {
     const w = mount(WikiPageHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="wikihead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="wikihead-tag-input"]')

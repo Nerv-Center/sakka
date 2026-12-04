@@ -343,6 +343,7 @@ defineExpose({ composing, run, link,
 .visual-body :deep(.visual-table button:disabled), .visual-body :deep(.visual-table select:disabled) { opacity: .55; cursor: default; }
 .visual-body :deep(.visual-table-head button) { border-color: transparent; background: transparent; }
 .visual-body :deep(.visual-table-tools) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 9px; padding: 6px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-surface); }
+.visual-body :deep(.visual-table-tools > button) { display: inline-flex; align-items: center; gap: 4px; }
 .visual-body :deep(.visual-table-tools[hidden]), .visual-body :deep(.visual-table-menu[hidden]), .visual-body :deep(.visual-table-error[hidden]) { display: none; }
 .visual-body :deep(.visual-table-tools label) { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--admin-muted); font-size: 12px; }
 .visual-body :deep(.visual-table-more) { position: relative; }
