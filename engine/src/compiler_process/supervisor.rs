@@ -479,7 +479,8 @@ impl CompilerService {
         )
     }
     /// A WebP variant of `source` at `quality`, made in a confined worker, or
-    /// the reason the worker made none. A full pool answers
+    /// the reason the worker made none. A variant that does not start like a
+    /// WebP file is a [`CompileError::Protocol`]. A full pool answers
     /// [`CompileError::Busy`] at once.
     #[cfg(any(feature = "serve", test))]
     pub fn webp_variant(
@@ -491,16 +492,21 @@ impl CompilerService {
         raster::check_webp_request(quality, source.as_ref())?;
         let permit = self.try_reserve()?;
         let deadline = Instant::now() + self.0.timeout;
-        self.exchange(
+        let outcome = self.exchange(
             &permit,
             deadline,
             &cancel,
             move |mut stdin| raster::write_webp_request(&mut stdin, quality, source.as_ref()),
             |mut stdout| raster::read_webp_outcome(&mut stdout),
-        )
+        )?;
+        if let WebpOutcome::Variant(webp) = &outcome {
+            raster::check_webp_variant(webp)?;
+        }
+        Ok(outcome)
     }
     /// Draws a social card in a confined worker, waiting up to
-    /// [`CARD_ADMISSION_TIMEOUT`] for a free permit.
+    /// [`CARD_ADMISSION_TIMEOUT`] for a free permit. A card that is not a PNG
+    /// of the social card size is a [`CompileError::Protocol`].
     pub fn render_card(
         &self,
         request: CardRequest,
@@ -509,13 +515,17 @@ impl CompilerService {
         raster::check_card_request(&request)?;
         let permit = self.reserve_waiting(Instant::now() + CARD_ADMISSION_TIMEOUT, &cancel)?;
         let deadline = Instant::now() + self.0.timeout;
-        self.exchange(
+        let outcome = self.exchange(
             &permit,
             deadline,
             &cancel,
             move |mut stdin| raster::write_card_request(&mut stdin, &request),
             |mut stdout| raster::read_card_outcome(&mut stdout),
-        )
+        )?;
+        if let CardOutcome::Drawn { png, .. } = &outcome {
+            raster::check_card_png(png)?;
+        }
+        Ok(outcome)
     }
     fn check_budget(&self, cancel: &CancelSignal, deadline: Instant) -> Result<(), CompileError> {
         if cancel.is_cancelled() || self.0.shutdown.load(Ordering::Acquire) {

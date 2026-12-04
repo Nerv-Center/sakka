@@ -579,3 +579,38 @@ fn a_claimed_length_reserves_no_memory_before_its_bytes_arrive() {
         growth / MIB
     );
 }
+
+#[test]
+fn a_webp_variant_must_start_like_a_webp_file() {
+    let mut webp = b"RIFF\x10\0\0\0WEBPVP8 ".to_vec();
+    check_webp_variant(&webp).unwrap();
+    for bad in [&b"RIFF\x10\0\0\0WAVE"[..], b"<html></html>", b"RIFF", b""] {
+        assert!(matches!(
+            check_webp_variant(bad),
+            Err(CompileError::Protocol(_))
+        ));
+    }
+    webp[8] = b'X';
+    assert!(check_webp_variant(&webp).is_err());
+}
+
+#[test]
+fn a_card_must_be_a_png_of_the_social_card_size() {
+    let card = crate::compiler_process::tests::support::blank_png(1200, 630);
+    check_card_png(&card).unwrap();
+    for (width, height) in [(1200, 631), (1199, 630), (1, 1)] {
+        let png = crate::compiler_process::tests::support::png_header(width, height);
+        assert!(matches!(
+            check_card_png(&png),
+            Err(CompileError::Protocol(_))
+        ));
+    }
+    let mut not_png = card.clone();
+    not_png[1] = b'X';
+    for bad in [&not_png[..], &card[..20], b"<svg></svg>", b""] {
+        assert!(matches!(
+            check_card_png(bad),
+            Err(CompileError::Protocol(_))
+        ));
+    }
+}

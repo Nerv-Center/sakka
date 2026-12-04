@@ -281,6 +281,41 @@ pub(crate) fn check_card_request(request: &CardRequest) -> Result<(), CompileErr
     Ok(())
 }
 
+/// Refuses a WebP variant from a worker that does not start like a WebP file,
+/// so a worker taken over by its input cannot have other content stored
+/// under the variant's name. The bytes are not decoded.
+#[cfg(any(feature = "serve", test))]
+pub(crate) fn check_webp_variant(webp: &[u8]) -> Result<(), CompileError> {
+    if webp.len() < 12 || &webp[..4] != b"RIFF" || &webp[8..12] != b"WEBP" {
+        return Err(CompileError::Protocol(
+            "Worker returned a WebP variant that is not a WebP file".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a card from a worker that is not a PNG whose header declares the
+/// social card size. The bytes are not decoded.
+pub(crate) fn check_card_png(png: &[u8]) -> Result<(), CompileError> {
+    // The signature, then the IHDR chunk's length (13) and type, then the
+    // width and height it declares.
+    const SIGNATURE_AND_IHDR: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR";
+    let declared = |at: usize| {
+        png.get(at..at + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u32::from_be_bytes)
+    };
+    let is_card = png.starts_with(SIGNATURE_AND_IHDR)
+        && declared(16) == Some(sakka_content::render::og::WIDTH)
+        && declared(20) == Some(sakka_content::render::og::HEIGHT);
+    if !is_card {
+        return Err(CompileError::Protocol(
+            "Worker returned a card that is not a social card PNG".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(any(feature = "serve", test))]
 pub(crate) fn write_clean_request(
     output: &mut impl Write,

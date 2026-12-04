@@ -166,6 +166,26 @@ fn fault_worker(operation: &str) {
             compiler_process::protocol::write_response(&mut std::io::stdout().lock(), &Ok(html))
                 .unwrap();
         }
+        "card-not-png" => {
+            compiler_process::protocol::read_worker_request(&mut std::io::stdin().lock()).unwrap();
+            compiler_process::raster::write_card_outcome(
+                &mut std::io::stdout().lock(),
+                &compiler_process::raster::CardOutcome::Drawn {
+                    png: b"<svg></svg>".to_vec(),
+                    warning: None,
+                },
+            )
+            .unwrap();
+        }
+        #[cfg(feature = "serve")]
+        "webp-not-webp" => {
+            compiler_process::protocol::read_worker_request(&mut std::io::stdin().lock()).unwrap();
+            compiler_process::raster::write_webp_outcome(
+                &mut std::io::stdout().lock(),
+                &compiler_process::raster::WebpOutcome::Variant(b"<html></html>".to_vec()),
+            )
+            .unwrap();
+        }
         "spin" => loop {
             std::hint::black_box(0u64);
         },

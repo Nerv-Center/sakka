@@ -1,7 +1,9 @@
 use anyhow::{Context, Result};
 
-const WIDTH: u32 = 1200;
-const HEIGHT: u32 = 630;
+/// The width of every social card.
+pub const WIDTH: u32 = 1200;
+/// The height of every social card.
+pub const HEIGHT: u32 = 630;
 /// The side of the square the site icon is drawn in.
 const ICON_SIZE: u32 = 48;
 

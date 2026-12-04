@@ -152,6 +152,36 @@ fn a_panicking_raster_worker_is_worker_failed() {
 }
 
 #[test]
+fn a_webp_variant_that_is_not_a_webp_file_is_not_returned() {
+    let service = fault_service(
+        "webp-not-webp",
+        ProcessLimits::RASTER,
+        Duration::from_secs(10),
+    );
+    let result = service.webp_variant(test_png(64, 48), 80.0, CancelSignal::default());
+    assert!(
+        matches!(result, Err(CompileError::Protocol(_))),
+        "{result:?}"
+    );
+    assert_ne!(service.last_pid(), 0);
+}
+
+#[test]
+fn a_card_that_is_not_a_social_card_png_is_not_returned() {
+    let service = fault_service(
+        "card-not-png",
+        ProcessLimits::RASTER,
+        Duration::from_secs(10),
+    );
+    let result = service.render_card(card_request(None), CancelSignal::default());
+    assert!(
+        matches!(result, Err(CompileError::Protocol(_))),
+        "{result:?}"
+    );
+    assert_ne!(service.last_pid(), 0);
+}
+
+#[test]
 fn a_spinning_raster_worker_is_stopped() {
     let service = fault_service(
         "spin",
