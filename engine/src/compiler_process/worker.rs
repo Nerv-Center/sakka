@@ -61,7 +61,8 @@ pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result
     protocol::write_response(&mut output, &result)
 }
 
-/// The decoder's refusal is an answer for the uploader, not a worker failure.
+/// Any `sanitize_image` error, from decoding or re-encoding, is an answer for
+/// the uploader, not a worker failure.
 /// A cleaned image too large to return fails in the response writer.
 #[cfg(any(feature = "serve", test))]
 fn clean(request: CleanRequest) -> CleanOutcome {

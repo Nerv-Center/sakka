@@ -270,22 +270,25 @@ fn build_svg(params: &OgParams) -> String {
 /// Decode an image with explicit resource limits. `image::load_from_memory`
 /// applies NO limits, so a tiny "pixel bomb" whose header declares enormous
 /// dimensions would allocate gigabytes and OOM the process. Bound it.
-fn decode_cover_limited(bytes: &[u8]) -> Result<image::DynamicImage> {
+/// `what` names the image in the error.
+fn decode_limited(bytes: &[u8], what: &str) -> Result<image::DynamicImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .context("failed to read cover image header")?;
+        .with_context(|| format!("failed to read {what} header"))?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(20_000);
     limits.max_image_height = Some(20_000);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    reader.decode().context("failed to decode cover image")
+    reader
+        .decode()
+        .with_context(|| format!("failed to decode {what}"))
 }
 
 /// The site icon decoded within the cover's limits and fitted, aspect ratio
 /// kept, into the 48 x 48 box the card draws it in, as PNG.
 pub fn prepare_icon(bytes: &[u8]) -> Result<Vec<u8>> {
-    let icon = decode_cover_limited(bytes)?.resize(
+    let icon = decode_limited(bytes, "site icon")?.resize(
         ICON_SIZE,
         ICON_SIZE,
         image::imageops::FilterType::Lanczos3,
@@ -298,7 +301,7 @@ pub fn prepare_icon(bytes: &[u8]) -> Result<Vec<u8>> {
 
 /// Build a pixmap from cover image bytes with a dark overlay.
 fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
-    let img = decode_cover_limited(cover_bytes)?;
+    let img = decode_limited(cover_bytes, "cover image")?;
 
     let resized = img.resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3);
     let rgba = resized.to_rgba8();
@@ -656,6 +659,22 @@ body { color: var(--fg); }
         let png = generate_og_image(&with_cover).expect("with-cover space card");
         assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
         assert!(png.len() > 1000, "should be a non-trivial PNG");
+    }
+
+    fn blank_png(width: u32, height: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgba8(width, height)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    }
+
+    #[test]
+    fn prepare_icon_refuses_a_side_over_20000_pixels() {
+        assert!(prepare_icon(&blank_png(20_000, 1)).is_ok());
+        let error = format!("{:#}", prepare_icon(&blank_png(20_001, 1)).unwrap_err());
+        assert!(error.starts_with("failed to decode site icon: "), "{error}");
+        assert!(error.contains("Image size exceeds limit"), "{error}");
     }
 
     #[test]

@@ -280,14 +280,34 @@ pub(crate) fn test_png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-/// A PNG signature, an IHDR declaring the given size and the IEND the writer
-/// adds when dropped, with no image data.
+/// An opaque black RGBA PNG of the given size, quick to write and read at
+/// sizes where [`test_png`] would be slow.
+pub(crate) fn blank_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fastest);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels = [0, 0, 0, 255].repeat(width as usize * height as usize);
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+/// A PNG signature, an RGBA IHDR declaring the given size, one IDAT chunk of
+/// eight bytes that are not valid compressed data, and the IEND the writer
+/// adds when dropped. The decoder reads the header and reserves the whole
+/// image buffer before it inflates any data, so this reaches the allocation
+/// limit without carrying the pixels.
 pub(crate) fn png_header(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    drop(encoder.write_header().unwrap());
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
+    drop(writer);
     bytes
 }
 

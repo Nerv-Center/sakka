@@ -1,15 +1,29 @@
 //! Raster requests answered by the worker entry in this process.
+//!
+//! Each limit test pairs a file at the limit, which must succeed, with one just
+//! over it, so the test fails if the limit is removed.
 
 use crate::compiler_process::{
     raster::{
         CardOutcome, CardRequest, CardText, CleanOutcome, read_card_outcome, read_clean_outcome,
         read_webp_outcome, write_card_request, write_clean_request, write_webp_request,
     },
-    tests::support::{png_header, png_size, test_png},
+    tests::support::{blank_png, png_header, png_size, test_png},
     worker::run_worker,
 };
+use sakka_content::render::og;
 use std::io::Cursor;
 use std::sync::Arc;
+
+/// The image crate's text for a decode refused by its allocation limit.
+const MEMORY_LIMIT: &str = "Memory limit exceeded";
+/// A header whose decoded RGBA size, 324 MB, is over the card decoder's
+/// 256 MiB, with sides inside its 20,000 px.
+const OVER_CARD_ALLOCATION: u32 = 9_000;
+/// A header whose decoded RGBA size, 576 MB, is over the upload decoder's
+/// 512 MiB, with sides inside its 30,000 px.
+const OVER_UPLOAD_ALLOCATION: u32 = 12_000;
+const ICON_WARNING: &str = "site icon left out of the social card: failed to decode site icon";
 
 fn answer(request: Vec<u8>) -> Cursor<Vec<u8>> {
     let mut output = Vec::new();
@@ -23,6 +37,13 @@ fn clean(filename: &str, data: &[u8]) -> CleanOutcome {
     read_clean_outcome(&mut answer(request)).unwrap()
 }
 
+fn webp(quality: f32, data: &[u8]) -> Option<Vec<u8>> {
+    let mut request = Vec::new();
+    write_webp_request(&mut request, quality, data).unwrap();
+    read_webp_outcome(&mut answer(request)).unwrap()
+}
+
+/// Every field differs, so a field mapped to the wrong place changes the card.
 fn card_text(site_card: bool) -> CardText {
     CardText {
         site_card,
@@ -39,6 +60,14 @@ fn card_text(site_card: bool) -> CardText {
     }
 }
 
+fn colors(text: &CardText) -> og::ThemeColors {
+    og::ThemeColors {
+        bg: text.bg.clone(),
+        fg: text.fg.clone(),
+        accent: text.accent.clone(),
+    }
+}
+
 fn card(text: CardText, icon: Option<Vec<u8>>, cover: Option<Vec<u8>>) -> CardOutcome {
     let mut request = Vec::new();
     write_card_request(
@@ -51,6 +80,13 @@ fn card(text: CardText, icon: Option<Vec<u8>>, cover: Option<Vec<u8>>) -> CardOu
     )
     .unwrap();
     read_card_outcome(&mut answer(request)).unwrap()
+}
+
+fn drawn(outcome: CardOutcome) -> (Vec<u8>, Option<String>) {
+    match outcome {
+        CardOutcome::Drawn { png, warning } => (png, warning),
+        outcome => panic!("{outcome:?}"),
+    }
 }
 
 #[test]
@@ -77,64 +113,130 @@ fn a_corrupt_png_is_refused_with_the_decoder_reason() {
 
 #[test]
 fn a_png_over_the_side_limit_is_refused() {
-    let outcome = clean("x.png", &png_header(30_001, 1));
-    assert!(matches!(outcome, CleanOutcome::Refused(_)), "{outcome:?}");
+    let outcome = clean("x.png", &test_png(30_000, 1));
+    assert!(matches!(outcome, CleanOutcome::Cleaned(_)), "{outcome:?}");
+    assert_eq!(
+        clean("x.png", &test_png(30_001, 1)),
+        CleanOutcome::Refused("failed to decode PNG for sanitization".into())
+    );
 }
 
 #[test]
 fn a_png_over_the_allocation_limit_is_refused() {
-    let outcome = clean("x.png", &png_header(20_000, 20_000));
-    assert!(matches!(outcome, CleanOutcome::Refused(_)), "{outcome:?}");
+    let within = baitai_media::sanitize_image(&png_header(100, 100), "x.png").unwrap_err();
+    assert!(!format!("{within:#}").contains(MEMORY_LIMIT), "{within:#}");
+    let over = png_header(OVER_UPLOAD_ALLOCATION, OVER_UPLOAD_ALLOCATION);
+    let error = baitai_media::sanitize_image(&over, "x.png").unwrap_err();
+    assert!(format!("{error:#}").contains(MEMORY_LIMIT), "{error:#}");
+    assert_eq!(
+        clean("x.png", &over),
+        CleanOutcome::Refused("failed to decode PNG for sanitization".into())
+    );
 }
 
 #[test]
-fn a_webp_variant_is_returned() {
-    let mut request = Vec::new();
-    write_webp_request(&mut request, 80.0, &test_png(256, 256)).unwrap();
-    let webp = read_webp_outcome(&mut answer(request))
-        .unwrap()
+fn a_webp_variant_matches_generate_image_variants_at_the_requested_quality() {
+    let png = test_png(256, 256);
+    let config = |quality| baitai_media::ConvertConfig {
+        webp_enabled: true,
+        webp_quality: quality,
+        avif_enabled: false,
+        jxl_enabled: false,
+        ..Default::default()
+    };
+    let expected = baitai_media::generate_image_variants(&png, &config(30.0))
+        .webp
         .expect("a WebP variant");
-    assert!(webp.starts_with(b"RIFF"));
+    assert!(expected.starts_with(b"RIFF"));
+    let default_quality = baitai_media::generate_image_variants(&png, &config(80.0)).webp;
+    assert_ne!(default_quality.as_ref(), Some(&expected));
+    assert_eq!(webp(30.0, &png), Some(expected));
 }
 
 #[test]
-fn a_post_card_is_drawn() {
-    match card(card_text(false), None, Some(test_png(1600, 900))) {
-        CardOutcome::Drawn { png, warning } => {
-            assert_eq!(warning, None);
-            assert_eq!(png_size(&png), (1200, 630));
-        }
-        outcome => panic!("{outcome:?}"),
-    }
+fn a_post_card_matches_generate_og_image() {
+    let text = card_text(false);
+    let icon = test_png(64, 64);
+    let cover = test_png(1600, 900);
+    let prepared = og::prepare_icon(&icon).unwrap();
+    let expected = og::generate_og_image(&og::OgParams {
+        site_title: &text.site_title,
+        title: &text.title,
+        summary: &text.summary,
+        space_name: &text.space_name,
+        category_name: &text.category_name,
+        date: &text.date,
+        tags: &text.tags,
+        colors: &colors(&text),
+        icon_png: Some(&prepared),
+        cover_bytes: Some(&cover),
+    })
+    .unwrap();
+    let (png, warning) = drawn(card(text, Some(icon), Some(cover)));
+    assert_eq!(warning, None);
+    assert_eq!(png_size(&png), (1200, 630));
+    assert!(
+        png == expected,
+        "the worker's card differs from generate_og_image"
+    );
 }
 
 #[test]
-fn the_site_card_is_drawn() {
-    match card(card_text(true), None, None) {
-        CardOutcome::Drawn { png, .. } => assert_eq!(png_size(&png), (1200, 630)),
-        outcome => panic!("{outcome:?}"),
-    }
+fn the_site_card_matches_generate_site_card() {
+    let text = card_text(true);
+    let icon = test_png(64, 64);
+    let prepared = og::prepare_icon(&icon).unwrap();
+    let expected = og::generate_site_card(
+        &text.site_title,
+        &text.summary,
+        &colors(&text),
+        Some(&prepared),
+    )
+    .unwrap();
+    let (png, warning) = drawn(card(text, Some(icon), None));
+    assert_eq!(warning, None);
+    assert_eq!(png_size(&png), (1200, 630));
+    assert!(
+        png == expected,
+        "the worker's card differs from generate_site_card"
+    );
 }
 
 #[test]
-fn an_icon_over_the_limits_is_left_out_with_a_warning() {
-    match card(card_text(false), Some(png_header(20_001, 20_001)), None) {
-        CardOutcome::Drawn {
-            warning: Some(warning),
-            png,
-        } => {
-            assert!(
-                warning.starts_with("site icon left out of the social card"),
-                "{warning}"
-            );
-            assert_eq!(png_size(&png), (1200, 630));
-        }
-        outcome => panic!("{outcome:?}"),
-    }
+fn an_icon_over_the_side_limit_is_left_out_with_a_warning() {
+    let (_, warning) = drawn(card(card_text(false), Some(test_png(20_000, 1)), None));
+    assert_eq!(warning, None);
+    let (png, warning) = drawn(card(card_text(false), Some(test_png(20_001, 1)), None));
+    assert_eq!(warning.as_deref(), Some(ICON_WARNING));
+    assert_eq!(png_size(&png), (1200, 630));
 }
 
 #[test]
-fn a_cover_over_the_limits_refuses_the_card() {
-    let outcome = card(card_text(false), None, Some(png_header(20_001, 1)));
-    assert!(matches!(outcome, CardOutcome::Refused(_)), "{outcome:?}");
+fn an_icon_over_the_allocation_limit_is_left_out_with_a_warning() {
+    let within = og::prepare_icon(&png_header(100, 100)).unwrap_err();
+    assert!(!format!("{within:#}").contains(MEMORY_LIMIT), "{within:#}");
+    let over = png_header(OVER_CARD_ALLOCATION, OVER_CARD_ALLOCATION);
+    let error = og::prepare_icon(&over).unwrap_err();
+    assert!(format!("{error:#}").contains(MEMORY_LIMIT), "{error:#}");
+    let (_, warning) = drawn(card(card_text(false), Some(over), None));
+    assert_eq!(warning.as_deref(), Some(ICON_WARNING));
+}
+
+#[test]
+fn a_cover_over_the_side_limit_refuses_the_card() {
+    // 630 rows, so filling the 1200 x 630 card does not scale the cover up.
+    drawn(card(card_text(false), None, Some(blank_png(20_000, 630))));
+    assert_eq!(
+        card(card_text(false), None, Some(blank_png(20_001, 630))),
+        CardOutcome::Refused("failed to decode cover image".into())
+    );
+}
+
+#[test]
+fn a_cover_over_the_allocation_limit_refuses_the_card() {
+    let over = png_header(OVER_CARD_ALLOCATION, OVER_CARD_ALLOCATION);
+    assert_eq!(
+        card(card_text(false), None, Some(over)),
+        CardOutcome::Refused("failed to decode cover image".into())
+    );
 }
