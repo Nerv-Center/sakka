@@ -450,13 +450,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
       v-if="!readOnly"
       class="deco-add-btn"
       @click="showMediaPicker = true"
-    >{{ t('theme.decorationPanel.addImageLayer') }}</button>
+    ><span class="i-carbon-add" aria-hidden="true" />{{ t('theme.decorationPanel.addImageLayer') }}</button>
     <button
       v-if="!readOnly"
       class="deco-add-btn"
       :disabled="hasGrainLayer"
       @click="addGrainLayer"
-    >{{ t('theme.decorationPanel.addGrainLayer') }}</button>
+    ><span class="i-carbon-add" aria-hidden="true" />{{ t('theme.decorationPanel.addGrainLayer') }}</button>
 
     <!-- Media picker -->
     <MediaPickerModal

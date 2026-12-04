@@ -259,6 +259,7 @@ function save() {
           class="w-full mt-2 py-2 border border-dashed border-admin-border rounded-lg bg-transparent text-admin-muted text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
           @click="addSnippet"
         >
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ filterType === 'js' ? t('pages.snippetsPage.addJs') : filterType === 'css' ? t('pages.snippetsPage.addCss') : t('pages.snippetsPage.addSnippet') }}
         </button>
       </div>

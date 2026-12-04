@@ -5,6 +5,7 @@ import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { buildEditorIndex } from '@/settings/search-index'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
 // useEditorPrefs / useAdminTheme / useEditorTheme all read this on mount
@@ -113,8 +114,15 @@ describe('UserSettingsPage — shell rail', () => {
   it('shows one content heading for the active section', async () => {
     const { wrapper } = await mountPage()
     expect(wrapper.find('.eyebrow').exists()).toBe(false)
-    expect(wrapper.find('h2.content-h2').text()).toBe(t('editor.editorSettingsDialog.catLayout'))
+    expect(wrapper.find('h1').text()).toBe(t('editor.editorSettingsDialog.catLayout'))
     expect(wrapper.find('.lede').exists()).toBe(false)
+  })
+
+  it('titles the shared page header with the section and drops the serif heading', async () => {
+    const { wrapper } = await mountPage()
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.getComponent(PageHeader).get('h1').text()).toBe(t('editor.editorSettingsDialog.catLayout'))
+    expect(wrapper.find('h2.content-h2').exists()).toBe(false)
   })
 
   it('does not repeat save behavior in a status chip', async () => {
@@ -127,12 +135,12 @@ describe('UserSettingsPage — shell rail', () => {
 describe('UserSettingsPage — routes', () => {
   it('opens Profile from /profile and Layout from /settings/editor', async () => {
     const profile = await mountAt('/profile')
-    expect(profile.wrapper.find('h2.content-h2').text()).toBe('Profile')
+    expect(profile.wrapper.find('h1').text()).toBe('Profile')
     expect(profile.wrapper.find('[data-setting-id="display_name"]').exists()).toBe(true)
     profile.wrapper.unmount()
 
     const editor = await mountAt('/settings/editor')
-    expect(editor.wrapper.find('h2.content-h2').text()).toBe('Layout')
+    expect(editor.wrapper.find('h1').text()).toBe('Layout')
     expect(editor.wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
     editor.wrapper.unmount()
   })
@@ -141,14 +149,14 @@ describe('UserSettingsPage — routes', () => {
     const { router, wrapper } = await mountAt('/profile')
     await router.push('/settings/editor')
     await flushPromises()
-    expect(wrapper.find('h2.content-h2').text()).toBe('Layout')
+    expect(wrapper.find('h1').text()).toBe('Layout')
     expect(wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
   it('has no link in the Profile heading', async () => {
     const { wrapper } = await mountAt('/profile')
-    const headings = wrapper.findAll('h2').filter(h => h.text() === 'Profile')
+    const headings = wrapper.findAll('h1').filter(h => h.text() === 'Profile')
     expect(headings).toHaveLength(1)
     expect(headings[0]!.find('a').exists()).toBe(false)
     expect(wrapper.find('a[href$="/settings/editor"]').exists()).toBe(false)
@@ -163,13 +171,13 @@ describe('UserSettingsPage — section in the URL', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/profile')
     expect(router.currentRoute.value.query.section).toBe('editor')
-    expect(wrapper.find('h2.content-h2').text()).toBe('Editor')
+    expect(wrapper.find('h1').text()).toBe('Editor')
     const url = router.currentRoute.value.fullPath
     wrapper.unmount()
 
     // A reload of that URL opens the same section.
     const reloaded = await mountAt(url)
-    expect(reloaded.wrapper.find('h2.content-h2').text()).toBe('Editor')
+    expect(reloaded.wrapper.find('h1').text()).toBe('Editor')
     reloaded.wrapper.unmount()
   })
 
@@ -179,17 +187,17 @@ describe('UserSettingsPage — section in the URL', () => {
     await flushPromises()
     await router.push('/profile')
     await flushPromises()
-    expect(wrapper.find('h2.content-h2').text()).toBe('Profile')
+    expect(wrapper.find('h1').text()).toBe('Profile')
     wrapper.unmount()
   })
 
   it("an unknown section in the URL opens the route's own section", async () => {
     const profile = await mountAt('/profile?section=nonsense')
-    expect(profile.wrapper.find('h2.content-h2').text()).toBe('Profile')
+    expect(profile.wrapper.find('h1').text()).toBe('Profile')
     profile.wrapper.unmount()
 
     const editor = await mountAt('/settings/editor?section=nonsense')
-    expect(editor.wrapper.find('h2.content-h2').text()).toBe('Layout')
+    expect(editor.wrapper.find('h1').text()).toBe('Layout')
     editor.wrapper.unmount()
   })
 })
@@ -200,7 +208,7 @@ describe('UserSettingsPage — section switching', () => {
 
     await wrapper.find('[data-testid="shell-rail-item-editor"]').trigger('click')
     expect(wrapper.find('[data-setting-id="word-wrap"]').exists()).toBe(true)
-    expect(wrapper.find('h2.content-h2').text()).toBe(t('editor.editorSettingsDialog.catEditor'))
+    expect(wrapper.find('h1').text()).toBe(t('editor.editorSettingsDialog.catEditor'))
 
     await wrapper.find('[data-testid="shell-rail-item-appearance"]').trigger('click')
     expect(wrapper.find('[data-setting-id="admin-theme-mode"]').exists()).toBe(true)
@@ -264,7 +272,7 @@ describe('UserSettingsPage — jump', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.path).toBe('/settings/editor')
-    expect(wrapper.find('h2.content-h2').text()).toBe('Profile')
+    expect(wrapper.find('h1').text()).toBe('Profile')
     const target = document.querySelector('[data-setting-id="editor_fab_visible"]')
     expect(target?.classList.contains('setting-highlight')).toBe(true)
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })

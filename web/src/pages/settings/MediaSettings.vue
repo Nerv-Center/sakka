@@ -449,6 +449,7 @@ async function runMigration() {
           class="text-xs text-admin-accent hover:text-admin-accent"
           @click="showNewForm = true"
         >
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ t('settings.mediaSettings.backends.addBackend') }}
         </button>
       </div>

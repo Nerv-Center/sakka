@@ -1102,7 +1102,7 @@
         "moveDown": "Move down",
         "remove": "Remove",
         "notFound": "Not found",
-        "addAPost": "+ Add a post…",
+        "addAPost": "Add a post…",
         "searchPosts": "Search posts…",
         "noResults": "No matching posts",
         "titleLabel": "Section title",
@@ -1614,7 +1614,7 @@
         "pathStyleHint": "Required for MinIO and some S3-compatible providers",
         "save": "Save",
         "remove": "Remove",
-        "addBackend": "+ Add backend",
+        "addBackend": "Add backend",
         "newBackendTitle": "New backend",
         "nameLabel": "Name",
         "nameHint": "Alphanumeric, hyphens, underscores (e.g. wasabi, archive)",
@@ -2321,8 +2321,8 @@
       "blendMode": "Blend mode",
       "visibility": "Visibility",
       "noLayers": "No decoration layers",
-      "addImageLayer": "+ Image layer",
-      "addGrainLayer": "+ Grain layer"
+      "addImageLayer": "Image layer",
+      "addGrainLayer": "Grain layer"
     },
     "fontManager": {
       "confirmDelete": "Delete font file \"{filename}\"?",
@@ -2639,9 +2639,9 @@
       "delete": "Delete",
       "emptyAll": "No snippets yet",
       "emptyType": "No {type} snippets yet",
-      "addSnippet": "+ Add snippet",
-      "addCss": "+ Add CSS snippet",
-      "addJs": "+ Add JS snippet",
+      "addSnippet": "Add snippet",
+      "addCss": "Add CSS snippet",
+      "addJs": "Add JS snippet",
       "editModal": {
         "title": "Edit snippet",
         "namePlaceholder": "Snippet name...",
@@ -2919,7 +2919,7 @@
       "moveUpTitle": "Move up",
       "moveDownTitle": "Move down",
       "removeTitle": "Remove",
-      "addLink": "+ Add link"
+      "addLink": "Add link"
     },
     "layoutPage": {
       "loading": "Loading...",
@@ -3005,7 +3005,7 @@
       "linkUrlPlaceholder": "URL",
       "linkIconPlaceholder": "Icon class",
       "removeLink": "Remove link",
-      "addLink": "+ Add link",
+      "addLink": "Add link",
       "settingsTitle": "Settings",
       "modeLabel": "Mode",
       "modeBlock": "Block",

@@ -373,6 +373,7 @@ function onTitleChange(raw: string) {
         </div>
 
         <button type="button" class="add-pick" data-testid="posts-add-pick" @click="togglePicker">
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ t('kanri.panels.postsSectionBody.addAPost') }}
         </button>
 
@@ -491,6 +492,7 @@ function onTitleChange(raw: string) {
 .add-pick {
   border: 1px dashed var(--admin-border); border-radius: 7px; padding: 9px;
   background: transparent; color: var(--admin-muted); font-size: 12.5px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
   text-align: center; transition: color .15s, border-color .15s; font: inherit;
 }
 .add-pick:hover { color: var(--admin-accent); border-color: var(--admin-accent); }

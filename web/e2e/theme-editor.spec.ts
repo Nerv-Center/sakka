@@ -492,7 +492,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    await expect(page.getByRole('button', { name: '+ Image layer' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Image layer' })).toBeVisible()
   })
 
   test('double-buffer preview has two iframes', async ({ page }) => {

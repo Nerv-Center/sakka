@@ -269,6 +269,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                       </div>
                     </div>
                     <button class="text-xs text-admin-muted hover:text-admin-fg mt-1" @click="addLinkItem(block)">
+                      <span class="i-carbon-add" aria-hidden="true" />
                       {{ t('pages.pageEditorPage.addLink') }}
                     </button>
                   </template>
