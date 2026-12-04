@@ -16,21 +16,18 @@ pub fn q(sql: &str) -> String {
 #[cfg(feature = "sqlite")]
 pub fn q(sql: &str) -> String {
     let bytes = sql.as_bytes();
-    let mut out = String::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+    let mut out = String::with_capacity(sql.len());
+    // Text is copied in slices that start and end at ASCII `$` bytes, so a
+    // multi-byte character is never split.
+    let mut copied = 0;
+    for (i, pair) in bytes.windows(2).enumerate() {
+        if pair[0] == b'$' && pair[1].is_ascii_digit() {
+            out.push_str(&sql[copied..i]);
             out.push('?');
-            i += 1; // skip '$'
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                out.push(bytes[i] as char);
-                i += 1;
-            }
-        } else {
-            out.push(bytes[i] as char);
-            i += 1;
+            copied = i + 1;
         }
     }
+    out.push_str(&sql[copied..]);
     out
 }
 
@@ -185,6 +182,16 @@ mod tests {
         // must bind those values. PostgreSQL keeps the entire statement intact.
         #[cfg(feature = "sqlite")]
         let expected = "SELECT '?100' FROM t WHERE id = ?1";
+        #[cfg(feature = "postgres")]
+        let expected = sql;
+        assert_eq!(q(sql), expected);
+    }
+
+    #[test]
+    fn keeps_characters_outside_ascii() {
+        let sql = "SELECT '\u{2212}é' FROM t WHERE id = $1 AND name = 'ü'";
+        #[cfg(feature = "sqlite")]
+        let expected = "SELECT '\u{2212}é' FROM t WHERE id = ?1 AND name = 'ü'";
         #[cfg(feature = "postgres")]
         let expected = sql;
         assert_eq!(q(sql), expected);

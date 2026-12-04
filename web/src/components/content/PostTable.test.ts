@@ -118,7 +118,7 @@ describe('PostTable interactions', () => {
   })
   it('shows the pill with Changes not published for a published row', () => {
     const live: PostEntry = { ...first, draft: true, status: {
-      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 2000, live: null,
     } }
     const w = render(undefined, { posts: [live] })
     const status = w.get('tbody .status-cell')
@@ -129,20 +129,32 @@ describe('PostTable interactions', () => {
   })
   it('shows the date of a live post whose saved draft is not published', () => {
     const live: PostEntry = { ...first, draft: true, date: '2026-03-04', status: {
-      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 2000, live: null,
     } }
     const w = render(undefined, { posts: [live], columns: [...DEFAULT_POST_COLUMNS, 'date'] })
     expect(w.get('tbody td.date-cell').text()).toBe('2026-03-04')
   })
   it('keeps the Draft badge for a draft row', () => {
     const draft: PostEntry = { ...first, draft: true, status: {
-      state: 'draft', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+      state: 'draft', draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 2000, live: null,
     } }
     const w = render(undefined, { posts: [draft] })
     const status = w.get('tbody .status-cell')
     const badge = w.findAllComponents(Badge).find(b => status.element.contains(b.element) && b.text() === 'Draft')
     expect(badge?.props('variant')).toBe('draft')
     expect(status.text()).not.toContain('Changes not published')
+  })
+  it('shows an invalid publish time as a warning badge with the stored value in its title', () => {
+    const fromServer: PostEntry = { ...first, publish_at: '2099-06-01 09:00', status: {
+      state: 'invalidPublishAt', draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: '2099-06-01 09:00', draftSavedAt: 2000, live: null,
+    } }
+    const withoutStatus: PostEntry = { ...second, publish_at: 'soon' }
+    const w = render(undefined, { posts: [fromServer, withoutStatus] })
+    const badges = w.findAllComponents(Badge).filter(b => b.text() === 'Invalid publish time')
+    expect(badges.map(b => [b.props('variant'), b.attributes('title')]).sort()).toEqual([
+      ['warning', 'Stored value: 2099-06-01 09:00'],
+      ['warning', 'Stored value: soon'],
+    ])
   })
 })
 
@@ -166,7 +178,7 @@ it('a server-scheduled row stays Scheduled after its time passes', async () => {
   try {
     vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
     const scheduled: PostEntry = { ...first, publish_at: '2026-10-12T00:01:00Z', status: {
-      state: 'scheduled', draftDiffers: false, liveChanged: false, scheduledFor: '2026-10-12T00:01:00Z', draftSavedAt: null, live: null,
+      state: 'scheduled', draftDiffers: false, liveChanged: false, scheduledFor: '2026-10-12T00:01:00Z', invalidPublishAt: null, draftSavedAt: null, live: null,
     } }
     const w = render(undefined, { posts: [scheduled] })
     expect(w.get('tbody .status-cell').text()).toContain('Scheduled')

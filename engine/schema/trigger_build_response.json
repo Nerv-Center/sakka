@@ -32,9 +32,15 @@
   ],
   "$defs": {
     "BuildReport": {
-      "description": "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+      "description": "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, and which posts the\nbuild hid because their `publish_at` is not a time.",
       "type": "object",
       "properties": {
+        "invalid_publish_times": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InvalidPublishAt"
+          }
+        },
         "theme_exclusions": {
           "type": "array",
           "items": {
@@ -43,7 +49,8 @@
         }
       },
       "required": [
-        "theme_exclusions"
+        "theme_exclusions",
+        "invalid_publish_times"
       ]
     },
     "BuildStatus": {
@@ -53,6 +60,24 @@
         "building",
         "succeeded",
         "failed"
+      ]
+    },
+    "InvalidPublishAt": {
+      "description": "A post the site build hid because its `publish_at` is not a time.",
+      "type": "object",
+      "properties": {
+        "post": {
+          "description": "The post's address, `space/category/slug`.",
+          "type": "string"
+        },
+        "publish_at": {
+          "description": "Its `publish_at` text, as stored.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "post",
+        "publish_at"
       ]
     },
     "ThemeExclusion": {

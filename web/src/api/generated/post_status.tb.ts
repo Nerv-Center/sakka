@@ -25,6 +25,16 @@ export const PostStatus = /* @__PURE__ */ (() => (Type.Object(
       Type.Number({ format: "int64" }),
       Type.Null({ format: "int64" }),
     ]),
+    invalidPublishAt: Type.Union([
+      Type.String({
+        description:
+          "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+      }),
+      Type.Null({
+        description:
+          "The stored `publish_at` text when `state` is `InvalidPublishAt`.",
+      }),
+    ]),
     live: Type.Union([
       Type.Object(
         {
@@ -48,6 +58,7 @@ export const PostStatus = /* @__PURE__ */ (() => (Type.Object(
       Type.Literal("published"),
       Type.Literal("draft"),
       Type.Literal("scheduled"),
+      Type.Literal("invalidPublishAt"),
     ]),
   },
   {
@@ -86,7 +97,10 @@ export const PostStatus = /* @__PURE__ */ (() => (Type.Object(
         additionalProperties: false,
         required: ["id", "name"],
       },
-      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostState: {
+        type: "string",
+        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+      },
     },
     $id: "PostStatus",
   }

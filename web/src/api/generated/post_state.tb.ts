@@ -19,6 +19,11 @@ import { Value } from "@sinclair/typebox/value";
 
 export type PostState = Static<typeof PostState>;
 export const PostState = /* @__PURE__ */ (() => (Type.Union(
-  [Type.Literal("published"), Type.Literal("draft"), Type.Literal("scheduled")],
+  [
+    Type.Literal("published"),
+    Type.Literal("draft"),
+    Type.Literal("scheduled"),
+    Type.Literal("invalidPublishAt"),
+  ],
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "PostState" }
 )))();

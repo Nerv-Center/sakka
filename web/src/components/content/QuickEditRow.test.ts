@@ -6,7 +6,7 @@ import type { PostEntry } from '@/api/types'
 import QuickEditRow from './QuickEditRow.vue'
 
 enableAutoUnmount(afterEach)
-const status = (state: 'published' | 'draft' | 'scheduled') => ({ state, scheduledFor: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
+const status = (state: 'published' | 'draft' | 'scheduled') => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
 const post = (fields: Partial<PostEntry>): PostEntry => ({ slug: 'story', title: 'Story', summary: null, space: 'example', category: 'general', date: '2026-01-01',
   modified: null, tags: [], draft: false, sticky: false, content_type: 'post', publish_at: null, visibility: 'public', parent_category: null, parent_slug: null,
   license: null, cover: null, last_editor: null, ...fields })

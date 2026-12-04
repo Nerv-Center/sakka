@@ -120,15 +120,15 @@ async fn retained_source_rechecks_owner_and_reused_location_conflicts_without_mu
         .unwrap();
     assert!(matches!(
         get_revision(&p, &DocumentReader::new(other), &first.post_id, "1").await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         get_retained_document(&p, &DocumentReader::new(other), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         revision_metadata_newest(&p, &DocumentReader::new(other), &first.post_id, None, 50).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     let replacement = create_document(&p, a.grant(), request()).await.unwrap();
     assert_ne!(replacement.post_id, first.post_id);

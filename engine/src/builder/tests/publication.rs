@@ -395,11 +395,22 @@ async fn public_queue_never_serves_drafts_future_posts_or_private_spaces() {
     let (tmp, output, pool) = privacy_project().await;
     // This is the same public entrypoint used by startup and subsequent rebuilds.
     let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool);
-    queue.build().await.unwrap();
+    let report = queue.build().await.unwrap();
+    assert_eq!(
+        report.invalid_publish_times,
+        [sakka_content::content::publish_at::InvalidPublishAt {
+            post: "blog/misc/unreadable".into(),
+            publish_at: "2000-01-01".into(),
+        }]
+    );
     for (url, expected) in [
         ("/blogs/blog/misc/published/index.html", StatusCode::OK),
         ("/blogs/blog/misc/draft/index.html", StatusCode::NOT_FOUND),
         ("/blogs/blog/misc/future/index.html", StatusCode::NOT_FOUND),
+        (
+            "/blogs/blog/misc/unreadable/index.html",
+            StatusCode::NOT_FOUND,
+        ),
         (
             "/blogs/blog/misc/private-post/index.html",
             StatusCode::NOT_FOUND,
@@ -431,6 +442,7 @@ async fn public_queue_never_serves_drafts_future_posts_or_private_spaces() {
         for secret in [
             "DraftSecret",
             "FutureSecret",
+            "UnreadableSecret",
             "PrivatePostSecret",
             "PrivateSpaceSecret",
             "PrivateAssetSecret",
@@ -456,6 +468,7 @@ async fn public_queue_never_serves_drafts_future_posts_or_private_spaces() {
         for secret in [
             "DraftSecret",
             "FutureSecret",
+            "UnreadableSecret",
             "PrivatePostSecret",
             "PrivateSpaceSecret",
             "PrivateAssetSecret",
@@ -507,6 +520,12 @@ async fn privacy_project() -> (TempDir, PathBuf, sakka_db::Pool) {
             "future",
             "FutureSecret",
             "publish_at = \"2099-01-01T00:00:00Z\"\n",
+        ),
+        (
+            "blog",
+            "unreadable",
+            "UnreadableSecret",
+            "publish_at = \"2000-01-01\"\n",
         ),
         (
             "blog",

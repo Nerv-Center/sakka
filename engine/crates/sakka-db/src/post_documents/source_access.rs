@@ -33,14 +33,7 @@ pub async fn select_source(
 
     // An active managed head owns the address even if a legacy mirror remains.
     if let Some(post) = find_id(&mut tx, location).await? {
-        let head = load_head(&mut tx, &post).await?;
-        authorize(
-            &mut tx,
-            actor.user_id,
-            &head.location(),
-            Some(head.owner_id),
-        )
-        .await?;
+        let head = readable_head(&mut tx, actor.user_id, &post, HeadScope::Active).await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
@@ -60,19 +53,12 @@ pub async fn select_source(
         crate::posts::managed_at_in(&mut tx, &location.space, &location.category, &location.slug)
             .await?
     {
-        let head = load_retained_head(&mut tx, &post).await?;
+        let (address, deleted) = head_address(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new
         // indexed legacy post; that row's current owner wins.
-        let exact_reuse =
-            head.deleted_at.is_some() && head.location() == *location && row.is_some();
+        let exact_reuse = deleted && address == *location && row.is_some();
         if !exact_reuse {
-            authorize(
-                &mut tx,
-                actor.user_id,
-                &head.location(),
-                Some(head.owner_id),
-            )
-            .await?;
+            let head = readable_head(&mut tx, actor.user_id, &post, HeadScope::Retained).await?;
             let bytes = saved_bytes(&mut tx, &head).await?;
             tx.commit().await?;
             return Ok(SourceSelection::Saved(bytes));
@@ -94,14 +80,7 @@ pub async fn select_source(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(post) = retained {
-        let head = load_retained_head(&mut tx, &post).await?;
-        authorize(
-            &mut tx,
-            actor.user_id,
-            &head.location(),
-            Some(head.owner_id),
-        )
-        .await?;
+        let head = readable_head(&mut tx, actor.user_id, &post, HeadScope::Retained).await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));

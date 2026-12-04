@@ -91,16 +91,30 @@ pub async fn get_all(pool: &Pool) -> Result<Vec<(String, String)>> {
 
 /// Instance inventory omits private scopes outside the caller's memberships.
 pub async fn get_all_visible(pool: &Pool, actor: i64) -> Result<Vec<(String, String)>> {
-    Ok(sqlx::query_as(crate::sq(
+    let sql = format!(
         "SELECT a.scope,a.theme_slug FROM theme_assignments a
-        WHERE a.scope NOT LIKE 'space.%' OR EXISTS (SELECT 1 FROM spaces s
-        WHERE s.slug=substr(a.scope,7) AND (s.visibility IN ('public','unlisted') OR EXISTS (
-        SELECT 1 FROM space_permissions p WHERE p.space_slug=s.slug AND p.user_id=$1
-        AND p.role IN ('reader','author','editor','space-admin','admin')))) ORDER BY a.scope",
-    ))
-    .bind(actor)
-    .fetch_all(pool)
-    .await?)
+         WHERE a.scope NOT LIKE 'space.%' OR {} ORDER BY a.scope",
+        crate::reach::space("$1", "substr(a.scope, 7)")
+    );
+    Ok(sqlx::query_as(crate::sq(&sql))
+        .bind(actor)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// Themes `actor` may not learn about: every scope they are assigned to is a
+/// space `actor` may not read. `None` is an anonymous caller. A theme with no
+/// assignment is not listed.
+pub async fn hidden_themes(pool: &Pool, actor: Option<i64>) -> Result<Vec<String>> {
+    let sql = format!(
+        "SELECT a.theme_slug FROM theme_assignments a GROUP BY a.theme_slug
+         HAVING SUM(CASE WHEN a.scope LIKE 'space.%' AND NOT {} THEN 0 ELSE 1 END) = 0",
+        crate::reach::space("$1", "substr(a.scope, 7)")
+    );
+    Ok(sqlx::query_scalar(crate::sq(&sql))
+        .bind(actor)
+        .fetch_all(pool)
+        .await?)
 }
 
 /// Migrate space-level theme assignments from the `spaces.theme` column

@@ -62,12 +62,16 @@ pub(super) async fn restore_snapshot(
             .is_none_or(|(previous, _)| {
                 !previous.draft
                     && previous.visibility.is_readable_without_grant()
-                    && !sakka_content::content::graph::is_future_publish_at(&previous)
+                    && !sakka_content::content::publish_at::hidden_by_publish_at(
+                        previous.publish_at.as_deref(),
+                    )
             });
         let loses_public_readability = was_publicly_readable
             && (fm.draft
                 || !fm.visibility.is_readable_without_grant()
-                || sakka_content::content::graph::is_future_publish_at(&fm));
+                || sakka_content::content::publish_at::hidden_by_publish_at(
+                    fm.publish_at.as_deref(),
+                ));
         // Mutation admission and durable invalidation precede source writes.
         if managed.is_some() {
             let location = sakka_db::post_documents::PostLocation {

@@ -87,6 +87,25 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
     Ok(())
 }
 
+/// The built site behind the publication privacy gate.
+fn public_output_service(pool: db::Pool, output: PathBuf) -> axum::routing::MethodRouter {
+    axum::routing::any(move |request: Request| {
+        serve_public_output(pool.clone(), output.clone(), request)
+    })
+}
+
+/// Reader routes mounted beside `/api`: media files, with the built site as
+/// the fallback.
+pub(super) fn reader_routes(state: Arc<AppState>) -> Router {
+    let public = public_output_service(state.pool.clone(), state.output_dir.clone());
+    Router::new()
+        .route(
+            "/media/{*path}",
+            axum::routing::get(serve_media).with_state(state),
+        )
+        .fallback_service(public)
+}
+
 pub fn run(
     project_dir: PathBuf,
     output_dir: PathBuf,
@@ -278,6 +297,13 @@ pub fn run(
             Ok(report) => {
                 for ex in &report.theme_exclusions {
                     tracing::warn!("Startup build: theme '{}' excluded ({})", ex.theme, ex.reason);
+                }
+                for post in &report.invalid_publish_times {
+                    tracing::warn!(
+                        "Startup build: post {} hidden, publish_at {:?} is not an RFC 3339 time with a timezone",
+                        post.post,
+                        post.publish_at
+                    );
                 }
             }
             Err(e) => tracing::error!("Build failed: {}", e),
@@ -633,11 +659,7 @@ pub fn run(
         let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
-        let public_output = output_dir.clone();
-        let public_pool = pool.clone();
-        let fallback = axum::routing::any(move |request: Request| {
-            serve_public_output(public_pool.clone(), public_output.clone(), request)
-        });
+        let fallback = public_output_service(pool.clone(), output_dir.clone());
 
         // Serve media files directly from media/ directory
         let media_dir = project_dir.join("media");
@@ -655,13 +677,12 @@ pub fn run(
         let application = Router::new()
             .nest("/api", api_routes)
             .merge(crawler_routes)
-            .route("/media/{*path}", axum::routing::get(serve_media).with_state(media_state))
             .route("/_kanri", axum::routing::get(serve_cms))
             .route("/_kanri/", axum::routing::get(serve_cms))
             .route("/_kanri/{*path}", axum::routing::get(serve_cms))
             // Public invite landing page — served as SPA with URL rewrite
             .route("/invite/{token}", axum::routing::get(serve_cms))
-            .fallback_service(fallback.clone());
+            .merge(reader_routes(media_state));
         let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
                 let path = req.uri().path().to_owned();

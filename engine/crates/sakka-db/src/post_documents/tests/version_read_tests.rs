@@ -538,19 +538,19 @@ async fn a_reader_without_access_cannot_list_versions() {
     let outsider = crate::test_support::writer(&p, uid).await;
     assert!(matches!(
         list_versions(&p, &outsider.reader(), &first.post_id, None, 50).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         published_source(&p, &outsider.reader(), &first.post_id, 1).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         slot_source(&p, &outsider.reader(), &first.post_id, slots[0].slot).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         live_comparison(&p, &outsider.reader(), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     assert!(matches!(
         restore_version(
@@ -561,7 +561,7 @@ async fn a_reader_without_access_cannot_list_versions() {
             RestoreSource::PublishedVersion(1)
         )
         .await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     tombstone_document(&p, a.grant(), &first.post_id, &first.draft_revision)
         .await

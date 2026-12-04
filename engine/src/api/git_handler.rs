@@ -21,7 +21,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use crate::api::access::{require_post_read, require_space_read};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
@@ -113,10 +112,12 @@ async fn require_history_read(
     category: &str,
     slug: &str,
 ) -> Result<Option<String>, ApiError> {
-    require_space_read(state, Some(user), space).await?;
-    require_post_read(state, user, space, category, slug).await?;
+    // A post without a current source, deleted or never written, has no
+    // history to read; trash restore recovers deleted posts.
+    // A source that no longer parses still has a history to recover from.
+    let author_id =
+        crate::api::access::require_post_visible(state, user, space, category, slug).await?;
     // A public revision does not make its earlier drafts public.
-    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
     require_owner_or_admin(user, author_id)?;
     Ok(sakka_db::posts::history_start_oid(&state.pool, space, category, slug).await?)
 }

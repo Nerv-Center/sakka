@@ -150,8 +150,9 @@ async fn held_share_cannot_grant_draft_after_author_changes_password() {
     )
     .await;
     grant_space_role(&state.pool, author_id, "held-share", "author").await;
-    seed_post(
+    seed_post_with_file(
         &state.pool,
+        tmp.path(),
         "held-share",
         "general",
         "private-draft",
@@ -363,7 +364,7 @@ async fn stale_draft_share_does_not_grant_published_private_access() {
         ))
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let contributors = app
         .oneshot(get_request(
             "/spaces/stale-share/general/posts/private-post/contributors",
@@ -371,7 +372,7 @@ async fn stale_draft_share_does_not_grant_published_private_access() {
         ))
         .await
         .unwrap();
-    assert_eq!(contributors.status(), StatusCode::FORBIDDEN);
+    assert_eq!(contributors.status(), StatusCode::NOT_FOUND);
     assert!(
         sakka_db::posts::list_readable(&state.pool, reader_id, 10, 0)
             .await

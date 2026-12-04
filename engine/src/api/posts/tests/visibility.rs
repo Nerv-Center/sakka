@@ -61,10 +61,10 @@ where
 const ANONYMOUS_ACCESS: [(&str, StatusCode); 6] = [
     ("public", StatusCode::OK),
     ("unlisted", StatusCode::OK),
-    ("private", StatusCode::FORBIDDEN),
-    ("empty", StatusCode::FORBIDDEN),
-    ("capitalised", StatusCode::FORBIDDEN),
-    ("members", StatusCode::FORBIDDEN),
+    ("private", StatusCode::NOT_FOUND),
+    ("empty", StatusCode::NOT_FOUND),
+    ("capitalised", StatusCode::NOT_FOUND),
+    ("members", StatusCode::NOT_FOUND),
 ];
 
 #[tokio::test]
@@ -93,7 +93,7 @@ async fn reading_a_post_without_a_grant_needs_public_or_unlisted() {
     let statuses = anonymous_reads(|slug| {
         let state = state.clone();
         async move {
-            get_one(
+            read_one(
                 State(state),
                 Path(("blog".into(), "general".into(), slug.into())),
                 HeaderMap::new(),
@@ -116,8 +116,8 @@ async fn reading_contributors_needs_the_same_access_as_the_post() {
     let statuses = anonymous_reads(|slug| {
         let state = state.clone();
         async move {
-            crate::api::post_contributors_handler::list_for_post(
-                State(state),
+            crate::api::post_contributors_handler::list_with(
+                state,
                 Path(("blog".into(), "general".into(), slug.into())),
                 HeaderMap::new(),
                 crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
@@ -230,7 +230,7 @@ async fn single_post_api_reports_an_empty_visibility_as_private() {
         format!("Bearer {session}").parse().unwrap(),
     );
 
-    let Json(post) = get_one(
+    let Json(post) = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "empty".into())),
         headers,

@@ -30,6 +30,7 @@ fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
             "future",
             "publish_at = \"2099-12-31T23:59:59Z\"\n",
         ),
+        ("visible", "unreadable", "publish_at = \"2000-01-01\"\n"),
         ("hidden", "hidden-post", ""),
         ("secret", "secret-post", ""),
     ] {
@@ -80,7 +81,7 @@ fn public_load_excludes_restricted_content_and_keeps_unlisted_urls() {
                 "/blogs/visible/category/unlisted/",
             ]
         );
-        for slug in ["private", "draft", "future", "secret-post"] {
+        for slug in ["private", "draft", "future", "unreadable", "secret-post"] {
             assert!(
                 graph.resolve_wikilink(slug).is_none(),
                 "restricted content resolves: {slug}"
@@ -106,6 +107,7 @@ fn explicit_preview_load_retains_restricted_content() {
                 "/blogs/visible/category/private/",
                 "/blogs/visible/category/published/",
                 "/blogs/visible/category/unlisted/",
+                "/blogs/visible/category/unreadable/",
             ]
         );
     }
@@ -503,6 +505,7 @@ pub(crate) fn build_test_graph() -> ContentGraph {
         space_slug_index: HashMap::new(),
         structure_by_theme: HashMap::new(),
         portals: HashMap::new(),
+        invalid_publish_times: Vec::new(),
     };
     cg.rebuild_slug_indexes();
     cg
@@ -635,6 +638,7 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
         space_slug_index: HashMap::new(),
         structure_by_theme: HashMap::new(),
         portals: HashMap::new(),
+        invalid_publish_times: Vec::new(),
     };
     cg.rebuild_slug_indexes();
     cg
@@ -890,35 +894,6 @@ fn test_post_counts() {
     assert_eq!(g.post_count_for_space(subs[0].0), 3);
     let cats = g.categories_of(subs[0].0);
     assert_eq!(g.post_count_for_category(cats[0].0), 3);
-}
-
-#[test]
-fn test_is_future_publish_at() {
-    let mut fm = make_frontmatter("Test", "2026-01-01");
-
-    // None → not future
-    assert!(!is_future_publish_at(&fm));
-
-    // Past date → not future
-    fm.publish_at = Some("2020-01-01T00:00:00+00:00".to_string());
-    assert!(!is_future_publish_at(&fm));
-
-    // Far future → future
-    fm.publish_at = Some("2099-12-31T23:59:59+00:00".to_string());
-    assert!(is_future_publish_at(&fm));
-
-    // Invalid string → not future (graceful fallback)
-    fm.publish_at = Some("not-a-date".to_string());
-    assert!(!is_future_publish_at(&fm));
-}
-
-#[test]
-fn far_future_publish_at_is_future() {
-    let mut fm = make_frontmatter("Test", "2026-01-01");
-    fm.publish_at = Some("9999-12-31T00:00:00Z".to_string());
-    assert!(is_future_publish_at(&fm));
-    fm.publish_at = Some("9999-12-31T23:59:60.5-23:59".to_string());
-    assert!(is_future_publish_at(&fm));
 }
 
 // ── clear_unavailable_themes ──────────────────────────────────────

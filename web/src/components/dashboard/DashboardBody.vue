@@ -14,7 +14,7 @@ import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useLocale } from '@/composables/useLocale'
 import { usePublicationClock } from '@/composables/usePublicationClock'
-import { postStatus, type PostState } from '@/utils/post-status'
+import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -36,6 +36,7 @@ const statusLabels = computed<Record<PostState, string>>(() => ({
   published: t('dashboard.dashboardBody.published'),
   scheduled: t('dashboard.dashboardBody.scheduled'),
   draft: t('dashboard.dashboardBody.draft'),
+  invalidPublishAt: t('dashboard.dashboardBody.invalidPublishAt'),
 }))
 /** The post's state when this page knows it. A post in any other state counts in the total only and shows no badge. */
 function knownState(post: PostEntry): PostState | undefined {
@@ -43,13 +44,16 @@ function knownState(post: PostEntry): PostState | undefined {
   return Object.hasOwn(statusLabels.value, state) ? state : undefined
 }
 const statusCounts = computed(() => {
-  const counts: Record<PostState, number> = { published: 0, scheduled: 0, draft: 0 }
+  const counts: Record<PostState, number> = { published: 0, scheduled: 0, draft: 0, invalidPublishAt: 0 }
   for (const post of props.posts) {
     const state = knownState(post)
     if (state) counts[state]++
   }
   return counts
 })
+function statusTitle(post: PostEntry): string | undefined {
+  return knownState(post) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
+}
 const spaceCount = computed(() => props.spaces.length)
 const recentPosts = computed(() => props.posts.slice(0, 5))
 </script>
@@ -58,11 +62,12 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
   <LoadingPlaceholder v-if="loading" :text="t('dashboard.dashboardBody.loading')" />
   <template v-else>
     <!-- Stats -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8" :class="statusCounts.invalidPublishAt > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'">
       <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
       <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-emerald-600" />
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
       <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-amber-600" />
+      <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-strong" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 
@@ -102,7 +107,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
             <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
             <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
           </div>
-          <Badge v-if="knownState(post)" :variant="knownState(post)!" class="shrink-0 hidden sm:inline-flex">
+          <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
             {{ statusLabels[knownState(post)!] }}
           </Badge>
           <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>

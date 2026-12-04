@@ -18,6 +18,8 @@
     "changes": "Changes not published",
     "draft": "Draft",
     "scheduled": "Scheduled: {when}",
+    "invalidPublishAt": "Invalid publish time",
+    "storedValue": "Stored value: {value}",
     "live": "Live:",
     "publishedBy": "published {when} by {name}",
     "publishedAt": "published {when}",

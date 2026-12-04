@@ -1,5 +1,6 @@
 //! What each managed post write answers when its authority check fails. A revoked
-//! credential is 401, a lost grant in a readable space 403, a private space 404.
+//! credential is 401, a lost grant in a readable space 403, a private space 404,
+//! and a post another author owns 404.
 use super::write_paths::*;
 use super::*;
 
@@ -90,7 +91,7 @@ async fn lost_grant_answers_missing_in_a_private_space_on_every_write() {
 }
 
 #[tokio::test]
-async fn another_author_is_denied_on_every_write() {
+async fn another_author_finds_no_post_on_every_write() {
     let (p, owner) = admin_owner().await;
     let prepared = prepare_all(&p, &owner).await;
     let other = crate::users::create(&p, "other-author", "test", crate::users::Role::User)
@@ -103,7 +104,7 @@ async fn another_author_is_denied_on_every_write() {
     for (write, target) in prepared {
         let result = run(&p, other.grant(), write, &target).await;
         assert!(
-            matches!(result, Err(DocumentError::Denied)),
+            matches!(result, Err(DocumentError::Missing)),
             "{write:?}: {result:?}"
         );
     }

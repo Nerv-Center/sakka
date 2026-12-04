@@ -99,10 +99,7 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// than the three values is never listed. Used by the unauthenticated
 /// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    #[cfg(feature = "sqlite")]
-    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
-    #[cfg(feature = "postgres")]
-    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    let publication_due = crate::reach::due("p.publish_at");
     let sql = format!(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
@@ -133,36 +130,20 @@ pub async fn list_readable(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PostRow>> {
-    #[cfg(feature = "sqlite")]
-    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
-    #[cfg(feature = "postgres")]
-    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    // An unlisted space is URL-only: this instance-wide feed lists it only
+    // to its members.
     let sql = format!(
         "SELECT p.* FROM posts p JOIN spaces s ON s.slug = p.space
          WHERE (s.visibility = 'public' OR EXISTS (
              SELECT 1 FROM space_permissions permission
              WHERE permission.user_id = $1 AND permission.space_slug = p.space
-         )) AND ((p.draft = FALSE
-                    AND (p.visibility = 'public' OR
-                         (p.visibility = 'unlisted' AND EXISTS (
-                             SELECT 1 FROM space_permissions membership
-                             WHERE membership.user_id = $2
-                               AND membership.space_slug = p.space
-                         )))
-                    AND {publication_due})
-             OR p.author_id = $3 OR EXISTS (
-                 SELECT 1 FROM post_shares share
-                 WHERE p.draft = TRUE AND share.user_id = $4 AND share.space_slug = p.space
-                   AND share.category_slug = p.category AND share.post_slug = p.slug
-             ))
+         )) AND {}
          ORDER BY p.date_sort_seconds DESC NULLS LAST, p.date_sort_nanos DESC,
                   p.space, p.category, p.slug
-         LIMIT $5 OFFSET $6"
+         LIMIT $2 OFFSET $3",
+        crate::reach::discover_post("$1", "p")
     );
     Ok(sqlx::query_as::<_, PostRow>(crate::sq(&sql))
-        .bind(user_id)
-        .bind(user_id)
-        .bind(user_id)
         .bind(user_id)
         .bind(limit)
         .bind(offset)
@@ -180,33 +161,15 @@ pub async fn list_discoverable_in_space(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PostRow>> {
-    #[cfg(feature = "sqlite")]
-    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
-    #[cfg(feature = "postgres")]
-    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
     let sql = format!(
         "SELECT p.* FROM posts p
-         WHERE p.space = $1
-           AND ((p.draft = FALSE
-                 AND (p.visibility = 'public' OR
-                      (p.visibility = 'unlisted' AND EXISTS (
-                          SELECT 1 FROM space_permissions membership
-                          WHERE membership.user_id = $2
-                            AND membership.space_slug = p.space
-                      )))
-                 AND {publication_due})
-                OR p.author_id = $3 OR EXISTS (
-                    SELECT 1 FROM post_shares share
-                    WHERE p.draft = TRUE AND share.user_id = $4 AND share.space_slug = p.space
-                      AND share.category_slug = p.category AND share.post_slug = p.slug
-                ))
+         WHERE p.space = $1 AND {}
          ORDER BY p.date DESC
-         LIMIT $5 OFFSET $6"
+         LIMIT $3 OFFSET $4",
+        crate::reach::discover_post("$2", "p")
     );
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(&sql))
         .bind(space)
-        .bind(user_id)
-        .bind(user_id)
         .bind(user_id)
         .bind(limit)
         .bind(offset)
@@ -526,29 +489,34 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
 /// visibility of its space cannot be established.
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
+    let due = crate::reach::due("p.publish_at");
     #[cfg(feature = "sqlite")]
-    let sql = q("SELECT t.value, COUNT(*) as cnt \
-                 FROM posts p \
-                 JOIN spaces s ON s.slug = p.space, \
-                      json_each(p.tags) AS t \
-                 WHERE p.visibility = 'public' \
-                   AND p.draft = FALSE \
-                   AND (p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now')) \
-                   AND s.visibility = 'public' \
-                 GROUP BY t.value \
-                 ORDER BY t.value");
+    let sql = q(&format!(
+        "SELECT t.value, COUNT(*) as cnt \
+         FROM posts p \
+         JOIN spaces s ON s.slug = p.space, \
+              json_each(p.tags) AS t \
+         WHERE p.visibility = 'public' \
+           AND p.draft = FALSE \
+           AND {due} \
+           AND s.visibility = 'public' \
+         GROUP BY t.value \
+         ORDER BY t.value"
+    ));
 
     #[cfg(feature = "postgres")]
-    let sql = q("SELECT t.tag, COUNT(*) as cnt \
-                 FROM posts p \
-                 JOIN spaces s ON s.slug = p.space, \
-                      unnest(p.tags) AS t(tag) \
-                 WHERE p.visibility = 'public' \
-                   AND p.draft = FALSE \
-                   AND (p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW()) \
-                   AND s.visibility = 'public' \
-                 GROUP BY t.tag \
-                 ORDER BY t.tag");
+    let sql = q(&format!(
+        "SELECT t.tag, COUNT(*) as cnt \
+         FROM posts p \
+         JOIN spaces s ON s.slug = p.space, \
+              unnest(p.tags) AS t(tag) \
+         WHERE p.visibility = 'public' \
+           AND p.draft = FALSE \
+           AND {due} \
+           AND s.visibility = 'public' \
+         GROUP BY t.tag \
+         ORDER BY t.tag"
+    ));
 
     let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)

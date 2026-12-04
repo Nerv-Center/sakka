@@ -1,12 +1,12 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_head};
+use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_visible_head};
 use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
-    graph::is_future_publish_at,
+    publish_at::hidden_by_publish_at,
     published_inputs::{PublishedInputOverlay, PublishedPostInput},
     source_envelope::SourceEnvelope,
 };
@@ -102,7 +102,7 @@ pub(crate) async fn authorize(
     actor: &WriteActor,
     post: &str,
 ) -> Result<(), DocumentError> {
-    let (head, grant) = lock_head(tx, actor, post, HeadScope::Active).await?;
+    let (head, grant) = lock_visible_head(tx, actor, post, HeadScope::Active).await?;
     if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }
@@ -111,7 +111,7 @@ pub(crate) async fn authorize(
 pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
-        && !is_future_publish_at(frontmatter)
+        && !hidden_by_publish_at(frontmatter.publish_at.as_deref())
 }
 /// Whether the source readers get for this post today needs no grant.
 pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {

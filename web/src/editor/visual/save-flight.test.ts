@@ -21,7 +21,7 @@ function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unkn
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 function response(flight: SaveFlight): PostDocumentState { return { postId, location: { space: 'notes', category: flight.creation?.category ?? 'blog', slug: flight.creation?.slug ?? 'article' },
   draftRevision: '12', publishedRevision: null, schedule: null,
-  status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false,
+  status: { state: 'draft', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false,
   document: { ...structuredClone(flight.requested.document), frontmatter: { raw: '[post]\nunknown = "server retained"\ntitle = "Title"', bodySeparator: '\n\n' } } } }
 function setup(kind: 'draft' | 'post' = 'post') {
   const session = createSourceSession(document()), storage = new Storage(), recovery = createRecoveryStore(storage)

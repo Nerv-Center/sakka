@@ -121,14 +121,7 @@ pub async fn revision_metadata(
     valid_id(post)?;
     let after = after.map(revision).transpose()?.unwrap_or(0);
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let rows:Vec<(i64,String,String,String,String,i64,i64)>=sqlx::query_as(sq("SELECT revision,space,category,slug,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$1 AND revision>$2 ORDER BY revision LIMIT $3"))
         .bind(post).bind(after).bind(i64::from(limit)).fetch_all(&mut *tx).await?;
     tx.commit().await?;
@@ -164,14 +157,7 @@ pub async fn revision_metadata_newest(
     valid_id(post)?;
     let before = before.map(revision).transpose()?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let rows: Vec<(i64, String, String, String, String, i64, i64)> = if let Some(before) = before {
         sqlx::query_as(sq(
             "SELECT revision,space,category,slug,source_hash,created_by,created_at \
@@ -224,14 +210,7 @@ pub async fn get_revision(
     valid_id(post)?;
     let saved = revision(saved)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let row:StoredRevision=sqlx::query_as(sq("SELECT revision,space,category,slug,raw_post,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
         .bind(post).bind(saved).fetch_optional(&mut *tx).await?.ok_or(DocumentError::Missing)?;
     if hash(row.raw_post.as_bytes()) != row.source_hash {
@@ -327,7 +306,7 @@ mod tests {
         );
         assert!(matches!(
             get_revision(&p, &b.reader(), &first.post_id, "1").await,
-            Err(DocumentError::Denied)
+            Err(DocumentError::Missing)
         ));
         assert!(matches!(
             list_documents(&p, &a.reader(), "news", None, 51).await,

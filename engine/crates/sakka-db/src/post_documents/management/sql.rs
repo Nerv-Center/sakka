@@ -2,10 +2,7 @@
 use super::catalog;
 
 pub(super) fn inventory(in_space: bool) -> String {
-    #[cfg(feature = "sqlite")]
-    let due = "(p.publish_at IS NULL OR julianday(p.publish_at)<=julianday('now'))";
-    #[cfg(feature = "postgres")]
-    let due = "(p.publish_at IS NULL OR p.publish_at::timestamptz<=NOW())";
+    let due = crate::reach::due("p.publish_at");
     let order = if in_space {
         "date DESC NULLS LAST,space,category,slug"
     } else {

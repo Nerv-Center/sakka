@@ -378,8 +378,9 @@ async fn draft_author_can_share_non_author_cannot() {
     grant_space_role(&state.pool, author_id, "share-notes", "author").await;
     let (_, friend_token) =
         create_test_user(&state.pool, "share-friend", sakka_db::users::Role::User).await;
-    seed_post(
+    seed_post_with_file(
         &state.pool,
+        tmp.path(),
         "share-notes",
         "general",
         "my-draft",

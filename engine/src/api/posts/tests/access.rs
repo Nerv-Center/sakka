@@ -250,7 +250,7 @@ async fn public_post_serves_without_auth() {
     create_public_space_in_db(&state.pool, "blog").await;
     create_post_on_disk(tmp.path(), "blog", "general", "hello");
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "hello".into())),
         HeaderMap::new(),
@@ -264,13 +264,13 @@ async fn public_post_serves_without_auth() {
 }
 
 #[tokio::test]
-async fn private_post_denied_without_auth() {
+async fn private_post_hidden_without_auth() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     create_public_space_in_db(&state.pool, "blog").await;
     create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
@@ -279,14 +279,11 @@ async fn private_post_denied_without_auth() {
     )
     .await;
 
-    // Published private post (`visibility=private`, `draft=false`) with no auth/token → 403.
-    // The 404-masking rule applies to private *spaces* (don't reveal space exists);
-    // for published private posts within accessible spaces, 403 is correct (post exists,
-    // caller needs access). Draft posts return 404 (don't reveal the draft's existence).
+    // A published private post without auth or token answers like a missing one.
     let err = result
         .err()
         .expect("private post without auth should be rejected");
-    assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
 /// Regression: admin must NOT bypass draft/private-post access.
@@ -333,7 +330,7 @@ async fn admin_must_not_bypass_private_post_without_authorship() {
         format!("Bearer {raw_token}").parse().unwrap(),
     );
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
@@ -342,18 +339,15 @@ async fn admin_must_not_bypass_private_post_without_authorship() {
     )
     .await;
 
-    // Admin is not the author and has no bitfield grant → access denied (403).
-    // The key invariant: admin role alone does NOT grant access to other users' private posts.
-    // (The old check_private_access had a bypass here; this confirms it is gone.)
-    // Note: for published private posts (draft=false), we return 403 not 404 — the post
-    // exists in a public space, the caller just lacks the explicit access grant.
+    // Admin is not the author and has no bitfield grant: the post answers like a
+    // missing one. The admin role alone grants no access to other users' private posts.
     let err = result
         .err()
         .expect("admin must NOT bypass private-post check when not the author (locked RBAC model)");
     assert_eq!(
         err.0,
-        axum::http::StatusCode::FORBIDDEN,
-        "Expected 403 for admin without bitfield grant on private post, got {}",
+        axum::http::StatusCode::NOT_FOUND,
+        "Expected 404 for admin without bitfield grant on private post, got {}",
         err.0
     );
 }
@@ -410,7 +404,7 @@ async fn bitfield_grant_allows_private_access() {
         format!("Bearer {raw_token}").parse().unwrap(),
     );
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
@@ -474,7 +468,7 @@ async fn bitfield_revoke_denies_access() {
         format!("Bearer {raw_token}").parse().unwrap(),
     );
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
@@ -484,7 +478,7 @@ async fn bitfield_revoke_denies_access() {
     .await;
 
     let err = result.err().expect("revoked bitfield should deny access");
-    assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -507,7 +501,7 @@ async fn share_token_allows_private_access() {
     let expires_at = u64::MAX;
     let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, expires_at);
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
@@ -539,7 +533,7 @@ async fn expired_share_token_denied() {
     // Already expired (Unix epoch)
     let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, 0);
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
@@ -574,7 +568,7 @@ async fn rotated_nonce_revokes_share_token() {
         .await
         .unwrap();
 
-    let result = get_one(
+    let result = read_one(
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
@@ -586,5 +580,5 @@ async fn rotated_nonce_revokes_share_token() {
     let err = result
         .err()
         .expect("rotated nonce should revoke share token");
-    assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }

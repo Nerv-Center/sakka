@@ -1,0 +1,360 @@
+//! The caller's read of one post, resolved once per request.
+//!
+//! [`VisiblePost::resolve`] is the only constructor. It resolves the space
+//! first ([`SpaceScope`]), then loads the post source the reader serves and
+//! decides access from it. Every hidden outcome (no source, a draft or a
+//! scheduled post the caller did not write, a private post without a grant,
+//! a revoked share link) answers the one [`post_hidden`] error, so no route
+//! can tell a hidden post from one that never existed. A share token's
+//! signature, expiry and post path are checked before any lookup, so a bad
+//! token answers the same for every post.
+//!
+//! A system admin gets no access from the system role.
+
+use std::sync::Arc;
+
+use axum::extract::{FromRequestParts, Query, RawPathParams};
+use axum::http::request::Parts;
+use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
+use sakka_content::content::post_visibility::PostVisibility;
+
+use crate::api::access::SpaceScope;
+use crate::api::auth::AuthUser;
+use crate::api::posts::{PostAccessQuery, PostSource};
+use crate::api::{ApiError, validate_slug};
+use crate::serve::AppState;
+
+/// Why the caller may read the post.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PostAccess {
+    /// Published, public or unlisted, and due.
+    Open,
+    /// The caller wrote it.
+    Author,
+    /// A draft the author shared with the caller by name.
+    DraftShare,
+    /// A private post the caller holds a per-post grant for.
+    Grant,
+    /// A private post opened by a current share link.
+    ShareToken,
+}
+
+/// The one answer for a post the caller may not learn about.
+pub(crate) fn post_hidden() -> ApiError {
+    ApiError::not_found("Post not found")
+}
+
+/// What decides who may read a post, from its source or its index row.
+pub(crate) struct PostFacts<'a> {
+    pub space: &'a str,
+    pub category: &'a str,
+    pub slug: &'a str,
+    pub author_id: Option<i64>,
+    pub visibility: PostVisibility,
+    pub draft: bool,
+    /// Not a draft, but its publication time lies in the future.
+    pub scheduled: bool,
+}
+
+/// A share token whose signature, expiry and post path passed. Its nonce is
+/// compared with the post's current one only after the post is found.
+pub(crate) struct ShareClaim {
+    nonce: String,
+}
+
+impl ShareClaim {
+    /// Check `token` for the post at `space/category/slug` without a lookup.
+    pub(crate) fn verify(
+        state: &AppState,
+        token: &str,
+        space: &str,
+        category: &str,
+        slug: &str,
+    ) -> Result<ShareClaim, ApiError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| ApiError::internal_logged("System clock is set before 1970", error))?
+            .as_secs();
+        let payload = sakka_auth::share_token::validate_share_token(
+            state.share_secret.as_bytes(),
+            token,
+            now,
+        )
+        .map_err(|_| ApiError::forbidden("Invalid or expired share token"))?;
+        if payload.post_path != format!("{space}/{category}/{slug}") {
+            return Err(ApiError::forbidden("Share token is for a different post"));
+        }
+        Ok(ShareClaim {
+            nonce: payload.nonce,
+        })
+    }
+}
+
+/// Decide whether `user` may read the post `facts` describes. `None` means
+/// hidden. The caller has resolved the space.
+pub(crate) async fn access_to(
+    state: &AppState,
+    user: Option<&AuthUser>,
+    facts: &PostFacts<'_>,
+    claim: Option<&ShareClaim>,
+) -> Result<Option<PostAccess>, ApiError> {
+    let author = user.is_some_and(|user| facts.author_id == Some(user.id));
+    let access = if facts.draft || facts.scheduled {
+        if author {
+            Some(PostAccess::Author)
+        } else if let Some(user) = user.filter(|_| facts.draft)
+            && sakka_db::post_shares::is_shared_with(
+                &state.pool,
+                facts.space,
+                facts.category,
+                facts.slug,
+                user.id,
+            )
+            .await
+            .map_err(|e| ApiError::internal_fault(format!("post_shares lookup failed: {e}")))?
+        {
+            Some(PostAccess::DraftShare)
+        } else {
+            None
+        }
+    } else if !facts.visibility.is_readable_without_grant() {
+        if author {
+            Some(PostAccess::Author)
+        } else if let Some(claim) = claim
+            && sakka_db::post_access::get_share_nonce(
+                &state.pool,
+                facts.space,
+                facts.category,
+                facts.slug,
+            )
+            .await?
+            .is_some_and(|nonce| nonce == claim.nonce)
+        {
+            Some(PostAccess::ShareToken)
+        } else if let Some(user) = user
+            && let Some(bit) = sakka_db::post_access::get_bit_index(
+                &state.pool,
+                facts.space,
+                facts.category,
+                facts.slug,
+            )
+            .await?
+            && sakka_db::post_access::has_access(&state.pool, user.id, bit).await?
+        {
+            Some(PostAccess::Grant)
+        } else {
+            None
+        }
+    } else {
+        Some(PostAccess::Open)
+    };
+    #[cfg(test)]
+    if access.is_some()
+        && let Some(user) = user
+    {
+        crate::api::write_after_revocation::check_point("access::access_to", &user.username).await;
+    }
+    Ok(access)
+}
+
+/// A post the caller may see, with its source parsed if it parses.
+struct Located {
+    parsed: Result<(Frontmatter, String), ApiError>,
+    author_id: Option<i64>,
+    source: PostSource,
+}
+
+/// Resolve the space, find the post's source and decide access. A source
+/// that no longer parses leaves the decision to the post's index row, so a
+/// broken file neither hides the post from its author nor reveals it to
+/// anyone else.
+async fn locate(
+    state: &Arc<AppState>,
+    user: Option<&AuthUser>,
+    space: &str,
+    category: &str,
+    slug: &str,
+    share_token: Option<&str>,
+) -> Result<Located, ApiError> {
+    validate_slug(space)?;
+    validate_slug(category)?;
+    validate_slug(slug)?;
+    let claim = share_token
+        .map(|token| ShareClaim::verify(state, token, space, category, slug))
+        .transpose()?;
+    SpaceScope::resolve(&state.pool, user, space).await?;
+    let (raw, source) = crate::api::posts::read_public_source(state, space, category, slug)
+        .await?
+        .ok_or_else(post_hidden)?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
+        .await
+        .map_err(|e| ApiError::internal_fault(format!("post author lookup failed: {e}")))?;
+    let parsed = parse_frontmatter(&raw).map_err(ApiError::from);
+    let (visibility, draft, scheduled) = match &parsed {
+        Ok((frontmatter, _)) => (
+            frontmatter.visibility,
+            frontmatter.draft,
+            !frontmatter.draft
+                && sakka_content::content::publish_at::hidden_by_publish_at(
+                    frontmatter.publish_at.as_deref(),
+                ),
+        ),
+        Err(_) => {
+            let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
+                .await
+                .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
+                .ok_or_else(post_hidden)?;
+            let scheduled = !row.draft
+                && sakka_content::content::publish_at::hidden_by_publish_at(
+                    row.publish_at.as_deref(),
+                );
+            (row.visibility, row.draft, scheduled)
+        }
+    };
+    let facts = PostFacts {
+        space,
+        category,
+        slug,
+        author_id,
+        visibility,
+        draft,
+        scheduled,
+    };
+    access_to(state, user, &facts, claim.as_ref())
+        .await?
+        .ok_or_else(post_hidden)?;
+    Ok(Located {
+        parsed,
+        author_id,
+        source,
+    })
+}
+
+/// Check that `user` may see the post, whether or not its source parses, and
+/// return its author.
+pub(crate) async fn require_post_visible(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<i64>, ApiError> {
+    Ok(locate(state, Some(user), space, category, slug, None)
+        .await?
+        .author_id)
+}
+
+/// The shared gate's check for a route that names a post: the caller may see
+/// it ([`require_post_visible`]), or it is a managed record the document store
+/// shows the caller, such as the owner's draft that has no published source
+/// yet. Anything else answers like a missing post.
+pub(crate) async fn require_post_in_view(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<(), ApiError> {
+    let hidden = match require_post_visible(state, user, space, category, slug).await {
+        Ok(_) => return Ok(()),
+        Err(error) if error.status() == axum::http::StatusCode::NOT_FOUND => error,
+        Err(error) => return Err(error),
+    };
+    let managed = {
+        let mut conn = state.pool.acquire().await?;
+        sakka_db::posts::managed_at_in(&mut conn, space, category, slug).await?
+    };
+    let Some(post) = managed else {
+        return Err(hidden);
+    };
+    use sakka_db::post_documents::{DocumentError, DocumentReader, get_document};
+    match get_document(&state.pool, &DocumentReader::new(user.id), &post).await {
+        // The owner who lost the write role still knows the record exists;
+        // the handler answers what the role allows.
+        Ok(_) | Err(DocumentError::Denied) => Ok(()),
+        Err(DocumentError::Missing) => Err(hidden),
+        Err(error) => Err(crate::api::posts::managed::record_write_error(error)),
+    }
+}
+
+/// A post the caller may read, with the source the reader serves.
+pub(crate) struct VisiblePost {
+    frontmatter: Frontmatter,
+    body: String,
+    source: PostSource,
+}
+
+impl VisiblePost {
+    /// Resolve the post at `space/category/slug` for `user` (`None` when
+    /// anonymous), with an optional share token from the request.
+    pub(crate) async fn resolve(
+        state: &Arc<AppState>,
+        user: Option<&AuthUser>,
+        space: &str,
+        category: &str,
+        slug: &str,
+        share_token: Option<&str>,
+    ) -> Result<VisiblePost, ApiError> {
+        let located = locate(state, user, space, category, slug, share_token).await?;
+        let (frontmatter, body) = located.parsed?;
+        Ok(VisiblePost {
+            frontmatter,
+            body,
+            source: located.source,
+        })
+    }
+
+    pub(crate) fn frontmatter(&self) -> &Frontmatter {
+        &self.frontmatter
+    }
+
+    pub(crate) fn source(&self) -> &PostSource {
+        &self.source
+    }
+
+    pub(crate) fn into_body(self) -> String {
+        self.body
+    }
+}
+
+/// The route's `space`, `category` and `slug` parameters, the signed-in
+/// caller if any, and `?token=` for a share link.
+impl FromRequestParts<Arc<AppState>> for VisiblePost {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let params = RawPathParams::from_request_parts(parts, state)
+            .await
+            .map_err(|_| post_hidden())?;
+        let param = |name: &str| {
+            params
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_owned())
+                .ok_or_else(post_hidden)
+        };
+        let (space, category, slug) = (param("space")?, param("category")?, param("slug")?);
+        let Query(query) = Query::<PostAccessQuery>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| ApiError::bad_request("Invalid query"))?;
+        let user = match parts.extensions.get::<AuthUser>() {
+            Some(user) => Some(user.clone()),
+            None => {
+                let origin = crate::api::request_origin(&parts.extensions);
+                crate::api::posts::try_extract_auth(state, origin, &parts.headers).await
+            }
+        };
+        VisiblePost::resolve(
+            state,
+            user.as_ref(),
+            &space,
+            &category,
+            &slug,
+            query.token.as_deref(),
+        )
+        .await
+    }
+}

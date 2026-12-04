@@ -2,6 +2,9 @@ use super::*;
 use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::space_page::SpacePageDraft;
 
+/// A signed-in viewer who wrote none of the seeded posts.
+const VIEWER: i64 = 0;
+
 #[tokio::test]
 async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bounded() {
     let pool = pool().await;
@@ -71,6 +74,7 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     let spaces = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: "",
             kind: "space",
@@ -86,6 +90,7 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     let local = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: &owner.key,
             kind: "page",
@@ -102,6 +107,7 @@ async fn hundreds_of_microsites_keep_pages_and_catalogues_owner_scoped_and_bound
     let other = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: &foreign.key,
             kind: "page",
@@ -180,6 +186,7 @@ async fn foreign_posts_are_offered_only_when_listed() {
     let mut offered: Vec<String> = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: &other.key,
             kind: "post",
@@ -199,6 +206,7 @@ async fn foreign_posts_are_offered_only_when_listed() {
     let own: Vec<String> = search(
         &pool,
         &other.key,
+        VIEWER,
         Search {
             selected_owner: &other.key,
             kind: "post",
@@ -247,6 +255,7 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
     let first = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: &owner.key,
             kind: "page",
@@ -263,6 +272,7 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
     let rest = search(
         &pool,
         &owner.key,
+        VIEWER,
         Search {
             selected_owner: &owner.key,
             kind: "page",
@@ -279,6 +289,7 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
         search(
             &pool,
             &owner.key,
+            VIEWER,
             Search {
                 selected_owner: &other.key,
                 kind: "page",
@@ -296,6 +307,7 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
         search(
             &pool,
             &owner.key,
+            VIEWER,
             Search {
                 selected_owner: &owner.key,
                 kind: "page",
@@ -308,6 +320,96 @@ async fn catalogue_is_bounded_and_never_discloses_foreign_draft_titles() {
         .await
         .unwrap()
         .is_empty()
+    );
+    cleanup(pool).await;
+}
+
+/// The picker in a space offers only the posts its viewer may read: another
+/// author's draft or scheduled post, or a private post, stays out.
+#[tokio::test]
+async fn own_space_offers_only_posts_the_viewer_may_read() {
+    let pool = pool().await;
+    seed(&pool).await;
+    let author = crate::users::create(&pool, "picker-author", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    let viewer = crate::users::create(&pool, "picker-viewer", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    for (slug, draft, visibility, publish_at) in [
+        ("published", false, "public", None),
+        ("draft", true, "public", None),
+        ("scheduled", false, "public", Some("2999-01-01T00:00:00Z")),
+        ("private", false, "private", None),
+    ] {
+        crate::posts::upsert(
+            &pool,
+            &crate::posts::PostRow {
+                space: "game".into(),
+                category: "general".into(),
+                slug: slug.into(),
+                title: slug.into(),
+                date: "2026-01-01".into(),
+                summary: None,
+                draft,
+                sticky: false,
+                visibility: Default::default(),
+                publish_at: publish_at.map(str::to_owned),
+                content_type: "post".into(),
+                parent_category: None,
+                parent_slug: None,
+                tags: "[]".into(),
+                file_mtime: 1,
+                author_id: Some(author),
+                license: None,
+                cover: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE posts SET visibility = $1 WHERE slug = $2",
+        ))
+        .bind(visibility)
+        .bind(slug)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let owner = crate::content_references::at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let offered = |viewer: i64| {
+        let pool = pool.clone();
+        let owner = owner.key.clone();
+        async move {
+            let mut slugs: Vec<String> = search(
+                &pool,
+                &owner,
+                viewer,
+                Search {
+                    selected_owner: &owner,
+                    kind: "post",
+                    query: "",
+                    cursor: "",
+                    key: "",
+                    limit: 26,
+                },
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.slug)
+            .collect();
+            slugs.sort();
+            slugs
+        }
+    };
+    assert_eq!(offered(viewer).await, ["published"]);
+    assert_eq!(
+        offered(author).await,
+        ["draft", "private", "published", "scheduled"]
     );
     cleanup(pool).await;
 }

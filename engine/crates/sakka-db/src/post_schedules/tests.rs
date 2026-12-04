@@ -510,9 +510,10 @@ async fn post_schedules_current_owner_and_membership_guard_every_action() {
             .unwrap(),
     )
     .await;
+    // A site admin with no role in the space may not learn the post exists.
     assert!(matches!(
         schedule_post(&p, other.grant(), &s.post_id, req("2026-10-27T12:00:00Z")).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     crate::permissions::set(&p, other.user_id, "news", "author")
         .await

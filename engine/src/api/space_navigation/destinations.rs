@@ -52,6 +52,7 @@ pub(super) async fn search(
     let rows = sakka_db::destinations::search(
         &state.pool,
         &owner.key,
+        user.id,
         sakka_db::destinations::Search {
             selected_owner: selected,
             kind,
@@ -67,18 +68,9 @@ pub(super) async fn search(
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     let mut items = vec![];
     for row in rows.into_iter().take(limit) {
-        let scheduled = row
-            .publish_at
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .is_some_and(|s| {
-                sakka_content::dates::parse_rfc3339(s)
-                    .map_or(true, |date| date.is_after(sakka_content::dates::now()))
-            });
-        if scheduled && row.owner_key != owner.key {
-            continue;
-        }
-        let published = row.published != 0 && !scheduled;
+        // The query leaves out another space's posts that are not due yet.
+        let published = row.published != 0
+            && !sakka_content::content::publish_at::hidden_by_publish_at(row.publish_at.as_deref());
         let scope = if row.owner_key == owner.key {
             SpaceSelector::ThisSpace {}
         } else {

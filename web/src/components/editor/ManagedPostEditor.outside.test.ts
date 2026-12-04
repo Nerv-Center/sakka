@@ -21,7 +21,7 @@ const changedAt = 1_794_492_240
 /** A published post whose live copy, now at `version`, was changed outside the editor. */
 function changedState(version = 4, liveChanged = true): PostDocumentState {
   return { ...postFixture(documentFixture('Draft text')), publishedRevision: '1', liveVersion: version,
-    status: { state: 'published', draftDiffers: true, liveChanged, scheduledFor: null, draftSavedAt: 100, live: { version, publishedAt: changedAt, publishedBy: null } } }
+    status: { state: 'published', draftDiffers: true, liveChanged, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 100, live: { version, publishedAt: changedAt, publishedBy: null } } }
 }
 const comparison = { liveSource: 'Changed elsewhere', draftSource: 'Draft text', liveVersion: 4, liveChanged: true, baseSource: 'Live', baseVersion: 3 }
 const sentence = `The published post was changed outside the editor on ${formatDate(changedAt, 'en')} at ${formatTime(changedAt, 'en')}.`

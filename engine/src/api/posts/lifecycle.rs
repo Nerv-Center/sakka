@@ -134,7 +134,7 @@ pub(crate) async fn move_post_core(
     let loses_public_readability = moves_to_private_space
         && !fm.draft
         && fm.visibility.is_readable_without_grant()
-        && !sakka_content::content::graph::is_future_publish_at(&fm);
+        && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
     if let Err(error) =
         sakka_db::posts::relocate_in(&mut tx, &from.space, &from.category, &from.slug, &row).await
     {
@@ -292,7 +292,7 @@ pub async fn delete(
         let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::graph::is_future_publish_at(&fm);
+            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
         fm.deleted_at = Some(sakka_content::dates::utc_rfc3339(
             sakka_content::dates::now(),
         ));

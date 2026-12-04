@@ -1,6 +1,6 @@
 //! Published versions: recording within the caller's transaction, and authorized reads of versions, draft slots and the draft-against-live comparison.
 //! Versions are never deleted while the post exists; the reads never write.
-use crate::post_documents::storage::{authorize, envelope_at, hash, load_head, valid_id};
+use crate::post_documents::storage::{HeadScope, envelope_at, hash, readable_head, valid_id};
 use crate::post_documents::{DocumentError, DocumentReader, Person, publish_hash};
 use crate::{Db, Pool, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
@@ -115,14 +115,7 @@ pub async fn list_versions(
         return Err(DocumentError::Invalid("Invalid version".into()));
     }
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        reader.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = readable_head(&mut tx, reader.user_id, post, HeadScope::Active).await?;
     let rows: Vec<StoredVersion> = sqlx::query_as(sq("SELECT v.version,v.revision,v.origin,v.draft,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name,v.note FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND (v.version<$2 OR $2 IS NULL) ORDER BY v.version DESC LIMIT $3"))
         .bind(post).bind(before).bind(limit).fetch_all(&mut *tx).await?;
     let published = rows
@@ -200,14 +193,7 @@ pub async fn published_source(
         return Err(DocumentError::Invalid("Invalid version".into()));
     }
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        reader.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, reader.user_id, post, HeadScope::Active).await?;
     let source = sqlx::query_scalar(sq(
         "SELECT raw_post FROM post_document_versions WHERE post_id=$1 AND version=$2",
     ))
@@ -236,14 +222,7 @@ pub async fn slot_source(
         return Err(DocumentError::Invalid("Invalid draft slot".into()));
     }
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        reader.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = readable_head(&mut tx, reader.user_id, post, HeadScope::Active).await?;
     let source = sqlx::query_scalar(sq("SELECT r.raw_post FROM post_document_draft_slots s JOIN post_document_revisions r ON r.post_id=s.post_id AND r.revision=s.revision WHERE s.post_id=$1 AND s.slot=$2"))
         .bind(post).bind(slot).fetch_optional(&mut *tx).await?.ok_or(DocumentError::Missing)?;
     let previous_source = sqlx::query_scalar(sq("SELECT r.raw_post FROM post_document_draft_slots s JOIN post_document_revisions r ON r.post_id=s.post_id AND r.revision=s.revision WHERE s.post_id=$1 AND s.slot<$2 ORDER BY s.slot DESC LIMIT 1"))
@@ -274,14 +253,7 @@ pub async fn live_comparison(
 ) -> Result<LiveComparison, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        reader.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = readable_head(&mut tx, reader.user_id, post, HeadScope::Active).await?;
     let draft_source = envelope_at(&mut tx, post, head.draft_revision)
         .await?
         .raw()

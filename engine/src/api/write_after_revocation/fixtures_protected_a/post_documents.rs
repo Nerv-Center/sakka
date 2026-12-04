@@ -276,7 +276,7 @@ fn document_schedule_cancel() -> Fixture {
 fn document_first_save() -> Fixture {
     fixture(
         Method::POST,
-        "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        "/spaces/{space}/post-documents/resolve/{category}/{document_slug}",
         Actor::Writer,
         None,
         |world| {

@@ -115,7 +115,14 @@ pub async fn get_settings(
     }
     let themes = if can_select_theme {
         let project_dir = state.project_dir.clone();
-        tokio::task::spawn_blocking(move || list_themes(&project_dir)).await?
+        let hidden = sakka_db::theme_assignments::hidden_themes(
+            &state.pool,
+            auth_user.as_ref().map(|u| u.id),
+        )
+        .await?;
+        let mut themes = tokio::task::spawn_blocking(move || list_themes(&project_dir)).await?;
+        themes.retain(|theme| !hidden.contains(theme));
+        themes
     } else {
         Vec::new()
     };

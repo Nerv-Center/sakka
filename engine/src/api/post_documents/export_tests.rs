@@ -74,7 +74,7 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
             .await
             .unwrap()
             .status(),
-        StatusCode::FORBIDDEN
+        StatusCode::NOT_FOUND
     );
     assert_eq!(
         router

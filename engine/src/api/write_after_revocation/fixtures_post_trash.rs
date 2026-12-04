@@ -106,7 +106,7 @@ fn post_share_remove() -> Fixture {
 fn trash_restore() -> Fixture {
     fixture(
         Method::POST,
-        "/trash/{space}/{category}/{slug}",
+        "/trash/{space}/{category}/{trashed_slug}",
         Actor::Admin,
         Some(setup_trashed_post),
         |_| empty(trash_path()),
@@ -116,7 +116,7 @@ fn trash_restore() -> Fixture {
 fn trash_destroy() -> Fixture {
     fixture(
         Method::DELETE,
-        "/trash/{space}/{category}/{slug}",
+        "/trash/{space}/{category}/{trashed_slug}",
         Actor::Admin,
         Some(setup_trashed_post),
         |_| empty(trash_path()),
@@ -126,7 +126,7 @@ fn trash_destroy() -> Fixture {
 fn private_trash_restore() -> Fixture {
     fixture(
         Method::POST,
-        "/trash/{space}/{category}/{slug}",
+        "/trash/{space}/{category}/{trashed_slug}",
         Actor::Admin,
         Some(setup_trashed_private_post),
         |_| empty(private_trash_path()),
@@ -136,7 +136,7 @@ fn private_trash_restore() -> Fixture {
 fn private_trash_destroy() -> Fixture {
     fixture(
         Method::DELETE,
-        "/trash/{space}/{category}/{slug}",
+        "/trash/{space}/{category}/{trashed_slug}",
         Actor::Admin,
         Some(setup_trashed_private_post),
         |_| empty(private_trash_path()),

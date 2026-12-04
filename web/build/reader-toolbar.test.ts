@@ -33,7 +33,7 @@ it.each(['succeeded', 'failed'])('waits for the real rebuild result before showi
     requests.push(`${init?.method ?? 'GET'} ${url}`)
     return new Response(JSON.stringify(init?.method === 'POST'
       ? { id: 'build-one', status: 'queued', result: null, error: null }
-      : { id: 'build-one', status, result: status === 'succeeded' ? { theme_exclusions: [] } : null, error: status === 'failed' ? 'Build failed.' : null }), { status: init?.method === 'POST' ? 202 : 200 })
+      : { id: 'build-one', status, result: status === 'succeeded' ? { theme_exclusions: [], invalid_publish_times: [] } : null, error: status === 'failed' ? 'Build failed.' : null }), { status: init?.method === 'POST' ? 202 : 200 })
   })
   vi.useFakeTimers()
   try {

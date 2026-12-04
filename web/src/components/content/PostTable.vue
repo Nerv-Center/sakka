@@ -7,7 +7,7 @@ import { useSelection } from '@/composables/useSelection'
 import { licenseName } from '@/data/licenses'
 import AnchoredPanel from '@/components/ui/AnchoredPanel.vue'
 import { DEFAULT_POST_COLUMNS, type PostColumn } from './post-columns'
-import { postStatus } from '@/utils/post-status'
+import { postStatus, statusVariant, storedPublishAt } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import Badge from '@/components/ui/Badge.vue'
 import PostStatusPill from './PostStatusPill.vue'
@@ -50,7 +50,11 @@ const isVisible = (key: PostColumn) => props.columns.includes(key)
 const columnCount = computed(() => 3 + props.columns.filter(key => key !== 'title').length)
 const locationLabel = computed(() => t(props.hideSpace ? 'content.postTable.columnCategory' : 'content.postTable.columnLocation'))
 const postLocation = (post: PostEntry) => props.hideSpace ? post.category : `${post.space}/${post.category}`
-const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished') }))
+const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished'), invalidPublishAt: t('content.postTable.statusInvalidPublishAt') }))
+/** The stored value behind an invalid publish time badge, as its title. */
+function statusTitle(post: PostEntry): string | undefined {
+  return postStatus(post, publicationNow.value) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
+}
 function modifiedDate(post: PostEntry) {
   return post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—'
 }
@@ -339,7 +343,7 @@ onMounted(() => { if (props.tree) expandAll() })
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
                     <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" wrap />
-                    <Badge v-else dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <Badge v-else dot :variant="statusVariant(postStatus(post, publicationNow))" :title="statusTitle(post)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
                     <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
