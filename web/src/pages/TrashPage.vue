@@ -13,6 +13,7 @@ import DataTable from '@/components/ui/DataTable.vue'
 import RowMenu from '@/components/ui/RowMenu.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import DateFilterSelect from '@/components/ui/DateFilterSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useTableFilters } from '@/composables/useTableFilters'
@@ -21,9 +22,11 @@ import { useLocationFilter } from '@/composables/useLocationFilter'
 import { useUiDates } from '@/composables/useUiDates'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
+const { t: navText } = useNavigationI18n()
 const { date, dateTime } = useUiDates()
 
 const items = ref<TrashedPost[]>([])
@@ -61,6 +64,11 @@ const { loading } = usePageLoad(async () => {
 const headerCount = computed(() => t('pages.trashPage.headerCount', { n: items.value.length }))
 
 const loc = useLocationFilter(items, p => p.space, p => p.category, { space: spaceLabel, category: categoryLabel })
+
+const spaceFilterOptions = computed(() => [
+  { value: '', label: navText('allSpaces') },
+  ...loc.spaceOptions.value.map(s => ({ value: s.slug, label: s.name })),
+])
 
 const dateFilter = useDateFilter([
   { value: '7', label: t('pages.trashPage.date7Days'), days: 7 },
@@ -214,7 +222,7 @@ async function executeDestroy() {
             @clear-selection="table.clear"
           >
             <template #filters>
-              <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" :placeholder="t('pages.trashPage.filterSpace')" icon="i-carbon-folder" />
+              <OptionSelect v-model="loc.space.value" :options="spaceFilterOptions" :placeholder="t('pages.trashPage.filterSpace')" :aria-label="t('pages.trashPage.filterSpace')" icon="i-carbon-folder" :clearable="false" />
               <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" :placeholder="t('pages.trashPage.filterCategory')" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
               <DateFilterSelect :filter="dateFilter" :placeholder="t('pages.trashPage.filterAnyTime')" :range-label="t('pages.trashPage.customRange')" icon="i-carbon-calendar" />
             </template>

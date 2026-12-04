@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { listCategories, listSpaces, listTrash } from '@/api/client'
 import { destroyTrashedPost, restoreTrashedPost } from '@/api/trash-actions'
 import en from '@/i18n/locales/en.json'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import TrashPage from './TrashPage.vue'
 
 vi.mock('@/api/client', () => ({ listTrash: vi.fn(), listSpaces: vi.fn(), listCategories: vi.fn() }))
@@ -96,6 +97,23 @@ describe('Trash row actions', () => {
     expect(destroyTrashedPost).toHaveBeenCalledTimes(1)
     expect(vi.mocked(destroyTrashedPost).mock.calls[0]![0]).toMatchObject({ slug: 'two' })
     expect(w.text()).not.toContain('Title two')
+  })
+})
+
+describe('Trash space filter', () => {
+  it('is the shared select with All spaces first and filters the rows', async () => {
+    const w = await render()
+    const filter = w.getComponent(OptionSelect)
+    expect(filter.props('options')).toEqual([
+      { value: '', label: 'All spaces' }, { value: 'wiki', label: 'Team Wiki' }, { value: 'blog', label: 'The Blog' },
+    ])
+    filter.vm.$emit('update:modelValue', 'wiki')
+    await settle()
+    expect(w.text()).toContain('Title two')
+    expect(w.text()).not.toContain('Title one')
+    filter.vm.$emit('update:modelValue', '')
+    await settle()
+    expect(w.text()).toContain('Title one')
   })
 })
 
