@@ -3,9 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-// Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
-// exist in its scoped style block (Happy DOM does no layout).
-import firewallPageSource from './FirewallPage.vue?raw'
+// Vite's `?raw` suffix: the tab strip's source, for the layout rule Happy DOM cannot check (it does no layout).
+import tabBarSource from '@/components/ui/TabBar.vue?raw'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -118,9 +117,8 @@ describe('FirewallPage — shell', () => {
     expect(wrapper.find('[data-testid="fw-tab-rules"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="fw-tab-automated"]').exists()).toBe(true)
 
-    expect(wrapper.find('[data-testid="fw-tab-dashboard"]').classes()).toContain('fw-tab--active')
-    expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).not.toContain('fw-tab--active')
     expect(wrapper.find('[data-testid="fw-tab-dashboard"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="fw-tab-rules"]').attributes('aria-selected')).toBe('false')
   })
 
   it('renders the real DashboardTab content on the dashboard route', async () => {
@@ -133,14 +131,14 @@ describe('FirewallPage — shell', () => {
     const { wrapper } = await mountPage('/admin/firewall/rules')
     expect(wrapper.find('[data-testid="fw-rule-add"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).toContain('fw-tab--active')
+    expect(wrapper.find('[data-testid="fw-tab-rules"]').attributes('aria-selected')).toBe('true')
   })
 
   it('renders the real AutomatedTab and marks that tab active on /admin/firewall/automated', async () => {
     const { wrapper } = await mountPage('/admin/firewall/automated')
     expect(wrapper.find('[data-testid="fw-master-switch"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="fw-tab-automated"]').classes()).toContain('fw-tab--active')
+    expect(wrapper.find('[data-testid="fw-tab-automated"]').attributes('aria-selected')).toBe('true')
   })
 
   it('clicking a tab navigates to that tab\'s route', async () => {
@@ -161,11 +159,10 @@ describe('FirewallPage — shell', () => {
   })
 
   it('wraps the tab strip on a narrow screen instead of cutting off the last tab', () => {
-    expect(firewallPageSource).toMatch(/\.fw-tabs\s*\{[^}]*flex-wrap:\s*wrap/)
-    // The space between tabs is the strip's column gap: a right margin on
-    // every tab would also count after the last one and wrap it early.
-    expect(firewallPageSource).toMatch(/\.fw-tabs\s*\{[^}]*column-gap:/)
-    expect(firewallPageSource).not.toMatch(/\.fw-tab\s*\{[^}]*margin-right/)
+    expect(tabBarSource).toMatch(/class="tab-group flex-wrap"/)
+    // The tab strip's own padding and border are what the shortcut gives; a right margin on every tab
+    // would also count after the last one and wrap it early.
+    expect(tabBarSource).not.toMatch(/margin-right| mr-/)
   })
 })
 

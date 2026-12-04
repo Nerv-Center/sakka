@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import TabBar from '@/components/ui/TabBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -22,6 +23,10 @@ const route = useRoute()
 const router = useRouter()
 const activeTab = computed<'jobs' | 'presets'>(() => route.query.tab === 'presets' ? 'presets' : 'jobs')
 const mediaFilter = computed(() => typeof route.query.media === 'string' ? route.query.media : '')
+
+const tabs = computed(() => (['jobs', 'presets'] as const).map(id => ({
+  id, label: t(`pages.baitaiPage.ux.${id}`), domId: `encoding-${id}-tab`, testId: `encoding-${id}-tab`, controls: `encoding-${id}-panel`,
+})))
 
 function setTab(tab: 'jobs' | 'presets') {
   void router.replace({
@@ -108,15 +113,6 @@ watch(contentEl, el => {
   resizeObserver.observe(el)
 }, { flush: 'post' })
 onUnmounted(() => resizeObserver?.disconnect())
-
-async function handleTabKey(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  const tab = event.key === 'Home' ? 'jobs' : event.key === 'End' ? 'presets' : activeTab.value === 'jobs' ? 'presets' : 'jobs'
-  await router.replace({ query: { ...route.query, tab: tab === 'presets' ? 'presets' : undefined } })
-  await nextTick()
-  document.getElementById(`encoding-${tab}-tab`)?.focus()
-}
 
 // ── Detail panel ─────────────────────────────────────────────────────────────
 
@@ -355,15 +351,8 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
     </template>
   </PageHeader>
 
-  <div class="encoding-tabs border-b border-admin-border bg-admin-surface">
-    <div class="flex gap-5" role="tablist" aria-label="Encoding sections" @keydown="handleTabKey">
-      <button v-for="tab in (['jobs', 'presets'] as const)" :id="`encoding-${tab}-tab`" :key="tab" :data-testid="`encoding-${tab}-tab`"
-        class="pb-3 pt-4 text-sm font-semibold border-b-2 transition-colors"
-        :class="activeTab === tab ? 'border-admin-accent text-admin-accent' : 'border-transparent text-admin-muted hover:text-admin-fg'"
-        role="tab" :aria-selected="activeTab === tab" :tabindex="activeTab === tab ? 0 : -1" :aria-controls="`encoding-${tab}-panel`" @click="setTab(tab)">
-        {{ tab === 'jobs' ? t('pages.baitaiPage.ux.jobs') : t('pages.baitaiPage.ux.presets') }}
-      </button>
-    </div>
+  <div class="encoding-tabs bg-admin-surface">
+    <TabBar :model-value="activeTab" :tabs="tabs" label="Encoding sections" @update:model-value="setTab($event as 'jobs' | 'presets')" />
   </div>
 
   <div v-if="activeTab === 'presets'" id="encoding-presets-panel" role="tabpanel" aria-labelledby="encoding-presets-tab" class="encoding-body flex-1 overflow-y-auto">
