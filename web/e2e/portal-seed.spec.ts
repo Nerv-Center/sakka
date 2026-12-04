@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { purgePost, seedPost } from './_helpers'
+import { apiFetch, purgePost, seedPost } from './_helpers'
 import { removePortalPosts, seedPortalSpace } from './_portal'
 
 // Playwright runs a fully parallel file's beforeAll once per group of tests, and
@@ -27,6 +27,10 @@ test('removing_posts_from_a_space_deletes_them', async ({ request }) => {
   expect((await request.get(post)).status()).toBe(404)
 })
 
-test('purging_a_post_from_a_space_that_does_not_exist_still_fails', async () => {
-  await expect(purgePost('portal-seed-absent', { space: 'portal-seed-no-such-space' })).rejects.toThrow(/answered 403/)
+// A space that does not exist answers 404, the same as a hidden one, so a purge
+// there finds nothing to delete.
+test('purging_a_post_from_a_space_that_does_not_exist_finds_nothing', async () => {
+  const removed = await apiFetch('/spaces/portal-seed-no-such-space/general/posts/portal-seed-absent', { method: 'DELETE' })
+  expect(removed.status).toBe(404)
+  await purgePost('portal-seed-absent', { space: 'portal-seed-no-such-space' })
 })
