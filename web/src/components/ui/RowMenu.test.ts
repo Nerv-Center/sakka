@@ -67,6 +67,27 @@ describe('RowMenu on the menu button', () => {
     expect(document.activeElement).toBe(trigger.element)
   })
 
+  // A click opens the menu through the browser's popovertarget invoker, which happy-dom lacks: these check what the
+  // click depends on, and what a click on an item does.
+  it('links the trigger to the menu panel for a click', async () => {
+    const w = await mountMenu()
+    const trigger = w.get('button.icon-btn')
+    const id = w.get('[role="menu"]').attributes('id')
+    expect(id).toBeTruthy()
+    expect((trigger.element as HTMLButtonElement).popoverTargetElement?.id).toBe(id)
+    expect(trigger.attributes('aria-controls')).toBe(id)
+  })
+
+  it('emits select and closes the menu when an item is clicked', async () => {
+    const w = await mountMenu()
+    const trigger = w.get('button.icon-btn')
+    await openMenu(w)
+    ;(w.findAll('[role="menuitem"]')[1]!.element as HTMLElement).click()
+    await settle()
+    expect(w.emitted('select')).toEqual([['move']])
+    expect(trigger.attributes('aria-expanded')).not.toBe('true')
+  })
+
   // The browser closes an auto popover on Escape and drops the focus that was inside it; happy-dom does neither, so
   // the test does what the browser does and checks mood-web gives the focus back to the trigger.
   it('returns focus to the trigger when Escape closes the menu', async () => {
