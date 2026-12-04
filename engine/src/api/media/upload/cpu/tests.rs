@@ -65,6 +65,7 @@ async fn sanitized_bytes_and_digest_are_preserved() {
         polyglot.into(),
         "image.bmp".into(),
         CompilerService::standalone_svg(),
+        CompilerService::standalone_raster_uploads(),
     )
     .await
     .unwrap();
@@ -271,6 +272,7 @@ async fn prepare_file(
         Bytes::from_static(data),
         filename.into(),
         svg.clone(),
+        CompilerService::standalone_raster_uploads(),
     )
     .await
     .map(|(data, digest, _permit)| (data, digest))

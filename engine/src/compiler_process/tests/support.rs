@@ -59,6 +59,34 @@ pub(crate) fn handle_count() -> usize {
     std::fs::read_dir("/proc/self/fd").unwrap().count()
 }
 
+/// This process's peak memory in bytes: the high-water resident set on Linux,
+/// the peak committed private memory on Windows.
+#[cfg(windows)]
+pub(crate) fn peak_memory_bytes() -> u64 {
+    use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    assert_ne!(
+        // SAFETY: the current-process pseudo handle needs no closing, and
+        // counters is a live out-parameter whose size is passed with it.
+        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) },
+        0
+    );
+    counters.PeakPagefileUsage as u64
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn peak_memory_bytes() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .expect("VmHWM in /proc/self/status");
+    let kib: u64 = line.trim().trim_end_matches("kB").trim().parse().unwrap();
+    kib * 1024
+}
+
 pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("canary");

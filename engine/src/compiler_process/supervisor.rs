@@ -461,10 +461,6 @@ impl CompilerService {
     /// Cleans an uploaded image in a confined worker. A full pool answers
     /// [`CompileError::Busy`] at once.
     #[cfg(any(feature = "serve", test))]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "uploads do not clean images in a worker yet")
-    )]
     pub fn clean_image(
         &self,
         data: impl AsRef<[u8]> + Send + 'static,

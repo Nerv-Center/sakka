@@ -558,6 +558,7 @@ pub fn run(
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             compiler: crate::compiler_process::supervisor::shared().clone(),
             svg_validator: crate::compiler_process::supervisor::svg_validator().clone(),
+            raster_uploads: crate::compiler_process::supervisor::raster_uploads().clone(),
             baitai_api_limiter: TokenBucket::new(
                 crate::api::baitai_handler::BAITAI_API_BURST,
                 crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,

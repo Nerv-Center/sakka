@@ -2,6 +2,8 @@ use super::super::ApiError;
 
 /// Maximum upload size per file: 50 MB
 pub const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
+// Every upload that passes the size check fits one raster worker request.
+const _: () = assert!(crate::compiler_process::MAX_RASTER_INPUT_BYTES == MAX_FILE_SIZE);
 
 /// Allowed file extensions for media uploads.
 const ALLOWED_EXTENSIONS: &[&str] = &[

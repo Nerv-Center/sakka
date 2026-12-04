@@ -112,6 +112,10 @@ sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { workspace = true }
 
+[target.'cfg(windows)'.dev-dependencies]
+# Reads the test process's peak memory.
+windows-sys = { version = "0.61.2", features = ["Win32_System_ProcessStatus"] }
+
 [features]
 default = ["serve", "sqlite"]
 sqlite = ["sakka-db?/sqlite"]
