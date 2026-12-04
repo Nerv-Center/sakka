@@ -3,13 +3,14 @@ import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/te
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import type { PostEntry } from '@/api/types'
+import type { PostEntry, SpaceInfo } from '@/api/types'
+import PostTable from '@/components/content/PostTable.vue'
 import { SignedOutError } from '@/api/http-error'
 import PostsPanel from './PostsPanel.vue'
 
 const api = vi.hoisted(() => ({
   listReadablePosts: vi.fn(), listSpacePosts: vi.fn(), listSpaces: vi.fn(), listTags: vi.fn(),
-  deletePost: vi.fn(), movePost: vi.fn(), updatePost: vi.fn(), getMySpacePermission: vi.fn(),
+  deletePost: vi.fn(), movePost: vi.fn(), updatePost: vi.fn(), getMySpacePermission: vi.fn(), getSettings: vi.fn(),
 }))
 vi.mock('@/api/client', () => api)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -40,6 +41,7 @@ async function render() {
   api.listReadablePosts.mockResolvedValue([post('a', 'A title'), post('b', 'B title'), post('c', 'C title')])
   api.listTags.mockResolvedValue([])
   api.listSpaces.mockResolvedValue([])
+  api.getSettings.mockResolvedValue({ config: {} })
   const wrapper = mount(PostsPanel, {
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
@@ -111,5 +113,34 @@ describe('PostsPanel bulk actions', () => {
     expect(wrapper.text()).toContain('2 posts could not be deleted.')
     const reason = new SignedOutError().message
     expect(wrapper.findAll('li').map(li => li.text())).toEqual([`B title: ${reason}`, `C title: ${reason}`])
+  })
+})
+
+describe('PostsPanel default license', () => {
+  async function mountPanel(scope: SpaceInfo | null, spaces: SpaceInfo[]) {
+    api.listReadablePosts.mockResolvedValue([post('a', 'A title')])
+    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue(spaces)
+    api.getSettings.mockResolvedValue({ config: { default_license: 'CC-BY-4.0' } })
+    const wrapper = mount(PostsPanel, {
+      props: { scope },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    return wrapper.getComponent(PostTable).props('defaultLicense') as (p: PostEntry) => string
+  }
+  const space = (fields: Partial<SpaceInfo>) => ({ slug: 'news', name: 'News', space_type: 'blog', ...fields }) as SpaceInfo
+
+  it('names the license of the post space when it sets one', async () => {
+    expect((await mountPanel(null, [space({ default_license: 'MIT' })]))(post('a', 'A'))).toBe('MIT')
+  })
+
+  it('names the instance license when the post space sets none', async () => {
+    expect((await mountPanel(null, [space({})]))(post('a', 'A'))).toBe('CC BY 4.0')
+  })
+
+  it('uses the scope space in scope mode', async () => {
+    expect((await mountPanel(space({ default_license: 'MIT' }), []))(post('a', 'A'))).toBe('MIT')
   })
 })

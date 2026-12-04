@@ -81,7 +81,7 @@ it('shows the cover file name without a thumbnail when the library has no such f
 it('offers the site default licence by name', async () => {
   const wrapper = await mountSettings()
   const licence = wrapper.get('.licence .select-trigger')
-  expect(licence.text()).toBe('Site default (CC BY 4.0)')
+  expect(licence.text()).toBe('Default (CC BY 4.0)')
 })
 
 it('names the licence control by its field name, then its value, with no clear button', async () => {

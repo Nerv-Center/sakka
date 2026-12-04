@@ -21,7 +21,7 @@ const first = post('First', 1000)
 const second = post('Second', 2000)
 function render(savePost = vi.fn().mockResolvedValue(undefined), extra = {}) {
   return mount(PostTable, { attachTo: document.body,
-    props: { posts: [first, second], allTags: [], quickEditSaving: false, savePost, ...extra },
+    props: { posts: [first, second], allTags: [], quickEditSaving: false, savePost, defaultLicense: () => 'CC BY 4.0', ...extra },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
       stubs: { RouterLink: { template: '<a><slot /></a>' }, LicensePicker: true, SearchSelect: true } },
   })

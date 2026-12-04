@@ -13,10 +13,11 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
-  listReadablePosts, listSpacePosts, listSpaces, listTags,
+  listReadablePosts, listSpacePosts, listSpaces, listTags, getSettings,
   deletePost, movePost, updatePost,
 } from '@/api/client'
-import type { PostEntry, TagInfo, SpaceInfo, UpdatePost } from '@/api/types'
+import type { PostEntry, TagInfo, SpaceInfo, SiteConfig, UpdatePost } from '@/api/types'
+import { resolveLicense } from '@/editor/resolveLicense'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useSpaceRole } from '@/composables/useSpaceRole'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
@@ -47,6 +48,7 @@ const router = useRouter()
 const posts = ref<PostEntry[]>([])
 const publicationNow = usePublicationClock(() => posts.value)
 const spaces = ref<SpaceInfo[]>([])
+const siteConfig = ref<SiteConfig | null>(null)
 const allTags = ref<TagInfo[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -71,16 +73,18 @@ async function load() {
     // Space scope → the RBAC-scoped per-space list. House scope (null) → the
     // cross-space readable list (own drafts + readable spaces' content).
     const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts()
-    const [p, t, s] = await Promise.all([
+    const [p, t, s, settings] = await Promise.all([
       loadPosts,
       listTags(),
       // Space-type map for the house view (row labels + the Type filter). In a
       // single space the type is already known from the scope, so skip the call.
       props.scope ? Promise.resolve<SpaceInfo[]>([]) : listSpaces(),
+      getSettings().catch(() => null),
     ])
     posts.value = p
     allTags.value = t
     spaces.value = s
+    siteConfig.value = settings?.config ?? null
   } catch (e) {
     error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
   } finally {
@@ -88,6 +92,12 @@ async function load() {
   }
 }
 onMounted(load)
+
+/** The license a post without its own license gets: its space's default, else the instance's. */
+function defaultLicenseFor(post: PostEntry): string {
+  const space = props.scope ?? spaces.value.find(s => s.slug === post.space)
+  return resolveLicense(null, space, siteConfig.value).name
+}
 
 // --- Filters ---
 const search = ref('')
@@ -341,6 +351,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
       :all-tags="allTags"
       :space-type-map="spaceTypeMap"
       :hide-space="!!scope"
+      :default-license="defaultLicenseFor"
       :save-post="handleQuickUpdate"
       :columns="columns"
       @open="openPost"

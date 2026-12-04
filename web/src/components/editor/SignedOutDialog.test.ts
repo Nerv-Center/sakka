@@ -86,7 +86,7 @@ it('shows each setting value the way the post page shows it, empty values includ
   expect(wrapper.get('.signed-out-figures dd').text()).toBe('10 settings')
   expect(text(wrapper, '.signed-out-setting dt')).toEqual(['Article title', 'Article summary', 'Tags', 'Byline', 'Date', 'Visibility', 'Cover image', 'Licence', 'Pinned to top', 'Parent post'])
   expect(text(wrapper, '.signed-out-setting .was')).toEqual(['Untitled article', 'A week on the pier.', 'None', 'None', '2026-11-20', 'Public', 'blog/pier-at-dawn.jpg',
-    'Site default (CC BY 4.0)', '', 'None'])
+    'Default (CC BY 4.0)', '', 'None'])
   expect(text(wrapper, '.signed-out-setting .now')).toEqual(['Harbour notes', 'None', 'winter', 'Ada Lovelace', '2026-11-21', 'Unlisted', 'No cover image', 'CC BY-SA 4.0', '', '/blog/harbour'])
   // Pinned to top shows the switch Article settings uses, read-only.
   expect(wrapper.findAll('.signed-out-setting [role="switch"]').map(found => [found.attributes('aria-label'), found.attributes('aria-checked'), found.element.hasAttribute('disabled')]))

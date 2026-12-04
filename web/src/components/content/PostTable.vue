@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
   tree?: boolean
   /** Space-scoped view: show only the category in Location, drop the type badge. */
   hideSpace?: boolean
+  /** Name of the license a post without its own license gets. */
+  defaultLicense: (post: PostEntry) => string
 }>(), {
   includeTags: () => [],
   excludeTags: () => [],
@@ -364,7 +366,7 @@ onMounted(() => { if (props.tree) expandAll() })
                   </AnchoredPanel>
                 </td>
               </tr>
-              <QuickEditRow v-if="editingKey === postKey(post)" :post="post" :all-tags="allTags" :saving="quickEditSaving" :error="quickEditError" :colspan="columnCount" @save="data => handleQuickSave(post, data)" @cancel="closeQuickEdit" />
+              <QuickEditRow v-if="editingKey === postKey(post)" :post="post" :all-tags="allTags" :saving="quickEditSaving" :error="quickEditError" :colspan="columnCount" :default-license="defaultLicense(post)" @save="data => handleQuickSave(post, data)" @cancel="closeQuickEdit" />
             </template>
           </tbody>
         </table>

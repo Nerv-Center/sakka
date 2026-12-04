@@ -637,7 +637,7 @@
       "labelDraft": "Draft",
       "labelSticky": "Sticky",
       "labelLicense": "License",
-      "licenseDefault": "Site default",
+      "licenseDefault": "Default ({value})",
       "openFullEditor": "Open full editor",
       "cancel": "Cancel",
       "saving": "Saving...",

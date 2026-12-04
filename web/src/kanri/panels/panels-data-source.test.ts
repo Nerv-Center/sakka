@@ -24,6 +24,7 @@ vi.mock('@/api/client', () => ({
   movePost: vi.fn(),
   updatePost: vi.fn(),
   getMySpacePermission: vi.fn(),
+  getSettings: vi.fn().mockResolvedValue({ config: {} }),
 }))
 vi.mock('@/composables/useLocale', () => ({
   useLocale: () => ({ formatDate: (d: string) => d }),

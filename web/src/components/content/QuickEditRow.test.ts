@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry } from '@/api/types'
 import QuickEditRow from './QuickEditRow.vue'
+import LicensePicker from '@/components/ui/LicensePicker.vue'
 
 enableAutoUnmount(afterEach)
 const status = (state: 'published' | 'draft' | 'scheduled') => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
@@ -11,7 +12,7 @@ const post = (fields: Partial<PostEntry>): PostEntry => ({ slug: 'story', title:
   modified: null, tags: [], draft: false, sticky: false, content_type: 'post', publish_at: null, visibility: 'public', parent_category: null, parent_slug: null,
   license: null, cover: null, last_editor: null, ...fields })
 function render(entry: PostEntry) {
-  return mount(QuickEditRow, { props: { post: entry, allTags: [], saving: false, colspan: 4 },
+  return mount(QuickEditRow, { props: { post: entry, allTags: [], saving: false, colspan: 4, defaultLicense: 'CC BY 4.0' },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { RouterLink: { template: '<a><slot /></a>' }, LicensePicker: true, SearchSelect: true, PublicationDateInput: true } } })
 }
 const draftSwitch = (wrapper: ReturnType<typeof render>) => wrapper.get('button[role="switch"][aria-label="Draft"]')
@@ -26,4 +27,8 @@ it('shows a published post with a saved change as not a draft, and turning Draft
 
 it('shows a post never published as a draft', () => {
   expect(draftSwitch(render(post({ draft: true, status: status('draft') }))).attributes('aria-checked')).toBe('true')
+})
+
+it('names the effective license in the license field placeholder', () => {
+  expect(render(post({})).findComponent(LicensePicker).props('placeholder')).toBe('Default (CC BY 4.0)')
 })
