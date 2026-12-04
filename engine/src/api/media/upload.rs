@@ -310,6 +310,7 @@ pub async fn upload(
             scoped_name,
             followup,
             claim,
+            state.raster_uploads.clone(),
         )
         .await?;
         uploaded.push(entry);

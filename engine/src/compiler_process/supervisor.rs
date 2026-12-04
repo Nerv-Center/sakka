@@ -483,13 +483,6 @@ impl CompilerService {
     /// `None` when the worker makes none. A full pool answers
     /// [`CompileError::Busy`] at once.
     #[cfg(any(feature = "serve", test))]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "uploads do not make WebP variants in a worker yet"
-        )
-    )]
     pub fn webp_variant(
         &self,
         source: impl AsRef<[u8]> + Send + 'static,
