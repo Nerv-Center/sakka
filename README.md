@@ -82,7 +82,7 @@ and resource limits. Unsupported hosts fail compilation explicitly. There is no
 in-process fallback. Linux containers must allow these confinement mechanisms.
 
 Image uploads, WebP variants and social cards are decoded in these worker
-processes too. Uploads and site builds therefore require Linux 6.12 or newer
+processes too. Image uploads and site builds therefore require Linux 6.12 or newer
 (Landlock ABI 6) or Windows. On an older kernel or an unsupported platform, an
 image upload answers 503 "Image processing is unavailable." and a site build
 fails because its social cards cannot be drawn.
