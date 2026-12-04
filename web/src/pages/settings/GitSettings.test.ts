@@ -150,3 +150,13 @@ describe('GitSettings — remote edit form', () => {
     })
   })
 })
+
+describe('GitSettings — new remote form', () => {
+  it('lays the fields out as rows', async () => {
+    const wrapper = await mountPage()
+    await wrapper.findAll('button').find(b => b.text() === 'Add remote')!.trigger('click')
+    const fields = wrapper.get('[data-setting-id="git-remotes"]').findAllComponents(FormField)
+    expect(fields.length).toBeGreaterThanOrEqual(3)
+    for (const f of fields) expect(f.props('layout')).toBe('row')
+  })
+})

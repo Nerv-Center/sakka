@@ -287,5 +287,16 @@ describe('MediaSettings', () => {
         public_url: 'https://cdn.example.com', path_style: false,
       }))
     })
+
+    it('lays the new backend form out as rows', async () => {
+      const w = await mountS3()
+      await w.findAll('button').find(b => b.text().includes('Add backend'))!.trigger('click')
+      const all = w.findAllComponents(FormField)
+      const name = all.findIndex(f => f.props('label') === 'Name')
+      expect(name).toBeGreaterThanOrEqual(0)
+      expect(all[name]!.props('layout')).toBe('row')
+      expect(all[name + 1]!.props('label')).toBe('Type')
+      expect(all[name + 1]!.props('layout')).toBe('row')
+    })
   })
 })

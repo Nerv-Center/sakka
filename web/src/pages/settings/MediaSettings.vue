@@ -453,8 +453,8 @@ async function runMigration() {
         </button>
       </div>
       <SectionCard v-else :title="t('settings.mediaSettings.backends.newBackendTitle')">
-        <div class="space-y-3.5">
-          <FormField :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
+        <div>
+          <FormField layout="row" :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
             <input
               v-model="newName"
               type="text"
@@ -462,15 +462,15 @@ async function runMigration() {
               class="input-base font-mono"
             >
           </FormField>
-          <FormField :label="t('settings.mediaSettings.backends.typeLabel')">
+          <FormField layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" />
           </FormField>
-          <div class="flex gap-2 pt-1">
-            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
-              {{ t('settings.mediaSettings.backends.add') }}
-            </button>
+          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
             <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
               {{ t('settings.mediaSettings.backends.cancel') }}
+            </button>
+            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
+              {{ t('settings.mediaSettings.backends.add') }}
             </button>
           </div>
         </div>

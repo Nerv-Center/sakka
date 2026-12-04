@@ -278,29 +278,29 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           {{ remoteSyncMessage }}
         </div>
 
-        <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3 space-y-3">
-          <FormField :label="t('settings.gitSettings.remotes.codenameLabel')" :hint="t('settings.gitSettings.remotes.codenameHint')">
+        <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.codenameLabel')" :hint="t('settings.gitSettings.remotes.codenameHint')">
             <input v-model="newCodename" type="text" class="input-base" :placeholder="t('settings.gitSettings.remotes.codenamePlaceholder')">
           </FormField>
-          <FormField :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
             <input v-model="newRemoteUrl" type="text" class="input-base font-mono" :placeholder="t('settings.gitSettings.remotes.remoteUrlPlaceholder')">
           </FormField>
-          <FormField :label="t('settings.gitSettings.remotes.authLabel')">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
             <SearchSelect v-model="newAuthMethod" :options="authOptions" />
           </FormField>
           <template v-if="newAuthMethod === 'token'">
-            <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
+            <FormField layout="row" :label="t('settings.gitSettings.remotes.usernameLabel')">
               <input v-model="newUsername" type="text" class="input-base">
             </FormField>
-            <FormField :label="t('settings.gitSettings.remotes.tokenLabel')">
+            <FormField layout="row" :label="t('settings.gitSettings.remotes.tokenLabel')">
               <input v-model="newToken" type="password" class="input-base font-mono">
             </FormField>
           </template>
-          <div class="flex gap-2">
+          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
+            <button class="btn-secondary btn-sm" @click="showNewForm = false">{{ t('settings.gitSettings.remotes.cancel') }}</button>
             <button class="btn-primary btn-sm" :disabled="creating || !newCodename || !newRemoteUrl" @click="handleCreateRemote">
               {{ creating ? t('settings.gitSettings.remotes.creating') : t('settings.gitSettings.remotes.create') }}
             </button>
-            <button class="btn-secondary btn-sm" @click="showNewForm = false">{{ t('settings.gitSettings.remotes.cancel') }}</button>
           </div>
         </div>
 
