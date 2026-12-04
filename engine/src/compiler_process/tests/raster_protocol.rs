@@ -489,3 +489,56 @@ fn the_worker_dispatches_each_new_magic() {
         ));
     }
 }
+
+/// A clean response that claims a cleaned image at the cap and then ends.
+fn claimed_but_missing_image() -> Vec<u8> {
+    frame(
+        b"SAKKAJ01",
+        &[&[1], &length(MAX_STORED_IMAGE_BYTES as u64), &[1, 2, 3]],
+    )
+}
+
+#[test]
+fn a_frame_shorter_than_its_length_is_an_error() {
+    let result = read_clean_outcome(&mut Cursor::new(claimed_but_missing_image()));
+    assert!(
+        matches!(result, Err(CompileError::Protocol(_))),
+        "{result:?}"
+    );
+    let bytes = frame(
+        b"SAKKAI01",
+        &[
+            &manifest_frame(b"", r#"{"filename":"a.png"}"#),
+            &length(4),
+            &[1, 2, 3],
+        ],
+    );
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(bytes)),
+        Err(CompileError::Protocol(_))
+    ));
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+#[ignore = "reads this process's peak memory; run it alone"]
+fn a_claimed_length_reserves_no_memory_before_its_bytes_arrive() {
+    const MIB: u64 = 1024 * 1024;
+    let bytes = claimed_but_missing_image();
+    let before = crate::compiler_process::tests::support::peak_memory_bytes();
+    let result = read_clean_outcome(&mut Cursor::new(bytes));
+    let after = crate::compiler_process::tests::support::peak_memory_bytes();
+    let growth = after.saturating_sub(before);
+    eprintln!(
+        "peak memory {} MiB before, {} MiB after, grew by {} MiB",
+        before / MIB,
+        after / MIB,
+        growth / MIB
+    );
+    assert!(result.is_err(), "{result:?}");
+    assert!(
+        growth < 64 * MIB,
+        "peak memory grew by {} MiB",
+        growth / MIB
+    );
+}

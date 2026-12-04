@@ -152,7 +152,8 @@ fn read_magic(input: &mut impl Read, magic: &[u8; 8], what: &str) -> Result<(), 
 }
 
 /// Reads a length and then that many bytes, giving `over` for a length above
-/// `limit` before allocating.
+/// `limit` before allocating. The buffer grows only with the bytes that
+/// arrive, so a sender that claims a length and stops costs no memory.
 fn read_sized(
     input: &mut impl Read,
     limit: usize,
@@ -162,8 +163,14 @@ fn read_sized(
     if length > limit as u64 {
         return Err(over());
     }
-    let mut bytes = vec![0; length as usize];
-    input.read_exact(&mut bytes).map_err(io_error)?;
+    let mut bytes = Vec::new();
+    input
+        .take(length)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 != length {
+        return Err(io_error(std::io::ErrorKind::UnexpectedEof.into()));
+    }
     Ok(bytes)
 }
 
