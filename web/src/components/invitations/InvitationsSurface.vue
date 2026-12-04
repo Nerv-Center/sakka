@@ -194,8 +194,7 @@ function copyLink(url: string) {
 
 <template>
   <div ref="surface" data-testid="invitations-surface" class="flex flex-col h-full min-h-0 min-w-0">
-    <!-- Wraps so the count and New invitation stay on screen on a phone. -->
-    <PageHeader class="flex-wrap gap-y-2" :title="headerTitle" :count="headerCount">
+    <PageHeader :title="headerTitle" :count="headerCount">
       <template #actions>
         <button type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" @click="openCreate">
           <div class="i-carbon-add text-sm" aria-hidden="true" />
