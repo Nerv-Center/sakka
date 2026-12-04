@@ -1,0 +1,444 @@
+use super::*;
+use crate::compiler_process::protocol::{WorkerRequest, read_request, read_worker_request};
+use crate::compiler_process::{
+    CompileError, MAX_CARD_PNG_BYTES, MAX_CARD_TEXT_BYTES, MAX_RASTER_INPUT_BYTES,
+    MAX_REFUSAL_BYTES, MAX_STORED_IMAGE_BYTES,
+};
+use std::io::Cursor;
+use std::sync::Arc;
+
+fn card_text() -> CardText {
+    CardText {
+        site_card: false,
+        site_title: "Hanami Weekly".into(),
+        title: "桜 under the night sky".into(),
+        summary: "A walk along the river.".into(),
+        space_name: "Travel".into(),
+        category_name: "Notes".into(),
+        date: "2026-12-04".into(),
+        tags: vec!["spring".into(), "夜".into()],
+        bg: "#101418".into(),
+        fg: "#f4f4f4".into(),
+        accent: "#d9467a".into(),
+    }
+}
+
+fn card_request(icon: Option<Vec<u8>>, cover: Option<Vec<u8>>) -> CardRequest {
+    CardRequest {
+        text: card_text(),
+        icon: icon.map(Arc::new),
+        cover: cover.map(Arc::new),
+    }
+}
+
+fn clean_bytes() -> Vec<u8> {
+    let mut bytes = vec![];
+    write_clean_request(&mut bytes, "Photo.PNG", &[1, 2, 3, 0, 255]).unwrap();
+    bytes
+}
+
+fn webp_bytes() -> Vec<u8> {
+    let mut bytes = vec![];
+    write_webp_request(&mut bytes, 82.5, &[9, 8, 7]).unwrap();
+    bytes
+}
+
+fn card_bytes(request: &CardRequest) -> Vec<u8> {
+    let mut bytes = vec![];
+    write_card_request(&mut bytes, request).unwrap();
+    bytes
+}
+
+fn frame(magic: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = magic.to_vec();
+    for part in parts {
+        bytes.extend_from_slice(part);
+    }
+    bytes
+}
+
+fn length(value: u64) -> [u8; 8] {
+    value.to_be_bytes()
+}
+
+fn manifest_frame(magic: &[u8], manifest: &str) -> Vec<u8> {
+    frame(
+        magic,
+        &[&length(manifest.len() as u64), manifest.as_bytes()],
+    )
+}
+
+#[test]
+fn each_request_round_trips() {
+    let clean = read_clean_frame(&mut Cursor::new(&clean_bytes()[8..])).unwrap();
+    assert_eq!(clean.filename, "Photo.PNG");
+    assert_eq!(clean.data, [1, 2, 3, 0, 255]);
+
+    let webp = read_webp_frame(&mut Cursor::new(&webp_bytes()[8..])).unwrap();
+    assert_eq!(webp.quality, 82.5);
+    assert_eq!(webp.data, [9, 8, 7]);
+
+    for (icon, cover) in [
+        (Some(vec![1, 2]), Some(vec![3, 4, 5])),
+        (Some(vec![6]), None),
+        (None, Some(vec![7, 8])),
+        (None, None),
+        (Some(vec![]), Some(vec![])),
+    ] {
+        let request = card_request(icon.clone(), cover.clone());
+        let card = read_card_frame(&mut Cursor::new(&card_bytes(&request)[8..])).unwrap();
+        assert_eq!(card.text, card_text());
+        assert_eq!(card.icon, icon);
+        assert_eq!(card.cover, cover);
+    }
+}
+
+#[test]
+fn each_response_round_trips() {
+    for outcome in [
+        CleanOutcome::Unchanged,
+        CleanOutcome::Cleaned(vec![1, 2, 3]),
+        CleanOutcome::Refused("unsupported colour type".into()),
+    ] {
+        let mut bytes = vec![];
+        write_clean_outcome(&mut bytes, &outcome).unwrap();
+        assert_eq!(
+            read_clean_outcome(&mut Cursor::new(bytes)).unwrap(),
+            outcome
+        );
+    }
+
+    for webp in [None, Some(vec![4, 5, 6])] {
+        let mut bytes = vec![];
+        write_webp_outcome(&mut bytes, webp.as_deref()).unwrap();
+        assert_eq!(read_webp_outcome(&mut Cursor::new(bytes)).unwrap(), webp);
+    }
+
+    for outcome in [
+        CardOutcome::Drawn {
+            png: vec![137, 80, 78, 71],
+            warning: None,
+        },
+        CardOutcome::Drawn {
+            png: vec![137, 80, 78, 71],
+            warning: Some("cover could not be decoded".into()),
+        },
+        CardOutcome::Refused("font missing".into()),
+    ] {
+        let mut bytes = vec![];
+        write_card_outcome(&mut bytes, &outcome).unwrap();
+        assert_eq!(read_card_outcome(&mut Cursor::new(bytes)).unwrap(), outcome);
+    }
+}
+
+#[test]
+fn request_lengths_are_checked_before_allocating() {
+    let over_input = length(MAX_RASTER_INPUT_BYTES as u64 + 1);
+    let over_image = length(MAX_STORED_IMAGE_BYTES as u64 + 1);
+    let over_text = length(MAX_CARD_TEXT_BYTES as u64 + 1);
+    let huge = length(u64::MAX);
+    let clean_manifest = r#"{"filename":"a.png"}"#;
+    let webp_manifest = r#"{"quality":80.0}"#;
+    let card_manifest = serde_json::to_string(&card_text()).unwrap();
+    let frames = [
+        frame(
+            b"SAKKAI01",
+            &[&manifest_frame(b"", clean_manifest), &over_input],
+        ),
+        frame(b"SAKKAI01", &[&manifest_frame(b"", clean_manifest), &huge]),
+        frame(b"SAKKAI01", &[&huge]),
+        frame(
+            b"SAKKAW01",
+            &[&manifest_frame(b"", webp_manifest), &over_input],
+        ),
+        frame(b"SAKKAW01", &[&huge]),
+        frame(
+            b"SAKKAO01",
+            &[
+                &manifest_frame(b"", &card_manifest),
+                &[0],
+                &[1],
+                &over_image,
+            ],
+        ),
+        frame(
+            b"SAKKAO01",
+            &[&manifest_frame(b"", &card_manifest), &[1], &over_image],
+        ),
+        frame(
+            b"SAKKAO01",
+            &[&manifest_frame(b"", &card_manifest), &[1], &huge],
+        ),
+        frame(b"SAKKAO01", &[&over_text]),
+        frame(b"SAKKAO01", &[&huge]),
+    ];
+    for bytes in frames {
+        assert!(
+            matches!(
+                read_worker_request(&mut Cursor::new(&bytes)),
+                Err(CompileError::InputLimit)
+            ),
+            "{:?}",
+            &bytes[..8]
+        );
+    }
+
+    let oversized = vec![0; MAX_RASTER_INPUT_BYTES + 1];
+    assert!(matches!(
+        write_clean_request(&mut vec![], "a.png", &oversized),
+        Err(CompileError::InputLimit)
+    ));
+    assert!(matches!(
+        write_webp_request(&mut vec![], 80.0, &oversized),
+        Err(CompileError::InputLimit)
+    ));
+    assert!(matches!(
+        write_clean_request(&mut vec![], &"a".repeat(64 * 1024), &[]),
+        Err(CompileError::InputLimit)
+    ));
+    let mut text = card_text();
+    text.summary = "x".repeat(MAX_CARD_TEXT_BYTES);
+    let request = CardRequest {
+        text,
+        icon: None,
+        cover: None,
+    };
+    assert!(matches!(
+        write_card_request(&mut vec![], &request),
+        Err(CompileError::InputLimit)
+    ));
+}
+
+#[test]
+fn response_lengths_over_their_caps_are_output_limits() {
+    let frames = [
+        frame(
+            b"SAKKAJ01",
+            &[&[1], &length(MAX_STORED_IMAGE_BYTES as u64 + 1)],
+        ),
+        frame(b"SAKKAJ01", &[&[2], &length(MAX_REFUSAL_BYTES as u64 + 1)]),
+        frame(b"SAKKAJ01", &[&[1], &length(u64::MAX)]),
+    ];
+    for bytes in frames {
+        assert!(matches!(
+            read_clean_outcome(&mut Cursor::new(bytes)),
+            Err(CompileError::OutputLimit)
+        ));
+    }
+    let bytes = frame(
+        b"SAKKAX01",
+        &[&[1], &length(MAX_RASTER_INPUT_BYTES as u64 + 1)],
+    );
+    assert!(matches!(
+        read_webp_outcome(&mut Cursor::new(bytes)),
+        Err(CompileError::OutputLimit)
+    ));
+    let frames = [
+        frame(b"SAKKAP01", &[&[1], &length(MAX_CARD_PNG_BYTES as u64 + 1)]),
+        frame(
+            b"SAKKAP01",
+            &[
+                &[1],
+                &length(1),
+                &[0],
+                &length(MAX_REFUSAL_BYTES as u64 + 1),
+            ],
+        ),
+        frame(b"SAKKAP01", &[&[2], &length(MAX_REFUSAL_BYTES as u64 + 1)]),
+    ];
+    for bytes in frames {
+        assert!(matches!(
+            read_card_outcome(&mut Cursor::new(bytes)),
+            Err(CompileError::OutputLimit)
+        ));
+    }
+
+    assert!(matches!(
+        write_clean_outcome(
+            &mut vec![],
+            &CleanOutcome::Refused("x".repeat(MAX_REFUSAL_BYTES + 1))
+        ),
+        Err(CompileError::OutputLimit)
+    ));
+    assert!(matches!(
+        write_webp_outcome(&mut vec![], Some(&vec![0; MAX_RASTER_INPUT_BYTES + 1])),
+        Err(CompileError::OutputLimit)
+    ));
+    assert!(matches!(
+        write_card_outcome(
+            &mut vec![],
+            &CardOutcome::Drawn {
+                png: vec![0; MAX_CARD_PNG_BYTES + 1],
+                warning: None,
+            }
+        ),
+        Err(CompileError::OutputLimit)
+    ));
+}
+
+#[test]
+fn wrong_magic_status_and_trailing_bytes_are_invalid() {
+    let mut clean = vec![];
+    write_clean_outcome(&mut clean, &CleanOutcome::Refused("no".into())).unwrap();
+    let mut webp = vec![];
+    write_webp_outcome(&mut webp, Some(&[1])).unwrap();
+    let mut card = vec![];
+    write_card_outcome(&mut card, &CardOutcome::Refused("no".into())).unwrap();
+
+    type Reader = fn(&[u8]) -> Result<(), CompileError>;
+    let readers: [(Vec<u8>, Reader); 3] = [
+        (clean, |bytes| {
+            read_clean_outcome(&mut Cursor::new(bytes)).map(|_| ())
+        }),
+        (webp, |bytes| {
+            read_webp_outcome(&mut Cursor::new(bytes)).map(|_| ())
+        }),
+        (card, |bytes| {
+            read_card_outcome(&mut Cursor::new(bytes)).map(|_| ())
+        }),
+    ];
+    for (valid, read) in readers {
+        read(&valid).unwrap();
+        let mut wrong_magic = valid.clone();
+        wrong_magic[7] = b'9';
+        let mut wrong_status = valid.clone();
+        wrong_status[8] = 7;
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        for bytes in [wrong_magic, wrong_status, trailing] {
+            assert!(matches!(read(&bytes), Err(CompileError::InvalidInput(_))));
+        }
+    }
+    let mut card_status_zero = vec![];
+    write_card_outcome(&mut card_status_zero, &CardOutcome::Refused("no".into())).unwrap();
+    card_status_zero[8] = 0;
+    assert!(matches!(
+        read_card_outcome(&mut Cursor::new(card_status_zero)),
+        Err(CompileError::InvalidInput(_))
+    ));
+
+    let manifest = serde_json::to_string(&card_text()).unwrap();
+    for flags in [[2u8, 0], [0, 2]] {
+        let bytes = frame(b"SAKKAO01", &[&manifest_frame(b"", &manifest), &flags[..]]);
+        assert!(matches!(
+            read_worker_request(&mut Cursor::new(bytes)),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+
+    for mut bytes in [
+        clean_bytes(),
+        webp_bytes(),
+        card_bytes(&card_request(None, None)),
+    ] {
+        assert!(read_worker_request(&mut Cursor::new(&bytes)).is_ok());
+        bytes.push(0);
+        assert!(matches!(
+            read_worker_request(&mut Cursor::new(bytes)),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn refusal_text_loses_control_characters() {
+    let text = "bad\u{1b}[31m\nname";
+    let mut bytes = vec![];
+    write_clean_outcome(&mut bytes, &CleanOutcome::Refused(text.into())).unwrap();
+    assert_eq!(
+        read_clean_outcome(&mut Cursor::new(bytes)).unwrap(),
+        CleanOutcome::Refused("bad[31mname".into())
+    );
+    let mut bytes = vec![];
+    write_card_outcome(&mut bytes, &CardOutcome::Refused(text.into())).unwrap();
+    assert_eq!(
+        read_card_outcome(&mut Cursor::new(bytes)).unwrap(),
+        CardOutcome::Refused("bad[31mname".into())
+    );
+    let mut bytes = vec![];
+    write_card_outcome(
+        &mut bytes,
+        &CardOutcome::Drawn {
+            png: vec![1],
+            warning: Some(text.into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read_card_outcome(&mut Cursor::new(bytes)).unwrap(),
+        CardOutcome::Drawn {
+            png: vec![1],
+            warning: Some("bad[31mname".into()),
+        }
+    );
+}
+
+#[test]
+fn long_text_is_cut_at_a_character_boundary() {
+    let input = "é".repeat(600);
+    let cut = fit_text(input.clone());
+    assert!(cut.len() <= MAX_REFUSAL_BYTES);
+    assert_eq!(cut.len(), MAX_REFUSAL_BYTES);
+    assert!(input.starts_with(&cut));
+    assert_eq!(fit_text("short".into()), "short");
+}
+
+#[test]
+fn the_card_manifest_refuses_unknown_fields() {
+    let mut manifest = serde_json::to_value(card_text()).unwrap();
+    manifest["extra"] = serde_json::Value::Bool(true);
+    let bytes = frame(
+        b"SAKKAO01",
+        &[&manifest_frame(b"", &manifest.to_string()), &[0, 0]],
+    );
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(bytes)),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn a_quality_that_is_not_finite_is_refused() {
+    for quality in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(matches!(
+            write_webp_request(&mut vec![], quality, &[1]),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+    // A JSON number beyond f32's range reads as infinity.
+    let bytes = frame(
+        b"SAKKAW01",
+        &[
+            &manifest_frame(b"", r#"{"quality":1e39}"#),
+            &length(1),
+            &[1],
+        ],
+    );
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(bytes)),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn the_worker_dispatches_each_new_magic() {
+    let card = card_bytes(&card_request(Some(vec![1]), None));
+    match read_worker_request(&mut Cursor::new(clean_bytes())) {
+        Ok(WorkerRequest::Clean(request)) => assert_eq!(request.filename, "Photo.PNG"),
+        _ => panic!("A clean frame read as another request"),
+    }
+    match read_worker_request(&mut Cursor::new(webp_bytes())) {
+        Ok(WorkerRequest::Webp(request)) => assert_eq!(request.data, [9, 8, 7]),
+        _ => panic!("A WebP frame read as another request"),
+    }
+    match read_worker_request(&mut Cursor::new(&card)) {
+        Ok(WorkerRequest::Card(input)) => assert_eq!(input.icon, Some(vec![1])),
+        _ => panic!("A card frame read as another request"),
+    }
+    for bytes in [clean_bytes(), webp_bytes(), card] {
+        assert!(matches!(
+            read_request(&mut Cursor::new(bytes)),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+}

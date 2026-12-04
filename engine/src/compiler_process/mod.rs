@@ -4,6 +4,7 @@
 pub(crate) mod os;
 pub(crate) mod process;
 pub(crate) mod protocol;
+pub(crate) mod raster;
 pub(crate) mod sources;
 pub(crate) mod supervisor;
 #[cfg(test)]
@@ -19,6 +20,24 @@ pub(crate) const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_HTML_BYTES: usize = 10 * 1024 * 1024;
 pub(crate) const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_SVG_BYTES: usize = 50 * 1024 * 1024;
+/// An uploaded image or a WebP variant, equal to the upload size limit.
+#[cfg(any(feature = "serve", test))]
+pub(crate) const MAX_RASTER_INPUT_BYTES: usize = 50 * 1024 * 1024;
+/// The decoder's 512 MiB allocation limit plus 1 MiB: a cleaned image, and a
+/// card's icon and cover.
+pub(crate) const MAX_STORED_IMAGE_BYTES: usize = 513 * 1024 * 1024;
+pub(crate) const MAX_CARD_TEXT_BYTES: usize = 1024 * 1024;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no card caller reads worker responses yet")
+)]
+pub(crate) const MAX_CARD_PNG_BYTES: usize = 4 * 1024 * 1024;
+/// Refusal and warning text in UTF-8.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no raster caller reads worker responses yet")
+)]
+pub(crate) const MAX_REFUSAL_BYTES: usize = 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ProcessLimits {

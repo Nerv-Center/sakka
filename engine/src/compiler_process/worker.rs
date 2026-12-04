@@ -26,6 +26,17 @@ pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result
             let is_static = sakka_content::svg::is_static_svg(&data);
             return protocol::write_svg_verdict(&mut output, is_static);
         }
+        #[cfg(any(feature = "serve", test))]
+        protocol::WorkerRequest::Clean(_) | protocol::WorkerRequest::Webp(_) => {
+            return Err(CompileError::InvalidInput(
+                "Unsupported worker protocol".into(),
+            ));
+        }
+        protocol::WorkerRequest::Card(_) => {
+            return Err(CompileError::InvalidInput(
+                "Unsupported worker protocol".into(),
+            ));
+        }
     };
     let result = sakka_content::compiler::typst_compiler::compile_document(&request)
         .map_err(|error| {

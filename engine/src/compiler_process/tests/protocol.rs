@@ -360,7 +360,7 @@ fn an_svg_frame_round_trips() {
         assert_eq!(wire, raw_svg(data.len() as u64, data));
         match read_worker_request(&mut Cursor::new(wire)).unwrap() {
             WorkerRequest::Svg(read) => assert_eq!(read, data),
-            WorkerRequest::Compile(_) => panic!("An SVG frame read as a compile request"),
+            _ => panic!("An SVG frame read as another request"),
         }
     }
 }
@@ -394,7 +394,7 @@ fn a_compile_frame_still_reads_as_compile() {
     write_request(&mut wire, &expected).unwrap();
     match read_worker_request(&mut Cursor::new(wire)).unwrap() {
         WorkerRequest::Compile(read) => assert_eq!(read, expected),
-        WorkerRequest::Svg(_) => panic!("A compile frame read as an SVG request"),
+        _ => panic!("A compile frame read as another request"),
     }
 }
 
