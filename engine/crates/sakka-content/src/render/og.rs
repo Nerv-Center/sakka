@@ -299,12 +299,44 @@ pub fn prepare_icon(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(png)
 }
 
+/// The centred region of a `width` x `height` image with the card's aspect
+/// ratio, as `(x, y, width, height)`: the part `resize_to_fill` keeps. Each
+/// side is at least one pixel.
+fn cover_crop(width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let (card_width, card_height) = (u64::from(WIDTH), u64::from(HEIGHT));
+    let (width, height) = (u64::from(width), u64::from(height));
+    let (crop_width, crop_height) = if width * card_height > height * card_width {
+        let crop = (height * card_width + card_height / 2) / card_height;
+        (crop.max(1).min(width), height)
+    } else {
+        let crop = (width * card_height + card_width / 2) / card_width;
+        (width, crop.max(1).min(height))
+    };
+    // Every value is at most the source size, so it fits in u32.
+    (
+        ((width - crop_width) / 2) as u32,
+        ((height - crop_height) / 2) as u32,
+        crop_width as u32,
+        crop_height as u32,
+    )
+}
+
+/// The cover cropped to the card's aspect ratio and then scaled to the card,
+/// so no intermediate image is larger than the card or the source.
+/// `resize_to_fill` scales before cropping, which turns a very wide or tall
+/// cover into millions of pixels.
+fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
+    let (x, y, width, height) = cover_crop(cover.width(), cover.height());
+    cover
+        .crop_imm(x, y, width, height)
+        .resize_exact(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3)
+        .to_rgba8()
+}
+
 /// Build a pixmap from cover image bytes with a dark overlay.
 fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
     let img = decode_limited(cover_bytes, "cover image")?;
-
-    let resized = img.resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3);
-    let rgba = resized.to_rgba8();
+    let rgba = fill_card(&img);
 
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create cover pixmap")?;
@@ -667,6 +699,79 @@ body { color: var(--fg); }
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         png
+    }
+
+    #[test]
+    fn cover_crop_is_the_centred_card_region() {
+        assert_eq!(cover_crop(1200, 630), (0, 0, 1200, 630));
+        // resize_to_fill scales 1600 x 900 to 1200 x 675 and drops 22 rows
+        // above and 23 below, which is 30 and 30 rows of the source.
+        assert_eq!(cover_crop(1600, 900), (0, 30, 1600, 840));
+        assert_eq!(cover_crop(2400, 630), (600, 0, 1200, 630));
+    }
+
+    #[test]
+    fn cover_crop_keeps_at_least_one_pixel() {
+        assert_eq!(cover_crop(20_000, 1), (9_999, 0, 2, 1));
+        assert_eq!(cover_crop(1, 20_000), (0, 9_999, 1, 1));
+        assert_eq!(cover_crop(1, 1), (0, 0, 1, 1));
+    }
+
+    /// Smooth waves in every channel, like the shading of a photo. Per-pixel
+    /// noise is not used: the crop starts on a whole source row, up to half
+    /// an output pixel from where resize_to_fill's crop starts, and that shift
+    /// alone moves independent noise by about 6 of 255 on average.
+    fn varied_image(width: u32, height: u32) -> image::DynamicImage {
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(width, height, |x, y| {
+            let (x, y) = (x as f32, y as f32);
+            image::Rgba([
+                (128.0 + 100.0 * (x * 0.05).sin()) as u8,
+                (128.0 + 100.0 * (y * 0.07).cos()) as u8,
+                (128.0 + 60.0 * ((x + y) * 0.03).sin()) as u8,
+                255,
+            ])
+        }))
+    }
+
+    #[test]
+    fn an_ordinary_cover_fills_the_card_as_resize_to_fill_did() {
+        let cover = varied_image(1600, 900);
+        let before = cover
+            .resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        let after = fill_card(&cover);
+        assert_eq!(after.dimensions(), (WIDTH, HEIGHT));
+        let total: u64 = before
+            .as_raw()
+            .iter()
+            .zip(after.as_raw())
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        let mean = total as f64 / before.as_raw().len() as f64;
+        eprintln!("mean absolute channel difference: {mean:.4}");
+        assert!(mean < 2.0, "mean absolute channel difference {mean}");
+    }
+
+    #[test]
+    fn a_one_row_cover_draws_a_card() {
+        let cover = blank_png(20_000, 1);
+        let colors = ThemeColors::default();
+        let png = generate_og_image(&OgParams {
+            site_title: "Test Blog",
+            title: "Title",
+            summary: "Summary",
+            space_name: "",
+            category_name: "",
+            date: "",
+            tags: &[],
+            colors: &colors,
+            icon_png: None,
+            cover_bytes: Some(&cover),
+        })
+        .unwrap();
+        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47]);
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), WIDTH);
+        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), HEIGHT);
     }
 
     #[test]

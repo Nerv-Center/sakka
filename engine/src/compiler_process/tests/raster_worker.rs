@@ -234,7 +234,27 @@ fn a_cover_over_the_side_limit_refuses_the_card() {
 
 #[test]
 fn a_cover_over_the_allocation_limit_refuses_the_card() {
+    let text = card_text(false);
+    let draw = |cover: &[u8]| {
+        og::generate_og_image(&og::OgParams {
+            site_title: &text.site_title,
+            title: &text.title,
+            summary: &text.summary,
+            space_name: &text.space_name,
+            category_name: &text.category_name,
+            date: &text.date,
+            tags: &text.tags,
+            colors: &colors(&text),
+            icon_png: None,
+            cover_bytes: Some(cover),
+        })
+        .unwrap_err()
+    };
+    let within = draw(&png_header(100, 100));
+    assert!(!format!("{within:#}").contains(MEMORY_LIMIT), "{within:#}");
     let over = png_header(OVER_CARD_ALLOCATION, OVER_CARD_ALLOCATION);
+    let error = draw(&over);
+    assert!(format!("{error:#}").contains(MEMORY_LIMIT), "{error:#}");
     assert_eq!(
         card(card_text(false), None, Some(over)),
         CardOutcome::Refused("failed to decode cover image".into())
