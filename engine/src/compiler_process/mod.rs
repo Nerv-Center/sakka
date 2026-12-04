@@ -58,8 +58,18 @@ impl ProcessLimits {
     };
     /// Image cleaning, WebP variants and social cards. Cards are drawn in
     /// builds without the server, so this is not gated.
+    ///
+    /// Measured on the release probe with the largest image the decoder
+    /// accepts, 11,585 x 11,585: cleaning peaks at 1,151 MiB of commit on
+    /// Windows and 1,060 MiB of address space on Linux, a card with an
+    /// 8,192 x 8,192 cover at 746 MiB and 785 MiB, and a WebP variant of a
+    /// flat image at 1,298 MiB and 1,333 MiB, all within 5.5 s of CPU. The
+    /// memory limit is 54% above the largest of these. A WebP variant of the
+    /// largest images with detailed content needs up to 3.4 GiB and 74 s of
+    /// CPU; it exceeds this limit, the variant is skipped and the upload is
+    /// stored without one.
     pub const RASTER: Self = Self {
-        memory_bytes: 1024 * 1024 * 1024,
+        memory_bytes: 2 * 1024 * 1024 * 1024,
         cpu_seconds: 20,
     };
     #[cfg(any(feature = "serve", all(test, target_os = "linux")))]

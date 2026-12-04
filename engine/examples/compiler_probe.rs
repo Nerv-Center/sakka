@@ -17,6 +17,8 @@ mod compiler_probe_lsp;
     reason = "the probe compiles the whole compiler_process module but uses only part of it"
 )]
 mod compiler_process;
+#[path = "compiler_probe/measure.rs"]
+mod measure;
 #[cfg(target_os = "linux")]
 #[path = "../src/sandbox.rs"]
 mod sandbox;
@@ -70,6 +72,18 @@ fn main() {
         probe();
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("--measure") {
+        measure::measure();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--write-request") {
+        measure::write_request(&std::env::args().nth(2).unwrap(), &raster_path());
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--confined") {
+        measure::confined(&std::env::args().nth(2).unwrap(), &raster_path());
+        return;
+    }
     if let Some(result) =
         compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
     {
@@ -81,6 +95,10 @@ fn main() {
     }
     eprintln!("Select an explicitly implemented compiler probe operation.");
     std::process::exit(2);
+}
+
+fn raster_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::args_os().nth(3).unwrap())
 }
 
 fn broker() {

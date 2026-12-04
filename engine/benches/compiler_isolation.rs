@@ -5,9 +5,10 @@
     reason = "benchmark code; a failed setup should abort the run"
 )]
 
-use criterion::Criterion;
+use criterion::{Criterion, SamplingMode};
 use sakka_content::compiler::typst_compiler::{compile_typst, default_spoiler_labels_json};
 use std::hint::black_box;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[path = "../src/compiler_process/mod.rs"]
@@ -165,6 +166,96 @@ fn svg_validation(c: &mut Criterion) {
     group.finish();
 }
 
+/// A 1024 x 768 RGBA gradient, a mid-sized upload.
+fn bench_png() -> Vec<u8> {
+    let (width, height) = (1024u32, 768u32);
+    let pixels: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).flat_map(move |x| [(x / 4) as u8, (y / 3) as u8, 128, 255]))
+        .collect();
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    png
+}
+
+// Each worker case starts one confined worker per iteration. Flat sampling
+// with a short measurement keeps a run to a few dozen launches per case.
+fn raster(c: &mut Criterion) {
+    let png = bench_png();
+    let mut group = c.benchmark_group("raster");
+    group.sample_size(10);
+    group.sampling_mode(SamplingMode::Flat);
+    group.warm_up_time(Duration::from_millis(500));
+    group.measurement_time(Duration::from_secs(1));
+    group.bench_function("clean_in_process", |b| {
+        b.iter(|| black_box(baitai_media::sanitize_image(black_box(&png), "bench.png").unwrap()));
+    });
+    if std::env::var_os("SAKKA_BENCH_ISOLATED").is_some() {
+        let uploads = compiler_process::supervisor::raster_uploads();
+        group.bench_function("clean_worker", |b| {
+            b.iter(|| {
+                black_box(
+                    uploads
+                        .clean_image(
+                            png.clone(),
+                            "bench.png",
+                            compiler_process::supervisor::CancelSignal::default(),
+                        )
+                        .unwrap(),
+                )
+            });
+        });
+        group.bench_function("webp_worker", |b| {
+            b.iter(|| {
+                black_box(
+                    uploads
+                        .webp_variant(
+                            png.clone(),
+                            80.0,
+                            compiler_process::supervisor::CancelSignal::default(),
+                        )
+                        .unwrap(),
+                )
+            });
+        });
+        let cover = Arc::new(png.clone());
+        group.bench_function("card_worker", |b| {
+            b.iter(|| {
+                let request = compiler_process::raster::CardRequest {
+                    text: compiler_process::raster::CardText {
+                        site_card: false,
+                        site_title: "Hanami Weekly".into(),
+                        title: "Cherry blossoms under the night sky".into(),
+                        summary: "A walk along the river.".into(),
+                        space_name: "Travel".into(),
+                        category_name: "Notes".into(),
+                        date: "2026-12-04".into(),
+                        tags: vec!["spring".into(), "night".into()],
+                        bg: "#101418".into(),
+                        fg: "#f4f4f4".into(),
+                        accent: "#d9467a".into(),
+                    },
+                    icon: None,
+                    cover: Some(Arc::clone(&cover)),
+                };
+                black_box(
+                    compiler_process::supervisor::card_renderer()
+                        .render_card(
+                            request,
+                            compiler_process::supervisor::CancelSignal::default(),
+                        )
+                        .unwrap(),
+                )
+            });
+        });
+    }
+    group.finish();
+}
+
 fn main() {
     if let Some(result) =
         compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
@@ -179,5 +270,6 @@ fn main() {
     transport(&mut criterion);
     compilation(&mut criterion);
     svg_validation(&mut criterion);
+    raster(&mut criterion);
     criterion.final_summary();
 }
