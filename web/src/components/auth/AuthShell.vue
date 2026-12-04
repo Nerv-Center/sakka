@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
   width: 56px; height: 56px; margin: 0 auto 0.75rem;
   background: var(--code-bg); border: 1px solid var(--border);
   border-radius: 12px; display: flex; align-items: center; justify-content: center;
-  font-size: 1.5rem; font-weight: 700; color: var(--fg);
+  font-size: 1.5rem; font-weight: 500; color: var(--fg);
 }
 .auth-card .brand { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.3rem; }
 .auth-card .subtitle { font-size: 0.85rem; color: var(--muted); margin-bottom: 1.5rem; }

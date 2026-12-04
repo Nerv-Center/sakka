@@ -87,3 +87,13 @@ describe('LoginPage passkey sign-in', () => {
     expect(router.push).not.toHaveBeenCalled()
   })
 })
+
+describe('LoginPage brand mark', () => {
+  it('shows the さ mark, hidden from screen readers', async () => {
+    const wrapper = mount(LoginPage, { global: { stubs: { AuthShell: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    const logo = wrapper.find('.logo')
+    expect(logo.text()).toBe('さ')
+    expect(logo.attributes('aria-hidden')).toBe('true')
+  })
+})

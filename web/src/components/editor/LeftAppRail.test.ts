@@ -13,6 +13,14 @@ const i18n = createI18n({
 })
 
 describe('LeftAppRail', () => {
+  it('shows the さ brand mark', () => {
+    const wrapper = mount(LeftAppRail, {
+      props: { showPreview: false, showRail: false, focusModeAvailable: true, userInitial: 'N' },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('.logo').text()).toBe('さ')
+  })
+
   it('renders all icon slots', () => {
     const wrapper = mount(LeftAppRail, {
       props: {

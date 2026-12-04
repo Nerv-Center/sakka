@@ -1,7 +1,7 @@
 .managed-editor { display: flex; width: 100%; height: 100dvh; overflow: hidden; background: var(--admin-bg); color: var(--admin-fg); font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; }
 .managed-editor *, .managed-editor *::before, .managed-editor *::after { box-sizing: border-box; }
 .managed-rail { display: flex; flex-direction: column; flex-shrink: 0; align-items: center; gap: 6px; width: 52px; padding: 16px 5px; background: var(--admin-rail-bg); color: var(--admin-rail-fg); }
-.managed-rail .rail-logo { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 18px; border-radius: 3px; background: var(--admin-accent); color: var(--admin-accent-fg); font: 600 22px/1 var(--admin-font-display); }
+.managed-rail .rail-logo { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 18px; border-radius: 3px; background: var(--admin-accent); color: var(--admin-accent-fg); font-size: 18px; font-weight: 500; line-height: 1; }
 .managed-rail button { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .managed-rail button:hover, .managed-rail button.active { background: rgb(140 176 232 / .16); }
 .managed-rail button span { width: 18px; height: 18px; }
