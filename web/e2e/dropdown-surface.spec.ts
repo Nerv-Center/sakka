@@ -30,13 +30,14 @@ test('dropdown menus keep a visible surface over cards in light and dark themes'
     for (const index of [0, 1]) {
       const trigger = page.locator('main .select-trigger').nth(index)
       await trigger.click()
-      const menu = trigger.locator('..').locator(':scope > .absolute')
+      // The multi-select renders its menu only while open; the option select keeps its list in the page and shows it as a popover.
+      const menu = index === 0 ? trigger.locator('..').locator(':scope > .absolute') : trigger.locator('..').locator(':scope > [role="listbox"]')
       await expect(menu).toBeVisible()
       await expect(menu).toHaveCSS('border-top-style', 'solid')
       await expect(menu).toHaveCSS('border-top-width', '1px')
       await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await trigger.click()
-      await expect(menu).toHaveCount(0)
+      await (index === 0 ? expect(menu).toHaveCount(0) : expect(menu).toBeHidden())
     }
   }
 })

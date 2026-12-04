@@ -107,7 +107,7 @@ describe('ByteSizeInput', () => {
 
   it('names the unit select Unit and keeps the chosen unit in its name', () => {
     const w = mount(ByteSizeInput, { props: { modelValue: 2 * GB }, attachTo: document.body })
-    const trigger = w.get('button[aria-haspopup="listbox"]')
+    const trigger = w.get('button[role="combobox"]')
     const ids = (trigger.attributes('aria-labelledby') ?? '').split(' ').filter(Boolean)
     const name = ids.map(id => document.getElementById(id)?.textContent?.trim()).join(' ')
     expect(name).toBe('Unit GB')

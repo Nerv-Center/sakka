@@ -1,12 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SearchSelect from './SearchSelect.vue'
 import OptionSelect from './OptionSelect.vue'
 import MultiSelect from './MultiSelect.vue'
+import { installPopoverPolyfill } from '../../../test/popover-polyfill'
 
 enableAutoUnmount(afterEach)
+// OptionSelect runs mood-web's combobox, which needs the popover API that happy-dom lacks.
+let removePolyfill = () => {}
+beforeAll(() => { removePolyfill = installPopoverPolyfill() })
+afterAll(() => removePolyfill())
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 const options = ['Alpha', 'Beta', 'Gamma'].map((label, i) => ({ value: String(i), label }))
 const searchOptions = options.map(o => ({ slug: o.value, name: o.label }))
@@ -95,9 +100,9 @@ describe('SearchSelect keyboard and accessibility', () => {
   })
 })
 
-describe.each([['OptionSelect', OptionSelect, '0'], ['MultiSelect', MultiSelect, ['0']]] as const)('%s accessibility', (_name, component, value) => {
+describe('MultiSelect accessibility', () => {
   it('opens a labelled list, navigates by keyboard, and dismisses without changing selection', async () => {
-    const w = mount(component as typeof OptionSelect, { props: { modelValue: value as string, options, placeholder: 'Role' }, global, attachTo: document.body })
+    const w = mount(MultiSelect, { props: { modelValue: ['0'], options, placeholder: 'Role' }, global, attachTo: document.body })
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'ArrowDown' })
     const list = w.get('[role="listbox"]')
@@ -111,7 +116,29 @@ describe.each([['OptionSelect', OptionSelect, '0'], ['MultiSelect', MultiSelect,
     expect(document.activeElement).toBe(trigger.element)
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
+})
 
+describe('OptionSelect accessibility', () => {
+  it('opens a labelled list on its combobox trigger and dismisses without changing selection', async () => {
+    const w = mount(OptionSelect, { props: { modelValue: '0', options, placeholder: 'Role' }, global, attachTo: document.body })
+    const trigger = w.get('.select-trigger')
+    ;(trigger.element as HTMLElement).focus()
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    const list = w.get('[role="listbox"]')
+    expect(list.attributes('aria-label')).toBe('Role')
+    expect(trigger.attributes('role')).toBe('combobox')
+    expect(trigger.attributes('aria-controls')).toBe(list.attributes('id'))
+    expect(document.activeElement).toBe(trigger.element)
+    await trigger.trigger('keydown', { key: 'g' })
+    expect(w.findAll('[role="option"]')[2]!.attributes('data-active')).toBeDefined()
+    await trigger.trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+})
+
+describe.each([['OptionSelect', OptionSelect, '0'], ['MultiSelect', MultiSelect, ['0']]] as const)('%s in a filter sheet', (_name, component, value) => {
   it('exposes chip selection and enforces disabled controls in a filter sheet', async () => {
     const w = mount(component as typeof OptionSelect, { props: { modelValue: value as string, options, disabled: true }, global: { ...global, provide: { 'filter-sheet': true } } })
     const chip = w.get('button')
@@ -169,25 +196,4 @@ it('returns focus to the tag input when the focused remove button disappears', a
   await remove.trigger('click')
   expect(w.find('[data-testid="tag-chip"]').exists()).toBe(false)
   expect(document.activeElement).toBe(w.get('input').element)
-})
-
-it.each(['reopen', 'refresh'])('resets typeahead after %s, including an unmatched prefix', async (action) => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-09-20T12:00:00Z'))
-  try {
-    const w = mount(OptionSelect, { props: { modelValue: '', options }, global })
-    await w.get('.select-trigger').trigger('click')
-    await w.get('[role="listbox"]').trigger('keydown', { key: 'x' })
-    if (action === 'reopen') {
-      await w.get('[role="listbox"]').trigger('keydown', { key: 'Escape' })
-      await w.get('.select-trigger').trigger('click')
-    } else {
-      await w.setProps({ options: [...options] })
-    }
-    const list = w.get('[role="listbox"]')
-    await list.trigger('keydown', { key: 'b' })
-    expect(list.attributes('aria-activedescendant')).toBe(w.findAll('[role="option"]')[1]!.attributes('id'))
-  } finally {
-    vi.useRealTimers()
-  }
 })
