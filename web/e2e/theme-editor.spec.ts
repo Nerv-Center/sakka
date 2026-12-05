@@ -527,7 +527,7 @@ test.describe('Theme CRUD', () => {
     await page.getByRole('button', { name: 'New theme' }).click()
 
     // Create button should be disabled with empty name
-    const createBtn = page.getByRole('button', { name: 'Create' })
+    const createBtn = page.getByRole('button', { name: 'Create', exact: true })
     await expect(createBtn).toBeDisabled()
 
     // Fill the name
