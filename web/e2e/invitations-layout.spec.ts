@@ -144,37 +144,52 @@ for (const scope of ['admin', 's/example']) {
   })
 }
 
-test('the invitations list starts at the page title\'s left edge', async ({ page }) => {
-  const email = `edge-${Date.now()}@example.org`
+/** Seed an email invitation through the API; returns its address and token hash. */
+async function seedInvitation(prefix: string) {
+  const email = `${prefix}-${Date.now()}@example.org`
   const seeded = await apiFetch('/admin/invitations', {
     method: 'POST',
     body: JSON.stringify({ role: 'user', identity_type: 'email', identity_value: email, email }),
   })
   expect(seeded.ok).toBe(true)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/_kanri/admin/invitations')
-  const title = page.getByRole('heading', { level: 1, name: 'Invitations', exact: true })
-  const table = page.getByTestId('invitations-list').getByRole('table')
-  await expect(table).toBeVisible()
-  const [titleBox, tableBox] = [(await title.boundingBox())!, (await table.boundingBox())!]
-  expect(Math.abs(tableBox.x - titleBox.x)).toBeLessThanOrEqual(1)
+  const { token_hash } = await seeded.json() as { token_hash: string }
+  return { email, tokenHash: token_hash }
+}
+
+async function revokeInvitation(tokenHash: string) {
+  const revoked = await apiFetch(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
+  expect(revoked.ok).toBe(true)
+}
+
+test('the invitations list starts at the page title's left edge', async ({ page }) => {
+  const { tokenHash } = await seedInvitation('edge')
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/_kanri/admin/invitations')
+    const title = page.getByRole('heading', { level: 1, name: 'Invitations', exact: true })
+    const table = page.getByTestId('invitations-list').getByRole('table')
+    await expect(table).toBeVisible()
+    const [titleBox, tableBox] = [(await title.boundingBox())!, (await table.boundingBox())!]
+    expect(Math.abs(tableBox.x - titleBox.x)).toBeLessThanOrEqual(1)
+  } finally {
+    await revokeInvitation(tokenHash)
+  }
 })
 
 test('at 1280 px a row opens its details beside the list', async ({ page }) => {
-  const email = `row-${Date.now()}@example.org`
-  const seeded = await apiFetch('/admin/invitations', {
-    method: 'POST',
-    body: JSON.stringify({ role: 'user', identity_type: 'email', identity_value: email, email }),
-  })
-  expect(seeded.ok).toBe(true)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/_kanri/admin/invitations')
-  const list = page.getByTestId('invitations-list')
-  const row = list.getByRole('row').filter({ hasText: email })
-  await expect(row).toBeVisible()
-  await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
-  const panel = page.getByTestId('invitation-panel')
-  await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
-  await expect(panel).toContainText(email)
-  await expect(list).toBeVisible()
+  const { email, tokenHash } = await seedInvitation('row')
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/_kanri/admin/invitations')
+    const list = page.getByTestId('invitations-list')
+    const row = list.getByRole('row').filter({ hasText: email })
+    await expect(row).toBeVisible()
+    await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
+    const panel = page.getByTestId('invitation-panel')
+    await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
+    await expect(panel).toContainText(email)
+    await expect(list).toBeVisible()
+  } finally {
+    await revokeInvitation(tokenHash)
+  }
 })
