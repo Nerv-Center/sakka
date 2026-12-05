@@ -34,7 +34,8 @@ test.describe('Theme Editor - Save Persistence', () => {
     await hexInput.fill(tempColor)
     await hexInput.dispatchEvent('change')
 
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    const status = page.getByTestId('publish-state')
+    await expect(status).toHaveText('Unpublished changes')
     await expect(hexInput).toHaveValue(tempColor)
 
     // Click Reset
@@ -43,7 +44,7 @@ test.describe('Theme Editor - Save Persistence', () => {
     await resetBtn.click()
 
     // Verify dirty state is cleared and value is restored
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(status).toHaveText('Published')
     await expect(hexInput).toHaveValue(savedColor)
   })
 })
