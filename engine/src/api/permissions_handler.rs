@@ -201,7 +201,7 @@ pub struct SpaceMemberEntry {
 /// `GET /api/spaces/:space/members`
 ///
 /// List co-members for writers. Instance admins may also administer public
-/// rosters; private spaces require explicit write authority. Excludes the caller.
+/// rosters; private spaces require explicit write authority. Includes the caller.
 pub async fn list_members(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -218,7 +218,6 @@ pub async fn list_members(
     Ok(Json(
         members
             .into_iter()
-            .filter(|m| m.user_id != auth_user.id)
             .map(|m| SpaceMemberEntry {
                 user_id: m.user_id,
                 username: m.username,
@@ -668,11 +667,11 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // 15–16. list_members (draft-share recipient suggestions)
+    // 15–16. list_members (the space roster)
     // ---------------------------------------------------------------
 
     #[tokio::test]
-    async fn list_members_writer_sees_co_members_minus_self() {
+    async fn list_members_writer_sees_the_whole_roster() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let author = space_member(&state, "auth", "tech", "author").await;
@@ -692,7 +691,11 @@ mod tests {
             names.contains(&"ed") && names.contains(&"rd"),
             "sees co-members; got {names:?}"
         );
-        assert!(!names.contains(&"auth"), "excludes self; got {names:?}");
+        assert!(
+            names.contains(&"auth"),
+            "includes the caller; got {names:?}"
+        );
+        assert_eq!(names.len(), 3, "one entry per member; got {names:?}");
     }
 
     #[tokio::test]
