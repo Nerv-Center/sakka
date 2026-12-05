@@ -79,12 +79,7 @@ async function commitDescription(next: unknown) {
 </script>
 
 <template>
-  <div class="settings-surface">
-    <div class="ss-head">
-      <div>
-        <h2 class="ss-title">{{ t(area === 'customize' ? 'kanri.shell.nav.views.identityAppearance' : 'kanri.shell.nav.views.accessPublishing') }}</h2>
-      </div>
-    </div>
+  <div class="max-w-3xl">
     <LoadingPlaceholder v-if="loading" :text="t('kanri.settings.settingsSurface.loading')" />
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
@@ -117,8 +112,5 @@ async function commitDescription(next: unknown) {
 </template>
 
 <style scoped>
-.settings-surface { padding: 24px 28px; max-width: 720px; }
-.ss-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
-.ss-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; color: var(--admin-fg); }
 .ss-section { margin-bottom: 18px; }
 </style>
