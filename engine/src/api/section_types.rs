@@ -49,6 +49,11 @@ pub struct FieldDef {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schemars(default)]
     pub(crate) collapsible: bool,
+    /// `null` is a valid value: the document may leave the field unset
+    /// (for the spaces section's count, every public space).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(default)]
+    pub(crate) optional: bool,
 }
 
 #[derive(Serialize, Default, schemars::JsonSchema)]

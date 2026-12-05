@@ -176,7 +176,10 @@ pub(crate) fn section_types() -> Vec<SectionTypeDef> {
             fields: vec![
                 title(),
                 field("layout", "Layout", "preset", json!("cards")),
-                field("count", "Number of spaces", "number", json!(6)),
+                FieldDef {
+                    optional: true,
+                    ..field("count", "Number of spaces", "number", json!(6))
+                },
                 field("card_style", "Card style", "card_style", json!("standard")),
             ],
         },
@@ -381,5 +384,45 @@ mod tests {
         let styles = section_styles(tmp.path(), "child").unwrap();
         assert_eq!(styles["carousel"], ["characters"]);
         assert_eq!(styles["video"], ["wide"]);
+    }
+
+    #[test]
+    fn spaces_count_is_the_only_optional_field() {
+        let types = section_types();
+        let spaces = types
+            .iter()
+            .find(|section| section.name == "spaces")
+            .expect("spaces section type");
+        let spaces_count = spaces
+            .fields
+            .iter()
+            .find(|field| field.name == "count")
+            .expect("spaces count field");
+
+        assert!(spaces_count.optional);
+
+        let optional_fields = types
+            .iter()
+            .flat_map(|section| section.fields.iter().map(|field| (section.name, field)))
+            .filter(|(_, field)| field.optional)
+            .map(|(section, field)| (section, field.name))
+            .collect::<Vec<_>>();
+        assert_eq!(optional_fields, vec![("spaces", "count")]);
+
+        let spaces_count_json = serde_json::to_value(spaces_count).unwrap();
+        assert_eq!(spaces_count_json["optional"], serde_json::json!(true));
+
+        let posts_count = types
+            .iter()
+            .find(|section| section.name == "posts")
+            .and_then(|section| section.fields.iter().find(|field| field.name == "count"))
+            .expect("posts count field");
+        let posts_count_json = serde_json::to_value(posts_count).unwrap();
+        assert!(
+            !posts_count_json
+                .as_object()
+                .unwrap()
+                .contains_key("optional")
+        );
     }
 }

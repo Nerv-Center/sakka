@@ -269,6 +269,12 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
               ),
               label: Type.String(),
               name: Type.String(),
+              optional: Type.Optional(
+                Type.Boolean({
+                  description:
+                    "`null` is a valid value: the document may leave the field unset\n(for the spaces section's count, every public space).",
+                })
+              ),
               options: Type.Optional(Type.Array(Type.String())),
               show_when: Type.Optional(
                 Type.Union(
@@ -363,6 +369,11 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           },
           label: { type: "string" },
           name: { type: "string" },
+          optional: {
+            description:
+              "`null` is a valid value: the document may leave the field unset\n(for the spaces section's count, every public space).",
+            type: "boolean",
+          },
           options: { type: "array", items: { type: "string" } },
           show_when: {
             description:
@@ -703,6 +714,11 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
                 },
                 label: { type: "string" },
                 name: { type: "string" },
+                optional: {
+                  description:
+                    "`null` is a valid value: the document may leave the field unset\n(for the spaces section's count, every public space).",
+                  type: "boolean",
+                },
                 options: { type: "array", items: { type: "string" } },
                 show_when: {
                   description:
