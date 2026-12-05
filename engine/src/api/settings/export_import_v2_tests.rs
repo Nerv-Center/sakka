@@ -27,7 +27,7 @@ async fn export_v2_excludes_all_secret_keys_and_includes_infra() {
         .await
         .unwrap();
     // A real, non-manifest KV key (migration-seeded by 0024_layout.sql,
-    // same shape as `site.font_url`/`home.sections`/the component-config
+    // same shape as `site.font_url`/the component-config
     // keys) — proves `extra` carries the breadth `settings` deliberately
     // excludes, rather than that breadth silently vanishing from backups.
     sakka_db::settings::set(&state.pool, "layout.max_width", "800")

@@ -220,3 +220,89 @@ async fn an_imported_home_is_checked_like_an_editor_save() {
     assert_eq!(stored.revision, 1);
     assert_eq!(stored.draft.document.script.as_deref(), Some("home-script"));
 }
+
+#[tokio::test]
+async fn an_import_refuses_a_home_draft_saved_after_its_check() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    sakka_db::settings::set(&state.pool, "site.title", "Before")
+        .await
+        .unwrap();
+
+    let payload: SettingsImport = serde_json::from_value(json!({
+        "version": EXPORT_VERSION,
+        "settings": {"site.title": "After"},
+        "infra": {},
+        "extra": {},
+        "home": json_of(&text_draft("From the file")),
+    }))
+    .unwrap();
+    let auth = admin_auth();
+    let prepared = prepare_import_v2(
+        &state,
+        &auth,
+        payload.settings,
+        payload.infra,
+        payload.extra,
+        payload.home,
+    )
+    .await
+    .unwrap();
+
+    let expected_revision = sakka_db::home_portal::get(&state.pool)
+        .await
+        .unwrap()
+        .map_or(0, |home| home.revision);
+    let saved = crate::api::home_portal::save(
+        State(state.clone()),
+        Extension(admin_auth()),
+        import_headers(&state).await,
+        Json(crate::api::home_portal::SaveRequest {
+            draft: text_draft("Saved in between"),
+            expected_revision,
+        }),
+    )
+    .await;
+    assert!(saved.is_ok());
+
+    let write_state = state.clone();
+    let headers = import_headers(&state).await;
+    let result = crate::api::mutation::run(state.clone(), move |operation| async move {
+        let auth = admin_auth();
+        let mut writer = crate::api::settings_scoped::begin_current_admin_write(
+            &write_state,
+            &auth,
+            &headers,
+            true,
+        )
+        .await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        write_import(&write_state, prepared, &mut writer, &operation).await
+    })
+    .await;
+
+    assert!(result.is_err());
+    let error = result.unwrap_err();
+    assert_eq!(error.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        error.1,
+        "The home Portal changed during the import. Import the file again."
+    );
+    assert_eq!(
+        sakka_db::settings::get(&state.pool, "site.title")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("Before")
+    );
+    let stored = sakka_db::home_portal::get(&state.pool)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        json_of(&stored.draft),
+        json_of(&text_draft("Saved in between"))
+    );
+}

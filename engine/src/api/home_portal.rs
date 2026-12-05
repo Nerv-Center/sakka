@@ -33,9 +33,9 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SaveRequest {
-    draft: HomePortalDraft,
-    expected_revision: i64,
+pub(super) struct SaveRequest {
+    pub(super) draft: HomePortalDraft,
+    pub(super) expected_revision: i64,
 }
 
 /// The editor state. Without a row (startup could not move the legacy
@@ -83,7 +83,7 @@ async fn validate(
     crate::api::space_portals::check_scripts(state, user, &draft.document, &previous.document).await
 }
 
-async fn save(
+pub(super) async fn save(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
