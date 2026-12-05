@@ -1,7 +1,13 @@
-import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, watch, unref, type Ref, type ComputedRef } from 'vue'
+import i18n from '@/i18n'
 
-const byName = (a: { name: string; slug: string }, b: { name: string; slug: string }) =>
-  a.name < b.name ? -1 : a.name > b.name ? 1 : a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0
+type Named = { name: string; slug: string }
+
+/** Sorts names in the UI language, as the space rail orders them; the slug breaks ties. */
+function sortByName(options: Named[]): Named[] {
+  const collator = new Intl.Collator(unref(i18n.global.locale), { sensitivity: 'base', numeric: true })
+  return options.sort((a, b) => collator.compare(a.name, b.name) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+}
 
 /**
  * Headless composable for space + category filtering with cascading reset.
@@ -27,9 +33,7 @@ export function useLocationFilter<T>(
 
   const spaceOptions = computed(() => {
     const unique = [...new Set(items.value.map(getSpace))]
-    return unique
-      .map(s => ({ name: labels?.space?.(s) ?? s, slug: s }))
-      .sort(byName)
+    return sortByName(unique.map(s => ({ name: labels?.space?.(s) ?? s, slug: s })))
   })
 
   const categoryOptions = computed(() => {
@@ -39,9 +43,7 @@ export function useLocationFilter<T>(
         .filter(item => getSpace(item) === space.value)
         .map(getCategory),
     )]
-    return unique
-      .map(c => ({ name: labels?.category?.(space.value, c) ?? c, slug: c }))
-      .sort(byName)
+    return sortByName(unique.map(c => ({ name: labels?.category?.(space.value, c) ?? c, slug: c })))
   })
 
   function matches(item: T): boolean {

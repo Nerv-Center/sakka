@@ -25,6 +25,17 @@ describe('useLocationFilter', () => {
     expect(f.spaceOptions.value.map(o => o.slug)).toEqual(['blog', 'notes', 'wiki'])
   })
 
+  it('sorts option names like the space rail, ignoring case and accents', () => {
+    const names = ref<Item[]>([
+      { space: 'zeta', category: 'x', title: '' },
+      { space: 'alpha', category: 'x', title: '' },
+      { space: 'emile', category: 'x', title: '' },
+    ])
+    const label: Record<string, string> = { zeta: 'Zeta', alpha: 'alpha', emile: 'Émile' }
+    const f = useLocationFilter(names, i => i.space, i => i.category, { space: slug => label[slug]! })
+    expect(f.spaceOptions.value.map(o => o.name)).toEqual(['alpha', 'Émile', 'Zeta'])
+  })
+
   it('derives category options for selected space', () => {
     const f = useLocationFilter(items, i => i.space, i => i.category)
     expect(f.categoryOptions.value).toEqual([]) // no space selected
