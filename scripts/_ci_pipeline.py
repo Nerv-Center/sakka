@@ -7,8 +7,9 @@ from pathlib import Path
 import shlex
 
 CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-bins',
-          'test-engine-postgres', 'test-engine-postgres-bins', 'test-web', 'test-editor-browser', 'build-amd64', 'build-sbom',
-          'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
+          'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'test-engine-postgres',
+          'test-engine-postgres-bins', 'test-web', 'test-editor-browser', 'build-amd64', 'build-sbom', 'build-tinymist',
+          'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-prebuilt', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
 # Steps that wait for another workflow of the hosted pipeline. Local checks run
