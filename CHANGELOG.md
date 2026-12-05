@@ -3,10 +3,10 @@
 ## Upgrade notes
 
 - The site home is edited as a Portal document, with a draft and Publish, like a space Portal. Its sections are converted from the old home settings on first start.
-- Custom `home.html` theme overrides are no longer used. A theme that overrides `section_page.html` should handle `page_scope == "homepage"`; without that, the home gets the section-page title and heading.
+- Custom `home.html` theme overrides are no longer used; the home renders through `section_page.html`. Themes made with New theme or Duplicate keep the copy of that template they were made with, as does any theme that overrides it. Copy the `page_scope == "homepage"` blocks from `vanilla-base/section_page.html` into each such theme's `section_page.html`, or add the file if the theme has none. Without them the home shows the site name as a heading, repeats it in the page title, and has no `og:` tags.
 - The home's markup changed: `.home` and its `div.section-wrap` children are now `article.page > .page-content > #home-portal.section-page` with one `section.page-section` per section (it keeps the `section-wrap` class), text blocks use `page-prose` instead of `home-text`, and hero anchor ids changed. Update custom CSS that targets the old structure.
 - Values the conversion cannot keep, such as a `sticky_height` that is not a valid size, are dropped, and the server log lists each one as a warning on that first start.
-- An older binary does not read the Portal document; after a downgrade the home shows the default home sections.
+- An older binary does not start on a database this release has migrated. To downgrade, restore the database backup taken before the upgrade.
 - Submit keys created before this release now reach only what their owner can read: the lowest-id site admin, or only public and unlisted spaces when the install has no site admin. A script that sends jobs for a private space is refused until the key's owner has a role in that space. Deleting a key's owner revokes the key. List keys with `sakka baitai-key list`; change a key's owner or scope with `sakka baitai-key set-scope`.
 - Creating a submit key needs `--owner` and one of `--space`, `--all-spaces` or `--instance-media`; a key reaches only media its owner can read.
 - In hub mode, let running hub jobs finish before upgrading: jobs still running on the hub at upgrade are refused and need a retry from the admin queue.
