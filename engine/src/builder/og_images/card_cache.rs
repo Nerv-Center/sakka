@@ -17,7 +17,7 @@
 //! is logged, and the card is drawn as if the store had no entry for it.
 
 use super::CardImage;
-use crate::compiler_process::raster::{CardText, is_unsafe_in_text};
+use crate::compiler_process::raster::{CardText, check_card_png, is_unsafe_in_text};
 use crate::compiler_process::{MAX_CARD_PNG_BYTES, MAX_REFUSAL_BYTES};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -38,8 +38,6 @@ const STORE_DIR: &str = ".sakka-cards";
 const LOCK_FILE: &str = "lock";
 const PNG_EXTENSION: &str = "png";
 const WARNING_EXTENSION: &str = "warning";
-/// The first bytes of every PNG file.
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// A card image as its key sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -247,46 +245,36 @@ impl CardStore {
     }
 
     /// The PNG and warning of entry `key`. `None` when there is no usable
-    /// entry; an entry that is a link is removed, never what it points to.
+    /// entry: a `.png` or `.warning` that is not a plain file, a warning over
+    /// its limit or not UTF-8, or a PNG that is not a social card. An entry
+    /// that is a link is removed, never what it points to.
     fn read_entry(&self, key: &str) -> std::io::Result<Option<(Vec<u8>, Option<String>)>> {
         let png = self.entry(key, PNG_EXTENSION);
-        if !self.plain_entry(&png)? {
+        if entry_kind(&png)? != EntryKind::Plain {
             return Ok(None);
         }
         let warning_path = self.entry(key, WARNING_EXTENSION);
-        let warning = if self.plain_entry(&warning_path)? {
-            let Some(bytes) = read_capped(&warning_path, MAX_REFUSAL_BYTES)? else {
-                return Ok(None);
-            };
-            let Ok(text) = String::from_utf8(bytes) else {
-                return Ok(None);
-            };
-            Some(text.chars().filter(|&c| !is_unsafe_in_text(c)).collect())
-        } else {
-            None
+        let warning = match entry_kind(&warning_path)? {
+            EntryKind::Absent => None,
+            EntryKind::Refused => return Ok(None),
+            EntryKind::Plain => {
+                let Some(bytes) = read_capped(&warning_path, MAX_REFUSAL_BYTES)? else {
+                    return Ok(None);
+                };
+                let Ok(text) = String::from_utf8(bytes) else {
+                    return Ok(None);
+                };
+                Some(text.chars().filter(|&c| !is_unsafe_in_text(c)).collect())
+            }
         };
         let Some(bytes) = read_capped(&png, MAX_CARD_PNG_BYTES)? else {
             return Ok(None);
         };
-        if !bytes.starts_with(PNG_SIGNATURE) {
+        // The check every card from the worker passed before it was stored.
+        if check_card_png(&bytes).is_err() {
             return Ok(None);
         }
         Ok(Some((bytes, warning)))
-    }
-
-    /// Whether `path` is a regular file. A link there is removed, so the
-    /// card is drawn and stored again.
-    fn plain_entry(&self, path: &Path) -> std::io::Result<bool> {
-        let metadata = match std::fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        if !not_a_link(&metadata) {
-            remove_link(path);
-            return Ok(false);
-        }
-        Ok(metadata.is_file())
     }
 
     /// Stores the card `key`, drawn as `png` with `warning`. A card that
@@ -366,6 +354,36 @@ impl CardStore {
             }
         }
     }
+}
+
+/// What is at an entry's path.
+#[derive(Debug, PartialEq)]
+enum EntryKind {
+    Absent,
+    /// A regular file.
+    Plain,
+    /// A link, which is removed, or a folder or other non-file: the card is
+    /// drawn and stored again.
+    Refused,
+}
+
+fn entry_kind(path: &Path) -> std::io::Result<EntryKind> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(EntryKind::Absent);
+        }
+        Err(error) => return Err(error),
+    };
+    if !not_a_link(&metadata) {
+        remove_link(path);
+        return Ok(EntryKind::Refused);
+    }
+    Ok(if metadata.is_file() {
+        EntryKind::Plain
+    } else {
+        EntryKind::Refused
+    })
 }
 
 /// Removes the link at `path` itself: a file link, or a folder link or

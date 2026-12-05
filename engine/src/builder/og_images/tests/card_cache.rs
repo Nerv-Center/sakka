@@ -69,8 +69,10 @@ fn a_hit_is_a_copy() {
     let site = card_site(&[("only", None)], &[], None);
     let cards = CompilerService::standalone_cards();
     site.build_into(&cards, &site.project.join("out1")).unwrap();
+    let launches = cards.launches();
     let copied = site.project.join("out2");
     site.build_into(&cards, &copied).unwrap();
+    assert_eq!(cards.launches(), launches, "the second build drew cards");
     let stored = stored_cards(&site);
 
     // What a post-build hook might do to the output.
@@ -261,4 +263,90 @@ fn a_stored_warning_is_cleaned_and_capped() {
         launches + 3,
         "an oversized warning is a miss"
     );
+}
+
+#[test]
+fn a_refused_warning_entry_draws_its_card_again() {
+    let site = card_site(
+        &[("only", None)],
+        &[("icon.png", png_header(20_001, 20_001))],
+        Some("icon.png"),
+    );
+    let cards = CompilerService::standalone_cards();
+    let warning = site
+        .build_into(&cards, &site.project.join("out1"))
+        .unwrap()
+        .expect("an icon warning");
+    let warnings: Vec<_> = std::fs::read_dir(store(&site))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "warning"))
+        .collect();
+    assert_eq!(warnings.len(), 3);
+    // A folder link in each warning's place: removed, never followed.
+    let target = site.project.join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("kept.txt"), b"kept").unwrap();
+    for path in &warnings {
+        std::fs::remove_file(path).unwrap();
+        link_folder(&target, path);
+    }
+
+    let launches = cards.launches();
+    assert_eq!(
+        site.build_into(&cards, &site.project.join("out2")).unwrap(),
+        Some(warning),
+        "a card lost its warning"
+    );
+    assert_eq!(
+        cards.launches(),
+        launches + 3,
+        "a card was used without its warning"
+    );
+    assert!(target.join("kept.txt").is_file(), "the link target changed");
+    for path in &warnings {
+        let metadata = std::fs::symlink_metadata(path).unwrap();
+        assert!(
+            metadata.is_file() && !metadata.file_type().is_symlink(),
+            "{} is not a stored warning again",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn a_stored_png_that_is_not_a_card_is_drawn_again() {
+    let site = card_site(&[("only", None)], &[], None);
+    let cards = CompilerService::standalone_cards();
+    site.build_into(&cards, &site.project.join("out1")).unwrap();
+    let entries: Vec<String> = stored_cards(&site).into_keys().collect();
+    assert_eq!(entries.len(), 3);
+    // A real PNG, of another size, under each card's key.
+    let other = test_png(64, 48);
+    for name in &entries {
+        std::fs::write(store(&site).join(name), &other).unwrap();
+    }
+
+    let launches = cards.launches();
+    let output = site.project.join("out2");
+    site.build_into(&cards, &output).unwrap();
+    assert_eq!(
+        cards.launches(),
+        launches + 3,
+        "a PNG that is not a card was used"
+    );
+    for (card, png) in cards_in(&output, &["only"]) {
+        assert_eq!(
+            crate::compiler_process::tests::support::png_size(&png),
+            (1200, 630),
+            "{card}"
+        );
+    }
+    for (name, png) in stored_cards(&site) {
+        assert_eq!(
+            crate::compiler_process::tests::support::png_size(&png),
+            (1200, 630),
+            "{name} was not replaced"
+        );
+    }
 }
