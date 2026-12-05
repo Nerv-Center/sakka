@@ -1,5 +1,28 @@
 import { test, expect } from './fixtures'
-import { tokenColour } from './_helpers'
+import { apiFetch, seedSpaceRole, tokenColour } from './_helpers'
+
+// Members has no role select in your own row, so another member is needed.
+let memberId = -1
+test.beforeAll(async () => {
+  const invitation = await apiFetch('/admin/invitations', {
+    method: 'POST', body: JSON.stringify({ email: `role-select-${Date.now()}@example.com`, role: 'user' }),
+  })
+  expect(invitation.ok, await invitation.clone().text()).toBe(true)
+  const { token } = await invitation.json() as { token: string }
+  const registered = await apiFetch('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username: `e2e_role_select_${Date.now()}_${process.pid}`, password: 'test_password_123', invitation_token: token }),
+  })
+  expect(registered.ok, await registered.clone().text()).toBe(true)
+  memberId = (await registered.json() as { user: { id: number } }).user.id
+  expect((await seedSpaceRole(memberId, 'author')).ok).toBe(true)
+})
+
+test.afterAll(async () => {
+  if (memberId === -1) return
+  await apiFetch(`/admin/spaces/example/permissions/${memberId}`, { method: 'DELETE' })
+  await apiFetch(`/admin/users/${memberId}`, { method: 'DELETE' })
+})
 
 for (const width of [1440, 540]) {
   for (const colorScheme of ['dark', 'light'] as const) {
