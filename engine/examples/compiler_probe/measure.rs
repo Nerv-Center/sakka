@@ -217,10 +217,8 @@ fn usage() -> Usage {
     };
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     // SAFETY: usage is a live, zeroed rusage for getrusage to fill.
-    assert_eq!(
-        unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) },
-        0
-    );
+    let result = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    assert_eq!(result, 0);
     // SAFETY: getrusage succeeded, so it filled the whole struct.
     let usage = unsafe { usage.assume_init() };
     let millis = |time: libc::timeval| time.tv_sec as u64 * 1000 + time.tv_usec as u64 / 1000;
