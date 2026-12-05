@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { config, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import base from '@/i18n/locales/en.json'
@@ -27,6 +27,19 @@ function fixture(props: Record<string, unknown> = {}) {
 }
 
 describe('ShellMenuDrawer', () => {
+  it('brings the active view into view when it opens', async () => {
+    const scrolled: { id: string | undefined; options: unknown }[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element, options?: unknown) {
+      scrolled.push({ id: this.getAttribute('data-testid') ?? undefined, options })
+    }) as never
+    try {
+      fixture({ activeView: 'settings' })
+      await flushPromises()
+      expect(scrolled).toEqual([{ id: 'kanri-menu-view-settings', options: { block: 'nearest' } }])
+    } finally { Element.prototype.scrollIntoView = original }
+  })
+
   it('lists every view of every passed domain under its domain heading', () => {
     const wrapper = fixture()
     const sections = wrapper.findAll('[data-testid^="kanri-menu-section-"]')

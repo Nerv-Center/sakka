@@ -99,13 +99,12 @@ test('new customization and delegation surfaces fit 320px in both color modes', 
       await page.goto(`/_kanri${route}`)
       await expect(page.locator('main [data-setting-id]').first()).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), route).toBe(true)
-      // On a phone the menu holds the areas and their views; the active view is on screen in it.
+      // On a phone the menu holds the areas and their views, and opens with the active view on screen.
       await page.getByTestId('kanri-menu-button').click()
       const menu = page.getByRole('dialog', { name: 'Menu' })
       const activeView = menu.locator('[aria-current="page"]')
       await expect(activeView, 'the active view is marked in the menu').toHaveCount(1)
-      await activeView.scrollIntoViewIfNeeded()
-      await expect(activeView, 'the active view is on screen').toBeInViewport({ ratio: 1 })
+      await expect(activeView, 'the menu opens with the active view on screen').toBeInViewport({ ratio: 1 })
       await page.keyboard.press('Escape')
       await expect(menu).toHaveCount(0)
       await page.screenshot({ path: testInfo.outputPath(`${route.replaceAll('/', '-')}-${colorScheme}-320.png`), fullPage: true, animations: 'disabled' })

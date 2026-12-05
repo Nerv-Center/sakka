@@ -5,7 +5,7 @@
  * opens from the left. Presentational: it lists what it is given and reports
  * the choice; the shell decides what each choice does and unmounts it.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModalDialog } from '@/composables/useModalDialog'
 import { useSpacesListI18n } from '@/composables/useSpacesListI18n'
@@ -42,6 +42,11 @@ const kindLabel = computed(() => props.scopeKind && Object.hasOwn(listMessages.t
 const dialog = ref<HTMLDialogElement | null>(null)
 const scope = ref<HTMLButtonElement | null>(null)
 useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: true, initialFocus: scope.value ?? undefined }))
+// A long list opens with the current view on screen, as the rail showed it.
+onMounted(async () => {
+  await nextTick()
+  dialog.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+})
 </script>
 
 <template>
