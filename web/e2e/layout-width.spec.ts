@@ -11,7 +11,9 @@ test('layout controls leave the full editor width available to the preview', asy
   const p = (await preview.boundingBox())!
   expect(p.y).toBeGreaterThanOrEqual(c.y + c.height - 1)
   expect(Math.abs(p.width - c.width)).toBeLessThan(2)
-  expect(p.width).toBeGreaterThan(1300)
+  // Layout keeps the side navigation; the preview takes the whole width beside it.
+  const surface = (await page.locator('.kanri-surface').boundingBox())!
+  expect(p.width).toBeGreaterThan(surface.width - 2)
 })
 
 test('width ceilings are explained without implying mobile overflow', async ({ page }) => {
@@ -47,6 +49,8 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await page.getByRole('button', { name: 'Wiki page', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
-  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThan(540)
+  // On a phone the menu replaces the rail, so the whole 540 px is available.
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeGreaterThan(430)
+  expect(await frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThanOrEqual(540)
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
 })
