@@ -6,18 +6,24 @@
 //! the engine version and [`CARD_CACHE_VERSION`]. A changed input is a new
 //! key, so an entry is never stale; entries no build uses are pruned.
 //!
+//! The store trusts nothing in its folder: a folder or lock that is a link
+//! disables the store, an entry that is a link is removed (the link, never
+//! its target), and an entry is read with a size cap. Hits are written into
+//! the output as new files, never linked.
+//!
 //! The whole card step holds an exclusive lock on `.sakka-cards/lock`, from
 //! the first lookup until pruning, because builds into different output
 //! folders share the project folder. A cache error never fails a build: it
 //! is logged, and the card is drawn as if the store had no entry for it.
 
 use super::CardImage;
-use crate::compiler_process::raster::CardText;
+use crate::compiler_process::raster::{CardText, is_unsafe_in_text};
+use crate::compiler_process::{MAX_CARD_PNG_BYTES, MAX_REFUSAL_BYTES};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The version of the drawn card for one input. Bump it whenever the card
@@ -32,6 +38,8 @@ const STORE_DIR: &str = ".sakka-cards";
 const LOCK_FILE: &str = "lock";
 const PNG_EXTENSION: &str = "png";
 const WARNING_EXTENSION: &str = "warning";
+/// The first bytes of every PNG file.
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// A card image as its key sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +115,45 @@ fn entry_key(name: &str) -> Option<&str> {
     well_formed.then_some(key)
 }
 
+/// What the store has for one card.
+pub(super) enum Lookup {
+    /// The card was copied into the output; `warning` is its icon warning.
+    Hit { warning: Option<String> },
+    /// The card must be drawn.
+    Miss,
+}
+
+/// Whether `metadata`, read without following links, is a plain file or
+/// folder: not a symbolic link and, on Windows, not a junction or any other
+/// reparse point.
+fn not_a_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    !metadata.file_type().is_symlink()
+}
+
+/// Whether `path` is a regular file and not a link.
+fn regular_file(path: &Path) -> std::io::Result<bool> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    Ok(metadata.is_file() && not_a_link(&metadata))
+}
+
+/// Reads at most `limit` bytes of the regular file `path`; `None` for a file
+/// that is longer.
+fn read_capped(path: &Path, limit: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() <= limit).then_some(bytes))
+}
+
 /// The open store, locked for one card step.
 pub(super) struct CardStore {
     dir: PathBuf,
@@ -119,64 +166,127 @@ pub(super) struct CardStore {
 impl CardStore {
     /// Opens and locks the store in `project_dir`, waiting while another card
     /// step holds it, and removes every file that is not an entry. `None`,
-    /// with a warning logged, when the folder or the lock cannot be opened.
+    /// with a warning logged, when the folder or the lock cannot be opened,
+    /// or when either is a link.
     pub(super) fn open(project_dir: &Path) -> Option<Self> {
         let dir = project_dir.join(STORE_DIR);
-        let lock = std::fs::create_dir_all(&dir)
-            .and_then(|()| {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(dir.join(LOCK_FILE))
-            })
-            .and_then(|file| fs2::FileExt::lock_exclusive(&file).map(|()| file));
-        let lock = match lock {
-            Ok(lock) => lock,
+        match Self::lock(&dir) {
+            Ok(lock) => {
+                let store = Self {
+                    dir,
+                    _lock: lock,
+                    used: HashSet::new(),
+                };
+                store.remove_files(|name| entry_key(name).is_none());
+                Some(store)
+            }
             Err(error) => {
                 tracing::warn!(
                     "social card store {} cannot be opened, drawing every card: {error}",
                     dir.display()
                 );
-                return None;
+                None
             }
-        };
-        let store = Self {
-            dir,
-            _lock: lock,
-            used: HashSet::new(),
-        };
-        store.remove_files(|name| entry_key(name).is_none());
-        Some(store)
+        }
     }
 
-    /// Copies the card `key` to `destination`. `Some` with the card's icon
-    /// warning when the store has it, `None` when the card must be drawn.
-    pub(super) fn copy(&mut self, key: &str, destination: &Path) -> Option<Option<String>> {
-        let png = self.entry(key, PNG_EXTENSION);
-        if !png.is_file() {
-            return None;
+    /// Creates the folder `dir` and takes the lock in it. A folder or lock
+    /// file that is a link is refused: the store deletes files in its folder
+    /// and copies them into the output.
+    fn lock(dir: &Path) -> std::io::Result<File> {
+        std::fs::create_dir_all(dir)?;
+        let metadata = std::fs::symlink_metadata(dir)?;
+        if !metadata.is_dir() || !not_a_link(&metadata) {
+            return Err(std::io::Error::other("the store is not a plain folder"));
         }
-        let warning = match std::fs::read_to_string(self.entry(key, WARNING_EXTENSION)) {
-            Ok(warning) => Some(warning),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => {
-                tracing::warn!("social card {key} warning cannot be read, drawing it: {error}");
-                return None;
+        let lock = dir.join(LOCK_FILE);
+        match regular_file(&lock) {
+            Ok(true) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(false) => return Err(std::io::Error::other("the lock is not a plain file")),
+            Err(error) => return Err(error),
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock)?;
+        fs2::FileExt::lock_exclusive(&file)?;
+        Ok(file)
+    }
+
+    /// Writes the card `key` from the store to `destination`, as a new file
+    /// with the permissions of a drawn card.
+    pub(super) fn copy(&mut self, key: &str, destination: &Path) -> Lookup {
+        match self.read_entry(key) {
+            Ok(Some((png, warning))) => {
+                // A new file, never a link: post-build hooks run on the
+                // output and could rewrite a linked card, and with it the
+                // entry, in place.
+                let written = destination
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| std::fs::write(destination, png));
+                match written {
+                    Ok(()) => {
+                        self.used.insert(key.to_owned());
+                        Lookup::Hit { warning }
+                    }
+                    Err(error) => {
+                        tracing::warn!("social card {key} cannot be copied, drawing it: {error}");
+                        Lookup::Miss
+                    }
+                }
             }
-        };
-        // A copy, never a link: post-build hooks run on the output and could
-        // rewrite a linked card, and with it the entry, in place.
-        let copied = destination
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::copy(&png, destination));
-        if let Err(error) = copied {
-            tracing::warn!("social card {key} cannot be copied, drawing it: {error}");
-            return None;
+            Ok(None) => Lookup::Miss,
+            Err(error) => {
+                tracing::warn!("social card {key} cannot be read, drawing it: {error}");
+                Lookup::Miss
+            }
         }
-        self.used.insert(key.to_owned());
-        Some(warning)
+    }
+
+    /// The PNG and warning of entry `key`. `None` when there is no usable
+    /// entry; an entry that is a link is removed, never what it points to.
+    fn read_entry(&self, key: &str) -> std::io::Result<Option<(Vec<u8>, Option<String>)>> {
+        let png = self.entry(key, PNG_EXTENSION);
+        if !self.plain_entry(&png)? {
+            return Ok(None);
+        }
+        let warning_path = self.entry(key, WARNING_EXTENSION);
+        let warning = if self.plain_entry(&warning_path)? {
+            let Some(bytes) = read_capped(&warning_path, MAX_REFUSAL_BYTES)? else {
+                return Ok(None);
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                return Ok(None);
+            };
+            Some(text.chars().filter(|&c| !is_unsafe_in_text(c)).collect())
+        } else {
+            None
+        };
+        let Some(bytes) = read_capped(&png, MAX_CARD_PNG_BYTES)? else {
+            return Ok(None);
+        };
+        if !bytes.starts_with(PNG_SIGNATURE) {
+            return Ok(None);
+        }
+        Ok(Some((bytes, warning)))
+    }
+
+    /// Whether `path` is a regular file. A link there is removed, so the
+    /// card is drawn and stored again.
+    fn plain_entry(&self, path: &Path) -> std::io::Result<bool> {
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if !not_a_link(&metadata) {
+            remove_link(path);
+            return Ok(false);
+        }
+        Ok(metadata.is_file())
     }
 
     /// Stores the card `key`, drawn as `png` with `warning`. A card that
@@ -202,27 +312,29 @@ impl CardStore {
     /// Removes every entry this step neither copied nor wrote; call it only
     /// after a card step that succeeded.
     pub(super) fn prune(self) {
-        self.remove_files(|name| {
-            name != LOCK_FILE && entry_key(name).is_none_or(|key| !self.used.contains(key))
-        });
+        self.remove_files(|name| entry_key(name).is_none_or(|key| !self.used.contains(key)));
     }
 
     fn entry(&self, key: &str, extension: &str) -> PathBuf {
         self.dir.join(format!("{key}.{extension}"))
     }
 
-    /// Writes the entry through a temporary file in the store, renamed into
-    /// place.
+    /// Writes the entry through a temporary file in the store, flushed to
+    /// disk and then renamed into place, so a name never points at a partly
+    /// written card.
     fn write_entry(&self, key: &str, extension: &str, bytes: &[u8]) -> std::io::Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
         file.write_all(bytes)?;
+        file.as_file().sync_all()?;
         file.persist(self.entry(key, extension))
             .map(drop)
             .map_err(|error| error.error)
     }
 
-    /// Removes the files of the store, other than the lock, whose names
-    /// `remove` accepts.
+    /// Removes the files and links in the store, other than the lock, whose
+    /// names `remove` accepts; a name that is not UTF-8 is always removed.
+    /// Links are removed themselves, never what they point to; folders are
+    /// left alone.
     fn remove_files(&self, remove: impl Fn(&str) -> bool) {
         let entries = match std::fs::read_dir(&self.dir) {
             Ok(entries) => entries,
@@ -236,23 +348,31 @@ impl CardStore {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                self.remove_file(&entry.path());
-                continue;
-            };
-            if name == LOCK_FILE || !remove(name) {
+            if name
+                .to_str()
+                .is_some_and(|name| name == LOCK_FILE || !remove(name))
+            {
                 continue;
             }
-            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                self.remove_file(&entry.path());
+            let path = entry.path();
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if !not_a_link(&metadata) => remove_link(&path),
+                Ok(metadata) if metadata.is_file() => {
+                    if let Err(error) = std::fs::remove_file(&path) {
+                        tracing::warn!("{} cannot be removed: {error}", path.display());
+                    }
+                }
+                _ => {}
             }
         }
     }
+}
 
-    fn remove_file(&self, path: &Path) {
-        if let Err(error) = std::fs::remove_file(path) {
-            tracing::warn!("{} cannot be removed: {error}", path.display());
-        }
+/// Removes the link at `path` itself: a file link, or a folder link or
+/// junction, which Windows removes as a folder.
+fn remove_link(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path)) {
+        tracing::warn!("{} cannot be removed: {error}", path.display());
     }
 }
 

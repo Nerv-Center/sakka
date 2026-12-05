@@ -223,7 +223,9 @@ fn read_message(input: &mut impl Read) -> Result<String, CompileError> {
     Ok(text.chars().filter(|&c| !is_unsafe_in_text(c)).collect())
 }
 
-fn is_unsafe_in_text(c: char) -> bool {
+/// Whether `c` must not reach a log line or a response: a control
+/// character, a line or paragraph separator or a text direction override.
+pub(crate) fn is_unsafe_in_text(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

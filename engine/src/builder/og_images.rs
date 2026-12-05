@@ -14,7 +14,7 @@ use crate::compiler_process::raster::{CardOutcome, CardRequest, CardText};
 use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
 use crate::compiler_process::{CARD_PERMITS, CompileError, MAX_STORED_IMAGE_BYTES};
 use anyhow::Result;
-use card_cache::{CardStore, ImageHash, card_key};
+use card_cache::{CardStore, ImageHash, Lookup, card_key};
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::render::og;
@@ -211,14 +211,14 @@ pub(super) fn generate_og_images(
     for card in &all_cards {
         let hit = match (&mut store, &card.key) {
             (Some(store), Some(key)) => store.copy(key, &card.out_file),
-            _ => None,
+            _ => Lookup::Miss,
         };
         match hit {
-            Some(warning) => {
+            Lookup::Hit { warning } => {
                 icon_warning = icon_warning.or(warning);
                 copied += 1;
             }
-            None => to_draw.push(card),
+            Lookup::Miss => to_draw.push(card),
         }
     }
 

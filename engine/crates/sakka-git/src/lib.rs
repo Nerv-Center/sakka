@@ -66,7 +66,8 @@ fn open_or_init(project_dir: &Path) -> Result<Repository> {
                 Repository::init(project_dir).context("Failed to initialize git repository")?;
 
             // Create .gitignore
-            let gitignore = "public/\n.sakka-cache\ntarget/\nweb/node_modules/\nweb/dist/\n";
+            let gitignore =
+                "public/\n.sakka-cache\n.sakka-cards/\ntarget/\nweb/node_modules/\nweb/dist/\n";
             std::fs::write(project_dir.join(".gitignore"), gitignore)?;
 
             // Stage .gitignore and create initial commit

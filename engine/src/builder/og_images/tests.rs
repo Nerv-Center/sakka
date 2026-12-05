@@ -229,13 +229,7 @@ fn card_site_with(
 
 impl CardSite {
     fn build(&self, cards: &CompilerService) -> Result<Option<String>> {
-        generate_og_images(
-            &self.graph,
-            &self.themes,
-            &self.project,
-            &self.output,
-            cards,
-        )
+        self.build_into(cards, &self.output)
     }
     /// Builds the cards into `output`, a new folder like a build generation.
     fn build_into(
@@ -733,3 +727,5 @@ fn a_card_step_waits_while_another_holds_the_store() {
     });
     cards_in(&second, &["first"]);
 }
+
+mod card_cache;
