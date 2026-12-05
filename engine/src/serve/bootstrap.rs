@@ -261,6 +261,18 @@ pub fn run(
             Err(e) => tracing::warn!("Space theme migration failed (non-fatal): {e}"),
         }
 
+        // Move the legacy home sections setting into the home Portal (once).
+        match db::home_portal::migrate_home_sections(&pool).await {
+            Ok(Some(dropped)) => {
+                tracing::info!("Moved the home sections setting into the home Portal");
+                for line in dropped {
+                    tracing::warn!("{line}");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!("Home sections migration failed (non-fatal): {e}"),
+        }
+
         let content_dir = project_dir.join("content");
 
         // Ingest space/category TOML config into DB on first boot (idempotent).
