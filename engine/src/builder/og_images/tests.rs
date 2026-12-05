@@ -234,9 +234,23 @@ impl CardSite {
             &self.themes,
             &self.project,
             &self.output,
-            &mut BuildCache::default(),
             cards,
         )
+    }
+    /// Builds the cards into `output`, a new folder like a build generation.
+    fn build_into(
+        &self,
+        cards: &CompilerService,
+        output: &std::path::Path,
+    ) -> Result<Option<String>> {
+        std::fs::create_dir_all(output)?;
+        generate_og_images(&self.graph, &self.themes, &self.project, output, cards)
+    }
+    /// Loads the content graph again, after its sources changed.
+    fn reload(&mut self) {
+        let config = self.graph.config().clone();
+        self.graph =
+            ContentGraph::load(&self.project.join("content"), config, false, None).unwrap();
     }
     fn post_card(&self, slug: &str) -> std::path::PathBuf {
         self.output
@@ -515,4 +529,207 @@ fn a_card_image_buffer_is_exactly_its_length() {
         panic!("the file was not read");
     };
     assert_eq!((bytes.len(), bytes.capacity()), (length, length));
+}
+
+/// The cards of a [`card_site`] build in `output`: each post named, the space
+/// and the site, with their paths relative to `output`.
+fn cards_in(output: &std::path::Path, slugs: &[&str]) -> Vec<(String, Vec<u8>)> {
+    slugs
+        .iter()
+        .map(|slug| format!("blogs/journal/notes/{slug}/og-image.png"))
+        .chain(["blogs/journal/og-image.png".into(), "og-image.png".into()])
+        .map(|card| {
+            let png = std::fs::read(output.join(&card))
+                .unwrap_or_else(|e| panic!("{}: {e}", output.join(&card).display()));
+            (card, png)
+        })
+        .collect()
+}
+
+#[test]
+fn a_second_build_into_a_new_generation_draws_no_cards() {
+    let site = card_site(
+        &[("with-cover", Some("cover.png")), ("plain", None)],
+        &[
+            ("cover.png", test_png(1600, 900)),
+            ("icon.png", test_png(64, 64)),
+        ],
+        Some("icon.png"),
+    );
+    let cards = CompilerService::standalone_cards();
+    let first = site.project.join("out1");
+    assert_eq!(site.build_into(&cards, &first).unwrap(), None);
+    let launches = cards.launches();
+    assert!(launches > 0, "the first build drew no cards");
+
+    let second = site.project.join("out2");
+    assert_eq!(site.build_into(&cards, &second).unwrap(), None);
+    assert_eq!(cards.launches(), launches, "the second build drew cards");
+    assert_eq!(
+        cards_in(&second, &["with-cover", "plain"]),
+        cards_in(&first, &["with-cover", "plain"])
+    );
+}
+
+/// The `.png` entries of the card store of `site`, by name.
+fn stored_cards(site: &CardSite) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(site.project.join(".sakka-cards"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))
+        .map(|entry| {
+            let png = std::fs::read(entry.path()).unwrap();
+            (entry.file_name().to_string_lossy().into_owned(), png)
+        })
+        .collect()
+}
+
+#[test]
+fn a_cover_replaced_under_the_same_name_redraws_its_card() {
+    let site = card_site(
+        &[("with-cover", Some("cover.png")), ("plain", None)],
+        &[("cover.png", test_png(1600, 900))],
+        None,
+    );
+    let cards = CompilerService::standalone_cards();
+    let first = site.project.join("out1");
+    site.build_into(&cards, &first).unwrap();
+    let launches = cards.launches();
+
+    std::fs::write(site.project.join("media/cover.png"), test_png(800, 450)).unwrap();
+    let second = site.project.join("out2");
+    site.build_into(&cards, &second).unwrap();
+    assert_eq!(cards.launches(), launches + 1);
+    let card = "blogs/journal/notes/with-cover/og-image.png";
+    assert_ne!(
+        std::fs::read(second.join(card)).unwrap(),
+        std::fs::read(first.join(card)).unwrap()
+    );
+}
+
+#[test]
+fn a_changed_icon_redraws_every_card() {
+    let site = card_site(
+        &[("first", None), ("second", None)],
+        &[("icon.png", test_png(64, 64))],
+        Some("icon.png"),
+    );
+    let cards = CompilerService::standalone_cards();
+    site.build_into(&cards, &site.project.join("out1")).unwrap();
+    let launches = cards.launches();
+
+    std::fs::write(site.project.join("media/icon.png"), test_png(48, 48)).unwrap();
+    site.build_into(&cards, &site.project.join("out2")).unwrap();
+    // Two posts, the space and the site.
+    assert_eq!(cards.launches(), launches + 4);
+}
+
+#[test]
+fn a_changed_title_redraws_only_its_card() {
+    let mut site = card_site(&[("first", None), ("second", None)], &[], None);
+    let cards = CompilerService::standalone_cards();
+    site.build_into(&cards, &site.project.join("out1")).unwrap();
+    let launches = cards.launches();
+
+    let post = site.project.join("content/journal/notes/second.typ");
+    let source = std::fs::read_to_string(&post).unwrap();
+    std::fs::write(&post, source.replace("Post second", "Retitled")).unwrap();
+    site.reload();
+    let second = site.project.join("out2");
+    site.build_into(&cards, &second).unwrap();
+    assert_eq!(cards.launches(), launches + 1);
+    cards_in(&second, &["first", "second"]);
+}
+
+#[test]
+fn the_store_keeps_only_the_last_builds_cards() {
+    let mut site = card_site(&[("a", None), ("b", None)], &[], None);
+    let cards = CompilerService::standalone_cards();
+    let first = site.project.join("out1");
+    site.build_into(&cards, &first).unwrap();
+    let before = stored_cards(&site);
+    // Both posts, the space and the site.
+    assert_eq!(before.len(), 4);
+
+    std::fs::remove_file(site.project.join("content/journal/notes/b.typ")).unwrap();
+    site.reload();
+    site.build_into(&cards, &site.project.join("out2")).unwrap();
+    let after = stored_cards(&site);
+    assert_eq!(after.len(), 3, "{:?}", after.keys());
+    let removed: Vec<_> = before
+        .iter()
+        .filter(|(name, _)| !after.contains_key(*name))
+        .map(|(_, png)| png)
+        .collect();
+    let b_card = std::fs::read(first.join("blogs/journal/notes/b/og-image.png")).unwrap();
+    assert_eq!(removed, [&b_card], "the entry removed is not b's card");
+    let last = cards_in(&site.project.join("out2"), &["a"]);
+    for (card, png) in last {
+        assert!(after.values().any(|stored| *stored == png), "{card}");
+    }
+}
+
+#[test]
+fn a_leftover_temporary_file_is_removed() {
+    let site = card_site(&[("only", None)], &[], None);
+    let store = site.project.join(".sakka-cards");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("leftover.tmp"), b"partial").unwrap();
+
+    site.build(&CompilerService::standalone_cards()).unwrap();
+    assert!(!store.join("leftover.tmp").exists());
+    // The post, the space and the site.
+    assert_eq!(stored_cards(&site).len(), 3);
+}
+
+#[test]
+fn an_icon_warning_comes_back_from_a_cached_card() {
+    let site = card_site(
+        &[("first", None)],
+        &[("icon.png", png_header(20_001, 20_001))],
+        Some("icon.png"),
+    );
+    let cards = CompilerService::standalone_cards();
+    let warning = site
+        .build_into(&cards, &site.project.join("out1"))
+        .unwrap()
+        .expect("an icon warning");
+    let launches = cards.launches();
+
+    let second = site.project.join("out2");
+    assert_eq!(
+        site.build_into(&cards, &second).unwrap(),
+        Some(warning),
+        "the cached cards lost the warning"
+    );
+    assert_eq!(cards.launches(), launches);
+    cards_in(&second, &["first"]);
+}
+
+#[test]
+fn a_card_step_waits_while_another_holds_the_store() {
+    let site = card_site(&[("first", None)], &[], None);
+    let cards = CompilerService::standalone_cards();
+    site.build_into(&cards, &site.project.join("out1")).unwrap();
+
+    let lock = std::fs::File::open(site.project.join(".sakka-cards/lock")).unwrap();
+    fs2::FileExt::lock_exclusive(&lock).unwrap();
+    let second = site.project.join("out2");
+    let (site, cards, output) = (&site, &cards, &second);
+    std::thread::scope(|scope| {
+        let (done, finished) = std::sync::mpsc::channel();
+        scope.spawn(move || done.send(site.build_into(cards, output).map(drop)));
+        assert!(
+            finished
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .is_err(),
+            "the card step did not wait for the store"
+        );
+        drop(lock);
+        finished
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the card step did not finish once the store was free")
+            .unwrap();
+    });
+    cards_in(&second, &["first"]);
 }

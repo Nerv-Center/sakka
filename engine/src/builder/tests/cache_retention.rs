@@ -20,6 +20,21 @@ fn rebuild(project: &Path, output: &Path) {
     .unwrap();
 }
 
+/// The number of cards in the project's card store.
+fn stored_cards(project: &Path) -> usize {
+    fs::read_dir(project.join(".sakka-cards"))
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "png")
+        })
+        .count()
+}
+
 #[test]
 fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
     let project = TempDir::new().unwrap();
@@ -45,9 +60,8 @@ fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
     rebuild(project.path(), &output);
     let before = BuildCache::load(project.path());
     assert_eq!(before.posts.len(), 3);
-    // Three post images and both included space identity images.
-    assert_eq!(before.og_hashes.len(), 5);
-    assert!(before.og_hashes.contains_key("blogs/removed-space"));
+    // Three post cards, both space cards and the site card.
+    assert_eq!(stored_cards(project.path()), 6);
 
     fs::remove_file(category.join("deleted.typ")).unwrap();
     fs::rename(category.join("old-name.typ"), category.join("new-name.typ")).unwrap();
@@ -63,6 +77,8 @@ fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
     assert!(!published.join("old-name/index.html").exists());
     assert!(published.join("keep/index.html").exists());
     assert!(published.join("new-name/index.html").exists());
+    assert!(published.join("keep/og-image.png").exists());
+    assert!(published.join("new-name/og-image.png").exists());
     assert!(
         !active
             .path()
@@ -76,19 +92,14 @@ fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
         .keys()
         .filter(|key| key.ends_with("/deleted") || key.ends_with("/old-name"))
         .collect();
-    let stale_og: Vec<_> = after
-        .og_hashes
-        .keys()
-        .filter(|key| key.ends_with("/deleted") || key.ends_with("/old-name"))
-        .collect();
     assert!(
-        stale_posts.is_empty() && stale_og.is_empty(),
-        "deleted/renamed entries survived a complete rebuild: posts={stale_posts:?}, og={stale_og:?}"
+        stale_posts.is_empty(),
+        "deleted/renamed entries survived a complete rebuild: posts={stale_posts:?}"
     );
     assert_eq!(after.posts.len(), 2);
-    assert_eq!(after.og_hashes.len(), 3);
-    assert!(!after.og_hashes.contains_key("blogs/removed-space"));
-    assert!(after.og_hashes.contains_key("blogs/blog"));
+    // `keep`, the renamed post, whose card text is unchanged and so shares
+    // the old name's card, the `blog` space and the site.
+    assert_eq!(stored_cards(project.path()), 4);
     let keep_key = before
         .posts
         .keys()

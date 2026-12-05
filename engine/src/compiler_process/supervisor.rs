@@ -65,6 +65,8 @@ struct Shared {
     timeout: Duration,
     #[cfg(test)]
     last_pid: std::sync::atomic::AtomicU32,
+    #[cfg(test)]
+    launches: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Clone)]
@@ -202,6 +204,8 @@ impl CompilerService {
             timeout,
             #[cfg(test)]
             last_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(test)]
+            launches: std::sync::atomic::AtomicU32::new(0),
         }))
     }
     #[cfg(test)]
@@ -220,6 +224,11 @@ impl CompilerService {
     #[cfg(test)]
     pub(crate) fn last_pid(&self) -> u32 {
         self.0.last_pid.load(Ordering::Acquire)
+    }
+    /// The number of workers this pool has started.
+    #[cfg(test)]
+    pub(crate) fn launches(&self) -> u32 {
+        self.0.launches.load(Ordering::Acquire)
     }
     pub fn try_reserve(&self) -> Result<CompilePermit, CompileError> {
         if self.0.shutdown.load(Ordering::Acquire) {
@@ -359,7 +368,10 @@ impl CompilerService {
             threads: Vec::new(),
         };
         #[cfg(test)]
-        self.0.last_pid.store(running.child.id(), Ordering::Release);
+        {
+            self.0.last_pid.store(running.child.id(), Ordering::Release);
+            self.0.launches.fetch_add(1, Ordering::AcqRel);
+        }
         self.check_budget(cancel, deadline)?;
         let (events, received) = mpsc::sync_channel(3);
         let mut stdin = running.child.take_stdin()?;
