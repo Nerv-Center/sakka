@@ -50,7 +50,7 @@ async function loadSpaces() {
 onMounted(loadSpaces)
 
 const { shell, spacePerm, goView, goDomain } = useShellNav(user)
-const compactRail = useBreakpoint('(max-width: 600px), (max-height: 600px)')
+const compactRail = useBreakpoint('(max-height: 600px)')
 const shortRail = useBreakpoint('(max-height: 500px)')
 // On a phone the rail, area tabs and view strip fold into one menu.
 const phone = useBreakpoint('(max-width: 600px)')
