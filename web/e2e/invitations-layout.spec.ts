@@ -194,7 +194,9 @@ for (const width of [1280, 1234]) {
       // Beside the panel the table scrolls sideways inside its own box; the page does not.
       const expires = list.getByRole('columnheader', { name: /Expires/ })
       await expect(expires).not.toBeInViewport()
-      await list.getByRole('table').locator('xpath=..').evaluate(el => { el.scrollLeft = el.scrollWidth })
+      // A sideways wheel, as a person scrolls: a script could also move a box that hides its overflow.
+      await list.getByRole('table').hover()
+      await page.mouse.wheel(600, 0)
       await expect(expires).toBeInViewport()
       expect(await page.locator('.kanri-surface').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     } finally {
