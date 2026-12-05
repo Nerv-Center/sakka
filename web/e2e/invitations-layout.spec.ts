@@ -65,7 +65,7 @@ test('invitations show the details beside the list and creation errors in the di
   await page.setViewportSize({ width: 1100, height: 800 })
   await page.goto('/_kanri/admin/invitations')
   const surface = page.getByTestId('invitations-surface')
-  expect(await surface.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(1024)
+  expect(await surface.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(960)
   const list = page.getByTestId('invitations-list')
   await list.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
   const panel = page.getByTestId('invitation-panel')
@@ -158,4 +158,23 @@ test('the invitations list starts at the page title\'s left edge', async ({ page
   await expect(table).toBeVisible()
   const [titleBox, tableBox] = [(await title.boundingBox())!, (await table.boundingBox())!]
   expect(Math.abs(tableBox.x - titleBox.x)).toBeLessThanOrEqual(1)
+})
+
+test('at 1280 px a row opens its details beside the list', async ({ page }) => {
+  const email = `row-${Date.now()}@example.org`
+  const seeded = await apiFetch('/admin/invitations', {
+    method: 'POST',
+    body: JSON.stringify({ role: 'user', identity_type: 'email', identity_value: email, email }),
+  })
+  expect(seeded.ok).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/_kanri/admin/invitations')
+  const list = page.getByTestId('invitations-list')
+  const row = list.getByRole('row').filter({ hasText: email })
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
+  const panel = page.getByTestId('invitation-panel')
+  await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
+  await expect(panel).toContainText(email)
+  await expect(list).toBeVisible()
 })

@@ -110,7 +110,7 @@ let detailsOpener: HTMLElement | null = null
 // The shell/sidebar can leave little room even in a wide browser window.
 // Measure the actual surface, and keep the open details on resize.
 function updateLayout(width: number) {
-  if (width > 0) compact.value = width < 1024
+  if (width > 0) compact.value = width < 960
 }
 
 onMounted(() => {

@@ -350,4 +350,13 @@ describe('Invitation details panel', () => {
     expect(panel.text()).toContain('joiner')
     expect(w.get('[data-testid="invitations-list"]').attributes('style')).toContain('display: none')
   })
+
+  it('keeps the table and opens details beside it on a 1006 px surface', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null, 1006)
+    expect(w.find('table').exists()).toBe(true)
+    await w.get('tr[data-row-key="email-tech"] td').trigger('click')
+    expect(w.get('[data-testid="invitation-panel"]').get('h2').text()).toBe('Invitation details')
+    expect(w.get('[data-testid="invitations-list"]').attributes('style') ?? '').not.toContain('display: none')
+  })
 })
