@@ -186,6 +186,47 @@ async fn migration_replaces_an_unparseable_setting_with_the_default() {
 }
 
 #[tokio::test]
+async fn the_legacy_document_converts_the_setting_without_writing() {
+    let pool = pool().await;
+    let value = r#"[{"type":"text","title":"Hello","body":"Hi"}]"#;
+    crate::settings::set(&pool, crate::settings::HOME_SECTIONS, value)
+        .await
+        .unwrap();
+    let r0 = crate::build_revision::read(&pool).await.unwrap();
+    let document = legacy_document(&pool).await.unwrap();
+    assert_eq!(document.sections.len(), 1);
+    assert_eq!(document.sections[0].id, "section-1");
+    assert!(matches!(
+        &document.sections[0].props,
+        PageSectionProps::Text { body, .. } if body == "Hi"
+    ));
+    assert!(get(&pool).await.unwrap().is_none());
+    assert_eq!(
+        crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(value)
+    );
+    assert_eq!(crate::build_revision::read(&pool).await.unwrap(), r0);
+
+    let default =
+        serde_json::to_value(legacy_home_document(&[json!({"type": "spaces"})]).0).unwrap();
+    crate::settings::delete(&pool, crate::settings::HOME_SECTIONS)
+        .await
+        .unwrap();
+    let missing = legacy_document(&pool).await.unwrap();
+    assert_eq!(serde_json::to_value(missing).unwrap(), default);
+    crate::settings::set(&pool, crate::settings::HOME_SECTIONS, "not json")
+        .await
+        .unwrap();
+    let unparseable = legacy_document(&pool).await.unwrap();
+    assert_eq!(serde_json::to_value(unparseable).unwrap(), default);
+    assert!(get(&pool).await.unwrap().is_none());
+    cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn the_upgrade_keeps_post_publication_claims_and_their_trigger() {
     let pool = crate::test_support::pool_at_version(127).await;
     sqlx::query(crate::sq(
