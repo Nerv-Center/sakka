@@ -4,7 +4,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import type { SettingsResponse } from '@/api/types'
+import type { FirewallStatus, SettingsResponse } from '@/api/types'
 // Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
 // exist in its scoped style block (Happy DOM does no layout).
 import automatedSource from './AutomatedTab.vue?raw'
@@ -14,6 +14,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
   getInstanceSettings: vi.fn(),
+  getFirewallStatus: vi.fn(),
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
@@ -92,6 +93,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
   vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
+  vi.mocked(client.getFirewallStatus).mockResolvedValue({ providers: [] } as unknown as FirewallStatus)
 })
 
 afterEach(() => {
@@ -349,9 +351,26 @@ describe('AutomatedTab — countries row', () => {
 
   it('links the sources line to Integrations', async () => {
     const wrapper = await mountTab()
-    const link = wrapper.get('.sources a')
+    const link = wrapper.get('[data-testid="fw-sources"] a')
     expect(link.text()).toBe('Integrations')
     expect(link.attributes('href')).toBe('/admin/settings/integrations')
+  })
+})
+
+describe('AutomatedTab — data sources line', () => {
+  it('names each provider and what it is doing, as the Dashboard does', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(
+      { providers: [{ name: 'abuseipdb', state: 'paused' }] } as unknown as FirewallStatus)
+    const wrapper = await mountTab()
+    expect(wrapper.get('[data-testid="fw-sources"]').text()).toBe(
+      'Data sources: AbuseIPDB Paused, retrying, CrowdSec Not configured, GetIPIntel Not configured. Integrations')
+  })
+
+  it('reads a configured provider as Connected when the firewall status cannot be read, and still loads the tab', async () => {
+    vi.mocked(client.getFirewallStatus).mockRejectedValue(new Error('status unavailable'))
+    const wrapper = await mountTab()
+    expect(wrapper.find('[data-testid="fw-master-switch"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="fw-sources"]').text()).toContain('AbuseIPDB Connected')
   })
 
   it('reads "Off" when the database is configured but no country lists are set', async () => {

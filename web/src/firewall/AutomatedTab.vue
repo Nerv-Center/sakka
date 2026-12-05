@@ -23,7 +23,9 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import CountriesSheet from './CountriesSheet.vue'
-import { getSettings, getInstanceSettings, patchInstanceSettings } from '@/api/client'
+import DataSourcesLine from './DataSourcesLine.vue'
+import { getSettings, getInstanceSettings, getFirewallStatus, patchInstanceSettings } from '@/api/client'
+import type { ProviderStatus } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSettingCommit } from '@/composables/useSettingCommit'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -83,9 +85,11 @@ const error = ref('')
 const crowdsecUrl = ref('')
 const geoipPath = ref('')
 const secretsSet = ref<Record<string, boolean>>({})
+const providerStatuses = ref<ProviderStatus[] | undefined>()
 
 async function loadAll() {
-  const [settings, instance] = await Promise.all([getSettings(), getInstanceSettings()])
+  // The provider states only refine the sources line; the tab loads without them.
+  const [settings, instance, status] = await Promise.all([getSettings(), getInstanceSettings(), getFirewallStatus().catch(() => null)])
   const rs = settings.runtime_settings ?? {}
   const loadedMaster = rs['security.ip_reputation_enabled'] === 'true'
   master.value.value = loadedMaster
@@ -108,6 +112,7 @@ async function loadAll() {
   allowedCountries.value.value = loadedAllowed
   allowedCountries.stored.value = loadedAllowed
   secretsSet.value = instance.secrets_set ?? {}
+  providerStatuses.value = status?.providers
 }
 
 const { loading } = usePageLoad(loadAll, error)
@@ -354,9 +359,7 @@ function commitAllowedCountries(next: string[]) {
       </div>
     </div>
 
-    <p class="sources">
-      <RouterLink to="/admin/settings/integrations">{{ t('kanri.shell.nav.views.integrations') }}</RouterLink>
-    </p>
+    <DataSourcesLine class="mt-4" :secrets-set="secretsSet" :crowdsec-url="crowdsecUrl" :providers="providerStatuses" />
 
     <CountriesSheet
       v-if="countriesSheetOpen"
@@ -452,14 +455,12 @@ function commitAllowedCountries(next: string[]) {
   background: var(--admin-bg);
 }
 .setup-hint :deep(a),
-.sources :deep(a),
 .setup-link {
   color: var(--admin-accent);
   font-weight: 600;
   text-decoration: none;
 }
 .setup-hint :deep(a):hover,
-.sources :deep(a):hover,
 .countries-row:hover .setup-link {
   text-decoration: underline;
 }
@@ -555,11 +556,4 @@ function commitAllowedCountries(next: string[]) {
   white-space: normal;
 }
 
-.sources {
-  font-size: 0.72rem;
-  color: var(--admin-muted);
-  margin-top: 16px;
-  padding: 0 2px;
-  line-height: 1.6;
-}
 </style>
