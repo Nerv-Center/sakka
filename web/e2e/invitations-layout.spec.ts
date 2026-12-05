@@ -161,7 +161,7 @@ async function revokeInvitation(tokenHash: string) {
   expect(revoked.ok).toBe(true)
 }
 
-test('the invitations list starts at the page title's left edge', async ({ page }) => {
+test("the invitations list starts at the page title's left edge", async ({ page }) => {
   const { tokenHash } = await seedInvitation('edge')
   try {
     await page.setViewportSize({ width: 1440, height: 900 })
