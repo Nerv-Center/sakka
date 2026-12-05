@@ -101,8 +101,11 @@ for (const scope of ['admin', 's/example']) {
     await expect(dialog.getByText('Invitation created', { exact: true })).toBeVisible()
     const expires = await page.evaluate(seconds => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(seconds * 1000)), created.expires_at)
 
-    const isListRequest = (r: { request(): { method(): string }; url(): string }) =>
-      r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/invitations')
+    // The reload's own page request ends in /invitations too; only the API answer is the list.
+    const isListRequest = (r: { request(): { method(): string }; url(): string }) => {
+      const path = new URL(r.url()).pathname
+      return r.request().method() === 'GET' && path.startsWith('/api/') && path.endsWith('/invitations')
+    }
     const listed = page.waitForResponse(isListRequest)
     await page.reload()
     expect((await listed).ok()).toBe(true)
