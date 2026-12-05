@@ -56,6 +56,15 @@ test.describe('Home Portal', { tag: '@heavy' }, () => {
     expect(await (await request.get('/')).text()).toContain(text)
     await page.goto(`/?_cb=${Date.now()}`)
     await expect(page.locator('#home-portal .page-prose', { hasText: text })).toBeVisible()
+
+    // An edit saved after Publish is not live yet, and the status says so.
+    const later = `Home draft after publish ${Date.now()}`
+    await openPortal(page)
+    await addPortalSection(page, 'Text')
+    await fillTextBody(page, `<p>${later}</p>`)
+    await saveHomePortal(page)
+    await expect(page.locator('.page-head [role="status"]')).toHaveText('Unpublished changes')
+    expect(await (await request.get('/')).text()).not.toContain(later)
   })
 
   test('a removed section stays removed after saving and reloading', async ({ page }) => {
