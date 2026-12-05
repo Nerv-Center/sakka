@@ -1,3 +1,4 @@
+import { rebuild } from './_build'
 import { test, expect, type Locator, type Page } from './fixtures'
 import { apiBase, apiFetch, cookie, ensureNotesSpace, png, resizeViewport, seedPost, tokenColour } from './_helpers'
 
@@ -272,5 +273,8 @@ test('the Pages list row menu button draws the focus ring once', async ({ page }
     expect(await focusStyle(remove)).toEqual({ outline: `solid 2px ${await tokenColour(page, '--admin-accent')}`, shadow: 'none' })
   } finally {
     await page.request.delete(`/api/admin/pages/${slug}`)
+    // A page delete closes the public site until the next build, so later
+    // specs on this worker would read 503 pages.
+    await rebuild(page.request)
   }
 })
