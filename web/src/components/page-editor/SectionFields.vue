@@ -25,6 +25,16 @@ function heroDestination(value: LinkDestination | null) {
 }
 const picking = ref<string | number | null>(null)
 const sectionValue = (name: string): unknown => (props.section as unknown as Record<string, unknown>)[name]
+type FieldDef = SectionTypeDef['fields'][number]
+const isOptionalNumber = (field: FieldDef) => field.field_type === 'number' && field.optional === true
+function inputValue(field: FieldDef) {
+  if (isOptionalNumber(field) && field.name in props.section) return sectionValue(field.name) ?? ''
+  return sectionValue(field.name) ?? field.default ?? ''
+}
+function inputUpdate(field: FieldDef, value: string) {
+  if (field.field_type !== 'number') return value
+  return isOptionalNumber(field) && value === '' ? null : Number(value)
+}
 const fields = computed(() => props.definition?.fields.filter(f =>
   f.field_type !== 'hidden' && !['images', 'items', 'layers', 'buttons', 'slides', 'tabs', 'sections', 'style', 'reveal', 'background_video', 'video_poster', 'video_autoplay', 'video_loop'].includes(f.name) && (!f.show_when || sectionValue(f.show_when.field) === f.show_when.eq)) ?? [])
 const appearanceFields = computed(() => props.definition?.fields.filter(f => ['style', 'reveal'].includes(f.name) && !(props.section.type === 'group' && f.name === 'style')) ?? [])
@@ -111,8 +121,8 @@ function selectImage(url: string) {
           @change="emit('update', { [field.name]: ($event.target as HTMLSelectElement).value })">
           <option v-for="option in field.options ?? []" :key="option" :value="option">{{ option }}</option>
         </select>
-        <input v-else :type="field.field_type === 'number' ? 'number' : 'text'" :value="sectionValue(field.name) ?? field.default ?? ''"
-          @input="emit('update', { [field.name]: field.field_type === 'number' ? Number(($event.target as HTMLInputElement).value) : ($event.target as HTMLInputElement).value })">
+        <input v-else :type="field.field_type === 'number' ? 'number' : 'text'" :value="inputValue(field)" :placeholder="isOptionalNumber(field) ? t('all') : undefined"
+          @input="emit('update', { [field.name]: inputUpdate(field, ($event.target as HTMLInputElement).value) })">
       </label>
     </template>
     <SectionCollection v-if="section.type === 'hero'" kind="layers" :items="section.layers" :links="section.links ?? {}" @update="(items, links) => emit('update', { layers: items, ...(links ? { links } : {}) })" />
