@@ -36,9 +36,12 @@ describe('LogFeed', () => {
     const w = mount(LogFeed, { props: { entries: [] } })
     expect(w.find('[data-testid="log-empty"]').exists()).toBe(true)
   })
-  it('localizes the relative timestamp', () => {
-    const w = mount(LogFeed, { props: { entries: [{ ...entry, at: Date.now() - 5 * 60_000 }] } })
-    expect(w.text()).toContain('5m ago')
+  it('shows the date and time of a recent entry, not a relative age', () => {
+    const at = Date.now() - 5 * 60_000
+    const w = mount(LogFeed, { props: { entries: [{ ...entry, at }] } })
+    expect(w.get('time').text()).toBe(formatDateTime(at / 1000, 'en'))
+    expect(w.text()).not.toContain('ago')
+    expect(w.get('time').attributes('title')).toBeUndefined()
   })
   it('shows the date and time of an entry older than a week', () => {
     const at = Date.now() - 10 * 86_400_000

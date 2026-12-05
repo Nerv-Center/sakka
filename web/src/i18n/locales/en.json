@@ -3517,11 +3517,7 @@
       "actor": "User / source",
       "message": "Message",
       "empty": "No log entries yet.",
-      "moveToAllowlist": "Move to allowlist",
-      "justNow": "Just now",
-      "minutesAgo": "{n}m ago",
-      "hoursAgo": "{n}h ago",
-      "daysAgo": "{n}d ago"
+      "moveToAllowlist": "Move to allowlist"
     },
     "editorView": {
       "label": "Editor view",

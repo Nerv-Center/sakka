@@ -71,20 +71,6 @@ function actionLabel(action: LogAction): string {
   }
 }
 
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-
-function timeAgo(at: number): string {
-  const diff = Date.now() - at
-  if (diff < MINUTE) return t('ui.logFeed.justNow')
-  if (diff < HOUR) return t('ui.logFeed.minutesAgo', { n: Math.floor(diff / MINUTE) })
-  if (diff < DAY) return t('ui.logFeed.hoursAgo', { n: Math.floor(diff / HOUR) })
-  const days = Math.floor(diff / DAY)
-  if (days < 7) return t('ui.logFeed.daysAgo', { n: days })
-  return dateTime(at / 1000)
-}
-
 function absoluteTime(at: number): string {
   return dateTime(at / 1000)
 }
@@ -102,7 +88,7 @@ function absoluteTime(at: number): string {
   >
     <template #row="{ row: entry }">
       <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap align-top">
-        <time :datetime="new Date(entry.at).toISOString()" :title="absoluteTime(entry.at)">{{ timeAgo(entry.at) }}</time>
+        <time :datetime="new Date(entry.at).toISOString()">{{ absoluteTime(entry.at) }}</time>
       </td>
       <td class="px-4 py-3 text-xs text-admin-fg align-top">
         <span class="inline-flex items-center gap-2 whitespace-nowrap">
@@ -150,7 +136,7 @@ function absoluteTime(at: number): string {
             <span class="w-2 h-2 rounded-full shrink-0" :class="SEVERITY_DOT[entry.severity]" aria-hidden="true" />
             {{ t(SEVERITY_LABEL[entry.severity]) }}
           </span>
-          <time class="ml-auto" :datetime="new Date(entry.at).toISOString()" :title="absoluteTime(entry.at)">{{ timeAgo(entry.at) }}</time>
+          <time class="ml-auto" :datetime="new Date(entry.at).toISOString()">{{ absoluteTime(entry.at) }}</time>
         </span>
         <span class="flex items-start gap-2 mt-3 text-sm text-admin-fg">
           <span class="flex-1 min-w-0 break-words">{{ entry.summary }}</span>
