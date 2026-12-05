@@ -1,4 +1,7 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Page } from './fixtures'
+
+// The search field shows its spaces placeholder only while it has focus or text.
+const search = (page: Page) => page.getByRole('main').getByRole('textbox', { name: 'Search...', exact: true })
 
 test('spaces table opens a space from its row and its row menu, and lists a new space after a reload', async ({ page, request }) => {
   const name = `Table space ${Date.now()}`
@@ -7,7 +10,7 @@ test('spaces table opens a space from its row and its row menu, and lists a new 
   const { slug } = await created.json()
 
   await page.goto('/_kanri/admin/spaces')
-  await page.getByPlaceholder('Search spaces...').fill(slug)
+  await search(page).fill(slug)
   const row = page.locator('tr', { hasText: slug })
   await expect(row).toBeVisible()
 
@@ -28,11 +31,12 @@ test('spaces table opens a space from its row and its row menu, and lists a new 
 test('a space created from the page is still listed after a reload', async ({ page }) => {
   const name = `Created table space ${Date.now()}`
   await page.goto('/_kanri/admin/spaces')
-  await page.getByRole('button', { name: 'New space', exact: true }).click()
+  // The rail has a New space button too; this one is the page header's.
+  await page.getByRole('main').getByRole('button', { name: 'New space', exact: true }).click()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveCount(0)
   await page.reload()
-  await page.getByPlaceholder('Search spaces...').fill(name)
+  await search(page).fill(name)
   await expect(page.getByText(name, { exact: true })).toBeVisible()
 })
