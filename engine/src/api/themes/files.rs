@@ -1,11 +1,10 @@
-//! Confine theme file paths and copy or enumerate theme directories.
+//! Confine theme file paths and enumerate theme directories.
 //! These helpers perform synchronous filesystem work; callers choose its runtime.
 
 use crate::api::{
     ApiError,
     themes::{ThemeFile, ThemeFileKind},
 };
-use crate::commands::copy_dir_recursive;
 use std::path::PathBuf;
 
 /// Resolve a theme file path safely, preventing directory traversal.
@@ -93,79 +92,4 @@ pub(super) fn collect_files_recursive(
             });
         }
     }
-}
-
-/// Copy a theme from source to target, filtering files based on theme type.
-///
-/// - `"full"` — copies everything (default behavior)
-/// - `"homepage"` — only base.html, home.html, home partials, and static/
-/// - `"content"` — everything except home.html and home partials
-pub(super) fn copy_theme_filtered(
-    src: &std::path::Path,
-    dst: &std::path::Path,
-    theme_type: &str,
-) -> anyhow::Result<()> {
-    if theme_type == "full" {
-        return copy_dir_recursive(src, dst);
-    }
-
-    std::fs::create_dir_all(dst)?;
-
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            continue;
-        }
-
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        let src_path = entry.path();
-        let dst_path = dst.join(&name);
-
-        if ft.is_dir() {
-            if name_str == "static" {
-                // Always copy static/ (CSS, JS, fonts)
-                copy_dir_recursive(&src_path, &dst_path)?;
-            } else if name_str == "partials" {
-                // Filter partials based on theme type
-                std::fs::create_dir_all(&dst_path)?;
-                for partial in std::fs::read_dir(&src_path)? {
-                    let partial = partial?;
-                    if partial.file_type()?.is_symlink() {
-                        continue;
-                    }
-                    let pname = partial.file_name();
-                    let pname_str = pname.to_string_lossy();
-                    let include = match theme_type {
-                        "homepage" => pname_str.starts_with("home_"),
-                        "content" => !pname_str.starts_with("home_"),
-                        _ => true,
-                    };
-                    if include {
-                        let pdst = dst_path.join(&pname);
-                        if partial.file_type()?.is_dir() {
-                            copy_dir_recursive(&partial.path(), &pdst)?;
-                        } else {
-                            std::fs::copy(partial.path(), pdst)?;
-                        }
-                    }
-                }
-            } else {
-                copy_dir_recursive(&src_path, &dst_path)?;
-            }
-        } else {
-            // Filter top-level templates
-            let include = match theme_type {
-                "homepage" => matches!(name_str.as_ref(), "base.html" | "home.html"),
-                "content" => name_str.as_ref() != "home.html",
-                _ => true,
-            };
-            if include {
-                std::fs::copy(&src_path, &dst_path)?;
-            }
-        }
-    }
-
-    Ok(())
 }

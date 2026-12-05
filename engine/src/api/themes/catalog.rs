@@ -1,8 +1,8 @@
 //! Theme listing, creation and deletion. File editing and transfer remain in their own modules.
 
 use crate::api::responses::DeletedName;
-use crate::api::themes::copy_theme_filtered;
 use crate::api::{ApiError, auth::AuthUser, validate_slug};
+use crate::commands::copy_dir_recursive;
 use crate::serve::AppState;
 use axum::{
     Extension, Json,
@@ -29,9 +29,6 @@ pub struct ThemeInfo {
 pub struct CreateTheme {
     name: String,
     from: Option<String>,
-    /// Theme type: "homepage", "content", or "full" (default).
-    /// Controls which files are copied from the base theme.
-    theme_type: Option<String>,
     /// Also copy the base theme's settings stored in the database (token
     /// overrides, structure, background, decoration, component settings), so
     /// the new theme looks like the base does now. The admin's Duplicate and
@@ -87,7 +84,6 @@ pub async fn create(
             )));
         }
 
-        let theme_type = payload.theme_type.as_deref().unwrap_or("full");
         let mut authority = crate::api::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
@@ -97,8 +93,8 @@ pub async fn create(
             .await?;
         let staging = operation.stage_directory().await?;
         tokio::task::spawn_blocking({
-            let (staging, theme_type) = (staging.clone(), theme_type.to_owned());
-            move || copy_theme_filtered(&source, &staging, &theme_type)
+            let staging = staging.clone();
+            move || copy_dir_recursive(&source, &staging)
         })
         .await??;
         if payload.copy_settings {
@@ -372,7 +368,6 @@ pub(super) mod tests {
                 Json(CreateTheme {
                     name: "Harbour Light".into(),
                     from: Some("minimal-source".into()),
-                    theme_type: None,
                     copy_settings: false,
                 }),
             ),
@@ -415,7 +410,6 @@ pub(super) mod tests {
             Json(CreateTheme {
                 name: name.into(),
                 from: Some("vanilla-base".into()),
-                theme_type: None,
                 copy_settings,
             }),
         )
@@ -490,7 +484,6 @@ pub(super) mod tests {
             Json(CreateTheme {
                 name: "Harbour Night".into(),
                 from: Some("vanilla-base".into()),
-                theme_type: None,
                 copy_settings: true,
             }),
         )

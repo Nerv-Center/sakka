@@ -1,7 +1,7 @@
 mod catalog;
 mod files;
 pub use catalog::{ThemeInfo, create, delete, list};
-use files::{collect_files_recursive, copy_theme_filtered, resolve_theme_file};
+use files::{collect_files_recursive, resolve_theme_file};
 
 pub(crate) mod appearance;
 pub mod fonts;
