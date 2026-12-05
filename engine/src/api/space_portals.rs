@@ -13,6 +13,7 @@ use axum::{
 };
 use sakka_content::{
     content::space::SpaceConfig,
+    page_document::PageDocument,
     publication_operation::PublicationOperation,
     space_portal::{SpacePortalDraft, SpacePortalEditorState, legacy_portal_document},
 };
@@ -136,13 +137,24 @@ pub(crate) async fn validate(
     previous: &SpacePortalDraft,
 ) -> Result<(), ApiError> {
     draft.validate(space).map_err(ApiError::bad_request)?;
+    check_scripts(state, user, &draft.document, &previous.document).await
+}
+
+/// Refuse a document that attaches or enables a script `previous` lacks,
+/// unless the caller is an instance administrator and custom JavaScript is
+/// allowed. Keeping or disabling a script is always allowed.
+pub(crate) async fn check_scripts(
+    state: &AppState,
+    user: &AuthUser,
+    draft: &PageDocument,
+    previous: &PageDocument,
+) -> Result<(), ApiError> {
     let allowed = access::is_system_admin(user)
         && crate::site_config::load(&state.project_dir)
             .await?
             .security
             .allow_custom_js;
-    let scripts = |draft: &SpacePortalDraft| -> Result<Vec<(String, String, bool)>, ApiError> {
-        let document = &draft.document;
+    let scripts = |document: &PageDocument| -> Result<Vec<(String, String, bool)>, ApiError> {
         let mut values = Vec::new();
         if let Some(id) = &document.script {
             values.push(("portal".into(), id.clone(), document.script_enabled));
@@ -165,6 +177,27 @@ pub(crate) async fn validate(
                 "Only instance administrators may attach or enable scripts",
             ));
         }
+    }
+    Ok(())
+}
+
+/// Refuse script testing in a preview unless the caller is an instance
+/// administrator and custom JavaScript is allowed.
+pub(crate) async fn check_script_testing(
+    state: &AppState,
+    user: &AuthUser,
+    test_scripts: bool,
+) -> Result<(), ApiError> {
+    if test_scripts
+        && (!access::is_system_admin(user)
+            || !crate::site_config::load(&state.project_dir)
+                .await?
+                .security
+                .allow_custom_js)
+    {
+        return Err(ApiError::forbidden(
+            "Script testing requires an instance administrator and enabled custom JavaScript",
+        ));
     }
     Ok(())
 }

@@ -24,17 +24,7 @@ pub(super) async fn preview(
     let row = authorize(&state, &user, &space).await?;
     let previous = load(&state, &row).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
-    if body.test_scripts
-        && (!access::is_system_admin(&user)
-            || !crate::site_config::load(&state.project_dir)
-                .await?
-                .security
-                .allow_custom_js)
-    {
-        return Err(ApiError::forbidden(
-            "Script testing requires an instance administrator and enabled custom JavaScript",
-        ));
-    }
+    check_script_testing(&state, &user, body.test_scripts).await?;
     render_owned(
         state,
         user,
