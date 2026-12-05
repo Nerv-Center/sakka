@@ -148,3 +148,13 @@ test('the Add member dialog stays on screen on phones', async ({ page }, testInf
     await page.keyboard.press('Escape')
   }
 })
+
+test('the members list starts at the page title\'s left edge', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openMembers(page)
+  const title = page.getByRole('heading', { level: 1, name: 'Members' })
+  const table = page.getByTestId('members-roster').getByRole('table')
+  await expect(table).toBeVisible()
+  const [titleBox, tableBox] = [(await title.boundingBox())!, (await table.boundingBox())!]
+  expect(Math.abs(tableBox.x - titleBox.x)).toBeLessThanOrEqual(1)
+})

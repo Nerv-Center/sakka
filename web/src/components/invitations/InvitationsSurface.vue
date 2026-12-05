@@ -205,7 +205,7 @@ function copyLink(url: string) {
 
     <div class="flex flex-1 min-h-0 min-w-0">
       <!-- List -->
-      <div v-show="!compact || !selectedInvitation" data-testid="invitations-list" class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4">
+      <div v-show="!compact || !selectedInvitation" data-testid="invitations-list" class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-8">
         <ErrorBanner v-if="error" :message="error" class="mb-3" @dismiss="error = ''" />
 
         <DataTable

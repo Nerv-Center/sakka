@@ -143,3 +143,19 @@ for (const scope of ['admin', 's/example']) {
     expect(stored.invitations.some(i => i.identity_value === email)).toBe(false)
   })
 }
+
+test('the invitations list starts at the page title\'s left edge', async ({ page }) => {
+  const email = `edge-${Date.now()}@example.org`
+  const seeded = await apiFetch('/admin/invitations', {
+    method: 'POST',
+    body: JSON.stringify({ role: 'user', identity_type: 'email', identity_value: email, email }),
+  })
+  expect(seeded.ok).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/_kanri/admin/invitations')
+  const title = page.getByRole('heading', { level: 1, name: 'Invitations', exact: true })
+  const table = page.getByTestId('invitations-list').getByRole('table')
+  await expect(table).toBeVisible()
+  const [titleBox, tableBox] = [(await title.boundingBox())!, (await table.boundingBox())!]
+  expect(Math.abs(tableBox.x - titleBox.x)).toBeLessThanOrEqual(1)
+})

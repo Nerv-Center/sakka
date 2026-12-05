@@ -177,7 +177,7 @@ async function invite() {
       </template>
     </PageHeader>
 
-    <div class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4">
+    <div class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-8">
       <div v-if="error" data-testid="members-error" class="mb-3">
         <ErrorBanner :message="error" :dismissible="false" />
       </div>
