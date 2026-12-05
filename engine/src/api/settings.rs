@@ -551,8 +551,11 @@ async fn prepare_home(
         (Some(home), _) => home,
         (None, Some(value)) => {
             let (document, log) = sakka_db::home_portal::convert_setting(Some(value))?;
-            for line in log {
-                tracing::warn!("Settings import: {line}");
+            if let Some(first) = log.first() {
+                tracing::warn!(
+                    "Settings import: {} home values could not be kept, first: {first}",
+                    log.len()
+                );
             }
             HomePortalDraft { document }
         }
