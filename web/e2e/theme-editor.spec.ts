@@ -100,13 +100,13 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   /**
    * Wait for the editor to settle into a clean (non-dirty) baseline. The token
-   * editor briefly flashes "Unsaved changes" while it loads per-scope background
+   * editor briefly flashes "Unpublished changes" while it loads per-scope background
    * state (the original baseline starts empty until the scope load resolves), so
    * a freshly-opened editor can read dirty for a while under concurrent server
    * load. Reload once if the first settle window is exceeded.
    */
   async function expectCleanBaseline(page: import('@playwright/test').Page) {
-    const unsaved = page.getByText('Unsaved changes')
+    const unsaved = page.getByText('Unpublished changes')
     try {
       await expect(unsaved).not.toBeVisible({ timeout: 12_000 })
     } catch {
@@ -277,7 +277,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await hexInput.fill('#ff0000')
       await hexInput.press('Enter')
 
-      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByText('Unpublished changes')).toBeVisible()
     } finally {
       await request.delete(`/api/themes/${theme}`).catch(() => {})
     }
@@ -301,7 +301,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await hexInput.clear()
       await hexInput.fill(value)
       await hexInput.press('Enter')
-      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByText('Unpublished changes')).toBeVisible()
     }
     const back = () => page.getByRole('button', { name: theme, exact: true }).click()
     const detailUrl = new RegExp(`/_kanri/admin/themes/${theme}$`)
@@ -351,7 +351,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await hexInput.clear()
       await hexInput.fill(value)
       await hexInput.press('Enter')
-      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByText('Unpublished changes')).toBeVisible()
     }
     async function pickScope(name: string) {
       await scopeTrigger.click({ timeout: 10_000 })
@@ -380,7 +380,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await page.getByTestId('leave-discard').click({ timeout: 10_000 })
       await expect(scopeTrigger).toContainText('Homepage')
       await expect(hexInput).toHaveValue(original)
-      await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+      await expect(page.getByText('Unpublished changes')).not.toBeVisible()
 
       // A failed Save stays on the edited scope with the edit intact.
       await pickScope('All pages')
@@ -393,7 +393,8 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(prompt).not.toBeVisible()
       await expect(scopeTrigger).toContainText('All pages')
       await expect(hexInput).toHaveValue('#aa0044')
-      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: 'Publish failed. The previous version is still live.' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled()
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' })
       await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
@@ -414,7 +415,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
       // Token mode exposes only the effect mode; pick a non-default effect.
       await page.locator('.bgfx-select').selectOption('starfield')
-      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByText('Unpublished changes')).toBeVisible()
     } finally {
       await request.delete(`/api/themes/${theme}`).catch(() => {})
     }
