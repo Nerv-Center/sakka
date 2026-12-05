@@ -178,7 +178,7 @@ test("the invitations list starts at the page title's left edge", async ({ page 
 
 // 1280 px leaves the surface 1006 px; 1234 px leaves 960 px, the narrowest that keeps the table.
 for (const width of [1280, 1234]) {
-  test(`at ${width} px a row opens its details beside the list, and the table fits beside them`, async ({ page }) => {
+  test(`at ${width} px a row opens its details beside the list, and the columns past the panel scroll into view`, async ({ page }) => {
     const { email, tokenHash } = await seedInvitation(`row-${width}`)
     try {
       await page.setViewportSize({ width, height: 800 })
@@ -191,10 +191,12 @@ for (const width of [1280, 1234]) {
       await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
       await expect(panel).toContainText(email)
       await expect(list).toBeVisible()
-      // Every column stays in view: the table's scroll box does not scroll sideways.
-      const scroller = list.getByRole('table').locator('xpath=..')
-      const { scroll, client } = await scroller.evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }))
-      expect(scroll, `table scroll width against its ${client} px box at ${width} px`).toBeLessThanOrEqual(client)
+      // Beside the panel the table scrolls sideways inside its own box; the page does not.
+      const expires = list.getByRole('columnheader', { name: /Expires/ })
+      await expect(expires).not.toBeInViewport()
+      await list.getByRole('table').locator('xpath=..').evaluate(el => { el.scrollLeft = el.scrollWidth })
+      await expect(expires).toBeInViewport()
+      expect(await page.locator('.kanri-surface').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     } finally {
       await revokeInvitation(tokenHash)
     }
