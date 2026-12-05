@@ -40,9 +40,6 @@ mod export {
     use crate::api::git_remotes_handler::{
         GitRemoteInfo, GitRemoteStatus, GitRemoteSyncResponse, RemoteDeleteResponse,
     };
-    use crate::api::home_sections::{
-        HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef,
-    };
     use crate::api::honeypot_handler::HoneypotListResponse;
     use crate::api::investigations::{
         InvestigationList, InvestigationPostContent, InvestigationRecord, PreparedInvestigation,
@@ -73,6 +70,7 @@ mod export {
     use crate::api::profile_handler::UpdateProfileResponse;
     use crate::api::remix_handler::RemixUsage;
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
+    use crate::api::section_types::SectionTypeDef;
     use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
     use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
@@ -305,15 +303,6 @@ mod export {
             ("ok_response", schema_for_root::<OkResponse>()),
             ("removed_response", schema_for_root::<RemovedResponse>()),
             ("section_type_def", schema_for_root::<SectionTypeDef>()),
-            (
-                "home_sections_response",
-                schema_for_root::<HomeSectionsResponse>(),
-            ),
-            ("portal_config", schema_for_root::<PortalConfig>()),
-            (
-                "render_token_response",
-                schema_for_root::<RenderTokenResponse>(),
-            ),
             ("media_entry", schema_for_root::<MediaEntry>()),
             ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
             ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
@@ -571,6 +560,14 @@ mod export {
             (
                 "portal_catalog",
                 serialized_schema::<crate::api::space_portals::catalog::PortalCatalog>(),
+            ),
+            (
+                "home_portal_draft",
+                serialized_schema::<sakka_content::home_portal::HomePortalDraft>(),
+            ),
+            (
+                "home_portal_editor_state",
+                serialized_schema::<sakka_content::home_portal::HomePortalEditorState>(),
             ),
             (
                 "space_page_draft",

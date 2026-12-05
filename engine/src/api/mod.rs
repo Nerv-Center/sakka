@@ -61,7 +61,7 @@ mod encoding_handler;
 pub mod firewall_handler;
 pub mod git_handler;
 pub mod git_remotes_handler;
-pub mod home_sections;
+pub mod home_portal;
 pub mod honeypot_handler;
 #[cfg(feature = "serve")]
 pub(crate) mod hub_jobs;
@@ -91,6 +91,7 @@ pub mod profile_handler;
 pub mod remix_handler;
 pub mod responses;
 mod routes;
+pub mod section_types;
 pub mod settings;
 pub mod settings_manifest;
 pub mod settings_scoped;

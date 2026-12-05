@@ -881,16 +881,16 @@ fn each_hero_has_its_own_scroll_target() {
     let theme = tmp.path().join("probe");
     std::fs::create_dir_all(theme.join("partials")).unwrap();
     std::fs::copy(scaffold, theme.join("partials/hero.html")).unwrap();
-    // The loop space_index.html and home.html put the partial in.
+    // The loop in space_index.html puts the partial in.
     const INCLUDE: &str = r#"{% set hero_index = loop.index %}
             {% include "partials/hero.html" %}"#;
-    for page in ["space_index.html", "home.html"] {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scaffold/themes/vanilla-base")
-            .join(page);
-        let source = std::fs::read_to_string(path).unwrap();
-        assert!(source.contains(INCLUDE), "{page} does not pass hero_index");
-    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scaffold/themes/vanilla-base/space_index.html");
+    let source = std::fs::read_to_string(path).unwrap();
+    assert!(
+        source.contains(INCLUDE),
+        "space_index.html does not pass hero_index"
+    );
     std::fs::write(theme.join("base.html"), "{% block content %}{% endblock %}").unwrap();
     std::fs::write(
         theme.join("page.html"),

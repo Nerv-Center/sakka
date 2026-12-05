@@ -1279,38 +1279,6 @@ fn hero_mascot_src_passes_through_absolute_and_rooted_urls() {
     );
 }
 
-#[test]
-fn render_home_preview_reflects_card_style_chrome_and_mode() {
-    let dir = scaffold_themes_dir();
-    let graph = build_test_graph();
-    let engine =
-        TemplateEngine::load(&dir, &["vanilla-base"]).expect("load vanilla-base scaffold theme");
-
-    // Use the correct JSON key ("type") that resolve_home_sections expects.
-    let sections = r#"[{"type":"spaces","card_style":"minimal"}]"#;
-    let chrome = PreviewChrome {
-        footer_text: "MY FOOTER".into(),
-        show_title: true,
-        ..Default::default()
-    };
-
-    let html = render_home_preview(&engine, &graph, &dir, sections, &chrome, "dark").unwrap();
-
-    assert!(
-        html.contains("space-card--minimal"),
-        "spaces section must render the chosen card_style"
-    );
-    assert!(
-        html.contains("MY FOOTER"),
-        "footer must reflect the unsaved chrome, not saved settings"
-    );
-    assert!(
-        html.contains(r#"setAttribute('data-theme',"dark")"#)
-            || html.contains(r#"data-theme="dark""#),
-        "mode must be forced to dark"
-    );
-}
-
 /// A minimal site-only graph (no spaces/content — irrelevant to `<html>`
 /// attribute emission) with a chosen `admin_bar_style` override. Isolates
 /// the test from `build_test_graph()`'s fixture, which always leaves the

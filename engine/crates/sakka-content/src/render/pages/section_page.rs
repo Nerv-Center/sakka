@@ -21,6 +21,12 @@ pub fn portal_collection_posts(graph: &ContentGraph, space: SpaceId) -> Vec<Cont
     collections::public_posts(graph, owner::Owner::SpacePortal(space))
 }
 
+/// Public post choices available to the home Portal: the site-wide public
+/// pool, without the posts of unlisted spaces.
+pub fn home_collection_posts(graph: &ContentGraph) -> Vec<ContentId> {
+    collections::public_posts(graph, owner::Owner::Home)
+}
+
 /// Distinct authored credits per space from the same public pool used by feeds.
 pub fn collection_bylines(graph: &ContentGraph) -> Vec<(String, String)> {
     all_public_posts(graph)

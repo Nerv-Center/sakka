@@ -83,8 +83,6 @@ fixtures! {
     components: "/components" => |_| answers("/components");
     component_config: "/components/{name}/config" => |world| answers(&format!("/components/{}/config", world.component));
     component_fixture: "/components/{name}/fixture" => |world| answers(&format!("/components/{}/fixture", world.component));
-    home_sections: "/home-sections" => |_| answers("/home-sections");
-    portal_config: "/portal/config" => |_| answers("/portal/config");
     media_backends: "/media/backends" => |_| answers("/media/backends");
     media_config: "/media/config" => |_| answers("/media/config");
     git_config: "/git/config" => |_| answers("/git/config");

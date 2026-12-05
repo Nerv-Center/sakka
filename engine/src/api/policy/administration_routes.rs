@@ -476,6 +476,37 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/admin/sidebars/{slug}/preview",
         auth: Admin,
     },
+    // ── Admin: home Portal ───────────────────────────────────────────
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/home/portal/editor",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/admin/home/portal/editor",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/home/portal/catalog",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/home/portal/preview",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/home/portal/publish",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/home/portal/publications/{id}",
+        auth: Admin,
+    },
     RoutePolicy {
         method: Method::GET,
         path: "/admin/pages",

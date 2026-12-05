@@ -273,19 +273,20 @@ async fn anonymous_cannot_enumerate_private_space_theme_assignments() {
 }
 
 #[tokio::test]
-async fn anonymous_cannot_read_unpublished_portal_fields() {
+async fn anonymous_cannot_read_the_home_portal_draft() {
     let tmp = tempfile::TempDir::new().unwrap();
     config(tmp.path());
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::settings::set(
-        &pool,
-        sakka_db::settings::HOME_SECTIONS,
-        r#"[{"type":"spaces","ctf_private_note":"CTF{portal_draft}"}]"#,
-    )
-    .await
-    .unwrap();
+    let draft: sakka_content::home_portal::HomePortalDraft =
+        serde_json::from_value(serde_json::json!({"document": {"version": 3, "sections": [
+            {"id": "copy", "name": "Copy", "type": "text", "body": "CTF{portal_draft}"}
+        ]}}))
+        .unwrap();
+    let mut writer = sakka_db::test_support::rule_writer(&pool).await;
+    writer.save_home_portal(&draft, 0).await.unwrap().unwrap();
+    writer.commit().await.unwrap();
     let app = app(tmp.path(), pool).await;
-    for uri in ["/home-sections", "/portal/config"] {
+    for uri in ["/admin/home/portal/editor", "/admin/home/portal/catalog"] {
         let (status, body) = anonymous_get(&app, uri).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
         assert!(!body.contains("CTF{portal_draft}"), "{uri}");

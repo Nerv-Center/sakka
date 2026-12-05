@@ -299,7 +299,7 @@ pub fn resolve_sections(config: &SpaceConfig) -> Vec<Section> {
     expand_preset(preset)
 }
 
-/// Hard cap on sections per space (mirrors the home-sections cap).
+/// Hard cap on sections per space.
 pub const MAX_SECTIONS: usize = 20;
 
 /// Validate a section list before persisting it.
@@ -375,11 +375,6 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
         // sink are validated — unknown non-style keys still pass untouched.
         if let Some(color) = sec.props.get("background_color").and_then(|v| v.as_str()) {
             // Hex (#rgb/#rgba/#rrggbb/#rrggbbaa) or a bare CSS color name.
-            // TODO: dedupe with home_sections' bg_color validator
-            // (engine/src/api/home_sections.rs::validate_sections) — identical
-            // acceptance rule, duplicated because that module lives in the
-            // `sakka` binary crate (downstream of sakka-content) and this crate
-            // has no dependency path back to it.
             let ok = color.is_empty()
                 || (color.starts_with('#')
                     && (4..=9).contains(&color.len())

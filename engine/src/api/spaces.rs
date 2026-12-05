@@ -703,7 +703,7 @@ pub async fn update(
 }
 
 /// `GET /api/spaces/section-types` — the space landing-page section vocabulary
-/// for the Portal editor. Static metadata, same shape as the home-sections
+/// for the Portal editor. Static metadata, same shape as the page editor's
 /// catalog. Two types: `posts` — a post collection whose arrangement is a
 /// `section_style` catalog pick (grid / editorial / a custom authored style) with
 /// a `limit` count — and `masthead`, the space identity banner (no fields). The
@@ -711,12 +711,12 @@ pub async fn update(
 /// matching built-in style) but are no longer offered here.
 ///
 /// [`section_post_demand`]: sakka_content::content::space::section_post_demand
-pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> {
+pub async fn section_types() -> Json<Vec<super::section_types::SectionTypeDef>> {
     Json(section_type_defs())
 }
 
-pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
-    use super::home_sections::{FieldDef, SectionTypeDef};
+pub(crate) fn section_type_defs() -> Vec<super::section_types::SectionTypeDef> {
+    use super::section_types::{FieldDef, SectionTypeDef};
 
     vec![
         SectionTypeDef {
@@ -747,10 +747,6 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
             label: "Masthead",
             fields: vec![],
         },
-        // NOTE: this SPACE `hero` (catalog-driven decorator×hero banner) is a
-        // distinct type from the home-page `hero` in
-        // `home_sections::section_type_defs` (title/subtitle/cta). Separate
-        // registries + validators — no shared path despite the shared name.
         SectionTypeDef {
             name: "hero",
             label: "Hero",
@@ -784,7 +780,7 @@ pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
                     field_type: "slugs",
                     default: Some(serde_json::json!([])),
                     group: Some("Content"),
-                    show_when: Some(super::home_sections::ShowWhen {
+                    show_when: Some(super::section_types::ShowWhen {
                         field: "source",
                         eq: serde_json::json!("picked"),
                     }),

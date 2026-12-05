@@ -2,7 +2,7 @@
 
 use crate::api::{
     ApiError,
-    home_sections::{FieldDef, SectionTypeDef},
+    section_types::{FieldDef, SectionTypeDef},
 };
 use crate::serve::AppState;
 use axum::{Json, extract::State};

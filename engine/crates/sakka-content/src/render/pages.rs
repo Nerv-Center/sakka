@@ -50,7 +50,6 @@ pub use previews::{
 };
 
 mod home;
-pub use home::{PreviewChrome, render_home_preview, render_home_sections_preview};
 use home::{
     allocate_posts_to_sections, build_spaces_list, find_post_by_path, resolve_hero,
     resolve_home_sections,
@@ -67,12 +66,12 @@ pub use archives::{
 mod navigation;
 mod section_page;
 mod sidebars;
-pub use section_page::portal_collection_posts;
 pub use section_page::{
     SectionPageRenderer, page_editor_preview, render_section_page, render_section_page_number,
     section_page_count, section_page_scripts,
 };
 pub use section_page::{collection_bylines, document_editor_preview};
+pub use section_page::{home_collection_posts, portal_collection_posts};
 pub use sidebars::{SharedSidebars, SidebarRoute};
 
 #[derive(Serialize)]

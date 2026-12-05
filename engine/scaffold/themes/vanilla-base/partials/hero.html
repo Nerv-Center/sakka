@@ -9,9 +9,9 @@
     verbatim, the same contract item.cover already has. #}
 {%- set img = p.hero_image | default(value="") %}
 {#- A page can have several heroes, so the scroll target's id must be unique:
-    section pages give the section an id, and the section loops in home.html and
-    space_index.html pass hero_index. A hero rendered on its own, as the previews
-    do, has neither. #}
+    section pages give the section an id, and the section loop in
+    space_index.html passes hero_index. A hero rendered on its own, as the
+    previews do, has neither. #}
 {%- set hero_number = hero_index | default(value=1) %}
 {%- set hero_key = section.id | default(value=hero_number) %}
 {%- set scroll_target = "hero-end-" ~ hero_key %}

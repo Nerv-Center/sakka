@@ -61,6 +61,8 @@ pub(crate) enum PreviewOwner {
     Navigation {
         snapshot: sakka_content::navigation::NavigationSnapshot,
     },
+    /// The instance home Portal.
+    Home,
 }
 impl PreviewOwner {
     fn space(&self) -> Option<&str> {
@@ -68,7 +70,7 @@ impl PreviewOwner {
             Self::Space { slug } => Some(slug),
             Self::SpacePage { snapshot } => Some(&snapshot.space),
             Self::Navigation { snapshot } => Some(&snapshot.space),
-            Self::Page { .. } => None,
+            Self::Page { .. } | Self::Home => None,
         }
     }
 }
@@ -108,6 +110,14 @@ pub(crate) async fn render_owned(
             icon: String::new(),
         })
         .collect();
+    // The build renders the home in the site theme when the homepage
+    // theme's folder is missing; the home preview does the same.
+    if matches!(&owner, PreviewOwner::Home)
+        && !crate::site_themes::theme_exists(&state.project_dir.join("themes"), config.home_theme())
+            .await
+    {
+        config.homepage_theme = None;
+    }
     let allow_js = config.security.allow_custom_js && test_scripts;
     let snippets = super::catalog::load_snippets(&state.pool).await?;
     let shared_sidebars = sakka_content::render::pages::SharedSidebars::new(
@@ -188,7 +198,13 @@ pub(crate) async fn render_owned(
                             .and_then(|(_, space)| space.config.theme.as_deref())
                     })
                 })
-                .unwrap_or_else(|| graph.config().theme());
+                .unwrap_or_else(|| {
+                    if matches!(&owner, PreviewOwner::Home) {
+                        graph.config().home_theme()
+                    } else {
+                        graph.config().theme()
+                    }
+                });
             let templates =
                 sakka_content::render::templates::TemplateEngine::load_cached(&themes_dir, theme)?;
             let templates = templates.with_sidebars(Arc::new(shared_sidebars))?;
@@ -278,6 +294,19 @@ pub(crate) async fn render_owned(
                         format!("owned-{}", snapshot.key.as_str()),
                     )
                 }
+                PreviewOwner::Home => (
+                    sakka_content::render::pages::SectionPageRenderer::for_home(
+                        &templates,
+                        &graph,
+                        &themes_dir,
+                        &document,
+                        &snippets,
+                        allow_js,
+                        true,
+                    )?
+                    .render(1)?,
+                    "home-portal".to_owned(),
+                ),
             };
             let mut html = html;
             append_site_snippets(&mut html, &snippets, allow_js)?;

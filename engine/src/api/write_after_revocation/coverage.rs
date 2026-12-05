@@ -236,15 +236,9 @@ pub(super) fn exemptions() -> Vec<Exemption> {
         ),
         exempt(
             Method::POST,
-            "/home-sections/preview",
+            "/admin/home/portal/preview",
             NoLastingWrite,
-            "renders draft home sections from published inputs",
-        ),
-        exempt(
-            Method::POST,
-            "/home-sections/render",
-            NoLastingWrite,
-            "renders home sections from published inputs",
+            "renders a draft home Portal from published inputs",
         ),
     ]
 }

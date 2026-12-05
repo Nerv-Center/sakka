@@ -533,26 +533,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::PUT,
-        path: "/home-sections",
-        auth: Operator,
-    },
-    RoutePolicy {
-        method: Method::POST,
-        path: "/home-sections/preview",
-        auth: Operator,
-    },
-    RoutePolicy {
-        method: Method::POST,
-        path: "/home-sections/render",
-        auth: Operator,
-    },
-    RoutePolicy {
-        method: Method::PUT,
-        path: "/portal/config",
-        auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::PUT,
         path: "/theme-assignments",
         auth: Admin,
     },

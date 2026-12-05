@@ -216,7 +216,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Public,
     },
     // Static section vocabulary for the space Portal editor — same class of
-    // metadata as /home-sections and /components.
+    // metadata as /components.
     RoutePolicy {
         method: Method::GET,
         path: "/spaces/section-types",
@@ -467,16 +467,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/components/{name}/fixture",
-        auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/home-sections",
-        auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/portal/config",
         auth: Admin,
     },
     RoutePolicy {
