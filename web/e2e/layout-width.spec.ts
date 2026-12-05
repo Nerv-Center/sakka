@@ -48,12 +48,11 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   // Changing fixture pages retains the simulated viewport across iframe swaps.
   await page.getByRole('button', { name: 'Wiki page', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
+  // Fit takes the whole width of the area that holds the preview, in whole pixels.
+  const host = frame.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " viewport-host ")][1]')
+  const available = await host.evaluate(el => Math.floor(el.getBoundingClientRect().width))
+  expect(available, 'the preview area must differ from the 430 px custom width').not.toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
-  // The page inside the frame is as wide as the frame itself takes on screen.
-  await expect.poll(async () => {
-    const box = (await frame.boundingBox())!
-    const inner = await frame.contentFrame().locator('html').evaluate(() => innerWidth)
-    return inner - Math.round(box.width)
-  }).toBe(0)
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(available)
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
 })
