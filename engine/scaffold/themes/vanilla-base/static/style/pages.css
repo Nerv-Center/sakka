@@ -115,8 +115,9 @@
     color: var(--muted);
 }
 
-/* Text block */
-.home-text-body {
+/* Home Portal: text size and full-bleed hero width. */
+[data-scope="homepage"] .sakka-prose {
     line-height: 1.7;
     font-size: 0.95rem;
 }
+[data-scope="homepage"] .section-full-bleed > .hero-stage { max-width: var(--max-width); }

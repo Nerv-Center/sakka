@@ -1,5 +1,5 @@
 // Friendly labels for section/hero select option values, shared by the space
-// Portal (PortalSurface) and the home Portal (HomeSectionsPage). Unmapped
+// Portal (PortalSurface) and the home Portal (HomePortalPage). Unmapped
 // values fall back to the raw value, so other selects are unaffected.
 export const OPTION_LABELS: Record<string, string> = {
   spaces: 'Feature blogs',

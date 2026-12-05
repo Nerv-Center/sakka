@@ -185,7 +185,7 @@
     "change": "Change",
     "remove": "Remove",
     "licence": "Licence",
-    "siteDefault": "Site default ({name})",
+    "siteDefault": "Default ({name})",
     "pinned": "Pinned to top",
     "parent": "Parent post",
     "noParent": "None",

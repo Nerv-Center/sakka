@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { countWords } from '@/utils/word-count'
 
 interface Contributor {
@@ -42,7 +42,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { formatRelative } = useLocale()
+const { relative: formatRelative } = useUiDates()
 
 const wordCount = computed(() => countWords(props.body))
 
@@ -251,7 +251,7 @@ function onAuthorClick() {
           class="tag tag-add"
           :aria-label="t('editor.head.addTag')"
           @click="startAddTag"
-        >+ {{ t('editor.head.addTag') }}</button>
+        ><span class="i-carbon-add" aria-hidden="true" />{{ t('editor.head.addTag') }}</button>
       </span>
     </div>
   </section>
@@ -440,6 +440,7 @@ button.contrib:hover, button.contrib:focus-visible {
 }
 .tag-remove:hover { color: var(--admin-danger); }
 .tag-add {
+  display: inline-flex; align-items: center; gap: 3px;
   background: transparent;
   color: var(--admin-muted);
   border: 1px dashed var(--admin-border);

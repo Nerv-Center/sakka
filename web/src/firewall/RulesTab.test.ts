@@ -85,7 +85,13 @@ afterEach(() => {
 })
 
 describe('RulesTab — load failure', () => {
-  it('surfaces a failed initial load via fw-action-error instead of failing silently', async () => {
+  it('shows no explanation footnote under the rules list', async () => {
+  const wrapper = await mountTab()
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('Allow always wins over Block.')
+})
+
+it('surfaces a failed initial load via fw-action-error instead of failing silently', async () => {
     vi.mocked(client.listAllowlist).mockRejectedValue(new Error('backend unreachable'))
     vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 0 })
 
@@ -111,6 +117,15 @@ describe('RulesTab — rendering', () => {
     expect(rows[0]!.find('[data-testid="fw-rule-verdict"]').text()).toContain('Block')
     expect(rows[1]!.text()).toContain('192.168.1.0/24')
     expect(rows[1]!.find('[data-testid="fw-rule-verdict"]').text()).toContain('Allow')
+  })
+
+  it('draws Add rule as the filled primary button with the add icon', async () => {
+    const wrapper = await mountTab()
+    const add = wrapper.find('[data-testid="fw-rule-add"]')
+    expect(add.classes()).toContain('btn-primary')
+    expect(add.classes()).not.toContain('btn-secondary')
+    expect(add.find('.i-carbon-add').exists()).toBe(true)
+    expect(add.text()).toBe('Add rule')
   })
 
   it('shows the EmptyState when there are zero rules', async () => {

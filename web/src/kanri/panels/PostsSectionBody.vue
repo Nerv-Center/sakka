@@ -1,55 +1,12 @@
-<script lang="ts">
-/**
- * Row-head summary for a posts section — "Newest {n}, {space}" (recent) or
- * "{n} picked" (featured). Exported as a plain function (not a component
- * method) so SectionsEditor's row-head can compute it without mounting this
- * component, and so it is unit-testable without a full mount.
- *
- * Mirrors the engine's effective-source clamp: anything but the literal
- * string "featured" reads as "recent" (see resolve_home_sections's
- * effective_source match in sakka-content/src/render/pages.rs — a garbage or
- * missing source never breaks the section, it just defaults).
- */
-import type { SpaceSection, SpaceInfo } from '@/api/types'
-
-export function postsSummary(
-  sec: SpaceSection,
-  spaces: Pick<SpaceInfo, 'slug' | 'name'>[],
-  t: (key: string, params?: Record<string, unknown>) => string,
-): string {
-  if (sec.source === 'featured') {
-    const n = Array.isArray(sec.slugs) ? sec.slugs.length : 0
-    return t('kanri.panels.postsSectionBody.summaryPicked', { n })
-  }
-  const n = typeof sec.count === 'number' ? sec.count : 6
-  const spaceSlug = typeof sec.space === 'string' ? sec.space : ''
-  const space = spaceSlug
-    ? (spaces.find(s => s.slug === spaceSlug)?.name ?? spaceSlug)
-    : t('kanri.panels.postsSectionBody.allSpaces')
-  return t('kanri.panels.postsSectionBody.summaryRecent', { n, space })
-}
-</script>
-
 <script setup lang="ts">
 /**
- * PostsSectionBody — the bespoke editor body for the home's merged "posts"
- * section type (`source: "recent" | "featured"`; see
- * engine/src/api/home_sections.rs::section_type_defs). SectionsEditor swaps
- * this in for the generic def-driven field rendering whenever a row is
- * `scope === null && sec.type === 'posts'` — the section body has two intent
- * modes, not one form that rearranges its fields: an auto-filling stream
- * configured as a rule (a count + a space), and a hand-arranged shelf built
- * with a searchable picker (an ordered list of picked posts).
+ * PostsSectionBody — the editor body for a posts section (`source: "recent" |
+ * "featured"`; see the Portal catalog's section types). The section body has
+ * two intent modes, not one form that rearranges its fields: an auto-filling
+ * stream configured as a rule (a count + a space), and a hand-arranged shelf
+ * built with a searchable picker (an ordered list of picked posts).
  *
- * IMPORTANT — do not widen that guard to "any sec.type === 'posts'": a
- * space's own section catalog (engine/src/api/spaces.rs::section_types) also
- * defines a type literally named "posts", but shaped completely differently
- * (section_style + limit — no source/count/space/slugs at all). Separate
- * registry, same name by coincidence (the engine's own comment on the space
- * hero calls out the same trap for "hero"). This component's fields only
- * make sense for the home's source-based posts type.
- *
- * Controlled like SectionsEditor itself: `modelValue` is the section object;
+ * Controlled like SectionFields itself: `modelValue` is the section object;
  * every edit spreads it into a fresh object and emits `update:modelValue` —
  * never mutates the prop in place, and never touches fields it doesn't own.
  * Switching modes only ever touches `source` — count/space/slugs from the
@@ -59,10 +16,7 @@ export function postsSummary(
  */
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-// SpaceSection/SpaceInfo are already imported by the plain <script> block
-// above — both blocks compile into one module, so re-importing them here
-// would be a duplicate-identifier error.
-import type { PostEntry } from '@/api/types'
+import type { PostEntry, SpaceSection, SpaceInfo } from '@/api/types'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
 
 interface FieldDef {
@@ -77,10 +31,10 @@ interface FieldDef {
 
 const props = defineProps<{
   modelValue: SpaceSection
-  /** The home's public post pool (HomeSectionsPage's listAllPosts()) — source
+  /** The home's public post pool (from the editor catalog) — source
    *  for both the hand-picked search and resolving a picked slug's title. */
   posts: PostEntry[]
-  /** All spaces (HomeSectionsPage's listSpaces()) — the Recent source select,
+  /** All spaces (from the editor catalog) — the Recent source select,
    *  and the tray/picker's "Space" label resolution. */
   spaces: Pick<SpaceInfo, 'slug' | 'name'>[]
   /** The engine's own FieldDef for 'layout' (field_type 'preset'), rendered
@@ -137,7 +91,7 @@ const countValue = computed(() => typeof props.modelValue.count === 'number' ? p
 function onCountChange(raw: string) {
   const next = { ...props.modelValue }
   if (raw === '') {
-    // Absent = engine default (6) — mirrors SectionsEditor's setNumberField.
+    // Absent = engine default (6) — mirrors the other number fields.
     delete next.count
   } else {
     const n = Number(raw)
@@ -373,6 +327,7 @@ function onTitleChange(raw: string) {
         </div>
 
         <button type="button" class="add-pick" data-testid="posts-add-pick" @click="togglePicker">
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ t('kanri.panels.postsSectionBody.addAPost') }}
         </button>
 
@@ -491,6 +446,7 @@ function onTitleChange(raw: string) {
 .add-pick {
   border: 1px dashed var(--admin-border); border-radius: 7px; padding: 9px;
   background: transparent; color: var(--admin-muted); font-size: 12.5px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
   text-align: center; transition: color .15s, border-color .15s; font: inherit;
 }
 .add-pick:hover { color: var(--admin-accent); border-color: var(--admin-accent); }

@@ -6,7 +6,7 @@
  * tabs + grouped sub-nav come from useShellNav. The context header and rail
  * active state are derived from shell.level/shell.space, not query params.
  */
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, defineAsyncComponent, nextTick, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -17,6 +17,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
 import { spaceViewPath } from './shell-nav-map'
+import { railSpaces } from './rail-spaces'
 import { buildShellSearch } from './shell-search'
 import SearchPalette from './SearchPalette.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
@@ -25,7 +26,9 @@ import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
-const { t } = useI18n()
+// The phone menu is closed until its button is pressed, so it loads then.
+const ShellMenuDrawer = defineAsyncComponent(() => import('./ShellMenuDrawer.vue'))
+const { t, locale } = useI18n()
 const roleLabel = useRoleLabel()
 const { t: navText } = useNavigationI18n()
 
@@ -47,17 +50,15 @@ async function loadSpaces() {
 onMounted(loadSpaces)
 
 const { shell, spacePerm, goView, goDomain } = useShellNav(user)
-const compactRail = useBreakpoint('(max-width: 600px), (max-height: 600px)')
+const compactRail = useBreakpoint('(max-height: 600px)')
 const shortRail = useBreakpoint('(max-height: 500px)')
-const recentSpaces = ref<string[]>([])
-watch(() => shell.value.space, slug => {
-  if (slug) recentSpaces.value = [slug, ...recentSpaces.value.filter(s => s !== slug)].slice(0, 4)
-}, { immediate: true })
-const railSpaces = computed(() => {
-  const allowed = new Map(spaces.value.map(space => [space.slug, space]))
-  const ordered = [...new Set([shell.value.space, ...recentSpaces.value, ...allowed.keys()])]
-  return ordered.flatMap(slug => slug && allowed.has(slug) ? [allowed.get(slug)!] : [])
-    .slice(0, shortRail.value ? 0 : compactRail.value ? 2 : 4)
+// On a phone the rail, area tabs and view strip fold into one menu.
+const phone = useBreakpoint('(max-width: 600px)')
+const railSize = computed(() => shortRail.value ? 0 : compactRail.value ? 2 : 4)
+const railSpaceList = computed(() => {
+  const bySlug = new Map(spaces.value.map(space => [space.slug, space]))
+  return railSpaces(spaces.value, shell.value.space ?? null, railSize.value, locale.value)
+    .flatMap(slug => bySlug.has(slug) ? [bySlug.get(slug)!] : [])
 })
 const spaceItems = computed<ShellSearchItem[]>(() => spaces.value.map(space => ({
   id: space.slug, label: space.name, location: space.slug, kind: 'space',
@@ -117,6 +118,27 @@ function cycleMode() {
   setMode(order[(order.indexOf(themeMode.value) + 1) % order.length]!)
 }
 
+// Phone menu: the drawer is mounted only while open.
+const menuOpen = ref(false)
+const menuButton = ref<HTMLButtonElement | null>(null)
+const menuScope = computed(() => shell.value.level === 'space' && activeSpace.value
+  ? { glyph: spaceInitial(activeSpace.value), name: activeSpace.value.name, kind: activeSpace.value.space_type }
+  : shell.value.level === 'account'
+    ? { glyph: accountInitial.value, name: t('kanri.shell.hybridShell.ctxAccountTitle'), kind: '' }
+    : { glyph: 'さ', name: t('kanri.shell.hybridShell.ctxInstanceTitle'), kind: '' })
+/** Close the menu; focus goes back to its button unless another dialog takes over. */
+function closeMenu(refocus = true) {
+  menuOpen.value = false
+  if (refocus) void nextTick(() => menuButton.value?.focus())
+}
+// Past phone width the menu button is gone, so close the drawer with nothing to refocus.
+watch(phone, isPhone => { if (!isPhone) closeMenu(false) })
+function _handleMenuNavigate(path: string) { closeMenu(); goView(path) }
+function _handleMenuPickSpace() { closeMenu(false); openSpacePicker() }
+function _handleMenuSettings() { closeMenu(); goSettings() }
+function _handleMenuProfile() { closeMenu(); goProfile() }
+function _handleMenuSignOut() { closeMenu(false); void signOut() }
+
 // One search surface for fields, pages, and reader-visible spaces.
 const searchItems = computed(() => buildShellSearch({ nav: shell.value, isAdmin: isAdmin.value, isOperator: isOperator.value, spaces: spaces.value }, t))
 function openLauncher() { spacePickerOpen.value = false; acctMenuOpen.value = false; launcherOpen.value = true }
@@ -150,9 +172,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="kanri-shell">
     <!-- permanent scope rail -->
-    <nav class="kanri-rail" :aria-label="t('kanri.shell.hybridShell.railAriaLabel')">
+    <nav v-if="!phone" class="kanri-rail" :aria-label="t('kanri.shell.hybridShell.railAriaLabel')">
       <button
-        class="kanri-rail-mark" :class="{ on: shell.level === 'global' }"
+        class="kanri-rail-mark" :class="{ on: shell.level === 'global' && shell.domain !== 'admin' }"
         :title="t('kanri.shell.hybridShell.railHouseTitle')" data-testid="kanri-rail-house"
         @click="goHouse"
       >さ</button>
@@ -162,7 +184,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       </button>
 
       <button
-        v-for="s in railSpaces" :key="s.slug"
+        v-for="s in railSpaceList" :key="s.slug"
         class="kanri-rail-space" :class="{ on: shell.level === 'space' && s.slug === shell.space }"
         :title="s.name" :aria-label="s.name" :aria-current="shell.level === 'space' && s.slug === shell.space ? 'page' : undefined" :data-testid="`kanri-rail-space-${s.slug}`"
         @click="goSpace(s.slug)"
@@ -209,29 +231,33 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <div class="kanri-main">
       <!-- context header band -->
       <header class="kanri-head">
-        <div class="kanri-head-top">
+        <div class="kanri-head-top" :class="{ 'kanri-head-top--phone': phone }">
+          <button
+            v-if="phone" ref="menuButton" type="button" class="kanri-menu-button" data-testid="kanri-menu-button"
+            :aria-label="navText('menu')" aria-haspopup="dialog" :aria-expanded="menuOpen" @click="menuOpen = true"
+          ><span class="i-carbon-menu" aria-hidden="true"></span></button>
           <div class="kanri-ctx">
             <template v-if="shell.level === 'space' && activeSpace">
               <span class="kanri-ctx-glyph">{{ spaceInitial(activeSpace) }}</span>
               <div class="kanri-ctx-text">
                 <div class="kanri-ctx-title-row">
-                  <h1 class="kanri-ctx-title">{{ activeSpace.name }}</h1>
-                  <span class="kanri-kind">{{ activeSpace.space_type }}</span>
-                  <span v-if="roleChip" class="kanri-role" data-testid="kanri-role-chip">{{ roleChip }}</span>
+                  <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }" :title="phone ? activeSpace.name : undefined">{{ activeSpace.name }}</h1>
+                  <span v-if="!phone" class="kanri-kind">{{ activeSpace.space_type }}</span>
+                  <span v-if="roleChip && !phone" class="kanri-role" data-testid="kanri-role-chip">{{ roleChip }}</span>
                 </div>
-                <div class="kanri-ctx-sub">{{ activeSpace.description || '\u00A0' }}</div>
+                <div v-if="!phone" class="kanri-ctx-sub">{{ activeSpace.description || '\u00A0' }}</div>
               </div>
             </template>
             <template v-else-if="shell.level === 'account'">
               <span class="kanri-ctx-glyph">{{ accountInitial }}</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
+                <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
               </div>
             </template>
             <template v-else>
               <span class="kanri-ctx-glyph kanri-ctx-mark">さ</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
+                <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
               </div>
             </template>
           </div>
@@ -244,13 +270,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             @click="openLauncher"
           >
             <span class="i-carbon-search"></span>
-            <span class="kanri-jump-label">{{ t('kanri.shell.hybridShell.jumpLabel') }}</span>
-            <kbd class="kanri-kbd">Ctrl K</kbd>
+            <span v-if="!phone" class="kanri-jump-label">{{ t('kanri.shell.hybridShell.jumpLabel') }}</span>
+            <kbd v-if="!phone" class="kanri-kbd">Ctrl K</kbd>
           </button>
         </div>
 
         <!-- domain tabs -->
-        <nav class="kanri-tabs" :aria-label="t('kanri.shell.hybridShell.tabsAriaLabel')">
+        <nav v-if="!phone" class="kanri-tabs" :aria-label="t('kanri.shell.hybridShell.tabsAriaLabel')">
           <button
             v-for="tab in shell.tabs" :key="tab.id"
             class="kanri-tab" :class="{ on: shell.domain === tab.id }"
@@ -265,7 +291,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <WorkspaceNavigation class="kanri-body"
         :groups="shell.subnav" :active-id="shell.view"
         :label="t('kanri.shell.hybridShell.subnavAriaLabel')"
-        :always-horizontal="shell.view === 'layout'"
+        :hide-nav="phone"
         @navigate="goView">
         <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll || isVisualEditor }">
           <RouterView v-slot="{ Component, route }">
@@ -277,6 +303,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
     <!-- account-menu click-away scrim -->
     <div v-if="acctMenuOpen" class="kanri-acct-scrim" @click="acctMenuOpen = false"></div>
+
+    <ShellMenuDrawer
+      v-if="menuOpen" :scope-glyph="menuScope.glyph" :scope-name="menuScope.name" :scope-kind="menuScope.kind"
+      :domains="shell.tabs" :active-view="shell.view" :theme-icon="themeIcon" :theme-title="themeTitle"
+      :show-settings="isAdmin" :menu-label="navText('menu')"
+      @close="closeMenu()" @navigate="_handleMenuNavigate" @pick-space="_handleMenuPickSpace" @cycle-theme="cycleMode"
+      @settings="_handleMenuSettings" @profile="_handleMenuProfile" @sign-out="_handleMenuSignOut"
+    />
 
     <SearchPalette v-if="launcherOpen" :items="searchItems" :context="shell" @close="closeLauncher" @navigate="_handleSearchNavigate" />
     <SearchPalette v-if="spacePickerOpen" :title="navText('spaces')" :items="spaceItems" :context="shell" :loading="spacesLoading" :error="spacesError ? navText('spaceError') : ''" @retry="loadSpaces" @close="spacePickerOpen = false" @navigate="_handleSpaceNavigate">
@@ -397,6 +431,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
    the focus ring is drawn inside the tab, at every width for one look. */
 .kanri-tab:focus-visible { outline-offset: -2px; }
 
+/* ---- phone menu button ---- */
+.kanri-menu-button {
+  width: 44px; height: 44px; flex-shrink: 0; border: 0; border-radius: 10px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--admin-fg); font-size: 20px;
+}
+.kanri-menu-button:hover { background: var(--admin-accent-soft); }
+
 /* ---- routed surface ---- */
 .kanri-surface { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 /* own-scroll pages (editors, the media grid) root themselves on a
@@ -453,20 +495,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   }
   .kanri-tab { flex: 0 0 auto; }
 }
-@media (max-width: 480px) {
-  .kanri-ctx { flex: 1; min-width: 0; }
-  .kanri-ctx-title-row { flex-wrap: wrap; gap: 4px 7px; }
-  .kanri-ctx-sub { display: none; }
-  .kanri-jump { margin-top: 0; }
-  .kanri-tabs { gap: 0; }
-  .kanri-tab { flex: 1; justify-content: center; padding-inline: 4px; letter-spacing: .05em; }
-  .kanri-tab > span { display: none; }
-}
 @media(max-width:600px) {
-  .kanri-rail { width: 56px; padding-block: 10px; gap: 8px; }
-  .kanri-rail > button, .kanri-rail-gear, .kanri-rail-acct { width: 44px; min-height: 44px; }
-  .kanri-rail-ind { left: -6px; }
-  .kanri-rail-picker { height: 52px; }
+  .kanri-head { padding-inline: 6px; }
+  .kanri-head-top--phone { align-items: center; flex-wrap: nowrap; gap: 8px; padding-block: 8px; }
+  .kanri-head-top--phone .kanri-ctx { flex: 1; padding-bottom: 0; }
+  .kanri-head-top--phone .kanri-ctx-text, .kanri-head-top--phone .kanri-ctx-title-row { min-width: 0; }
+  .kanri-ctx-title--phone { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kanri-head-top--phone .kanri-jump { margin-top: 0; }
   .kanri-jump { width: 44px; height: 44px; }
 }
 </style>

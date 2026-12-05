@@ -12,8 +12,10 @@ use crate::serve::AppState;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct DiskUsage {
-    /// Size of the media directory in bytes; null when it could not be read.
+    /// Size of the uploaded files in the media directory in bytes, image variants and the manifest left out; null when it could not be read.
     pub media_bytes: Option<u64>,
+    /// Size of the image variants and the `.manifest.json` index in the media directory in bytes; null when it could not be read.
+    pub media_derived_bytes: Option<u64>,
     /// Size of the content directory in bytes; null when it could not be read.
     pub content_bytes: Option<u64>,
     /// Size of the build output directory in bytes; null when it could not be read.
@@ -154,17 +156,26 @@ fn measure_disk(
     upload_bytes: u64,
     calls: DiskCalls,
 ) -> DiskUsage {
-    let media_bytes = dir_size(&project_dir.join("media"), calls);
+    let media = split_dir_size(&project_dir.join("media"), "", calls, is_derived_media);
+    let media_bytes = media.map(|size| size.other);
+    let media_derived_bytes = media.map(|size| size.matched);
     let content_bytes = dir_size(&project_dir.join("content"), calls);
     let output_bytes = dir_size(output_dir, calls);
     let db_bytes = sakka_db::disk_bytes(project_dir);
-    let total_bytes = [media_bytes, content_bytes, output_bytes, db_bytes]
-        .into_iter()
-        .flatten()
-        .sum();
+    let total_bytes = [
+        media_bytes,
+        media_derived_bytes,
+        content_bytes,
+        output_bytes,
+        db_bytes,
+    ]
+    .into_iter()
+    .flatten()
+    .sum();
     let disk_free = (calls.available_space)(project_dir).ok();
     DiskUsage {
         media_bytes,
+        media_derived_bytes,
         content_bytes,
         output_bytes,
         db_bytes,
@@ -175,16 +186,29 @@ fn measure_disk(
     }
 }
 
-/// Total size in bytes of the files under `path`. A folder that does not
-/// exist holds nothing. `None` when an entry could not be read: the files
-/// that could be read would understate the folder.
-fn dir_size(path: &Path, calls: DiskCalls) -> Option<u64> {
+/// Bytes of the files under a folder: those whose path a test matched, and the rest.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct SplitSize {
+    matched: u64,
+    other: u64,
+}
+
+/// Bytes of the files under `path`, split by a test on each file's
+/// `/`-joined path relative to that folder. A folder that does not exist
+/// holds nothing. `None` when an entry could not be read: the files that
+/// could be read would understate the folder.
+fn split_dir_size(
+    path: &Path,
+    prefix: &str,
+    calls: DiskCalls,
+    matches: fn(&str) -> bool,
+) -> Option<SplitSize> {
     let entries = match (calls.read_dir)(path) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(SplitSize::default()),
         Err(_) => return None,
     };
-    let mut total = 0u64;
+    let mut size = SplitSize::default();
     for entry in entries {
         let entry = entry.ok()?;
         let meta = match entry.metadata() {
@@ -193,13 +217,35 @@ fn dir_size(path: &Path, calls: DiskCalls) -> Option<u64> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(_) => return None,
         };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
         if meta.is_file() {
-            total += meta.len();
+            if matches(&rel) {
+                size.matched += meta.len();
+            } else {
+                size.other += meta.len();
+            }
         } else if meta.is_dir() {
-            total += dir_size(&entry.path(), calls)?;
+            let nested = split_dir_size(&entry.path(), &rel, calls, matches)?;
+            size.matched += nested.matched;
+            size.other += nested.other;
         }
     }
-    Some(total)
+    Some(size)
+}
+
+/// Total size in bytes of the files under `path`, by the rules of [`split_dir_size`].
+fn dir_size(path: &Path, calls: DiskCalls) -> Option<u64> {
+    split_dir_size(path, "", calls, |_| false).map(|size| size.other)
+}
+
+/// Generated files in the media folder: image variants and the LocalBackend index.
+fn is_derived_media(rel: &str) -> bool {
+    rel == ".manifest.json" || sakka_media::is_variant_path(rel)
 }
 
 #[cfg(test)]
@@ -260,6 +306,11 @@ mod tests {
             serde_json::Value::Null,
             "10 of the 15 bytes in media is not the size of media"
         );
+        assert_eq!(
+            json["media_derived_bytes"],
+            serde_json::Value::Null,
+            "a media folder that could not be read has no derived size either"
+        );
         assert_eq!(json["content_bytes"], 7);
         assert_eq!(
             json["output_bytes"], 0,
@@ -268,6 +319,31 @@ mod tests {
         assert_eq!(
             json["total_bytes"], 7,
             "the total leaves out what was not measured"
+        );
+    }
+
+    #[test]
+    fn media_leaves_out_image_variants_and_the_manifest() {
+        let tmp = TempDir::new().unwrap();
+        write(&tmp.path().join("media/photo.jpg"), 10);
+        write(&tmp.path().join("media/.variants/photo.jpg.webp"), 4);
+        write(&tmp.path().join("media/.manifest.json"), 3);
+        write(&tmp.path().join("media/blog/cover.png"), 6);
+        write(&tmp.path().join("media/blog/.variants/cover.png.avif"), 2);
+        write(&tmp.path().join("media/_meta/covers/wiki.jpg"), 5);
+
+        let disk = measure_disk(tmp.path(), &tmp.path().join("public"), None, 0, LOCAL_DISK);
+
+        assert_eq!(disk.media_bytes, Some(21), "uploads only: 10 + 6 + 5");
+        assert_eq!(
+            disk.media_derived_bytes,
+            Some(9),
+            "variants and the manifest: 4 + 3 + 2"
+        );
+        assert_eq!(
+            disk.total_bytes,
+            30 + disk.db_bytes.unwrap_or(0),
+            "the disk total still counts every file"
         );
     }
 

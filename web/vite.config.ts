@@ -145,7 +145,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   test: {
-    setupFiles: ['./test/strict-warnings.ts'],
+    setupFiles: ['./test/strict-warnings.ts', './test/popover-polyfill.ts'],
     // Let Happy DOM own per-test browser storage before application imports,
     // rather than Node's process-wide localStorage/sessionStorage globals.
     execArgv: ['--no-experimental-webstorage'],

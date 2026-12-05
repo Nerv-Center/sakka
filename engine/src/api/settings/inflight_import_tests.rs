@@ -167,6 +167,7 @@ async fn rejected_import_never_writes_a_valid_kv_or_toml_sibling() {
                     "https://planted.example".to_string(),
                 )]),
                 extra: HashMap::new(),
+                home: None,
             }),
         )
         .await

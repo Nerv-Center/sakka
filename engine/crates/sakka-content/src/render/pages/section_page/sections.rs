@@ -110,7 +110,10 @@ impl Sections<'_> {
                     }
                     view.posts
                         .retain(|post| self.public_urls.contains(&post.url));
-                    if let PageSectionProps::Spaces { count, .. } = &section.props {
+                    if let PageSectionProps::Spaces {
+                        count: Some(count), ..
+                    } = &section.props
+                    {
                         view.spaces.truncate(*count as usize);
                     }
                     data = serde_json::to_value(view)?;

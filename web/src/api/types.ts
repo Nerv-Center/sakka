@@ -64,7 +64,7 @@ export type SpaceSection = { type: string } & Record<string, unknown>
 export type SpaceWithSections = import('./generated').SpaceInfo & { sections?: SpaceSection[] }
 
 /** One entry of GET /api/spaces/section-types — the space landing-page
- *  section vocabulary (same shape as the home-sections catalog). */
+ *  section vocabulary (same shape as the Portal catalog's section types). */
 export interface SpaceSectionTypeDef {
   name: string
   label: string
@@ -799,8 +799,10 @@ export type LoginResult = AuthResponse | MfaRequiredResponse
 // --- Stats ---
 
 export interface DiskUsage {
-  /** Folder sizes; null when a folder could not be read. */
+  /** Folder sizes; null when a folder could not be read. media_bytes is the uploaded files only. */
   media_bytes?: number | null
+  /** Image variants and the media index in the media folder. */
+  media_derived_bytes?: number | null
   content_bytes?: number | null
   output_bytes?: number | null
   /** Size of the database files; null when it could not be read. */

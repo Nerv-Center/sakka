@@ -9,7 +9,6 @@ async fn failed_reads_never_become_build_defaults() {
     pool.close().await;
     let errors = [
         layout_overrides(&pool).await.is_err(),
-        home_sections(&pool).await.is_err(),
         crawler_policy(&pool).await.is_err(),
         crawler_custom_flags(&pool).await.is_err(),
         canary_secret(&pool).await.is_err(),
@@ -64,10 +63,6 @@ async fn absent_settings_and_successful_migration_keep_existing_defaults() {
     assert_eq!(
         layout_overrides(&pool).await.unwrap(),
         settings::LayoutOverrides::default()
-    );
-    assert_eq!(
-        home_sections(&pool).await.unwrap(),
-        settings::home_sections(&pool).await
     );
     assert_eq!(
         crawler_policy(&pool).await.unwrap(),

@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { toErrorMessage } from '@/utils/error'
+import type { InvitationsTranslate } from '@/composables/useInvitationsI18n'
 import { createInvitation, createSpaceInvitation, updateInvitation, listInvitations, listSpaceInvitations } from '@/api/client'
 import type {
   InvitationEntry,
@@ -15,12 +16,16 @@ export interface InvitationFormDeps {
   counts: Ref<StatusCounts>
   themes: Ref<InvitationTheme[]>
   selectedInvitation: Ref<InvitationEntry | null>
-  error: Ref<string>
+  /** Shown with the create form. */
+  createError: Ref<string>
+  /** Shown with the invitation being edited. */
+  editError: Ref<string>
   scope: Ref<SpaceInfo | null>
+  t: InvitationsTranslate
 }
 
 export function useInvitationForm(deps: InvitationFormDeps) {
-  const { allInvitations, counts, selectedInvitation, error, scope } = deps
+  const { allInvitations, counts, selectedInvitation, createError, editError, scope, t } = deps
 
   // ── Create form fields ──
   const formType = ref<'url' | 'email' | 'oauth'>('url')
@@ -59,7 +64,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
   }
 
   async function handleCreate() {
-    error.value = ''
+    createError.value = ''
     creating.value = true
     created.value = null
     try {
@@ -102,7 +107,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       allInvitations.value = listResp.invitations
       counts.value = listResp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not create invitation. Try again.')
+      createError.value = toErrorMessage(e, t('errors.create'))
     } finally {
       creating.value = false
     }
@@ -128,6 +133,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
 
   async function saveEdit() {
     if (!selectedInvitation.value) return
+    editError.value = ''
     editSaving.value = true
     try {
       const f = editForm.value
@@ -145,7 +151,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
       selectedInvitation.value = updated
       editing.value = false
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not update invitation. Try again.')
+      editError.value = toErrorMessage(e, t('errors.update'))
     } finally {
       editSaving.value = false
     }

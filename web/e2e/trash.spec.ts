@@ -74,20 +74,23 @@ test.describe('Trash', () => {
       const restoreResponse = page.waitForResponse(
         r => r.url().includes(slug) && r.request().method() === 'POST',
       )
-      await row.locator('button[title="Restore"]').click()
+      await row.getByRole('button', { name: 'Restore', exact: true }).click()
       await restoreResponse
 
       // Gone from trash…
       await expect(page.locator('tbody').getByText(title, { exact: true })).not.toBeVisible({ timeout: 10_000 })
-      // …and the live post is back (API round-trip).
-      expect(await postExists(slug)).toBe(true)
       expect(await inTrash(slug)).toBe(false)
+      // …and back in Posts after a reload.
+      expect(await postExists(slug)).toBe(true)
+      await page.goto('/_kanri/posts')
+      await page.reload()
+      await expect(page.locator('tr', { hasText: title })).toBeVisible({ timeout: 10_000 })
     } finally {
       await deletePost(slug)
     }
   })
 
-  test('permanently delete from trash', async ({ page }) => {
+  test('permanently delete from the trash row menu', async ({ page }) => {
     const slug = `trash-perma-${Date.now()}`
     const title = slug.replace(/-/g, ' ')
     await seedPost(slug, title)
@@ -97,18 +100,33 @@ test.describe('Trash', () => {
     const row = page.locator('tr', { hasText: title })
     await expect(row).toBeVisible({ timeout: 10_000 })
 
-    await row.locator('button[title="Delete permanently"]').click()
-    await expect(page.getByText(/Permanently delete/)).toBeVisible()
+    async function openDeleteConfirm() {
+      await page.locator('tr', { hasText: title }).getByRole('button', { name: 'Actions', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Delete permanently' }).click()
+      await expect(page.getByText(/Permanently delete/)).toBeVisible()
+    }
 
+    // Cancel leaves the post in the trash, also after a reload.
+    await openDeleteConfirm()
+    await page.getByTestId('confirm-modal-cancel').click()
+    await expect(page.getByText(/Permanently delete/)).not.toBeVisible()
+    await page.reload()
+    await expect(page.locator('tr', { hasText: title })).toBeVisible({ timeout: 10_000 })
+    expect(await inTrash(slug)).toBe(true)
+
+    // Confirm removes it for good: gone after a reload, and the post itself returns 404.
+    await openDeleteConfirm()
     const deleteResponse = page.waitForResponse(
       r => r.url().includes(slug) && r.request().method() === 'DELETE',
     )
-    await page.locator('.btn-danger').click()
+    await page.getByTestId('confirm-modal-confirm').click()
     await deleteResponse
 
-    // Gone from trash for good (UI + API).
+    await page.reload()
     await expect(page.locator('tbody').getByText(title, { exact: true })).not.toBeVisible({ timeout: 10_000 })
     expect(await inTrash(slug)).toBe(false)
+    const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+    expect(res.status).toBe(404)
   })
 
   test('editor delete moves to trash and navigates to posts', async ({ page }) => {

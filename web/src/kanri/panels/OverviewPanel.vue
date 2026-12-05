@@ -9,10 +9,11 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -21,7 +22,7 @@ const props = defineProps<{ space: SpaceInfo; role: string | null; canWrite: boo
 const emit = defineEmits<{ openTab: [id: string] }>()
 
 const router = useRouter()
-const { formatDate } = useLocale()
+const { date: formatDate } = useUiDates()
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
 
@@ -59,67 +60,53 @@ function handleNewPostConfirm(space: string, category: string) {
 </script>
 
 <template>
-  <div class="ov">
-    <div class="ov-head">
-      <div class="ov-crumb">{{ space.slug }} <span class="sep">/</span> {{ t('kanri.panels.overviewPanel.crumb') }}</div>
-      <h2 class="ov-title">{{ space.name }}</h2>
-      <p v-if="space.description" class="ov-sub">{{ space.description }}</p>
-    </div>
-    <div class="ov-actions" v-if="canWrite">
-      <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> {{ t('kanri.panels.overviewPanel.newPost') }}</button>
-    </div>
-
-    <div class="stats">
-      <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
-      <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-amber-600" />
-      <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
-    </div>
-
-    <section class="recent">
-      <div class="recent-head">
-        <div class="col-label">{{ t('kanri.panels.overviewPanel.recentLabel') }}</div>
-        <button class="viewall" @click="emit('openTab', 'posts')">{{ t('kanri.panels.overviewPanel.viewAllPosts') }}</button>
+  <div>
+    <PageHeader :title="t('kanri.panels.overviewPanel.crumb')">
+      <template v-if="canWrite" #actions>
+        <button type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" @click="showNewPost = true">
+          <div class="i-carbon-add text-sm" aria-hidden="true" />
+          {{ t('kanri.panels.overviewPanel.newPost') }}
+        </button>
+      </template>
+    </PageHeader>
+    <div class="ov">
+      <div class="stats">
+        <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
+        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-amber-600" />
+        <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
       </div>
-      <div v-if="loading" class="muted">{{ t('kanri.panels.overviewPanel.loading') }}</div>
-      <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.overviewPanel.noPosts') }}</div>
-      <button
-        v-for="p in recent" :key="`${p.category}/${p.slug}`"
-        class="row" @click="openPost(p)"
-      >
-        <span class="row-main">
-          <span class="row-title">{{ p.title || p.slug }}</span>
-          <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
-        </span>
-        <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
-      </button>
-    </section>
 
-    <NewPostModal
-      v-if="showNewPost"
-      :initial-space="space.slug"
-      @confirm="handleNewPostConfirm"
-      @close="showNewPost = false"
-    />
+      <section class="recent">
+        <div class="recent-head">
+          <div class="col-label">{{ t('kanri.panels.overviewPanel.recentLabel') }}</div>
+          <button class="viewall" @click="emit('openTab', 'posts')">{{ t('kanri.panels.overviewPanel.viewAllPosts') }}</button>
+        </div>
+        <div v-if="loading" class="muted">{{ t('kanri.panels.overviewPanel.loading') }}</div>
+        <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.overviewPanel.noPosts') }}</div>
+        <button
+          v-for="p in recent" :key="`${p.category}/${p.slug}`"
+          class="row" @click="openPost(p)"
+        >
+          <span class="row-main">
+            <span class="row-title">{{ p.title || p.slug }}</span>
+            <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
+          </span>
+          <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
+        </button>
+      </section>
+
+      <NewPostModal
+        v-if="showNewPost"
+        :initial-space="space.slug"
+        @confirm="handleNewPostConfirm"
+        @close="showNewPost = false"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.ov { padding: 28px; max-width: 1000px; position: relative; }
-.ov-head { margin-bottom: 20px; }
-.ov-crumb {
-  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--admin-accent);
-}
-.ov-crumb .sep { opacity: .4; margin: 0 5px; }
-.ov-title { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; margin: 6px 0 0; color: var(--admin-fg); }
-.ov-sub { font-size: 13px; color: var(--admin-muted); margin: 4px 0 0; max-width: 60ch; }
-.ov-actions { position: absolute; top: 28px; right: 28px; }
-.np {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: var(--admin-accent); color: #fff; border: none; border-radius: 999px;
-  padding: 8px 16px; cursor: pointer; font-size: 12px; font-weight: 500;
-}
-.np:hover { filter: brightness(1.06); }
+.ov { padding: 28px 32px; max-width: 1000px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
 .recent-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .col-label {

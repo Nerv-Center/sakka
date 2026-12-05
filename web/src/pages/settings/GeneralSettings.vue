@@ -2,8 +2,10 @@
 import { ref } from 'vue'
 import { useOperator } from '@/composables/useOperator'
 import { useI18n } from 'vue-i18n'
-import { getInstanceSettings, exportSettings, importSettings } from '@/api/client'
-import type { SettingsExport } from '@/api/client'
+import { useUiDates } from '@/composables/useUiDates'
+import { getInstanceSettings } from '@/api/client'
+import { exportSettings, importSettings } from '@/api/settings-export'
+import type { SettingsImport } from '@/api/settings-export'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useLocale } from '@/composables/useLocale'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -15,6 +17,7 @@ import { toErrorMessage } from '@/utils/error'
 import { downloadBlob } from '@/utils/download'
 
 const { t } = useI18n()
+const { date } = useUiDates()
 const { isOperator } = useOperator()
 const { setLocale, setDateFormat } = useLocale()
 
@@ -31,7 +34,7 @@ const { loading } = usePageLoad(loadSettings, error)
 // --- Export / Import ---
 const exporting = ref(false)
 const importing = ref(false)
-const importPreview = ref<SettingsExport | null>(null)
+const importPreview = ref<SettingsImport | null>(null)
 const importStatus = ref<'idle' | 'preview' | 'done'>('idle')
 const importRevision = ref(0)
 
@@ -54,7 +57,7 @@ function handleImportFile(event: Event) {
   const reader = new FileReader()
   reader.onload = () => {
     try {
-      const data = JSON.parse(reader.result as string) as SettingsExport
+      const data = JSON.parse(reader.result as string) as SettingsImport
       if (!data.version || !data.settings) {
         error.value = t('settings.generalSettings.exportImport.invalidFile')
         return
@@ -137,7 +140,7 @@ function cancelImport() {
             {{ t('settings.generalSettings.exportImport.reviewImport', { count: Object.keys(importPreview.settings).length }) }}
           </p>
           <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
-            {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ new Date(importPreview.exported_at).toLocaleDateString() }}
+            {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ date(importPreview.exported_at) }}
           </p>
           <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-amber-100">
             <table class="w-full text-xs">

@@ -34,7 +34,7 @@ fn build_on_small_stack(project: &Path) -> String {
                 false,
                 &Default::default(),
                 "{}",
-                "",
+                &Default::default(),
                 &[],
                 None,
                 true,

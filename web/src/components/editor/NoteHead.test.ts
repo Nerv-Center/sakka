@@ -31,7 +31,7 @@ describe('NoteHead — shell', () => {
     const w = mount(NoteHead, { props: makeProps(), global: { plugins: [i18n] } })
     const meta = w.find('[data-testid="notehead-meta"]').text()
     expect(meta).toMatch(/edited/i)
-    expect(meta).toMatch(/(min|m)\sago|2m/i)
+    expect(meta).toMatch(/2 minutes ago/i)
   })
 
   it('shows "Never edited" placeholder when updatedAt is null', () => {
@@ -120,7 +120,7 @@ describe('NoteHead — tag interactions', () => {
     expect(w.emitted()['navigate-to-tag']).toBeFalsy()  // stop.click guard
   })
 
-  it('+ button opens an input that adds a tag on Enter', async () => {
+  it('add tag button opens an input that adds a tag on Enter', async () => {
     const w = mount(NoteHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="notehead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="notehead-tag-input"]')
@@ -131,7 +131,7 @@ describe('NoteHead — tag interactions', () => {
     expect(w.emitted()['update:tags']![0]).toEqual([['rust', 'lang', 'concurrency']])
   })
 
-  it('+ button does not duplicate an existing tag', async () => {
+  it('add tag button does not duplicate an existing tag', async () => {
     const w = mount(NoteHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="notehead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="notehead-tag-input"]')
@@ -140,7 +140,7 @@ describe('NoteHead — tag interactions', () => {
     expect(w.emitted()['update:tags']).toBeFalsy()
   })
 
-  it('+ button lowercases and trims the new tag', async () => {
+  it('add tag button lowercases and trims the new tag', async () => {
     const w = mount(NoteHead, { props: makeProps(), global: { plugins: [i18n] } })
     await w.find('[data-testid="notehead-tag-add"]').trigger('click')
     const input = w.find('[data-testid="notehead-tag-input"]')

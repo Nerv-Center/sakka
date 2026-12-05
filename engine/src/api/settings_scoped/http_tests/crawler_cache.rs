@@ -75,6 +75,7 @@ async fn importing_a_crawler_policy_reaches_the_crawler_cache_at_once() {
             settings: HashMap::from([("crawler.policy".to_string(), "lockdown".to_string())]),
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await
@@ -108,6 +109,7 @@ async fn importing_observation_settings_applies_them_at_once() {
             settings: HashMap::from([("crawler.observation_mode".to_string(), "off".to_string())]),
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await

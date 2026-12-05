@@ -21,8 +21,9 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { e
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), getSettings: vi.fn(), getLspStatus: vi.fn(),
   patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
-  triggerBuild: vi.fn(), exportSettings: vi.fn(), importSettings: vi.fn(),
+  triggerBuild: vi.fn(),
 }))
+vi.mock('@/api/settings-export', () => ({ exportSettings: vi.fn(), importSettings: vi.fn() }))
 
 const VALUES = {
   'site.title': 'Example', 'site.description': '', 'site.locale': '', 'site.date_format': 'short',

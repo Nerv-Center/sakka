@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext, type Browser, type Page } from './fixtures'
 import { finishBuildId, rebuild } from './_build'
+import { homePortalState, publishHomeDraft, publishHomePortalSections } from './_portal'
+import type { HomePortalDraft } from '../src/api/generated'
 
 // The order the stylesheets of a public page apply in. The baseline holds the
 // computed styles of the built-in themes; CSS_BASELINE_CAPTURE=1 writes it
@@ -63,14 +65,14 @@ async function computedStyles(browser: Browser, baseURL: string | undefined, mod
 
 test.describe('Built-in theme styles', () => {
   let previous = ''
-  let sections: unknown[] = []
+  let home: HomePortalDraft | undefined
   test.beforeAll(async ({ request }) => {
     // A recent-posts section puts post cards on the home page.
-    const portal = await request.get('/api/portal/config')
-    expect(portal.ok(), await portal.text()).toBe(true)
-    sections = (await portal.json() as { sections: unknown[] }).sections
-    const put = await request.put('/api/portal/config', { data: { sections: [...sections, { type: 'posts', source: 'recent' }] } })
-    expect(put.ok(), await put.text()).toBe(true)
+    home = (await homePortalState(request)).draft
+    await publishHomePortalSections(request, [
+      ...home.document.sections,
+      { id: 'cascade-recent-posts', name: 'Recent posts', type: 'posts', source: 'recent' },
+    ])
 
     const response = await request.get('/api/settings/instance')
     expect(response.ok(), await response.text()).toBe(true)
@@ -80,8 +82,12 @@ test.describe('Built-in theme styles', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    expect((await request.put('/api/portal/config', { data: { sections } })).ok()).toBe(true)
-    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    // The theme is restored even when the home restore throws.
+    try {
+      if (home) await publishHomeDraft(request, home)
+    } finally {
+      await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    }
   })
 
   test('built_in_themes_keep_their_computed_styles', async ({ browser, baseURL, request }) => {
@@ -368,22 +374,26 @@ test.describe('The sticky header of a theme without a header background', () => 
 })
 
 test('chapter_card_shows_the_animation_background', async ({ page, request }) => {
-  const portal = await request.get('/api/portal/config')
-  const { sections } = await portal.json() as { sections: unknown[] }
-  const put = await request.put('/api/portal/config', { data: { sections: [{ type: 'spaces', card_style: 'chapter' }] } })
-  expect(put.ok(), await put.text()).toBe(true)
-  const space = await request.patch('/api/settings/space/example', { data: { card_source: 'animation', card_animation: 'aurora' } })
-  expect(space.ok(), await space.text()).toBe(true)
+  const home = (await homePortalState(request)).draft
   try {
+    await publishHomePortalSections(request, [{ id: 'chapter-spaces', name: 'Spaces', type: 'spaces', card_style: 'chapter' }])
+    const space = await request.patch('/api/settings/space/example', { data: { card_source: 'animation', card_animation: 'aurora' } })
+    expect(space.ok(), await space.text()).toBe(true)
     await rebuild(request)
     await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
     const media = page.locator('.space-card--chapter .card-media.fx-aurora').first()
     await expect(media).toBeAttached()
     expect(await media.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(10, 14, 26)')
   } finally {
-    await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
-    expect((await request.put('/api/portal/config', { data: { sections } })).ok()).toBe(true)
-    await rebuild(request)
+    try {
+      await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
+    } finally {
+      try {
+        await publishHomeDraft(request, home)
+      } finally {
+        await rebuild(request)
+      }
+    }
   }
 })
 

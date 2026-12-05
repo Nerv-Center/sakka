@@ -612,7 +612,6 @@ These class names are outside the objects above. CSS may still select them; wher
 | `home-hero-cta` | The sample home page of the admin theme preview uses it; published pages do not. |
 | `home-hero-inner` | The sample home page of the admin theme preview uses it; published pages do not. |
 | `home-hero-subtitle` | The sample home page of the admin theme preview uses it; published pages do not. |
-| `home-text-body` | Not part of the standard; the text of a home page text section. |
 | `inherited__` | highlight.js adds it to highlighted code. |
 | `is-open` | Not part of the standard; the hero script adds it to the open row of the hero index. |
 | `item-media` | A section card pairs it with sakka-card-media and a hero with sakka-hero-media. |

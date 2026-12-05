@@ -19,7 +19,7 @@ pub struct SectionBand {
 }
 
 impl SectionBand {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         let color = &self.background_color;
         if !(color.is_empty()
             || color.chars().all(|c| c.is_ascii_alphabetic())
@@ -34,7 +34,7 @@ impl SectionBand {
             &["png", "jpg", "jpeg", "webp", "avif", "gif", "svg"],
         )?;
         if !self.sticky_height.is_empty() {
-            let n = ["px", "vh", "vw", "%", "rem"]
+            let n = ["px", "vh", "vw", "%", "rem", "em"]
                 .iter()
                 .find_map(|unit| self.sticky_height.strip_suffix(unit));
             if !n.is_some_and(|n| {
@@ -96,7 +96,7 @@ fn bottom_right() -> String {
 }
 
 impl FeaturedPosts {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !(1..=100).contains(&self.limit) {
             bail!("Featured posts count must be 1–100");
         }

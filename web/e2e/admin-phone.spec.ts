@@ -59,9 +59,103 @@ test('the media usage controls are tappable on a phone', async ({ page }) => {
 
 test('Your settings does not scroll sideways, and the paste choice is tappable, on a phone', async ({ page }) => {
   await page.goto('/_kanri/settings/editor?section=profile')
-  await expect(page.getByRole('heading', { name: 'Profile', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Profile', level: 1, exact: true })).toBeVisible()
   await expectNoSidewaysScroll(page)
   await page.goto('/_kanri/settings/editor?section=editor')
-  await expect(page.getByRole('heading', { name: 'Editor', level: 2, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Editor', level: 1, exact: true })).toBeVisible()
   await expectFitsPhone(page, { tap: [page.getByRole('radiogroup', { name: 'Ctrl+V pastes' }).getByRole('radio')] })
+})
+
+test('the menu replaces the rail and tabs, every row is tappable, and choosing Trash closes it', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  const button = page.getByTestId('kanri-menu-button')
+  await expect(button).toBeVisible()
+  await expect(page.locator('.kanri-rail')).toHaveCount(0)
+  await expect(page.locator('.kanri-tabs')).toHaveCount(0)
+  await button.click()
+  const menu = page.getByRole('dialog', { name: 'Menu' })
+  await expect(menu).toBeVisible()
+  await expectFitsPhone(page, 'body')
+  await menu.getByTestId('kanri-menu-view-trash').click()
+  await expect(page).toHaveURL(/\/_kanri\/admin\/trash$/)
+  await expect(menu).toHaveCount(0)
+  await expect(button).toBeFocused()
+  await expectNoSidewaysScroll(page)
+})
+
+test('Escape closes the menu and returns focus to its button', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  const button = page.getByTestId('kanri-menu-button')
+  await button.click()
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
+  await expect(button).toBeFocused()
+})
+
+test('tapping the dimmed page beside the menu closes it', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  await page.getByTestId('kanri-menu-button').click()
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible()
+  await page.mouse.click(370, 400)
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
+  await expect(page.getByTestId('kanri-menu-button')).toBeFocused()
+})
+
+test('the menu switches the admin theme and stays open', async ({ page, request }) => {
+  // The saved mode wins over the system scheme on load, and other specs on this
+  // server change it: start from auto and put the saved value back after.
+  const settings = await request.get('/api/settings/user')
+  expect(settings.ok()).toBe(true)
+  const before = (await settings.json()).values['admin-theme-mode'] ?? 'auto'
+  expect((await request.patch('/api/settings/user', { data: { 'admin-theme-mode': 'auto' } })).ok()).toBe(true)
+  try {
+    // In auto mode a dark system scheme shows the dark theme, so the next mode, light, changes the page.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/_kanri/admin/dashboard')
+    const html = page.locator('html')
+    await expect(html).toHaveAttribute('data-admin-theme', 'dark')
+    await page.getByTestId('kanri-menu-button').click()
+    const menu = page.getByRole('dialog', { name: 'Menu' })
+    const theme = menu.getByTestId('kanri-menu-theme')
+    const label = await theme.textContent()
+    // Waited for, so the restore below cannot land before the page's own save.
+    const saved = page.waitForResponse(r => r.url().includes('/api/settings/user') && r.request().method() === 'PATCH')
+    await theme.click()
+    await expect(html).toHaveAttribute('data-admin-theme', 'light')
+    await expect(menu).toBeVisible()
+    await expect(theme).not.toHaveText(label!)
+    expect((await saved).ok()).toBe(true)
+  } finally {
+    expect((await request.patch('/api/settings/user', { data: { 'admin-theme-mode': before } })).ok()).toBe(true)
+  }
+})
+
+test('a space created from the menu is reached through the menu', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  const button = page.getByTestId('kanri-menu-button')
+  const picker = page.getByTestId('kanri-space-picker')
+  await button.click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope').click()
+  await picker.getByTestId('picker-new-space').click()
+  await expect(page).toHaveURL(/admin\/spaces\?create=space$/)
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toBeFocused()
+  const newName = `Phone space ${Date.now()}`
+  await name.fill(newName)
+  const created = page.waitForResponse(r => r.url().endsWith('/api/spaces') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const response = await created
+  expect(response.ok(), await response.text()).toBe(true)
+  const space = await response.json()
+  await expect(page).toHaveURL(/admin\/spaces$/)
+
+  await button.click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope').click()
+  await picker.getByRole('combobox', { name: 'Search spaces…' }).fill(newName)
+  await picker.getByRole('option').filter({ hasText: newName }).click()
+  await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/overview$`))
+  await expect(page.locator('.kanri-ctx-title')).toHaveText(newName)
+  await button.click()
+  await expect(page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope')).toContainText(newName)
 })

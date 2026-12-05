@@ -8,7 +8,6 @@ import WritePanel from './WritePanel.vue'
 const api = vi.hoisted(() => ({ listSpacePosts: vi.fn() }))
 vi.mock('@/api/client', () => api)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
 enableAutoUnmount(afterEach)
 
 const status = (state: 'published' | 'draft' | 'scheduled', draftDiffers = false) => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers, liveChanged: false, live: null, draftSavedAt: 0 })
@@ -29,4 +28,12 @@ it('lists a published post with a saved change as published, not as a draft', as
   const [drafts, recent] = wrapper.findAll('section.block')
   expect(drafts!.findAll('.row-title').map(row => row.text())).toEqual(['Unpublished'])
   expect(recent!.findAll('.row-title').map(row => row.text())).toEqual(['Live with changes'])
+})
+
+it('lists a draft with no date without failing to render', async () => {
+  api.listSpacePosts.mockResolvedValue([post('No date', { draft: true, date: '', status: status('draft') })])
+  const wrapper = mount(WritePanel, { props: { space: { slug: 'news', name: 'News' } as SpaceInfo },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { NewPostModal: true } } })
+  await flushPromises()
+  expect(wrapper.findAll('.row-title').map(row => row.text())).toEqual(['No date'])
 })

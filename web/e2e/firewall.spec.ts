@@ -88,25 +88,24 @@ test.describe('Firewall', () => {
 
   test('tab navigation: all three tabs render at their routes, and a deep link to Automated lands on that tab', async ({ page }) => {
     await page.goto(FW)
-    await expect(page.getByTestId('fw-tab-dashboard')).toHaveClass(/fw-tab--active/)
     await expect(page.getByTestId('fw-tab-dashboard')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-hero')).toBeVisible()
 
     await page.getByTestId('fw-tab-rules').click()
     await expect(page).toHaveURL(/\/admin\/firewall\/rules$/)
-    await expect(page.getByTestId('fw-tab-rules')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-rules')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-rule-add')).toBeVisible()
 
     await page.getByTestId('fw-tab-automated').click()
     await expect(page).toHaveURL(/\/admin\/firewall\/automated$/)
-    await expect(page.getByTestId('fw-tab-automated')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-automated')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-master-switch')).toBeVisible()
 
     // A true full navigation (not a client-side route change) straight to
     // the Automated child route must land there directly, never falling
     // back to the dashboard's empty-path child.
     await page.goto(FW_AUTOMATED)
-    await expect(page.getByTestId('fw-tab-automated')).toHaveClass(/fw-tab--active/)
+    await expect(page.getByTestId('fw-tab-automated')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-master-switch')).toBeVisible()
   })
 
@@ -306,7 +305,7 @@ test.describe('Firewall', () => {
     await page.goto(FW_AUTOMATED)
     const countriesRow = page.getByTestId('fw-countries-row')
     await expect(countriesRow).toHaveAttribute('href', /\/admin\/settings\/integrations$/)
-    await expect(countriesRow).toContainText('Set up in Settings')
+    await expect(countriesRow).toContainText('No GeoIP database')
 
     // A fake, non-existent MMDB path is safe here: geoip.mmdb_path is a
     // plain Str-typed setting with no filesystem check at write time, and

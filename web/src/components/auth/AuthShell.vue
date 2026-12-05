@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
   width: 56px; height: 56px; margin: 0 auto 0.75rem;
   background: var(--code-bg); border: 1px solid var(--border);
   border-radius: 12px; display: flex; align-items: center; justify-content: center;
-  font-size: 1.5rem; font-weight: 700; color: var(--fg);
+  font-size: 1.5rem; font-weight: 500; color: var(--fg);
 }
 .auth-card .brand { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.3rem; }
 .auth-card .subtitle { font-size: 0.85rem; color: var(--muted); margin-bottom: 1.5rem; }
@@ -220,6 +220,17 @@ onBeforeUnmount(() => {
 }
 .auth-card .btn:disabled { opacity: 0.55; cursor: default; }
 .auth-card .btn-primary { background: var(--accent); color: #fff; }
+/* Sign in text is white or black, whichever contrasts more with the accent.
+   0.1791 is the accent luminance where both give 4.58:1. */
+@supports (color: color(from red srgb-linear clamp(0, r * 2, 1) g b)) {
+  .auth-card .btn-primary {
+    color: color(from var(--accent) srgb-linear
+      clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+      clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+      clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+      / 1);
+  }
+}
 .auth-card .btn-primary:not(:disabled):hover { filter: brightness(1.08); }
 .auth-card .btn-outline {
   background: transparent; border: 1px solid var(--border); color: var(--fg);

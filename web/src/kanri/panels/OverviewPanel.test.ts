@@ -85,3 +85,30 @@ describe('space overview counts', () => {
     expect(drafts.props('value')).toBe(1)
   })
 })
+
+describe('space overview header', () => {
+  const described = { ...space, description: 'Company news' } as SpaceInfo
+  async function mountWith(canWrite: boolean) {
+    api.listSpacePosts.mockResolvedValue([])
+    const wrapper = mount(OverviewPanel, {
+      props: { space: described, role: 'admin', canWrite },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('is titled Overview with no slug, name or description', async () => {
+    const wrapper = await mountWith(true)
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.get('h1').text()).toBe('Overview')
+    expect(wrapper.text()).not.toContain('news /')
+    expect(wrapper.text()).not.toContain('Company news')
+    expect(wrapper.find('h2').exists()).toBe(false)
+  })
+
+  it('shows New post in the header only when the role can write', async () => {
+    expect((await mountWith(true)).get('h1').element.parentElement!.parentElement!.textContent).toContain('New post')
+    expect((await mountWith(false)).text()).not.toContain('New post')
+  })
+})

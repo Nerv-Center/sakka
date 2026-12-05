@@ -1,5 +1,5 @@
 use super::*;
-use crate::content::graph::build_test_graph;
+use crate::content::graph::{build_test_graph, build_test_graph_with_spaces};
 use crate::page_document::{ManagedSnippet, PageDocument};
 use crate::render::templates::TemplateEngine;
 use serde_json::json;
@@ -136,12 +136,21 @@ fn content_components_keep_legacy_classes_beside_standard_ones() {
 }
 
 fn render(document: serde_json::Value, snippets: Vec<ManagedSnippet>, scripts: bool) -> String {
+    render_with(&build_test_graph(), document, snippets, scripts)
+}
+
+fn render_with(
+    graph: &crate::content::graph::ContentGraph,
+    document: serde_json::Value,
+    snippets: Vec<ManagedSnippet>,
+    scripts: bool,
+) -> String {
     let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
     let document: PageDocument = serde_json::from_value(document).unwrap();
     render_section_page(
         &engine,
-        &build_test_graph(),
+        graph,
         &themes,
         "Game release",
         "game",
@@ -151,6 +160,30 @@ fn render(document: serde_json::Value, snippets: Vec<ManagedSnippet>, scripts: b
         !scripts,
     )
     .unwrap()
+}
+
+#[test]
+fn an_unbounded_spaces_section_lists_every_public_space() {
+    let html = render_with(
+        &build_test_graph_with_spaces(65),
+        json!({
+            "sections": [{"id": "spaces", "name": "Spaces", "type": "spaces", "count": null}]
+        }),
+        vec![],
+        false,
+    );
+    assert_eq!(html.matches(r#"class="space-card sakka-card"#).count(), 66);
+    assert!(html.contains("/space-65/"));
+
+    let html = render_with(
+        &build_test_graph_with_spaces(65),
+        json!({
+            "sections": [{"id": "spaces", "name": "Spaces", "type": "spaces", "count": 3}]
+        }),
+        vec![],
+        false,
+    );
+    assert_eq!(html.matches(r#"class="space-card sakka-card"#).count(), 3);
 }
 
 #[test]

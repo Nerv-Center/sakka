@@ -4,7 +4,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import type { SettingsResponse } from '@/api/types'
+import type { FirewallStatus, SettingsResponse } from '@/api/types'
 // Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
 // exist in its scoped style block (Happy DOM does no layout).
 import automatedSource from './AutomatedTab.vue?raw'
@@ -14,6 +14,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
   getInstanceSettings: vi.fn(),
+  getFirewallStatus: vi.fn(),
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
@@ -92,6 +93,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
   vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
+  vi.mocked(client.getFirewallStatus).mockResolvedValue({ providers: [] } as unknown as FirewallStatus)
 })
 
 afterEach(() => {
@@ -285,7 +287,11 @@ describe('AutomatedTab — reputation level (no providers)', () => {
     expect(wrapper.find('[data-testid="fw-level-standard"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-level-strict"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-level-custom"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="fw-level-hint"] a').attributes('href')).toBe('/admin/settings/integrations')
+    const hint = wrapper.get('[data-testid="fw-level-hint"]')
+    expect(hint.text()).toContain('No reputation provider set up')
+    expect(hint.get('a').text()).toBe('Set up')
+    expect(hint.get('a').attributes('href')).toBe('/admin/settings/integrations')
+    expect(hint.text()).not.toContain('needs an intelligence provider')
   })
 })
 
@@ -334,11 +340,37 @@ describe('AutomatedTab — block categories: Tor / VPN', () => {
 })
 
 describe('AutomatedTab — countries row', () => {
-  it('reads the setup wording and links to Settings Integrations when no GeoIP database is configured', async () => {
+  it('reads the state with a Set up link to Integrations when no GeoIP database is configured', async () => {
     const wrapper = await mountTab() // no geoip.mmdb_path
     const row = wrapper.find('[data-testid="fw-countries-row"]')
-    expect(row.text()).toContain('Set up in Settings › Integrations')
+    expect(row.text()).toContain('No GeoIP database')
+    expect(row.text()).toContain('Set up')
+    expect(row.text()).not.toContain('Settings ›')
     expect(row.attributes('href')).toBe('/admin/settings/integrations')
+  })
+
+  it('links the sources line to Integrations', async () => {
+    const wrapper = await mountTab()
+    const link = wrapper.get('[data-testid="fw-sources"] a')
+    expect(link.text()).toBe('Integrations')
+    expect(link.attributes('href')).toBe('/admin/settings/integrations')
+  })
+})
+
+describe('AutomatedTab — data sources line', () => {
+  it('names each provider and what it is doing, as the Dashboard does', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(
+      { providers: [{ name: 'abuseipdb', state: 'paused' }] } as unknown as FirewallStatus)
+    const wrapper = await mountTab()
+    expect(wrapper.get('[data-testid="fw-sources"]').text()).toBe(
+      'Data sources: AbuseIPDB Paused, retrying, CrowdSec Not configured, GetIPIntel Not configured. Integrations')
+  })
+
+  it('reads a configured provider as Connected when the firewall status cannot be read, and still loads the tab', async () => {
+    vi.mocked(client.getFirewallStatus).mockRejectedValue(new Error('status unavailable'))
+    const wrapper = await mountTab()
+    expect(wrapper.find('[data-testid="fw-master-switch"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="fw-sources"]').text()).toContain('AbuseIPDB Connected')
   })
 
   it('reads "Off" when the database is configured but no country lists are set', async () => {
@@ -374,11 +406,11 @@ describe('AutomatedTab — countries row', () => {
 
   it('keeps the Countries label clear of its value, which wraps in the space left beside it', async () => {
     // The value never shrank and the label could, so on a phone the label
-    // printed over "Set up in Settings › Integrations".
+    // printed over "No GeoIP database".
     const wrapper = await mountTab()
     const row = wrapper.get('[data-testid="fw-countries-row"]')
     expect(row.get('.r-main').text()).toBe('Countries')
-    expect(row.get('.r-value').text()).toBe('Set up in Settings › Integrations')
+    expect(row.get('.r-value').text()).toBe('No GeoIP database Set up')
     expect(automatedSource).toMatch(/\.countries-row \.r-main\s*\{[^}]*flex:\s*none/)
     const valueRule = automatedSource.match(/\.countries-row \.r-value\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(valueRule).toMatch(/min-width:\s*0/)

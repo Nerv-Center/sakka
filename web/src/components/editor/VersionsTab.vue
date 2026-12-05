@@ -6,7 +6,7 @@ import HistoryPanel from './HistoryPanel.vue'
 import DiffBanner from './DiffBanner.vue'
 import { useDiffMode } from '@/composables/useDiffMode'
 import { useEditorState } from '@/composables/useEditorState'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import type { VersionEntry } from '@/api/types'
 
 const props = defineProps<{
@@ -18,7 +18,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { body, slug, selectedSpace, selectedCategory, title } = useEditorState()
-const { formatRelative } = useLocale()
+const { relative: formatRelative } = useUiDates()
 
 // Wrap entries prop as a reactive ref for useDiffMode
 const historyEntriesRef = ref<VersionEntry[]>(props.entries)

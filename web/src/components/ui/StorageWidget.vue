@@ -105,6 +105,8 @@ const segments = computed<Segment[]>(() => {
   // A size the server could not read (null) gets no share of the bar.
   const seg = (label: string, bytes: number | null | undefined, color: string): Segment =>
     ({ label, bytes: bytes ?? null, pct: (bytes ?? 0) / total * 100, color })
+  // Generated files: the build output plus the image variants in the media folder.
+  const build = d.output_bytes == null ? null : d.output_bytes + (d.media_derived_bytes ?? 0)
 
   if (groupMode.value === 'location') {
     if (sizeMode.value === 'current') {
@@ -116,7 +118,7 @@ const segments = computed<Segment[]>(() => {
     return [
       seg(t('ui.storageWidget.segments.media'), d.media_bytes, 'bg-indigo-500'),
       seg(t('ui.storageWidget.segments.content'), d.content_bytes, 'bg-emerald-500'),
-      seg(t('ui.storageWidget.segments.build'), d.output_bytes, 'bg-amber-500'),
+      seg(t('ui.storageWidget.segments.build'), build, 'bg-amber-500'),
       seg(t('ui.storageWidget.segments.database'), d.db_bytes, 'bg-gray-400'),
     ]
   }
@@ -130,7 +132,7 @@ const segments = computed<Segment[]>(() => {
   ]
   if (sizeMode.value === 'total') {
     segs.push(
-      seg(t('ui.storageWidget.segments.build'), d.output_bytes, 'bg-amber-400'),
+      seg(t('ui.storageWidget.segments.build'), build, 'bg-amber-400'),
       seg(t('ui.storageWidget.segments.system'), d.db_bytes, 'bg-gray-400'),
     )
   }

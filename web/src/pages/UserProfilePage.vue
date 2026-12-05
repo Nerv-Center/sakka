@@ -2,11 +2,13 @@
 import { computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import { useUserProfile } from '@/composables/useUserProfile'
 
 const route  = useRoute()
 const router = useRouter()
 const { t }  = useI18n()
+const { date } = useUiDates()
 
 const identityRef = computed(() => decodeURIComponent(route.params.identity as string))
 const { profile, error, notFound, refresh } = useUserProfile(identityRef)
@@ -21,14 +23,12 @@ const initials = computed<string>(() => {
 
 function memberSinceLabel(unix: number | null | undefined): string {
   if (!unix) return ''
-  const d = new Date(unix * 1000)
-  return d.toLocaleDateString()
+  return date(unix)
 }
 
 function lastSeenLabel(unix: number): string {
   if (!unix) return ''
-  const d = new Date(unix * 1000)
-  return d.toLocaleDateString()
+  return date(unix)
 }
 
 function gotoPost(p: { space: string; category: string; slug: string }) {

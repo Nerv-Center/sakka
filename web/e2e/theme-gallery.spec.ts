@@ -69,6 +69,8 @@ test('four real palettes, shared search and responsive admin themes', async ({ p
   await expect(page.getByText('No themes matching "no-such-theme"')).toBeVisible()
   await search.fill('')
   for (const mode of ['dark', 'light']) {
+    // The rail holds the theme button; phone widths replace the rail with the menu.
+    await page.setViewportSize({ width: 1440, height: 1000 })
     for (let attempt = 0; attempt < 3 && await page.locator('html').getAttribute('data-admin-theme') !== mode; attempt++) {
       await page.getByTestId('kanri-rail-theme').click()
     }

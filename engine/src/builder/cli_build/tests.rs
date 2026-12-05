@@ -27,6 +27,32 @@ fn configured_invalid_database_never_falls_back_to_mutable_source() {
     assert!(crate::publication::Snapshot::open(&output).is_err());
     assert!(!output.join("index.html").exists());
 }
+
+#[cfg(not(feature = "postgres"))]
+#[test]
+fn a_build_without_a_database_lists_every_space_on_the_home() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(project.path()).unwrap();
+    std::fs::create_dir_all(project.path().join("content/news/general")).unwrap();
+    std::fs::write(
+        project.path().join("content/news/_space.toml"),
+        "name = \"News desk\"\n",
+    )
+    .unwrap();
+    assert!(!database_evidence(project.path()).unwrap());
+    let output = project.path().join("public");
+    build(project.path(), &output, false).unwrap();
+    let snapshot = crate::publication::Snapshot::open(&output).unwrap();
+    let html = std::fs::read_to_string(snapshot.path().join("index.html")).unwrap();
+    assert!(html.contains(r#"<div id="home-portal" class="section-page">"#));
+    assert!(html.contains(">News desk<"));
+    assert_eq!(html.matches(r#"class="space-card sakka-card"#).count(), 1);
+}
 #[cfg(all(feature = "serve", feature = "sqlite"))]
 #[test]
 fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {

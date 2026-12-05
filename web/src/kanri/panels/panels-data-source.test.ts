@@ -24,6 +24,7 @@ vi.mock('@/api/client', () => ({
   movePost: vi.fn(),
   updatePost: vi.fn(),
   getMySpacePermission: vi.fn(),
+  getSettings: vi.fn().mockResolvedValue({ config: {} }),
 }))
 vi.mock('@/composables/useLocale', () => ({
   useLocale: () => ({ formatDate: (d: string) => d }),
@@ -161,10 +162,10 @@ describe('PostsPanel publication filtering', () => {
     vi.mocked(listSpacePosts).mockResolvedValue([post('published', false)] as never)
     const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
     await flushPromises()
-    expect(w.get('[data-testid="kanri-posts-count"]').text()).toBe('1 post')
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('1 post')
     w.findComponent(ContentFilterBar).vm.$emit('update:filterStatus', 'published')
     await flushPromises()
-    expect(w.get('[data-testid="kanri-posts-count"]').text()).toBe('1 of 1 post')
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('1 of 1 post')
   })
 
   it('keeps future scheduled posts out of Published and offers a Scheduled filter', async () => {

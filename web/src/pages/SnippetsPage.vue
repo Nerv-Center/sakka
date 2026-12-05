@@ -5,17 +5,22 @@ import { getSettings, patchInstanceSettings, waitForBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import PublishState from '@/components/ui/PublishState.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import type { CustomSnippet } from '@/api/types'
 import placementMessages from '@/i18n/locales/snippet-placement.en.json'
+import pageEditorMessages from '@/i18n/locales/page-editor.en.json'
 
 type PlacedSnippet = CustomSnippet & { placement?: 'site' | 'pages' }
 
 const { t } = useI18n()
-const { t: placementText } = useI18n<{ message: typeof placementMessages }, 'en'>({ useScope: 'local', messages: { en: placementMessages } })
+// One local scope: a second local useI18n call in the same component breaks it.
+const { t: localText } = useI18n<{ message: typeof placementMessages & typeof pageEditorMessages }, 'en'>({ useScope: 'local', messages: { en: { ...placementMessages, ...pageEditorMessages } } })
+const placementText = localText
+const publishText = localText
 
 const snippets = ref<PlacedSnippet[]>([])
 const originalJson = ref('[]')
@@ -142,11 +147,11 @@ function onDragEnd() {
 function save() {
   doSave(async () => {
     // The save starts the rebuild; wait for that one rather than start another.
-    const { build_id } = await patchInstanceSettings({
-      'site.custom_snippets': JSON.stringify(snippets.value),
-    })
+    // Edits made while it runs are not part of what was sent.
+    const sent = JSON.stringify(snippets.value)
+    const { build_id } = await patchInstanceSettings({ 'site.custom_snippets': sent })
     if (build_id) await waitForBuild(build_id)
-    originalJson.value = JSON.stringify(snippets.value)
+    originalJson.value = sent
   })
 }
 </script>
@@ -163,13 +168,13 @@ function save() {
   <template v-else>
     <PageHeader :title="t('pages.snippetsPage.title')">
       <template #actions>
-        <span v-if="saveStatus === 'saved'" class="text-xs text-green-600 mr-2">{{ t('pages.snippetsPage.saved') }}</span>
+        <PublishState class="mr-2" :dirty="isDirty" :failed="saveStatus === 'error'" />
         <button
           class="btn-primary text-xs"
           :disabled="!isDirty || saving"
           @click="save"
         >
-          {{ saving ? t('pages.snippetsPage.saving') : t('pages.snippetsPage.saveAndBuild') }}
+          {{ saving ? publishText('publishing') : publishText('publish') }}
         </button>
       </template>
     </PageHeader>
@@ -259,6 +264,7 @@ function save() {
           class="w-full mt-2 py-2 border border-dashed border-admin-border rounded-lg bg-transparent text-admin-muted text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
           @click="addSnippet"
         >
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ filterType === 'js' ? t('pages.snippetsPage.addJs') : filterType === 'css' ? t('pages.snippetsPage.addCss') : t('pages.snippetsPage.addSnippet') }}
         </button>
       </div>

@@ -158,17 +158,6 @@ pub(crate) async fn store_section_preview_render(
     store_preview_entry(state, html, Some(script_sources), Some(assets), owner_id).await
 }
 
-/// Insert `html` into the preview store with TTL sweep and bounded ownership.
-///
-/// Returns the raw (unhashed) token the caller should hand to the client.
-/// The corresponding hash is what's keyed in the store; the client presents
-/// the raw token to `GET /api/preview/html/{token}`, which re-hashes it.
-pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> String {
-    store_preview_entry(state, html, None, None, None)
-        .await
-        .expect("trusted preview insertion cannot be rejected")
-}
-
 async fn store_preview_entry(
     state: &Arc<AppState>,
     html: String,
@@ -410,7 +399,10 @@ mod tests {
             .await
             .unwrap();
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
-        let admin_token = store_preview_html(&state, "CTF{admin_preview}".into()).await;
+        let admin_token =
+            store_preview_entry(&state, "CTF{admin_preview}".into(), None, None, None)
+                .await
+                .unwrap();
         let app = crate::api::router(state.clone());
         let mut accepted = 0;
         for index in 0..MAX_ENTRIES {

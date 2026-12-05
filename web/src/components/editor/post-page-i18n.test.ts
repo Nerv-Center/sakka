@@ -80,7 +80,7 @@ function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return
 
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
 const dates = [100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en')), times = [100_000, 200_000].map(value => formatTime(value, 'en'))
-const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
+const data = ['A', 'さ', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
   'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', ...times, 'J', 'Jonas Berg', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png', 'The first winter', 'journal / first-winter']
 
 const props = { userId: '7', author: 'Ada', username: 'ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }

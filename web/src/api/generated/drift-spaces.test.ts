@@ -1,4 +1,4 @@
-// Drift tests for the spaces/portal/home-sections domain's GENERATED API
+// Drift tests for the spaces/portal domain's GENERATED API
 // contracts. Same pattern as drift.test.ts: these assert the failure modes a
 // hand-written validation layer would have caught (missing field, retyped
 // field, malformed nested object, additive forward-compat) - now against the
@@ -11,11 +11,11 @@
 import { describe, it, expect } from 'vitest'
 import { Value } from '@sinclair/typebox/value'
 import {
-  HomeSectionsResponse, PortalConfig, SectionTypeDef,
-  OkResponse, RenderTokenResponse, DeletedName, DeletedFlag, DeletedId, RemovedResponse,
+  SectionTypeDef,
+  OkResponse, DeletedName, DeletedFlag, DeletedId, RemovedResponse,
 } from './index'
 
-describe('SectionTypeDef (/api/spaces/section-types, /api/home-sections)', () => {
+describe('SectionTypeDef (/api/spaces/section-types)', () => {
   const valid = {
     name: 'posts',
     label: 'Posts',
@@ -42,53 +42,6 @@ describe('SectionTypeDef (/api/spaces/section-types, /api/home-sections)', () =>
   })
 })
 
-describe('HomeSectionsResponse (/api/home-sections)', () => {
-  const valid = {
-    sections: [{ type: 'spaces' }],
-    types: [{ name: 'spaces', label: 'Spaces', fields: [] }],
-    layout_fields: [{ name: 'bg_color', label: 'Background Color', field_type: 'text' }],
-  }
-  it('accepts a complete payload', () => {
-    expect(Value.Check(HomeSectionsResponse, valid)).toBe(true)
-  })
-  it('rejects a missing required field', () => {
-    const { types: _t, ...drifted } = valid
-    expect(Value.Check(HomeSectionsResponse, drifted)).toBe(false)
-  })
-  it('rejects a retyped field', () => {
-    expect(Value.Check(HomeSectionsResponse, { ...valid, sections: 'not-an-array' })).toBe(false)
-  })
-  it('accepts an additive backend field (forward-compatible)', () => {
-    expect(Value.Check(HomeSectionsResponse, { ...valid, new_backend_field: 42 })).toBe(true)
-  })
-})
-
-describe('PortalConfig (/api/portal/config)', () => {
-  const valid = {
-    sections: [{ type: 'spaces' }],
-    nav_links: [{ label: 'Docs', url: '/docs' }],
-    header: { logo_url: '', logo_position: 'left', logo_size: 'medium', show_title: 'true' },
-    footer: { text: '' },
-  }
-  it('accepts a complete payload', () => {
-    expect(Value.Check(PortalConfig, valid)).toBe(true)
-  })
-  it('rejects a missing required field', () => {
-    const { footer: _f, ...drifted } = valid
-    expect(Value.Check(PortalConfig, drifted)).toBe(false)
-  })
-  it('rejects a malformed nested header (the typed-chrome fidelity win — header/footer are always-computed exact shapes, not free-form)', () => {
-    const { show_title: _s, ...badHeader } = valid.header
-    expect(Value.Check(PortalConfig, { ...valid, header: badHeader })).toBe(false)
-  })
-  it('rejects a retyped field', () => {
-    expect(Value.Check(PortalConfig, { ...valid, footer: { text: 3 } })).toBe(false)
-  })
-  it('accepts an additive backend field (forward-compatible)', () => {
-    expect(Value.Check(PortalConfig, { ...valid, new_backend_field: 42 })).toBe(true)
-  })
-})
-
 // ── Shared trivial responses (crate::api::responses) — slim pairs; every
 // later domain task reuses these five without re-creating them. ──────────
 
@@ -98,15 +51,6 @@ describe('OkResponse (shared trivial response)', () => {
   })
   it('rejects a retyped field', () => {
     expect(Value.Check(OkResponse, { ok: 'true' })).toBe(false)
-  })
-})
-
-describe('RenderTokenResponse (/api/home-sections/render)', () => {
-  it('accepts a complete payload', () => {
-    expect(Value.Check(RenderTokenResponse, { token: 'abc123' })).toBe(true)
-  })
-  it('rejects a retyped field', () => {
-    expect(Value.Check(RenderTokenResponse, { token: 42 })).toBe(false)
   })
 })
 

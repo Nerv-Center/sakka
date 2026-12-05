@@ -193,7 +193,7 @@ const subtitle = computed(() => {
     :tokens="authTheme?.tokens"
     :effect="authTheme?.effect ?? null"
   >
-    <div class="logo">S</div>
+    <div class="logo" aria-hidden="true">さ</div>
     <div class="brand">Sakka</div>
     <div class="subtitle">{{ subtitle }}</div>
 

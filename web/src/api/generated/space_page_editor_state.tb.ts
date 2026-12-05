@@ -182,7 +182,7 @@ export const SpacePageEditorState = /* @__PURE__ */ (() => (Type.Object({"draft"
 "tag": Type.Optional(Type.Union([Type.String(), Type.Null()])),
 "title": Type.String({"default":""}),
 "type": Type.Literal("posts") }), Type.Object({"card_style": Type.String({"default":"standard"}),
-"count": Type.Integer({"format":"uint32","default":6,"minimum":0}),
+"count": Type.Union([Type.Integer({"format":"uint32","default":6,"minimum":0}), Type.Null()]),
 "layout": Type.String({"default":"cards"}),
 "title": Type.String({"default":""}),
 "type": Type.Literal("spaces") })])])), {"default":[]}),

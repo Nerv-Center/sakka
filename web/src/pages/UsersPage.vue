@@ -11,10 +11,12 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
+import DateFilterSelect from '@/components/ui/DateFilterSelect.vue'
 import UploadUsageCell from '@/components/users/UploadUsageCell.vue'
 import UploadAllowanceDialog from '@/components/users/UploadAllowanceDialog.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useRoleLabel } from '@/composables/useRoleLabel'
+import { useUsersI18n } from '@/composables/useUsersI18n'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { updateUserRole, deleteUser } from '@/api/client'
@@ -22,8 +24,12 @@ import { getUserList } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+import { systemRoleBadgeVariant } from '@/utils/roleBadge'
+import { useUiDates } from '@/composables/useUiDates'
 
 const { t } = useI18n()
+const { t: lt } = useUsersI18n()
+const { date: formatDate, dateTime } = useUiDates()
 const roleLabel = useRoleLabel()
 
 const users = ref<UserEntry[]>([])
@@ -58,11 +64,6 @@ const dateFilter = useDateFilter([
   { value: '30', label: 'Last 30 days', days: 30 },
   { value: '90', label: 'Last 90 days', days: 90 },
 ])
-const dateSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
-
-function onCustomRangeChange() {
-  if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
-}
 
 const { filtered: filteredUsers, activeCount: activeFilterCount } = useTableFilters(
   users,
@@ -96,7 +97,7 @@ const columns: ColumnDef[] = [
   { key: 'email', label: 'Email', sortable: true },
   { key: 'providers', label: 'Origin', sortable: false },
   { key: 'upload_used_bytes', label: t('pages.usersPage.uploads.column'), sortable: false },
-  { key: 'created_at', label: 'Created', sortable: true },
+  { key: 'created_at', label: t('common.created'), sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
 
@@ -120,11 +121,6 @@ function handleAllowanceSaved(allowance: UploadAllowance) {
   if (!user) return
   const idx = users.value.findIndex(u => u.id === user.id)
   if (idx !== -1) users.value[idx] = { ...users.value[idx]!, upload_allowance: allowance }
-}
-
-function roleBadgeVariant(role: string): string {
-  const map: Record<string, string> = { admin: 'red', user: 'indigo' }
-  return map[role] ?? 'gray'
 }
 
 async function handleRoleChange(user: UserEntry, newRole: string) {
@@ -152,17 +148,12 @@ async function confirmDelete() {
     deleting.value = false
   }
 }
-
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString()
-}
 </script>
 
 <template>
-  <PageHeader title="Users" :count="t('pages.usersPage.count', { n: users.length })" />
+  <PageHeader :title="t('kanri.shell.nav.views.users')" :count="t('pages.usersPage.count', { n: users.length })" />
 
   <div class="flex-1 overflow-y-auto p-8">
-    <p class="text-sm text-admin-muted mb-5">Password recovery for password-only accounts requires a local operator.</p>
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
@@ -189,26 +180,7 @@ function formatDate(ts: number): string {
             <template #filters>
               <OptionSelect v-model="filterRole" :options="roleOptions" placeholder="Role" icon="i-carbon-user-role" />
               <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
-              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
-                <template #footer>
-                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
-                  <div class="flex items-center gap-1.5" @mousedown.stop>
-                    <input
-                      v-model="dateFilter.customFrom.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                    <span class="text-admin-muted text-[10px]">–</span>
-                    <input
-                      v-model="dateFilter.customTo.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                  </div>
-                </template>
-              </OptionSelect>
+              <DateFilterSelect :filter="dateFilter" placeholder="Joined" range-label="Custom range" icon="i-carbon-calendar" />
             </template>
             <template #actions>
               <router-link :to="{ name: 'admin-invitations' }" class="btn-primary text-xs">
@@ -224,7 +196,7 @@ function formatDate(ts: number): string {
             <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            <Badge :variant="systemRoleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '—' }}</td>
           <td class="px-4 py-2.5">
@@ -241,16 +213,18 @@ function formatDate(ts: number): string {
               :default-allowance-bytes="defaultAllowanceBytes"
             />
           </td>
-          <td class="px-4 py-2.5 text-admin-muted">{{ formatDate(row.created_at) }}</td>
+          <td class="px-4 py-2.5 text-admin-muted" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
-              <select
-                :value="row.role"
-                class="text-xs border border-admin-border rounded px-1.5 py-0.5 bg-admin-surface"
-                @change="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
-              </select>
+              <OptionSelect
+                :model-value="row.role"
+                :options="roleOptions"
+                :aria-label="lt('role')"
+                :placeholder="lt('role')"
+                :clearable="false"
+                size="sm"
+                @update:model-value="value => handleRoleChange(row, value)"
+              />
               <IconButton
                 icon="i-carbon-data-base"
                 :label="t('pages.usersPage.uploads.action')"
@@ -258,7 +232,7 @@ function formatDate(ts: number): string {
               />
               <IconButton
                 icon="i-carbon-trash-can"
-                label="Delete user"
+                :label="lt('deleteUser', { username: row.username })"
                 variant="danger"
                 @click="pendingDelete = row"
               />
@@ -272,7 +246,7 @@ function formatDate(ts: number): string {
               <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
               <div v-if="row.display_name" class="text-xs text-admin-muted truncate">{{ row.display_name }}</div>
             </div>
-            <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            <Badge class="shrink-0" :variant="systemRoleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
           </div>
           <div class="data-card-field">
             <span class="data-card-label">Email</span>
@@ -293,18 +267,20 @@ function formatDate(ts: number): string {
                 :default-allowance-bytes="defaultAllowanceBytes"
               />
             </span>
-            <span class="data-card-label">Created</span>
-            <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
+            <span class="data-card-label">{{ t('common.created') }}</span>
+            <span class="data-card-value" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</span>
           </div>
           <div class="mt-2.5 pt-2 border-t border-admin-border">
-            <select
-              :value="row.role"
-              class="w-full text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
+            <OptionSelect
+              :model-value="row.role"
+              :options="roleOptions"
+              :aria-label="lt('role')"
+              :placeholder="lt('role')"
+              :clearable="false"
+              size="sm"
               @click.stop
-              @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
-            </select>
+              @update:model-value="value => handleRoleChange(row, value)"
+            />
             <div class="flex flex-wrap gap-2 mt-2">
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
@@ -313,7 +289,7 @@ function formatDate(ts: number): string {
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
                 @click.stop="pendingDelete = row"
-              >Delete</button>
+              >{{ t('common.delete') }}</button>
             </div>
           </div>
         </template>

@@ -5,6 +5,8 @@ import {
   putAddonPlacement, deleteAddonPlacement, previewAddons, listSpaces,
   type AddonSlot, type AddonType, type AddonPlacement, type AddonParam,
 } from '@/api/client'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -14,8 +16,10 @@ import ManifestField, { type ManifestFieldSpec } from '@/components/theme/Manife
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import { useI18n } from 'vue-i18n'
+import { useAddonsI18n } from '@/composables/useAddonsI18n'
 
 const { t } = useI18n()
+const { t: lt } = useAddonsI18n()
 
 const scope = ref('default')
 const slots = ref<AddonSlot[]>([])
@@ -192,121 +196,122 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 </script>
 
 <template>
-  <div class="addons-scroll">
-    <div class="addons">
-      <div class="crumb"><RouterLink to="/admin">{{ t('pages.addonsPage.crumbAdmin') }}</RouterLink> <span>/</span> <b>{{ t('pages.addonsPage.crumbAddons') }}</b></div>
-
-      <div class="head">
-        <h1><span class="i-carbon-assembly-cluster"></span> {{ t('pages.addonsPage.heading') }}</h1>
-        <SearchSelect
+  <div class="flex flex-col h-full min-h-0">
+    <PageHeader :title="t('pages.addonsPage.heading')">
+      <template #actions>
+        <OptionSelect
           :model-value="scope" :options="scopeOptions"
-          label-key="label" value-key="value" icon-key="icon"
-          :searchable="false" :clearable="false" class="scope-sel"
+          :aria-label="lt('scope')"
+          :clearable="false" class="scope-sel"
           @update:model-value="onScopeChange"
         />
-      </div>
-      <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" />
-      <LoadingPlaceholder v-if="loading" :text="t('pages.addonsPage.loading')" spinner />
+      </template>
+    </PageHeader>
+    <div class="addons-scroll">
+      <div class="addons">
+        <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" />
+        <LoadingPlaceholder v-if="loading" :text="t('pages.addonsPage.loading')" spinner />
 
-      <div v-else class="layout">
-        <!-- LEFT: controls -->
-        <div class="controls">
-          <div class="section-label">{{ t('pages.addonsPage.placedEffects') }}</div>
-          <EmptyState v-if="!placements.length" compact>
-            {{ t('pages.addonsPage.noEffects') }}
-          </EmptyState>
-
-          <div v-for="p in placements" :key="key(p.slot_id, p.addon_id)" class="effect">
-            <div class="effect-head">
-              <span class="ename">{{ displayName(p.addon_id) }}</span>
-              <span class="eon">{{ t('pages.addonsPage.on') }} <b>{{ slotLabel(p.slot_id) }}</b></span>
-              <div class="effect-actions">
-                <span class="scan" :class="scanState(p)">
-                  <span v-if="scanState(p) === 'ok'" class="i-carbon-checkmark-filled"></span>
-                  <span v-else-if="scanState(p) === 'warn'" class="i-carbon-warning-alt-filled"></span>
-                  <span v-else class="i-carbon-close-filled"></span>
-                  {{ scanState(p) === 'ok' ? t('pages.addonsPage.scanClean') : scanState(p) === 'warn' ? t('pages.addonsPage.scanWarnings', { n: warnCount(p) }) : t('pages.addonsPage.scanRejected') }}
-                </span>
-                <IconButton :icon="expanded === key(p.slot_id, p.addon_id) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
-                  :label="t('pages.addonsPage.configure')" size="sm"
-                  @click="expanded = expanded === key(p.slot_id, p.addon_id) ? null : key(p.slot_id, p.addon_id)" />
-                <IconButton icon="i-carbon-trash-can" :label="t('pages.addonsPage.remove')" variant="danger" size="sm"
-                  :disabled="busy === key(p.slot_id, p.addon_id)" @click="removeAddon(p)" />
-              </div>
-            </div>
-
-            <div v-if="expanded === key(p.slot_id, p.addon_id)" class="drawer">
-              <EmptyState v-if="!paramSpecs(p.addon_id).length" compact>{{ t('pages.addonsPage.noParams') }}</EmptyState>
-              <div v-for="ps in paramSpecs(p.addon_id)" :key="ps.name" class="field">
-                <template v-if="ps.spec.control === 'color'">
-                  <label>{{ ps.spec.label || ps.name }}</label>
-                  <ColorSeedInput :model-value="editValue(p, ps.name, ps.spec.default)"
-                    @update:model-value="(v: string) => setEdit(p, ps.name, v)" />
-                </template>
-                <ManifestField v-else
-                  :field="fieldSpec(ps.name, ps.spec)"
-                  :value="editValue(p, ps.name, ps.spec.default)"
-                  :read-only="false"
-                  @update="(_n: string, v: string) => setEdit(p, ps.name, v)" />
-              </div>
-              <button v-if="isDirty(p)" class="btn primary" :disabled="busy === key(p.slot_id, p.addon_id)"
-                @click="saveParams(p)">{{ t('pages.addonsPage.saveParameters') }}</button>
-              <div class="report" :class="{ blocked: p.scan.rejected }">
-                <span :class="p.scan.rejected ? 'i-carbon-shield' : 'i-carbon-shield-checkmark'"></span>
-                {{ p.scan.rejected ? t('pages.addonsPage.reportBlocked')
-                   : (p.scan.findings.length ? t('pages.addonsPage.reportNotes', { n: p.scan.findings.length })
-                   : t('pages.addonsPage.reportClean')) }}
-              </div>
-            </div>
-          </div>
-
-          <div class="section-label add-label">{{ t('pages.addonsPage.addEffect') }}</div>
-          <div class="picker">
-            <div class="picker-bar">
-              <SearchSelect
-                :model-value="pickerRegion" :options="regionOptions"
-                label-key="label" value-key="value" icon-key="icon"
-                :searchable="false" class="region-sel"
-                @update:model-value="(v: string | string[]) => (pickerRegion = Array.isArray(v) ? (v[0] ?? '') : v)"
-              />
-              <span class="picker-count">{{ t('pages.addonsPage.effectCount', { n: pickerTiles.length }) }}</span>
-            </div>
-
-            <EmptyState v-if="!pickerTiles.length" compact>
-              {{ t('pages.addonsPage.nothingAvailable') }}
+        <div v-else class="layout">
+          <!-- LEFT: controls -->
+          <div class="controls">
+            <div class="section-label">{{ t('pages.addonsPage.placedEffects') }}</div>
+            <EmptyState v-if="!placements.length" compact>
+              {{ t('pages.addonsPage.noEffects') }}
             </EmptyState>
-            <div v-else class="gallery">
-              <div v-for="tile in pickerTiles" :key="tile.id" class="tile-card">
-                <!-- live mini-preview: the addon's hash-scoped CSS on a slot-shaped element -->
-                <div class="tile" :class="[tile.preview_class, `fx-tile--${tile.preview_slot || 'card'}`]">
-                  <div class="tile-inner">
-                    <template v-if="tile.preview_slot === 'site-header'"><b>Test Blog</b><span class="tn">Wikis, Notes</span></template>
-                    <template v-else-if="tile.preview_slot === 'card'"><b>yest</b><span class="tn">8 notes</span></template>
-                    <template v-else-if="tile.preview_slot === 'page-background'"><span class="glyph">$ _</span></template>
-                    <template v-else-if="tile.preview_slot === 'masthead'"><b>Masthead</b></template>
-                    <template v-else-if="tile.preview_slot === 'site-footer'"><span class="tn">Powered by Sakka</span></template>
-                    <template v-else><b>Aa</b><span class="tn">content</span></template>
-                  </div>
+
+            <div v-for="p in placements" :key="key(p.slot_id, p.addon_id)" class="effect">
+              <div class="effect-head">
+                <span class="ename">{{ displayName(p.addon_id) }}</span>
+                <span class="eon">{{ t('pages.addonsPage.on') }} <b>{{ slotLabel(p.slot_id) }}</b></span>
+                <div class="effect-actions">
+                  <span class="scan" :class="scanState(p)">
+                    <span v-if="scanState(p) === 'ok'" class="i-carbon-checkmark-filled"></span>
+                    <span v-else-if="scanState(p) === 'warn'" class="i-carbon-warning-alt-filled"></span>
+                    <span v-else class="i-carbon-close-filled"></span>
+                    {{ scanState(p) === 'ok' ? t('pages.addonsPage.scanClean') : scanState(p) === 'warn' ? t('pages.addonsPage.scanWarnings', { n: warnCount(p) }) : t('pages.addonsPage.scanRejected') }}
+                  </span>
+                  <IconButton :icon="expanded === key(p.slot_id, p.addon_id) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
+                    :label="t('pages.addonsPage.configure')" size="sm"
+                    @click="expanded = expanded === key(p.slot_id, p.addon_id) ? null : key(p.slot_id, p.addon_id)" />
+                  <IconButton icon="i-carbon-trash-can" :label="t('pages.addonsPage.remove')" variant="danger" size="sm"
+                    :disabled="busy === key(p.slot_id, p.addon_id)" @click="removeAddon(p)" />
                 </div>
-                <div class="tile-meta">
-                  <div class="tile-name">{{ tile.manifest.name || tile.id }}
-                    <span class="tile-region">{{ slotLabel(tile.preview_slot || '') }}</span>
+              </div>
+
+              <div v-if="expanded === key(p.slot_id, p.addon_id)" class="drawer">
+                <EmptyState v-if="!paramSpecs(p.addon_id).length" compact>{{ t('pages.addonsPage.noParams') }}</EmptyState>
+                <div v-for="ps in paramSpecs(p.addon_id)" :key="ps.name" class="field">
+                  <template v-if="ps.spec.control === 'color'">
+                    <label>{{ ps.spec.label || ps.name }}</label>
+                    <ColorSeedInput :model-value="editValue(p, ps.name, ps.spec.default)"
+                      @update:model-value="(v: string) => setEdit(p, ps.name, v)" />
+                  </template>
+                  <ManifestField v-else
+                    :field="fieldSpec(ps.name, ps.spec)"
+                    :value="editValue(p, ps.name, ps.spec.default)"
+                    :read-only="false"
+                    @update="(_n: string, v: string) => setEdit(p, ps.name, v)" />
+                </div>
+                <button v-if="isDirty(p)" class="btn primary" :disabled="busy === key(p.slot_id, p.addon_id)"
+                  @click="saveParams(p)">{{ t('pages.addonsPage.saveParameters') }}</button>
+                <div class="report" :class="{ blocked: p.scan.rejected }">
+                  <span :class="p.scan.rejected ? 'i-carbon-shield' : 'i-carbon-shield-checkmark'"></span>
+                  {{ p.scan.rejected ? t('pages.addonsPage.reportBlocked')
+                     : (p.scan.findings.length ? t('pages.addonsPage.reportNotes', { n: p.scan.findings.length })
+                     : t('pages.addonsPage.reportClean')) }}
+                </div>
+              </div>
+            </div>
+
+            <div class="section-label add-label">{{ t('pages.addonsPage.addEffect') }}</div>
+            <div class="picker">
+              <div class="picker-bar">
+                <SearchSelect
+                  :model-value="pickerRegion" :options="regionOptions"
+                  label-key="label" value-key="value" icon-key="icon"
+                  :searchable="false" class="region-sel"
+                  @update:model-value="(v: string | string[]) => (pickerRegion = Array.isArray(v) ? (v[0] ?? '') : v)"
+                />
+                <span class="picker-count">{{ t('pages.addonsPage.effectCount', { n: pickerTiles.length }) }}</span>
+              </div>
+
+              <EmptyState v-if="!pickerTiles.length" compact>
+                {{ t('pages.addonsPage.nothingAvailable') }}
+              </EmptyState>
+              <div v-else class="gallery">
+                <div v-for="tile in pickerTiles" :key="tile.id" class="tile-card">
+                  <!-- live mini-preview: the addon's hash-scoped CSS on a slot-shaped element -->
+                  <div class="tile" :class="[tile.preview_class, `fx-tile--${tile.preview_slot || 'card'}`]">
+                    <div class="tile-inner">
+                      <template v-if="tile.preview_slot === 'site-header'"><b>Test Blog</b><span class="tn">Wikis, Notes</span></template>
+                      <template v-else-if="tile.preview_slot === 'card'"><b>yest</b><span class="tn">8 notes</span></template>
+                      <template v-else-if="tile.preview_slot === 'page-background'"><span class="glyph">$ _</span></template>
+                      <template v-else-if="tile.preview_slot === 'masthead'"><b>Masthead</b></template>
+                      <template v-else-if="tile.preview_slot === 'site-footer'"><span class="tn">Powered by Sakka</span></template>
+                      <template v-else><b>Aa</b><span class="tn">content</span></template>
+                    </div>
                   </div>
-                  <button class="add-btn" :disabled="busy === key(tileSlot(tile), tile.id)" @click="addAddon(tile)">
-                    <span class="i-carbon-add"></span> {{ t('pages.addonsPage.add') }}
-                  </button>
+                  <div class="tile-meta">
+                    <div class="tile-name">{{ tile.manifest.name || tile.id }}
+                      <span class="tile-region">{{ slotLabel(tile.preview_slot || '') }}</span>
+                    </div>
+                    <button class="add-btn" :disabled="busy === key(tileSlot(tile), tile.id)" @click="addAddon(tile)">
+                      <span class="i-carbon-add"></span> {{ t('pages.addonsPage.add') }}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- RIGHT: sticky live preview -->
-        <div class="preview-col">
-          <div class="preview-frame">
-            <FixturePreview :custom-css="previewCss" />
+          <!-- RIGHT: sticky live preview -->
+          <div class="preview-col">
+            <div class="preview-frame">
+              <FixturePreview :custom-css="previewCss" />
+            </div>
+            <p class="preview-note">{{ t('pages.addonsPage.previewNote') }}</p>
           </div>
-          <p class="preview-note">{{ t('pages.addonsPage.previewNote') }}</p>
         </div>
       </div>
     </div>
@@ -315,13 +320,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 
 <style scoped>
 .addons-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.addons { padding: 1.4rem 1.8rem 4rem; max-width: 1280px; }
-.crumb { font-size: .78rem; color: var(--admin-muted); margin-bottom: .9rem; display: flex; gap: .45rem; }
-.crumb a { color: var(--admin-muted); text-decoration: none; }
-.crumb b { color: var(--admin-fg); }
-.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: 1.4rem; }
-.head h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: .55rem; }
-.head h1 span { color: var(--admin-accent); }
+.addons { padding: 1.4rem 2rem 4rem; max-width: 1280px; }
 /* Sized by their trigger, so the clear button stays inside it; never wider
    than the row on a phone. */
 .scope-sel, .region-sel { max-width: 100%; }

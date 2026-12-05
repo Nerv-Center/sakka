@@ -138,3 +138,21 @@ async fn restore_rejects_foreign_identity_and_missing_links_without_partial_impo
     assert!(super::needed(&pool).await.unwrap());
     cleanup(pool).await;
 }
+
+/// Startup creates the home Portal row before a restore can run; the restore
+/// neither refuses because of it nor changes it.
+#[tokio::test]
+async fn restore_ignores_the_home_portal_row() {
+    let pool = pool().await;
+    seed(&pool).await;
+    assert!(
+        crate::home_portal::migrate_home_sections(&pool)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(super::restore(&pool, &exported()).await.unwrap(), 3);
+    let home = crate::home_portal::get(&pool).await.unwrap().unwrap();
+    assert_eq!((home.revision, home.published_revision), (1, Some(1)));
+    cleanup(pool).await;
+}

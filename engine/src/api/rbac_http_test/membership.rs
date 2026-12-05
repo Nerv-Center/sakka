@@ -220,8 +220,8 @@ async fn permissions_non_space_admin_blocked_via_http() {
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 }
 
-/// `GET /spaces/{space}/members`: anonymous → 401; a writer lists co-members
-/// (excluding self) for draft-share suggestions.
+/// `GET /spaces/{space}/members`: anonymous → 401; a writer lists every member
+/// of the space, the caller included.
 #[tokio::test]
 async fn space_members_writer_lists_co_members_anon_401() {
     let tmp = TempDir::new().unwrap();
@@ -255,7 +255,10 @@ async fn space_members_writer_lists_co_members_anon_401() {
         names.contains(&"other"),
         "writer sees co-member; got {names:?}"
     );
-    assert!(!names.contains(&"writer"), "excludes self; got {names:?}");
+    assert!(
+        names.contains(&"writer"),
+        "includes the caller; got {names:?}"
+    );
 }
 
 /// `GET /admin/git-remotes`: the route is registered and admin-gated.

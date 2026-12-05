@@ -287,7 +287,7 @@ test.describe.serial('Upload limits', () => {
     const input = row.getByRole('spinbutton', { name: 'Default allowance per account' })
     await expect(input).toBeVisible()
     const before = await input.inputValue()
-    const unit = row.getByRole('button', { name: /^Unit/ })
+    const unit = row.getByRole('combobox', { name: /^Unit/ })
     const unitBefore = (await unit.textContent())?.trim()
     const writes: string[] = []
     page.on('request', r => { if (r.method() === 'PATCH' && r.url().endsWith('/api/settings/instance')) writes.push(r.postData() ?? '') })
@@ -301,7 +301,7 @@ test.describe.serial('Upload limits', () => {
     expect(writes.filter(w => w.includes('524288'))).toEqual([])
     await page.reload()
     await expect(input).toHaveValue(before)
-    await expect(row.getByRole('button', { name: /^Unit/ })).toContainText(unitBefore ?? 'GB')
+    await expect(row.getByRole('combobox', { name: /^Unit/ })).toContainText(unitBefore ?? 'GB')
     await expect(row.getByRole('alert')).toHaveCount(0)
   })
 })

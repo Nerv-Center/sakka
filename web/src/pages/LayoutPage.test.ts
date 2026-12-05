@@ -13,7 +13,7 @@ vi.mock('@/api/client', () => ({
   triggerBuild: vi.fn(),
 }))
 
-import { getLayout } from '@/api/client'
+import { getLayout, updateLayout, triggerBuild } from '@/api/client'
 import LayoutPage from './LayoutPage.vue'
 
 function makeState(maxWidth: number): LayoutState {
@@ -109,4 +109,70 @@ describe('LayoutPage independent width ceilings', () => {
     wrapper.unmount()
   })
 
+})
+
+describe('LayoutPage publishing', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  async function mountEditor(): Promise<VueWrapper> {
+    vi.mocked(getLayout).mockResolvedValue(makeState(48))
+    vi.mocked(updateLayout).mockResolvedValue(makeState(60))
+    vi.mocked(triggerBuild).mockResolvedValue(undefined as never)
+    const wrapper = mount(LayoutPage, {
+      global: { stubs: { FixturePreview: defineComponent({ name: 'FixturePreview', setup: (_, { expose }) => { expose({ renderPreview: () => {}, previewRef: null }); return () => null } }), EditorToolbarNav: true, CssUnitInput: true } },
+    })
+    await flushPromises()
+    return wrapper
+  }
+  const status = (w: VueWrapper) => w.get('[data-testid="publish-state"]').text()
+  const button = (w: VueWrapper, text: string) => w.findAll('button').find(b => b.text() === text)
+  const edit = (w: VueWrapper) => w.get('input[type="number"][aria-label="Page width"]').setValue('60')
+
+  it('has no Refresh or Save button, only Publish', async () => {
+    const wrapper = await mountEditor()
+    expect(button(wrapper, 'Refresh')).toBeUndefined()
+    expect(button(wrapper, 'Save')).toBeUndefined()
+    expect(button(wrapper, 'Publish')).toBeDefined()
+    expect(status(wrapper)).toBe('Published')
+    wrapper.unmount()
+  })
+
+  it('shows Unpublished changes after an edit and Published after Publish', async () => {
+    const wrapper = await mountEditor()
+    await edit(wrapper)
+    expect(status(wrapper)).toBe('Unpublished changes')
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(updateLayout).toHaveBeenCalledTimes(1)
+    expect(triggerBuild).toHaveBeenCalledTimes(1)
+    expect(status(wrapper)).toBe('Published')
+    wrapper.unmount()
+  })
+
+  it('lets a failed build be published again', async () => {
+    const wrapper = await mountEditor()
+    vi.mocked(triggerBuild).mockRejectedValueOnce(new Error('Build failed'))
+    await edit(wrapper)
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(status(wrapper)).toBe('Publish failed. The previous version is still live.')
+    expect(button(wrapper, 'Publish')!.attributes('disabled')).toBeUndefined()
+
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(triggerBuild).toHaveBeenCalledTimes(2)
+    expect(updateLayout).toHaveBeenCalledTimes(1)
+    expect(status(wrapper)).toBe('Published')
+    wrapper.unmount()
+  })
+
+  it('shows the publish failure when the build fails', async () => {
+    const wrapper = await mountEditor()
+    vi.mocked(triggerBuild).mockRejectedValueOnce(new Error('Build failed'))
+    await edit(wrapper)
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(status(wrapper)).toBe('Publish failed. The previous version is still live.')
+    wrapper.unmount()
+  })
 })

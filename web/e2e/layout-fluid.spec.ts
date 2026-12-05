@@ -32,11 +32,11 @@ test('column cap fits the real grid, saves, and returns to Automatic', async ({ 
   await page.getByRole('radio', { name: '1', exact: true }).check()
   await expect.poll(columns).toBe(1)
   await page.getByRole('radio', { name: '3', exact: true }).check()
-  // Save feedback follows the site build, not just the settings write.
+  // Publish feedback follows the site build, not just the settings write.
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
   expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('publish-state')).toHaveText('Published', { timeout: 30_000 })
   await page.reload()
   await page.getByRole('button', { name: 'Cards', exact: true }).click()
   await expect(page.getByRole('radio', { name: '3', exact: true })).toBeChecked()
@@ -99,11 +99,11 @@ test('body linking survives reload and regions never change geometry', async ({ 
   const after = await measure()
   expect(after.width).toBe(before.width)
   expect(after.height).toBe(before.height)
-  // Save feedback follows the site build, not just the settings write.
+  // Publish feedback follows the site build, not just the settings write.
   const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
   expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('publish-state')).toHaveText('Published', { timeout: 30_000 })
   await page.reload()
   await expect(page.getByRole('checkbox', { name: 'Content follows page' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'Content follows page' }).uncheck()

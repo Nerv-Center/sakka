@@ -118,7 +118,7 @@ function onUnit(next: string) {
       :placeholder="placeholder"
       :disabled="disabled"
       :aria-invalid="invalid || textInvalid ? 'true' : undefined"
-      class="byte-size-input input-base w-30 disabled:opacity-60 disabled:cursor-not-allowed"
+      class="byte-size-input input-base w-30"
       :class="invalid || textInvalid ? 'ring-admin-danger' : 'hover:ring-admin-muted'"
       @input="onInput"
       @change="onChange"

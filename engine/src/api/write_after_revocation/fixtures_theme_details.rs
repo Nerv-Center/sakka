@@ -266,21 +266,6 @@ fn section_preview() -> Fixture {
     )
 }
 
-fn hero_preview() -> Fixture {
-    fixture(
-        Method::POST,
-        "/themes/{name}/hero-preview",
-        Actor::Operator,
-        Some(setup_preview_theme),
-        |_| {
-            body(
-                format!("/themes/{DEFAULT_THEME}/hero-preview"),
-                json!({"hero_style": "focus", "decorator": "rune"}),
-            )
-        },
-    )
-}
-
 pub(super) fn all() -> Vec<Fixture> {
     vec![
         card_put(),
@@ -295,7 +280,7 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![card_preview(), section_preview(), hero_preview()]
+    vec![card_preview(), section_preview()]
 }
 
 refuses! {
@@ -312,5 +297,4 @@ refuses! {
 writes_nothing! {
     card_preview_makes_no_lasting_write => card_preview,
     section_preview_makes_no_lasting_write => section_preview,
-    hero_preview_makes_no_lasting_write => hero_preview,
 }

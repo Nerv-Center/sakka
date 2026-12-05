@@ -304,6 +304,17 @@ export const AUTH_STYLES = `
       cursor: pointer; transition: background 0.15s;
     }
     .auth-card .btn-primary { background: var(--accent); color: #fff; }
+    /* Sign in text is white or black, whichever contrasts more with the accent.
+       0.1791 is the accent luminance where both give 4.58:1. */
+    @supports (color: color(from red srgb-linear clamp(0, r * 2, 1) g b)) {
+      .auth-card .btn-primary {
+        color: color(from var(--accent) srgb-linear
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          clamp(0, (0.1791 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+          / 1);
+      }
+    }
     .auth-card .btn-outline {
       background: transparent; border: 1px solid var(--border); color: var(--fg);
       margin-top: 0.5rem;
@@ -319,7 +330,7 @@ export const AUTH_STYLES = `
       width: 56px; height: 56px; margin: 0 auto 0.75rem;
       background: var(--code-bg); border: 1px solid var(--border);
       border-radius: 12px; display: flex; align-items: center; justify-content: center;
-      font-size: 1.5rem; font-weight: 700; color: var(--fg);
+      font-size: 1.5rem; font-weight: 500; color: var(--fg);
     }
     .auth-card .role-section {
       background: var(--code-bg); border: 1px solid var(--border);
@@ -337,7 +348,7 @@ export const AUTH_STYLES = `
 
 export const FIXTURE_LOGIN = `
 <div class="auth-card">
-    <div class="logo">S</div>
+    <div class="logo" aria-hidden="true">さ</div>
     <div class="brand">Sakka</div>
     <div class="subtitle">Sign in to continue</div>
     <button class="btn btn-outline">Sign in with passkey</button>
@@ -355,7 +366,7 @@ export const FIXTURE_LOGIN = `
 
 export const FIXTURE_REGISTER = `
 <div class="auth-card">
-    <div class="logo">S</div>
+    <div class="logo" aria-hidden="true">さ</div>
     <div class="brand">Sakka</div>
     <div class="subtitle">Create your account</div>
     <div class="field">

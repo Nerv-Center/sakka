@@ -18,8 +18,8 @@ async fn enforce_app(state: ApiState) -> Router {
     }
 
     let inner = Router::new()
-        // Admin-level: POST /home-sections/preview
-        .route("/home-sections/preview", post(ok))
+        // Admin-level: POST /admin/home/portal/preview
+        .route("/admin/home/portal/preview", post(ok))
         // SpaceAdmin-level: PATCH /settings/space/{space}
         .route("/settings/space/{space}", patch(ok))
         // SpaceAdmin-level: POST /spaces/{space}/invitations
@@ -44,7 +44,7 @@ async fn non_admin_on_admin_route_gets_403() {
     let app = enforce_app(state).await;
 
     let req = post_request(
-        "/api/home-sections/preview",
+        "/api/admin/home/portal/preview",
         Some(&token),
         serde_json::json!({}),
     );
@@ -64,7 +64,7 @@ async fn admin_on_admin_route_gets_200() {
     let app = enforce_app(state).await;
 
     let req = post_request(
-        "/api/home-sections/preview",
+        "/api/admin/home/portal/preview",
         Some(&token),
         serde_json::json!({}),
     );

@@ -1,6 +1,4 @@
 import { API_BASE, request } from './http-request'
-export { previewHomeSections, renderHomePreview } from './home-preview'
-export { heroPreview } from './hero-preview'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
@@ -68,8 +66,6 @@ import {
   UserProfileResponse as UserProfileResponseSchema,
   UpdateProfileResponse as UpdateProfileResponseSchema,
   SectionTypeDef as SectionTypeDefSchema,
-  HomeSectionsResponse as HomeSectionsResponseSchema,
-  PortalConfig as PortalConfigSchema,
   OkResponse as OkResponseSchema,
   RemovedResponse as RemovedResponseSchema,
   DeletedName as DeletedNameSchema,
@@ -111,8 +107,6 @@ import {
   SettingsResponse as SettingsResponseSchema,
   ScopeSettings as ScopeSettingsSchema,
   PatchResponse as PatchSettingsResponseSchema,
-  SettingsExport as SettingsExportSchema,
-  ImportResult as ImportResultSchema,
   FirewallStatus as FirewallStatusSchema,
   AllowEntry as AllowEntrySchema,
   BlocklistEntry as BlocklistEntrySchema,
@@ -975,42 +969,6 @@ export async function updateSettings(data: UpdateSettings): Promise<SettingsResp
   return getSettings()
 }
 
-// --- Settings Export / Import ---
-
-export interface SettingsExport {
-  version: number
-  exported_at: string
-  settings: Record<string, string>
-  /** Store::Toml instance keys (base_url, editor.tinymist_lsp). Absent from
-   *  a v1 export, or a v2 export produced before this field existed. */
-  infra?: Record<string, string>
-  /** Non-manifest KV keys carried through untouched. Absent from a v1
-   *  export, or an older v2 export produced before this field existed. */
-  extra?: Record<string, string>
-}
-
-export interface ImportResult {
-  imported: number
-  /** Secret/Internal-flagged (or legacy-secret-prefixed) keys stripped
-   *  rather than written. */
-  skipped_secrets: number
-}
-
-export function exportSettings(): Promise<SettingsExport> {
-  return request('/admin/settings/export', {}, SettingsExportSchema)
-}
-
-/** Sends the full parsed export through, including `infra`/`extra` when
- *  present. A v1 file simply lacks those keys on the parsed object, which
- *  JSON.stringify omits from the request body rather than sending them as
- *  empty maps — matching what the backend's v1/v2 import path tolerates. */
-export function importSettings(data: SettingsExport): Promise<ImportResult> {
-  return request('/admin/settings/import', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  }, ImportResultSchema)
-}
-
 // --- Firewall ---
 
 export function getFirewallStatus(): Promise<FirewallStatus> {
@@ -1127,7 +1085,7 @@ export function removeShare(space: string, category: string, slug: string, usern
 }
 
 /** Members of a space (username + role). Gated to space writers (author+);
- *  the caller is excluded server-side. Used for both draft-share suggestions
+ *  the list includes the caller. Used for both draft-share suggestions
  *  and the space-admin management view. */
 export function listSpaceMembers(space: string): Promise<SpaceMember[]> {
   return request(`/spaces/${e(space)}/members`, {}, Type.Array(SpaceMemberSchema))
@@ -1779,58 +1737,6 @@ export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
     method: 'PUT',
     body: JSON.stringify(patch),
   }, LayoutStateSchema)
-}
-
-// `options` is always present on the wire (possibly `[]`) but genuinely
-// optional in the validated contract: the engine only omits the key when
-// empty (`#[serde(skip_serializing_if = "Vec::is_empty")]`), and schemars
-// mirrors that via `#[schemars(default)]`.
-type FieldDef = { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
-
-export interface HomeSectionsResponse {
-  // Each section's own shape varies by `type` — genuinely free-form, same as
-  // `SpaceSection` elsewhere; callers narrow with `as SpaceSection[]`.
-  sections: unknown[]
-  types: { name: string; label: string; fields: FieldDef[] }[]
-  layout_fields: FieldDef[]
-}
-
-// Portal data (sections, nav links, header branding, footer) is
-// instance-scoped — the site has one homepage; themes only render it.
-export function getHomeSections(): Promise<HomeSectionsResponse> {
-  return request('/home-sections', {}, HomeSectionsResponseSchema)
-}
-
-export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
-  return request('/home-sections', {
-    method: 'PUT',
-    body: JSON.stringify({ sections }),
-  }, OkResponseSchema)
-}
-
-
-// ── Portal config ─────────────────────────────────────────────────────
-
-export interface PortalConfig {
-  // Free-form, same as HomeSectionsResponse.sections above.
-  sections: unknown[]
-  // Stored verbatim from whatever was last PUT (the engine only checks
-  // `Array.isArray`, not each entry's shape) — genuinely unvalidated past
-  // "is an array"; callers narrow with `as` at the point of use.
-  nav_links: unknown[]
-  header: { logo_url: string; logo_position: string; logo_size: string; show_title: string }
-  footer: { text: string }
-}
-
-export function getPortalConfig(): Promise<PortalConfig> {
-  return request('/portal/config', {}, PortalConfigSchema)
-}
-
-export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
-  return request('/portal/config', {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  }, OkResponseSchema)
 }
 
 // ── Theme assignments ─────────────────────────────────────────────────

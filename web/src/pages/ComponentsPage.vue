@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { listComponents } from '@/api/client'
 import type { ComponentInfo } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useI18n } from 'vue-i18n'
@@ -33,10 +34,7 @@ const filtered = computed(() => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- Header -->
-    <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.componentsPage.heading') }}</h1>
-    </div>
+    <PageHeader :title="t('pages.componentsPage.heading')" />
 
     <div class="flex-1 overflow-y-auto p-8">
       <ErrorBanner v-if="error" :message="error" />

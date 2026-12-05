@@ -6,7 +6,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
-// Union of every '@/api/client' and '@/api/media' export the six section components import.
+// Union of every '@/api/client', '@/api/settings-export' and '@/api/media' export the six section components import.
 // Static mocks cover all of them; each describe block below configures
 // only the functions its own section actually calls.
 vi.mock('@/api/client', () => ({
@@ -14,8 +14,6 @@ vi.mock('@/api/client', () => ({
   listUsers: vi.fn().mockResolvedValue([]),
   updateSettings: vi.fn(),
   triggerBuild: vi.fn(),
-  exportSettings: vi.fn(),
-  importSettings: vi.fn(),
   getLspStatus: vi.fn(),
   getGitStatus: vi.fn(),
   getGitConfig: vi.fn(),
@@ -36,6 +34,10 @@ vi.mock('@/api/client', () => ({
   getRobotsPreview: vi.fn(),
   verifyCanary: vi.fn(),
 }))
+vi.mock('@/api/settings-export', () => ({
+  exportSettings: vi.fn(),
+  importSettings: vi.fn(),
+}))
 vi.mock('@/api/media', () => ({
   getMediaConfig: vi.fn(),
   getUploadUsage: vi.fn(),
@@ -45,10 +47,11 @@ vi.mock('@/api/media', () => ({
 }))
 
 import {
-  getSettings, updateSettings, triggerBuild, exportSettings, importSettings, getLspStatus,
+  getSettings, updateSettings, triggerBuild, getLspStatus,
   getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
   getInstanceSettings, listHoneypot, getRobotsPreview,
 } from '@/api/client'
+import { exportSettings, importSettings } from '@/api/settings-export'
 import { getMediaConfig, getUploadUsage } from '@/api/media'
 import { buildInstanceIndex } from '@/settings/search-index'
 import GeneralSettings from './GeneralSettings.vue'

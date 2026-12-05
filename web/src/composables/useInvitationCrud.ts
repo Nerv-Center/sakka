@@ -7,24 +7,28 @@ import {
   revokeSpaceInvitation,
   purgeExpiredInvitations,
   listInvitationThemes,
+  listSpaces,
 } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import type { InvitationsTranslate } from '@/composables/useInvitationsI18n'
 import type { InvitationEntry, StatusCounts, InvitationTheme, SpaceInfo } from '@/api/types'
 
-export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
+export type InvitationStatus = 'active' | 'used' | 'expired'
+
+export function useInvitationCrud(t: InvitationsTranslate, scope: Ref<SpaceInfo | null> = ref(null)) {
   const allInvitations = ref<InvitationEntry[]>([])
   const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
   const themes = ref<InvitationTheme[]>([])
   const error = ref('')
 
-  const showCreate = ref(true)
+  /** The invitation shown in the details panel; the panel is closed while this is null. */
   const selectedInvitation = ref<InvitationEntry | null>(null)
 
-  /** Right panel mode: 'create' form or 'detail' view */
-  const panelMode = ref<'create' | 'detail'>('create')
+  const activeTab = ref<'all' | InvitationStatus>('all')
 
-  const activeTab = ref<'all' | 'active' | 'used' | 'expired'>('all')
+  /** Space names by slug, for the Scope column at instance scope. */
+  const spaceNames = ref(new Map<string, string>())
 
   // ── Data loading ──
 
@@ -32,10 +36,13 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     const loadList = scope.value
       ? listSpaceInvitations(scope.value.slug)
       : listInvitations()
-    const [invResp, themeList] = await Promise.all([loadList, listInvitationThemes()])
+    // Without the names the Scope column shows slugs, so a failed lookup is not an error.
+    const loadNames = scope.value ? Promise.resolve([]) : listSpaces().catch(() => [])
+    const [invResp, themeList, spaces] = await Promise.all([loadList, listInvitationThemes(), loadNames])
     allInvitations.value = invResp.invitations
     counts.value = invResp.counts
     themes.value = themeList
+    spaceNames.value = new Map(spaces.map(s => [s.slug, s.name]))
   }, error)
 
   // ── Tab filter ──
@@ -52,13 +59,16 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
 
   // ── DataTable ──
 
+  const columnLabels: Record<string, string> = {
+    identity_value: 'recipient', role: 'role', scope_type: 'scope', status: 'status', use_count: 'uses', expires_at: 'expires',
+  }
   const columns: ColumnDef[] = [
-    { key: 'identity_value', label: 'Recipient', sortable: true },
-    { key: 'role', label: 'Role', sortable: true },
-    { key: 'scope_type', label: 'Access', sortable: true },
-    { key: 'status', label: 'Status', sortable: false },
-    { key: 'use_count', label: 'Uses', sortable: true },
-    { key: 'expires_at', label: 'Expires', sortable: true },
+    { key: 'identity_value', label: '', sortable: true },
+    { key: 'role', label: '', sortable: true },
+    { key: 'scope_type', label: '', sortable: true },
+    { key: 'status', label: '', sortable: false },
+    { key: 'use_count', label: '', sortable: true },
+    { key: 'expires_at', label: '', sortable: true },
     { key: '_actions', label: '', sortable: false },
   ]
 
@@ -71,21 +81,23 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     pageSize: 50,
   })
 
+  /** The visible columns with their headers in the UI language. */
+  const labelledColumns = computed(() => table.visibleColumns.value.map(column => ({
+    ...column,
+    label: columnLabels[column.key] ? t(`columns.${columnLabels[column.key]}`) : '',
+  })))
+
   // Reset page when tab changes
   watch(activeTab, () => table.goToPage(0))
 
-  // ── Panel navigation ──
+  // ── Details panel ──
 
-  function selectInvitation(inv: InvitationEntry, onSelect?: () => void) {
+  function selectInvitation(inv: InvitationEntry) {
     selectedInvitation.value = inv
-    onSelect?.()
-    panelMode.value = 'detail'
-    showCreate.value = true
   }
 
-  function backToCreate() {
+  function closeDetails() {
     selectedInvitation.value = null
-    panelMode.value = 'create'
   }
 
   // ── CRUD operations ──
@@ -97,8 +109,9 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       else await revokeInvitation(tokenHash)
       allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
       counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
+      if (selectedInvitation.value?.token_hash === tokenHash) closeDetails()
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not revoke invitation. Try again.')
+      error.value = toErrorMessage(e, t('errors.revoke'))
     }
   }
 
@@ -110,7 +123,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       allInvitations.value = resp.invitations
       counts.value = resp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not purge. Try again.')
+      error.value = toErrorMessage(e, t('errors.purge'))
     }
   }
 
@@ -126,25 +139,28 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     return 'indigo'
   }
 
-  function statusLabel(inv: InvitationEntry): string {
+  function status(inv: InvitationEntry): InvitationStatus {
     if (inv.use_count >= inv.max_uses) return 'used'
     if (inv.expires_at * 1000 <= Date.now()) return 'expired'
     return 'active'
   }
 
-  // ── Formatters ──
-
-  function formatRelative(ts: number) {
-    const diff = ts * 1000 - Date.now()
-    if (diff < 0) return 'expired'
-    const days = Math.floor(diff / 86400000)
-    const hours = Math.floor((diff % 86400000) / 3600000)
-    if (days > 0) return `${days}d ${hours}h`
-    return `${hours}h`
+  function statusLabel(inv: InvitationEntry): string {
+    return t(`status.${status(inv)}`)
   }
 
-  function formatDate(ts: number) {
-    return new Date(ts * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
+  /** What the invitation gives access to: the whole site, or a space by name followed by the rest of its path. */
+  function scopeLabel(inv: InvitationEntry): string {
+    if (inv.scope_type === 'site') return t('scopeLabel.site')
+    if (!inv.scope_value) {
+      if (inv.scope_type === 'space') return t('scopeLabel.space')
+      if (inv.scope_type === 'category') return t('scopeLabel.category')
+      if (inv.scope_type === 'post') return t('scopeLabel.post')
+      return inv.scope_type
+    }
+    const [slug = '', ...rest] = inv.scope_value.split('/')
+    const name = scope.value?.slug === slug ? scope.value.name : spaceNames.value.get(slug) ?? slug
+    return rest.length ? t('scopePath', { space: name, path: rest.join('/') }) : name
   }
 
   return {
@@ -156,15 +172,14 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     loading,
     scope,
     // Panel state
-    showCreate,
     selectedInvitation,
-    panelMode,
     activeTab,
     // DataTable
     table,
-    // Navigation
+    columns: labelledColumns,
+    // Details panel
     selectInvitation,
-    backToCreate,
+    closeDetails,
     // CRUD
     handleRevoke,
     handlePurge,
@@ -172,7 +187,6 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
     isActive,
     statusVariant,
     statusLabel,
-    formatRelative,
-    formatDate,
+    scopeLabel,
   }
 }

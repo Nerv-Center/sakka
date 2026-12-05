@@ -1,7 +1,6 @@
 //! Supporting-page previews use the shared renderer and preview sandbox.
 use super::*;
 use crate::api::{
-    access,
     pages_handler::editor::preview::{PreviewOwner, render_owned},
     preview_handler::StorePreviewResponse,
 };
@@ -24,17 +23,7 @@ pub(super) async fn preview(
     space_portals::authorize(&state, &user, &space).await?;
     let current = load(&state, &space, &key).await?;
     validate(&state, &user, &space, &body.draft, &current.draft).await?;
-    if body.test_scripts
-        && (!access::is_system_admin(&user)
-            || !crate::site_config::load(&state.project_dir)
-                .await?
-                .security
-                .allow_custom_js)
-    {
-        return Err(ApiError::forbidden(
-            "Script testing requires an instance administrator and enabled custom JavaScript",
-        ));
-    }
+    space_portals::check_script_testing(&state, &user, body.test_scripts).await?;
     let document = body.draft.document.clone();
     render_owned(
         state,

@@ -34,6 +34,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import HybridShell from './HybridShell.vue'
+import ShellMenuDrawer from './ShellMenuDrawer.vue'
 import { listSpaces, getMySpacePermission } from '@/api/client'
 
 enableAutoUnmount(afterEach)
@@ -119,7 +120,7 @@ describe('Large space inventory', () => {
     expect(wrapper.vm.$route.path).toBe('/s/circle-299/overview')
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="kanri-rail-space-circle-299"]').classes()).toContain('on')
-    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid')).slice(0, 2)).toEqual(['kanri-rail-space-circle-299', 'kanri-rail-space-circle-300'])
+    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid'))).toEqual(['kanri-rail-space-circle-0', 'kanri-rail-space-circle-1', 'kanri-rail-space-circle-10', 'kanri-rail-space-circle-299'])
   })
 
   it('reports failed space loading and retries without admin actions for readers', async () => {
@@ -160,6 +161,40 @@ describe('HybridShell', () => {
     expect(wrapper.find('[data-testid="kanri-tab-admin"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kanri-view-themes"]').classes()).toContain('on')
+  })
+
+  it('highlights only the gear on a Settings page', async () => {
+    const wrapper = await mountShell('/admin/settings/general', 'settings')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).not.toContain('on')
+  })
+
+  it('highlights only the mark on a Manage page', async () => {
+    const wrapper = await mountShell('/admin/posts', 'posts')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).not.toContain('on')
+  })
+
+  it('highlights only the mark on the Addons page, listed under Customize after Snippets', async () => {
+    const wrapper = await mountShell('/admin/addons', 'addons')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).not.toContain('on')
+    expect(wrapper.get('[data-testid="kanri-tab-customize"]').classes()).toContain('on')
+    const views = wrapper.findAll('[data-testid^="kanri-view-"]').map(v => v.attributes('data-testid'))
+    expect(views.indexOf('kanri-view-addons')).toBe(views.indexOf('kanri-view-snippets') + 1)
+    expect(views.indexOf('kanri-view-snippets')).toBeGreaterThan(-1)
+  })
+
+  it('highlights one space tile on a space page and neither mark nor gear', async () => {
+    const wrapper = await mountShell('/s/beta/overview')
+    const on = wrapper.findAll('.kanri-rail .on').map(el => el.attributes('data-testid'))
+    expect(on).toEqual(['kanri-rail-space-beta'])
+  })
+
+  it('highlights only the account button on an account page', async () => {
+    const wrapper = await mountShell('/profile', 'profile')
+    const on = wrapper.findAll('.kanri-rail .on').map(el => el.attributes('data-testid'))
+    expect(on).toEqual(['kanri-rail-account'])
   })
 
   it('shows no house tabs for a non-admin (the house console is admin-only)', async () => {
@@ -411,5 +446,165 @@ describe('space creation rail shortcut', () => {
     user.value.role = 'user'
     const wrapper = await mountShell('/s/alpha/overview')
     expect(wrapper.find('[data-testid="kanri-rail-new"]').exists()).toBe(false)
+  })
+})
+
+describe('phone menu', () => {
+  const realMatchMedia = window.matchMedia
+  type Query = { matches: boolean; media: string; listeners: Set<() => void> }
+  let queries: Query[] = []
+  /** Mock the media queries; calling it again switches the width and notifies listeners. */
+  function setWidth(phone: boolean) {
+    for (const q of queries) { q.matches = phone && q.media.includes('max-width: 600px'); q.listeners.forEach(fn => fn()) }
+    window.matchMedia = ((query: string) => {
+      const q: Query = { matches: phone && query.includes('max-width: 600px'), media: query, listeners: new Set() }
+      queries.push(q)
+      return {
+        get matches() { return q.matches }, media: query,
+        addEventListener: (_: string, fn: () => void) => q.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => q.listeners.delete(fn),
+        addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false,
+      }
+    }) as unknown as typeof window.matchMedia
+  }
+  beforeEach(() => { queries = [] })
+  afterEach(() => { window.matchMedia = realMatchMedia })
+  /** Press the menu button and wait for the drawer, which loads on first use. */
+  async function openMenu(wrapper: Awaited<ReturnType<typeof mountShell>>) {
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('loads the drawer only when the menu opens', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    expect(wrapper.findComponent(ShellMenuDrawer).exists()).toBe(false)
+    await openMenu(wrapper)
+    // An async wrapper keeps the drawer out of the app's entry chunk.
+    const lazy = wrapper.findComponent({ name: 'AsyncComponentWrapper' })
+    expect(lazy.exists()).toBe(true)
+    expect(lazy.findComponent(ShellMenuDrawer).exists()).toBe(true)
+  })
+
+
+  it('replaces the rail, area tabs and view strip with a menu button on a phone', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    expect(wrapper.find('.kanri-rail').exists()).toBe(false)
+    expect(wrapper.find('.kanri-tabs').exists()).toBe(false)
+    expect(wrapper.find('.kanri-subnav').exists()).toBe(false)
+    const button = wrapper.get('[data-testid="kanri-menu-button"]')
+    expect(button.attributes('aria-label')).toBe('Menu')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.kanri-kind').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="kanri-jump"]').attributes('aria-label')).toBeTruthy()
+  })
+
+  it('keeps the rail, tabs and view strip, and has no menu button, above 600 px', async () => {
+    setWidth(false)
+    const wrapper = await mountShell('/s/alpha/overview')
+    expect(wrapper.find('[data-testid="kanri-menu-button"]').exists()).toBe(false)
+    expect(wrapper.find('.kanri-rail').exists()).toBe(true)
+    expect(wrapper.find('.kanri-tabs').exists()).toBe(true)
+    expect(wrapper.find('.kanri-subnav').exists()).toBe(true)
+  })
+
+  it('opens the menu, goes to the chosen view and unmounts the drawer', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    await openMenu(wrapper)
+    expect(wrapper.get('[data-testid="kanri-menu-button"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="kanri-menu-view-themes"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/admin/themes')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+  })
+
+  it('closes the open menu when the window grows past a phone, without a missing button to focus', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+    setWidth(false)
+    await flushPromises()
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-button"]').exists()).toBe(false)
+    expect(wrapper.find('.kanri-rail').exists()).toBe(true)
+  })
+
+  it('keeps the full scope name in a title and on one line on a phone', async () => {
+    setWidth(true)
+    vi.mocked(listSpaces).mockResolvedValue([{ ...SPACES[0]!, name: 'A very long space name that cannot fit the top bar of a phone' }] as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    const title = wrapper.get('.kanri-ctx-title')
+    expect(title.attributes('title')).toBe('A very long space name that cannot fit the top bar of a phone')
+    expect(title.classes()).toContain('kanri-ctx-title--phone')
+  })
+
+  it('shows the space type label in the menu', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).toContain('Wiki')
+    expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).not.toContain('wiki')
+  })
+
+  it('lists only the views the space reader sees', async () => {
+    setWidth(true)
+    user.value = { role: 'user', username: 'tester', display_name: null }
+    vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'reader', can_write: false } as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    expect(wrapper.find('[data-testid="kanri-menu-view-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-menu-section-customize"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-view-pages"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-view-write"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-settings"]').exists()).toBe(false)
+  })
+
+  it('switches the theme from the menu and keeps the menu open', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    await openMenu(wrapper)
+    await wrapper.get('[data-testid="kanri-menu-theme"]').trigger('click')
+    await flushPromises()
+    // The mocked theme is dark; the next mode in the cycle is auto.
+    expect(setMode).toHaveBeenCalledWith('auto')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+  })
+
+  it('opens the Spaces list from the scope row and closes the menu', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    await wrapper.get('[data-testid="kanri-menu-scope"]').trigger('click')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(true)
+  })
+
+  it('opens the create form from the Spaces list New space button', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    await wrapper.get('[data-testid="kanri-menu-scope"]').trigger('click')
+    await wrapper.get('[data-testid="picker-new-space"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.fullPath).toBe('/admin/spaces?create=space')
+    expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
+  })
+})
+
+describe('Layout screen navigation', () => {
+  const rect = HTMLElement.prototype.getBoundingClientRect
+  afterEach(() => { HTMLElement.prototype.getBoundingClientRect = rect })
+
+  it('keeps the side navigation on the Layout screen at a wide window', async () => {
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { width: 1280, height: 800, top: 0, left: 0, right: 1280, bottom: 800, x: 0, y: 0, toJSON() {} } as DOMRect
+    }
+    const wrapper = await mountShell('/admin/layout', 'layout')
+    expect(wrapper.find('[data-testid="kanri-view-layout"]').exists()).toBe(true)
+    expect(wrapper.find('.workspace-layout--horizontal').exists()).toBe(false)
   })
 })

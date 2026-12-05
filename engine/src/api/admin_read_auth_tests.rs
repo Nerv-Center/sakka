@@ -211,6 +211,54 @@ async fn media_backend_catalog_is_admin_only() {
 }
 
 #[tokio::test]
+async fn media_backend_catalog_names_the_default_backend() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    config(tmp.path());
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(tmp.path().join("sakka.toml"))
+        .unwrap()
+        .write_all(
+            b"\n[media.backends.local]\ntype = 'local'\n[media.backends.ctf-private-cdn]\ntype = 'local'\n",
+        )
+        .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let admin_id = sakka_db::users::create(
+        &pool,
+        "backend-default-admin",
+        "fake-password-hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin_token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&pool, &admin_token, admin_id, 3600)
+        .await
+        .unwrap();
+    let app = app(tmp.path(), pool).await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/media/backends")
+                .header("cookie", format!("sakka_session={admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "default_backend": "local",
+            "backends": ["ctf-private-cdn", "local"]
+        })
+    );
+}
+
+#[tokio::test]
 async fn anonymous_cannot_enumerate_private_space_theme_assignments() {
     let tmp = tempfile::TempDir::new().unwrap();
     config(tmp.path());
@@ -225,19 +273,20 @@ async fn anonymous_cannot_enumerate_private_space_theme_assignments() {
 }
 
 #[tokio::test]
-async fn anonymous_cannot_read_unpublished_portal_fields() {
+async fn anonymous_cannot_read_the_home_portal_draft() {
     let tmp = tempfile::TempDir::new().unwrap();
     config(tmp.path());
     let pool = sakka_db::test_support::pool().await;
-    sakka_db::settings::set(
-        &pool,
-        sakka_db::settings::HOME_SECTIONS,
-        r#"[{"type":"spaces","ctf_private_note":"CTF{portal_draft}"}]"#,
-    )
-    .await
-    .unwrap();
+    let draft: sakka_content::home_portal::HomePortalDraft =
+        serde_json::from_value(serde_json::json!({"document": {"version": 3, "sections": [
+            {"id": "copy", "name": "Copy", "type": "text", "body": "CTF{portal_draft}"}
+        ]}}))
+        .unwrap();
+    let mut writer = sakka_db::test_support::rule_writer(&pool).await;
+    writer.save_home_portal(&draft, 0).await.unwrap().unwrap();
+    writer.commit().await.unwrap();
     let app = app(tmp.path(), pool).await;
-    for uri in ["/home-sections", "/portal/config"] {
+    for uri in ["/admin/home/portal/editor", "/admin/home/portal/catalog"] {
         let (status, body) = anonymous_get(&app, uri).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
         assert!(!body.contains("CTF{portal_draft}"), "{uri}");

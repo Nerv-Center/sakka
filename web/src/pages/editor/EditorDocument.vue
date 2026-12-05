@@ -30,6 +30,7 @@ import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
 import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { usePostEditor } from './usePostEditor'
+import { useUiDates } from '@/composables/useUiDates'
 
 const {
   editorRef, editorTabRef,
@@ -102,7 +103,6 @@ const {
   handleSelectionFormat,
   error,
   pendingDraft,
-  formatRelative,
   draftAutosave,
   compilePreview,
   exitFocus,
@@ -156,6 +156,7 @@ const {
   cursorPos,
   lastSavedAt
 } = usePostEditor()
+const { relative } = useUiDates()
 </script>
 
 
@@ -365,7 +366,7 @@ const {
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0"></div>
       <span class="text-xs text-amber-800">
-        {{ t('pages.editorPage.draftRecoveryMsg', { time: formatRelative(new Date(pendingDraft.timestamp).toISOString()) }) }}
+        {{ t('pages.editorPage.draftRecoveryMsg', { time: relative(pendingDraft.timestamp / 1000) }) }}
       </span>
       <div class="flex-1"></div>
       <button

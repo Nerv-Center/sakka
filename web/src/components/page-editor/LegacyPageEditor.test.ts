@@ -70,10 +70,29 @@ describe('block page editor', () => {
   })
 })
 
+describe('a stored body that is not a list', () => {
+  it.each(['null', '{}', '"text"', '5'])('opens the editor with no blocks for the body %s', async body => {
+    const wrapper = await render(undefined, page({ body }))
+    try {
+      expect(wrapper.get('input[placeholder="Page title"]').element).toHaveProperty('value', 'Contact')
+      expect(wrapper.text()).not.toContain('Could not load page')
+      expect(wrapper.findAll('.block-actions')).toHaveLength(0)
+      // Switching mode reads the block count; with no blocks it switches without asking.
+      await wrapper.get('[data-testid="page-settings"] select').setValue('code')
+      expect(wrapper.find('dialog').exists()).toBe(false)
+      expect((wrapper.get('[data-testid="page-settings"] select').element as HTMLSelectElement).value).toBe('code')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
 /** A test locale, `xx`, that replaces some of the editor's English strings. */
 function testLocale(strings: Record<string, string>) {
   const xx = { ...en, pages: { ...en.pages, pageEditorPage: { ...en.pages.pageEditorPage, ...strings } } }
-  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
+  // The Publish button and status come from the editor's English-only local
+  // messages, which `xx` does not replace.
+  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx }, missingWarn: false, fallbackWarn: false })
 }
 
 describe('block page editor labels', () => {
@@ -224,7 +243,7 @@ describe('block page editor leave guard', () => {
       await flushPromises()
       const dialog = wrapper.get('dialog')
       expect(dialog.text()).toContain('Leave without saving?')
-      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & build'])
+      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Publish'])
 
       await wrapper.get('[data-testid="leave-stay"]').trigger('click')
       expect(await result).toBe(false)
@@ -249,7 +268,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('saves and builds, then leaves, on Save & build', async () => {
+  it('saves and builds, then leaves, on Publish', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
@@ -268,7 +287,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('stays when Save & build fails', async () => {
+  it('stays when Publish fails', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
@@ -303,6 +322,111 @@ describe('block page editor leave guard', () => {
       const event = new Event('beforeunload', { cancelable: true })
       window.dispatchEvent(event)
       expect(event.defaultPrevented).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('block page editor publishing', () => {
+  const status = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('[data-testid="publish-state"]').text()
+  const publish = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('button.btn-primary')
+
+  it('names the action Publish and has no Save & build', async () => {
+    const wrapper = await render()
+    try {
+      expect(publish(wrapper).text()).toBe('Publish')
+      expect(wrapper.text()).not.toContain('Save & build')
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows Unpublished changes after an edit and Published after Publish', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Page title"]').setValue('Contact us')
+      expect(status(wrapper)).toBe('Unpublished changes')
+      api.updatePage.mockResolvedValue(page({ title: 'Contact us' }))
+      api.triggerBuild.mockResolvedValue(undefined)
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledTimes(1)
+      expect(api.triggerBuild).toHaveBeenCalledTimes(1)
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the publish failure when the build fails, and clears it on the next attempt', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Page title"]').setValue('Contact us')
+      api.updatePage.mockResolvedValue(page({ title: 'Contact us' }))
+      api.triggerBuild.mockRejectedValueOnce(new Error('Build failed'))
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(status(wrapper)).toBe('Publish failed. The previous version is still live.')
+
+      api.triggerBuild.mockResolvedValue(undefined)
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  const mountWith = (i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })) => mount(LegacyPageEditor, {
+    global: {
+      plugins: [i18n],
+      stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' }, teleport: true },
+    },
+  })
+
+  it('keeps Publish disabled and shows no status until the page has loaded', async () => {
+    let load!: (p: PageFull) => void
+    api.getPage.mockReturnValue(new Promise<PageFull>(resolve => { load = resolve }))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+      load(page())
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeUndefined()
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps Publish off when the stored blocks cannot be parsed, so they are not overwritten', async () => {
+    api.getPage.mockResolvedValue(page({ body: 'not json' }))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('JSON')
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps Publish disabled and shows no status when the page failed to load', async () => {
+    api.getPage.mockRejectedValue(new Error('Not found'))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).not.toContain('Published')
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
     } finally {
       wrapper.unmount()
     }

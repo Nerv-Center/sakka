@@ -197,7 +197,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
   <LoadingPlaceholder v-if="loading" :text="t('settings.gitSettings.loadingSettings')" />
 
   <template v-else>
-    <div class="max-w-xl space-y-4">
+    <div class="max-w-3xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Version History -->
@@ -227,25 +227,25 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
         <div v-if="remotes.length" class="space-y-3">
           <div v-for="remote in remotes" :key="remote.codename" class="border border-admin-border rounded-lg p-4">
             <template v-if="editingCodename === remote.codename">
-              <div class="space-y-3">
-                <div class="font-medium text-sm">{{ remote.codename }}</div>
-                <FormField :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
+              <div>
+                <div class="font-medium text-sm pb-2">{{ remote.codename }}</div>
+                <FormField layout="row" :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
                   <input v-model="editUrl" type="text" class="input-base font-mono">
                 </FormField>
-                <FormField :label="t('settings.gitSettings.remotes.authLabel')">
+                <FormField layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
                   <SearchSelect v-model="editAuthMethod" :options="authOptions" />
                 </FormField>
                 <template v-if="editAuthMethod === 'token'">
-                  <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
+                  <FormField layout="row" :label="t('settings.gitSettings.remotes.usernameLabel')">
                     <input v-model="editUsername" type="text" class="input-base">
                   </FormField>
-                  <FormField :label="t('settings.gitSettings.remotes.tokenLabel')" :hint="remote.has_token ? t('settings.gitSettings.remotes.tokenKeepHint') : undefined">
+                  <FormField layout="row" :label="t('settings.gitSettings.remotes.tokenLabel')" :hint="remote.has_token ? t('settings.gitSettings.remotes.tokenKeepHint') : undefined">
                     <input v-model="editToken" type="password" class="input-base font-mono">
                   </FormField>
                 </template>
-                <div class="flex gap-2">
-                  <button class="btn-primary btn-sm" @click="saveEditRemote">{{ t('settings.gitSettings.remotes.save') }}</button>
+                <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
                   <button class="btn-secondary btn-sm" @click="editingCodename = null">{{ t('settings.gitSettings.remotes.cancel') }}</button>
+                  <button class="btn-primary btn-sm" @click="saveEditRemote">{{ t('settings.gitSettings.remotes.save') }}</button>
                 </div>
               </div>
             </template>
@@ -278,29 +278,29 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           {{ remoteSyncMessage }}
         </div>
 
-        <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3 space-y-3">
-          <FormField :label="t('settings.gitSettings.remotes.codenameLabel')" :hint="t('settings.gitSettings.remotes.codenameHint')">
+        <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.codenameLabel')" :hint="t('settings.gitSettings.remotes.codenameHint')">
             <input v-model="newCodename" type="text" class="input-base" :placeholder="t('settings.gitSettings.remotes.codenamePlaceholder')">
           </FormField>
-          <FormField :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
             <input v-model="newRemoteUrl" type="text" class="input-base font-mono" :placeholder="t('settings.gitSettings.remotes.remoteUrlPlaceholder')">
           </FormField>
-          <FormField :label="t('settings.gitSettings.remotes.authLabel')">
+          <FormField layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
             <SearchSelect v-model="newAuthMethod" :options="authOptions" />
           </FormField>
           <template v-if="newAuthMethod === 'token'">
-            <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
+            <FormField layout="row" :label="t('settings.gitSettings.remotes.usernameLabel')">
               <input v-model="newUsername" type="text" class="input-base">
             </FormField>
-            <FormField :label="t('settings.gitSettings.remotes.tokenLabel')">
+            <FormField layout="row" :label="t('settings.gitSettings.remotes.tokenLabel')">
               <input v-model="newToken" type="password" class="input-base font-mono">
             </FormField>
           </template>
-          <div class="flex gap-2">
+          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
+            <button class="btn-secondary btn-sm" @click="showNewForm = false">{{ t('settings.gitSettings.remotes.cancel') }}</button>
             <button class="btn-primary btn-sm" :disabled="creating || !newCodename || !newRemoteUrl" @click="handleCreateRemote">
               {{ creating ? t('settings.gitSettings.remotes.creating') : t('settings.gitSettings.remotes.create') }}
             </button>
-            <button class="btn-secondary btn-sm" @click="showNewForm = false">{{ t('settings.gitSettings.remotes.cancel') }}</button>
           </div>
         </div>
 

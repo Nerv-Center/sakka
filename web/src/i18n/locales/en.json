@@ -221,7 +221,7 @@
       "visibilityUnlisted": "Unlisted",
       "visibilityPrivate": "Private",
       "license": "License",
-      "licenseDefault": "Site default",
+      "licenseDefault": "Default ({value})",
       "cover": "Cover",
       "coverNone": "(none)",
       "scheduleAt": "Schedule",
@@ -430,10 +430,10 @@
       "manageModules": "Manage modules"
     },
     "licenseBlock": {
-      "siteDefault": "(Site default)",
+      "siteDefault": "Default ({value})",
       "license": "License",
-      "siteDefaultPlaceholder": "Site default",
-      "inheritedHint": "Site default: {name}"
+      "siteDefaultPlaceholder": "Default ({value})",
+      "inheritedHint": "Default ({value})"
     },
     "quickSettings": {
       "heading": "Quick settings",
@@ -637,7 +637,7 @@
       "labelDraft": "Draft",
       "labelSticky": "Sticky",
       "labelLicense": "License",
-      "licenseDefault": "Site default",
+      "licenseDefault": "Default ({value})",
       "openFullEditor": "Open full editor",
       "cancel": "Cancel",
       "saving": "Saving...",
@@ -755,7 +755,6 @@
     },
     "preferences": {
       "title": "Preferences",
-      "subtitle": "Saved automatically.",
       "fabLabel": "Show \"New post\" button on site",
       "loadFailed": "Could not load preferences. Reload the page to try again."
     },
@@ -1032,15 +1031,13 @@
       },
       "membersSurface": {
         "title": "Members",
-        "member": "member",
-        "members": "members",
         "columnMember": "Member",
         "columnRole": "Role",
         "invitePlaceholder": "Invite by username…",
         "addButton": "Add",
         "removeButton": "Remove",
         "removeAriaLabel": "Remove {username}",
-        "noMembers": "No other members yet.",
+        "noMembers": "No members yet.",
         "loadError": "Could not load members. Reload the page to try again.",
         "roleUpdateError": "Couldn't update {username}'s role",
         "removeError": "Couldn't remove {username}",
@@ -1102,31 +1099,15 @@
         "moveDown": "Move down",
         "remove": "Remove",
         "notFound": "Not found",
-        "addAPost": "+ Add a post…",
+        "addAPost": "Add a post…",
         "searchPosts": "Search posts…",
         "noResults": "No matching posts",
         "titleLabel": "Section title",
         "titlePlaceholderRecent": "Recent posts (default)",
-        "titlePlaceholderFeatured": "Featured (default)",
-        "summaryRecent": "Newest {n}, {space}",
-        "summaryPicked": "{n} picked"
-      },
-      "sectionsEditor": {
-        "moveUp": "Move up",
-        "moveDown": "Move down",
-        "remove": "Remove",
-        "noSections": "No sections yet.",
-        "sections": "Sections",
-        "addSection": "Add section",
-        "startFromPreset": "Start from preset",
-        "presetHint": "Replaces the section list.",
-        "preview": "Preview",
-        "previewFrameTitle": "Landing page preview"
+        "titlePlaceholderFeatured": "Featured (default)"
       },
       "settingsPanel": {
         "consoleLink": "Instance administration",
-        "crumbSettings": "Settings",
-        "spaceSettings": "Space settings",
         "readonlyNote": "Settings for this space are managed by a space admin."
       },
       "writePanel": {
@@ -1240,13 +1221,11 @@
       "unsupportedRole": "This space returned an unsupported role. Its role limit cannot be edited.",
       "customizationTitle": "Customization",
       "customizationLabel": "Allow space admins to customize",
-      "delegated": "Delegated to space admins",
-      "siteOnly": "Site admins only",
-      "customizationPreserved": "Turning this off keeps the current appearance. Site admins can always customize.",
+      "delegated": "Space admins can customize.",
+      "siteOnly": "Only site admins can customize.",
       "rolesTitle": "Member roles",
       "ceilingLabel": "Highest assignable role",
       "assignable": "Can assign: {roles}.",
-      "existingUnchanged": "Existing member roles and previously issued invitations stay unchanged.",
       "roles": {
         "reader": {
           "name": "Reader",
@@ -1458,7 +1437,6 @@
         "notDetectedLspOff": "Not detected (LSP is off)."
       }
     },
-    "editorAutosaveChip": "Saved automatically",
     "editorEyebrow": "Your preferences",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
@@ -1616,7 +1594,7 @@
         "pathStyleHint": "Required for MinIO and some S3-compatible providers",
         "save": "Save",
         "remove": "Remove",
-        "addBackend": "+ Add backend",
+        "addBackend": "Add backend",
         "newBackendTitle": "New backend",
         "nameLabel": "Name",
         "nameHint": "Alphanumeric, hyphens, underscores (e.g. wasabi, archive)",
@@ -1660,7 +1638,7 @@
       "override": "Override",
       "cancel": "Cancel",
       "reset": "Reset to inherited",
-      "instanceDefault": "Instance default: {value}",
+      "instanceDefault": "Instance default ({value})",
       "noValue": "None",
       "restart": "restart",
       "secretSet": "set",
@@ -1717,7 +1695,6 @@
       },
       "userOverrides": {
         "title": "Account overrides",
-        "hint": "Site admins still require MFA on the local network and the internet.",
         "remove": "Remove",
         "none": "All accounts use their role policy.",
         "placeholder": "User ID",
@@ -1725,7 +1702,6 @@
         "cancel": "Cancel",
         "addOverride": "Add override",
         "userLabel": "User #{id}",
-        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on the local network and the internet.",
         "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on the local network and the internet."
       },
       "confirm": {
@@ -2165,7 +2141,6 @@
   "theme": {
     "assignThemeModal": {
       "title": "Assign: {theme}",
-      "hint": "Unchecked items use the site default.",
       "login": "Login",
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
@@ -2326,8 +2301,8 @@
       "blendMode": "Blend mode",
       "visibility": "Visibility",
       "noLayers": "No decoration layers",
-      "addImageLayer": "+ Image layer",
-      "addGrainLayer": "+ Grain layer"
+      "addImageLayer": "Image layer",
+      "addGrainLayer": "Grain layer"
     },
     "fontManager": {
       "confirmDelete": "Delete font file \"{filename}\"?",
@@ -2448,8 +2423,6 @@
       "newPost": "New post"
     },
     "addonsPage": {
-      "crumbAdmin": "Admin",
-      "crumbAddons": "Addons",
       "heading": "Addons",
       "scopeSiteWide": "All pages",
       "scopeHomepage": "Homepage",
@@ -2527,19 +2500,18 @@
       "cancel": "Cancel",
       "newSpace": "New space",
       "loading": "Loading spaces...",
-      "siteDefault": "Site default ({theme})",
+      "siteDefault": "Instance default ({value})",
       "empty": "No spaces yet.",
       "form": {
         "labelName": "Name",
         "namePlaceholder": "e.g. Anime",
         "labelTheme": "Theme",
-        "siteDefault": "Site default",
+        "siteDefault": "Instance default ({value})",
         "create": "Create"
       },
       "colSpace": "Space",
       "colTheme": "Theme",
-      "colCategories": "Categories",
-      "categoryCount": "{n} categories | {n} category | {n} categories"
+      "colCategories": "Categories"
     },
     "themesPage": {
       "building": "Building",
@@ -2564,7 +2536,7 @@
       "spacesPartlyByDefault": "{total} spaces, {n} by default",
       "homepageTheme": "Homepage theme",
       "noSpaces": "No spaces",
-      "siteDefault": "Site default",
+      "siteDefault": "Instance default",
       "assignToScopes": "Assign theme",
       "duplicate": "Duplicate",
       "export": "Export",
@@ -2587,7 +2559,7 @@
       "breadcrumbThemes": "Themes",
       "badgeToken": "Visual theme",
       "badgeBuiltin": "Built-in",
-      "badgeSiteDefault": "Site default",
+      "badgeSiteDefault": "Instance default",
       "inherits": "Inherits",
       "appliedTo": "applied to {n} spaces | applied to {n} space | applied to {n} spaces",
       "palette": "Palette",
@@ -2636,9 +2608,6 @@
     "snippetsPage": {
       "title": "Snippets",
       "loading": "Loading snippets...",
-      "saved": "Saved",
-      "saving": "Saving...",
-      "saveAndBuild": "Save & build",
       "jsWarningTitle": "JavaScript enabled.",
       "jsWarningBody": "Custom JS runs on every page. Only add code you trust.",
       "tabAll": "All",
@@ -2647,9 +2616,9 @@
       "delete": "Delete",
       "emptyAll": "No snippets yet",
       "emptyType": "No {type} snippets yet",
-      "addSnippet": "+ Add snippet",
-      "addCss": "+ Add CSS snippet",
-      "addJs": "+ Add JS snippet",
+      "addSnippet": "Add snippet",
+      "addCss": "Add CSS snippet",
+      "addJs": "Add JS snippet",
       "editModal": {
         "title": "Edit snippet",
         "namePlaceholder": "Snippet name...",
@@ -2714,15 +2683,12 @@
       "levelStrictHint": "Some legitimate visitors may be blocked.",
       "levelScoreValue": "score ≥ {n}",
       "levelScoreValuePlaceholder": "score ≥ …",
-      "levelSetupHintPrefix": "Reputation blocking needs an intelligence provider.",
-      "levelSetupHintLink": "Add AbuseIPDB, CrowdSec, or GetIPIntel in Settings › Integrations",
       "torTitle": "Tor exit nodes",
       "vpnTitle": "VPN & datacenter IPs",
       "categoriesGroupLabel": "Block categories",
       "countriesTitle": "Countries",
       "countriesBlockedSummary": "{list} blocked",
       "countriesAllowedSummary": "Allowed only: {list}",
-      "countriesNotConfigured": "Set up in Settings › Integrations",
       "countriesBlockedLabel": "Blocked countries",
       "countriesBlockedHint": "ISO 3166-1 alpha-2 codes",
       "countriesBlockedPlaceholder": "Add country code…",
@@ -2790,7 +2756,6 @@
       "connected": "Connected",
       "notConfigured": "Not configured",
       "dataSources": "Data sources: AbuseIPDB {abuseipdb}, CrowdSec {crowdsec}, GetIPIntel {getipintel}.",
-      "settingsIntegrationsLink": "Settings › Integrations",
       "level": {
         "relaxed": "Relaxed",
         "standard": "Standard",
@@ -2812,7 +2777,6 @@
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
         "loadedCount": "{loaded} of {total} loaded",
-        "footnote": "Allow always wins over Block.",
         "empty": "No rules yet",
         "emptyFiltered": "No rules match this filter",
         "emptySearch": "No rules match your search",
@@ -2906,29 +2870,6 @@
       "honeypotLoadFailed": "Could not load honeypot activity. Reload the page to try again.",
       "loadingHoneypot": "Loading honeypot activity…"
     },
-    "homeSectionsPage": {
-      "title": "Portal",
-      "saved": "Saved",
-      "saving": "Saving...",
-      "save": "Save",
-      "loading": "Loading...",
-      "toggleHeaderTitle": "Toggle header in preview",
-      "toggleFooterTitle": "Toggle footer in preview",
-      "serverPreviewTitle": "Server preview",
-      "openInNewTabTitle": "Open in new tab",
-      "tabHeader": "Header",
-      "tabContent": "Content",
-      "tabFooter": "Footer",
-      "navigation": "Navigation",
-      "iconPlaceholder": "🔗",
-      "iconTitle": "Emoji icon (optional)",
-      "labelPlaceholder": "Label",
-      "urlPlaceholder": "https://...",
-      "moveUpTitle": "Move up",
-      "moveDownTitle": "Move down",
-      "removeTitle": "Remove",
-      "addLink": "+ Add link"
-    },
     "layoutPage": {
       "loading": "Loading...",
       "loadingSettings": "Loading layout settings...",
@@ -2992,9 +2933,6 @@
     "pageEditorPage": {
       "backToPages": "Back to pages",
       "titlePlaceholder": "Page title",
-      "saving": "Saving...",
-      "saved": "Saved",
-      "saveAndBuild": "Save & build",
       "blockText": "Text",
       "blockImage": "Image",
       "blockLinks": "Links",
@@ -3013,7 +2951,7 @@
       "linkUrlPlaceholder": "URL",
       "linkIconPlaceholder": "Icon class",
       "removeLink": "Remove link",
-      "addLink": "+ Add link",
+      "addLink": "Add link",
       "settingsTitle": "Settings",
       "modeLabel": "Mode",
       "modeBlock": "Block",
@@ -3088,7 +3026,7 @@
       "defaultVisibilityUnlisted": "Unlisted",
       "sectionLicense": "License",
       "labelDefaultLicense": "Default license for posts",
-      "placeholderSiteDefault": "Site default",
+      "placeholderSiteDefault": "Instance default ({value})",
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
       "mediaBackendHint": "Requires a site rebuild to take effect.",
@@ -3123,8 +3061,8 @@
       "revoke": "Revoke",
       "deleteCategoryEmptyMsg": "This category is empty. It will be permanently deleted.",
       "delete": "Delete",
-      "themeOptionSiteDefault": "Site default ({theme})",
-      "backendOptionSiteDefault": "Site default"
+      "themeOptionSiteDefault": "Instance default ({value})",
+      "backendOptionSiteDefault": "Instance default ({value})"
     },
     "remixEditorPage": {
       "topBarTitle": "Remix: {filename}",
@@ -3243,7 +3181,6 @@
         "statusUnavailable": "Status unavailable",
         "refreshing": "Refreshing…",
         "stale": "Could not refresh the queue. Showing the last available information; try Refresh.",
-        "offlineHelp": "Jobs can still be queued. They will start when an encoder connects.",
         "reconnecting": "Instant updates are reconnecting. Checking the queue every 15 seconds.",
         "loadFailed": "The encoding queue could not be loaded. Try Refresh.",
         "emptyTitle": "No encoding jobs yet",
@@ -3576,11 +3513,7 @@
       "actor": "User / source",
       "message": "Message",
       "empty": "No log entries yet.",
-      "moveToAllowlist": "Move to allowlist",
-      "justNow": "Just now",
-      "minutesAgo": "{n}m ago",
-      "hoursAgo": "{n}h ago",
-      "daysAgo": "{n}d ago"
+      "moveToAllowlist": "Move to allowlist"
     },
     "editorView": {
       "label": "Editor view",

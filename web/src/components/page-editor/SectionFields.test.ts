@@ -85,3 +85,50 @@ describe('hero button link', () => {
     } finally { wrapper.unmount() }
   })
 })
+
+describe('optional number fields', () => {
+  const base = { id: 's', style: '', reveal: 'none', band: { full_bleed: false, background_color: '', background_image: '', sticky: false, sticky_height: '' }, name: 'S', css: '', css_enabled: false, script: null, script_enabled: false }
+  const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
+  const spacesDefinition = { name: 'spaces', label: 'Spaces', fields: [{ name: 'count', label: 'Number of spaces', field_type: 'number', default: 6, optional: true }] }
+  const mountSpaces = (extra: Record<string, unknown>) => mount(SectionFields, { props: {
+    section: { ...base, type: 'spaces', ...extra } as unknown as PageSection,
+    definition: spacesDefinition as never, posts: [], spaces: [], theme: 'vanilla-base',
+  }, global })
+
+  it('shows an unset count as empty with the All placeholder', () => {
+    const wrapper = mountSpaces({ count: null })
+    const input = wrapper.find('input[type="number"]')
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(input.attributes('placeholder')).toBe('All')
+    wrapper.unmount()
+  })
+  it('shows a stored count and the default for an absent key', () => {
+    const stored = mountSpaces({ count: 4 })
+    expect((stored.find('input[type="number"]').element as HTMLInputElement).value).toBe('4')
+    stored.unmount()
+    const absent = mountSpaces({})
+    expect((absent.find('input[type="number"]').element as HTMLInputElement).value).toBe('6')
+    absent.unmount()
+  })
+  it('stores null when cleared and a number when typed', async () => {
+    const wrapper = mountSpaces({ count: 4 })
+    const input = wrapper.find('input[type="number"]')
+    await input.setValue('')
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ count: null })
+    await input.setValue('12')
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ count: 12 })
+    wrapper.unmount()
+  })
+  it('keeps clearing a required number field at 0', async () => {
+    const wrapper = mount(SectionFields, { props: {
+      section: { ...base, type: 'carousel', interval: 5000, slides: [] } as unknown as PageSection,
+      definition: { name: 'carousel', label: 'Carousel', fields: [{ name: 'interval', label: 'Interval', field_type: 'number', default: 5000 }] } as never,
+      posts: [], spaces: [], theme: 'vanilla-base',
+    }, global })
+    const input = wrapper.find('input[type="number"]')
+    expect(input.attributes('placeholder')).toBeUndefined()
+    await input.setValue('')
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ interval: 0 })
+    wrapper.unmount()
+  })
+})

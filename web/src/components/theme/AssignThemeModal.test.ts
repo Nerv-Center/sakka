@@ -28,6 +28,7 @@ describe('AssignThemeModal', () => {
     const rows = wrapper.findAll('.assign-row').map(row => row.find('.text-sm').text())
     expect(rows).toEqual(['Login', 'Invitation', 'Example'])
     // A scope without its own row renders with the site default setting.
+    expect(wrapper.text()).not.toContain('Unchecked items')
     expect(wrapper.findAll('.assign-current').map(c => c.text())).toEqual(['editorial', 'editorial', 'editorial'])
   })
 })

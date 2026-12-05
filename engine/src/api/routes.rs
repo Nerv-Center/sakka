@@ -4,13 +4,13 @@ use crate::api::{
     AUTH_BURST, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
     baitai_admin_handler, baitai_control_handler, baitai_handler, build_handler, bundles,
     categories, components, crawlers_handler, effective_burst, encoding_handler, firewall_handler,
-    git_handler, git_remotes_handler, home_sections, honeypot_handler, investigations,
-    invitations_handler, layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc,
-    operator_access, packages, pages_handler, password_handler, permissions_handler,
-    post_access_handler, post_contributors_handler, post_shares_handler, posts, preview_handler,
-    profile_handler, remix_handler, settings, settings_scoped, snippets,
-    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
-    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
+    git_handler, git_remotes_handler, honeypot_handler, investigations, invitations_handler,
+    layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc, operator_access,
+    packages, pages_handler, password_handler, permissions_handler, post_access_handler,
+    post_contributors_handler, post_shares_handler, posts, preview_handler, profile_handler,
+    remix_handler, settings, settings_scoped, snippets, space_customization_policy_handler,
+    space_invite_policy_handler, space_role_handler, spaces, stats, tags,
+    theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
     unauthorized_response, upload_allowance_handler, user_profile_handler, users_handler,
     webauthn_handler,
 };
@@ -395,10 +395,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             "/themes/{name}/section-preview",
             post(themes::section_preview),
         )
-        // Live preview of a hero section's props: renders the real partial with
-        // sample items and returns the bare fragment for the portal editor.
-        // Auth-gated (editor feature, sample data only — not Admin).
-        .route("/themes/{name}/hero-preview", post(themes::hero_preview))
         .route(
             "/themes/{name}/tokens",
             get(themes::get_tokens).put(themes::put_tokens),
@@ -527,19 +523,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/layout",
             get(layout::get_layout).put(layout::update_layout),
-        )
-        .route(
-            "/home-sections",
-            get(home_sections::get_home_sections).put(home_sections::update_home_sections),
-        )
-        .route("/home-sections/preview", post(home_sections::preview_home))
-        .route(
-            "/home-sections/render",
-            post(home_sections::render_home_endpoint),
-        )
-        .route(
-            "/portal/config",
-            get(home_sections::get_portal_config).put(home_sections::update_portal_config),
         )
         .route(
             "/theme-assignments",
@@ -721,6 +704,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         )
         .merge(pages_handler::routes())
         .merge(crate::api::space_portals::routes())
+        .merge(crate::api::home_portal::routes())
         .merge(crate::api::space_pages::routes())
         .merge(crate::api::space_navigation::routes())
         .route(

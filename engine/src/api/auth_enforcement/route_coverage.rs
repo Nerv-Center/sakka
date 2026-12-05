@@ -112,6 +112,10 @@ fn protected_route_methods() -> BTreeSet<(String, String)> {
         "pub fn routes(",
     ));
     routes.extend(extract_route_methods(
+        include_str!("../home_portal.rs"),
+        "pub fn routes(",
+    ));
+    routes.extend(extract_route_methods(
         include_str!("../space_pages.rs"),
         "pub fn routes(",
     ));

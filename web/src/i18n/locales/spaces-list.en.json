@@ -1,0 +1,22 @@
+{
+  "colType": "Type",
+  "colVisibility": "Visibility",
+  "searchPlaceholder": "Search spaces...",
+  "typeFilter": "Type",
+  "typeAll": "All",
+  "types": {
+    "blog": "Blog",
+    "wiki": "Wiki",
+    "notes": "Notes"
+  },
+  "visibility": {
+    "public": "Public",
+    "unlisted": "Unlisted",
+    "private": "Private"
+  },
+  "menu": {
+    "open": "Open",
+    "settings": "Settings",
+    "customize": "Customize"
+  }
+}

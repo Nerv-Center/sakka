@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { listSpacePosts } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { postStatus } from '@/utils/post-status'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
 
@@ -18,7 +18,7 @@ const props = defineProps<{ space: SpaceInfo }>()
 
 const { t } = useI18n()
 const router = useRouter()
-const { formatDate } = useLocale()
+const { date: formatDate } = useUiDates()
 
 const posts = ref<PostEntry[]>([])
 const loading = ref(true)

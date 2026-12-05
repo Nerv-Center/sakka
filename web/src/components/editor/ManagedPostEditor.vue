@@ -664,7 +664,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
 <template>
   <main class="managed-editor" :class="{ 'signed-out': signedOut }" @keydown="keyboard">
     <aside class="managed-rail" :aria-label="t('header.navigation')">
-      <span class="rail-logo" aria-label="Sakka">S</span>
+      <span class="rail-logo" role="img" aria-label="Sakka">さ</span>
       <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
       <button class="active" :aria-label="t('header.editor')" :title="t('header.editor')" @click="closeModal"><span class="i-carbon-edit" aria-hidden="true"></span></button>
       <span class="rail-rule"></span>

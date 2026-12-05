@@ -1,5 +1,5 @@
 import { request } from './http-request'
-import { SpacePortalEditorState, PortalCatalog, PublicationOperation, RenderTokenResponse } from './generated'
+import { SpacePortalEditorState, PortalCatalog, PublicationOperation, StorePreviewResponse } from './generated'
 import type { SpacePortalDraft } from './generated'
 export type { SpacePortalDraft, SpacePortalEditorState, PortalCatalog } from './generated'
 
@@ -15,4 +15,4 @@ export const publishPortal = (space: string, expected_revision: number, request_
 export const getPortalPublication = (space: string, id: string) => request(`${path(space)}/publications/${encodeURIComponent(id)}`, {}, PublicationOperation)
 export const previewPortal = (space: string, draft: SpacePortalDraft, test_scripts = false) => request(`${path(space)}/preview`, {
   method: 'POST', body: JSON.stringify({ draft, test_scripts }),
-}, RenderTokenResponse)
+}, StorePreviewResponse)

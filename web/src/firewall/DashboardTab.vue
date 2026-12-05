@@ -17,11 +17,12 @@ import { useI18n } from 'vue-i18n'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import DataSourcesLine from './DataSourcesLine.vue'
 import {
   getFirewallStatus, getSettings, getInstanceSettings,
   listAllowlist, listBlocklist,
 } from '@/api/client'
-import type { FirewallStatus, ProviderState } from '@/api/types'
+import type { FirewallStatus } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSettingCommit } from '@/composables/useSettingCommit'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -33,7 +34,7 @@ import {
 } from './firewallState'
 import type { LayerState, GraphBar } from './firewallState'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 // Narrows vue-i18n's `t` to the plain shape the pure firewallState.ts
 // functions accept — same threading pattern as LogsPage.vue's `tr` for
 // logs/adapters.ts.
@@ -127,7 +128,7 @@ function barHeightPct(bar: GraphBar): number {
 }
 
 function barTimeLabel(bar: GraphBar): string {
-  return new Date(bar.hourStart * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(bar.hourStart * 1000).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 }
 
 /** The native `title` attribute — an accessible/no-JS fallback. The hover
@@ -159,15 +160,6 @@ const providers = computed(() => providerCount({
 }))
 
 const levelLabel = computed(() => t(`pages.firewallPage.level.${levelForThreshold(threshold.value)}`))
-
-/// What each configured provider is actually doing right now, keyed by the
-/// engine's stable provider name. Empty until status loads — which
-/// `reputationLayer` reads as "no live information", not "nothing answering".
-const providerStates = computed(() => {
-  const m = new Map<string, ProviderState>()
-  for (const p of status.value?.providers ?? []) m.set(p.name, p.state)
-  return m
-})
 
 const reputationState = computed(() => reputationLayer(
   master.value.value, providers.value, levelLabel.value,
@@ -235,36 +227,6 @@ const heroSub = computed(() => {
     ? t('pages.firewallPage.heroSubListsUnavailable', { n: manualTotal.value })
     : t('pages.firewallPage.heroSubNotProtecting', { n: manualTotal.value })
 })
-
-// ── Data sources footnote ───────────────────────────────────────────────
-
-/**
- * Configured is not the same as answering, and this line is where the
- * difference belongs: the layer cell above says whether the reputation
- * layer is enforcing at all, while this names which provider is holding
- * back and why. "Call allowance spent" and "Paused" call for different
- * responses from an admin — a bigger plan versus a look at the logs — so
- * they must not both read as "Connected".
- *
- * An unknown live state (status not loaded yet, or no checker built) falls
- * back to "Connected", exactly as this read before there was any live
- * state to consult.
- */
-function sourceStatus(configured: boolean, provider: string): string {
-  if (!configured) return t('pages.firewallPage.notConfigured')
-  switch (providerStates.value.get(provider)) {
-    case 'quota-spent': return t('pages.firewallPage.quotaSpent')
-    case 'paused': return t('pages.firewallPage.providerPaused')
-    default: return t('pages.firewallPage.connected')
-  }
-}
-
-const abuseStatus = computed(() =>
-  sourceStatus(!!secretsSet.value['security.abuseipdb_key'], 'abuseipdb'))
-const crowdsecStatus = computed(() =>
-  sourceStatus(crowdsecUrl.value !== '' && (secretsSet.value['security.crowdsec_key'] ?? false), 'crowdsec'))
-const getipintelStatus = computed(() =>
-  sourceStatus(!!secretsSet.value['security.getipintel_email'], 'getipintel'))
 </script>
 
 <template>
@@ -382,11 +344,7 @@ const getipintelStatus = computed(() =>
       </div>
     </div>
 
-    <!-- Data sources -->
-    <p class="text-xs text-admin-muted leading-relaxed px-1" data-testid="fw-sources">
-      {{ t('pages.firewallPage.dataSources', { abuseipdb: abuseStatus, crowdsec: crowdsecStatus, getipintel: getipintelStatus }) }}
-      <RouterLink to="/admin/settings/integrations" class="text-admin-accent hover:underline">{{ t('pages.firewallPage.settingsIntegrationsLink') }}</RouterLink>
-    </p>
+    <DataSourcesLine :secrets-set="secretsSet" :crowdsec-url="crowdsecUrl" :providers="status?.providers" />
   </div>
 </template>
 

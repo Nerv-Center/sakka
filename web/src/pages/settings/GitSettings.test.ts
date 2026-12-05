@@ -26,6 +26,7 @@ vi.mock('@/api/client', () => ({
 import * as client from '@/api/client'
 import GitSettings from './GitSettings.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import FormField from '@/components/ui/FormField.vue'
 
 const gitConfig = (overrides: Record<string, unknown> = {}) => ({
   enabled: true,
@@ -104,5 +105,58 @@ describe('GitSettings — per-field commits', () => {
 
     resolveAuth(gitConfig({ remote_url: 'https://new.example/repo.git', auth_method: 'none' }))
     await flushPromises()
+  })
+})
+
+describe('GitSettings — remote edit form', () => {
+  const remote = {
+    codename: 'codeberg', remote_url: 'https://codeberg.org/a/b.git', auth_method: 'token',
+    username: 'bot', has_token: true, assigned_spaces: 1,
+  }
+
+  async function openEdit() {
+    vi.mocked(client.listGitRemotes).mockResolvedValue([remote] as never)
+    const wrapper = await mountPage()
+    const edit = wrapper.findAll('button').find(b => b.text() === 'Edit')!
+    await edit.trigger('click')
+    return wrapper
+  }
+
+  it('lays the fields out as rows', async () => {
+    const wrapper = await openEdit()
+    const fields = wrapper.get('[data-setting-id="git-remotes"]').findAllComponents(FormField)
+    expect(fields.length).toBe(4)
+    for (const f of fields) expect(f.props('layout')).toBe('row')
+  })
+
+  it('keeps the token hint as the row hint', async () => {
+    const wrapper = await openEdit()
+    const tokenRow = wrapper.findAll('.form-field--row').find(r => r.text().includes('Token'))!
+    expect(tokenRow.get('.form-field__text').text()).toContain('Leave blank to keep existing token')
+  })
+
+  it('Save sends the whole form once', async () => {
+    vi.mocked(client.updateGitRemote).mockResolvedValue({ ...remote, remote_url: 'https://new.example/r.git' } as never)
+    const wrapper = await openEdit()
+    const inputs = wrapper.get('[data-setting-id="git-remotes"]').findAll('input')
+    await inputs[0]!.setValue('https://new.example/r.git')
+    await inputs[1]!.setValue('new-bot')
+    await inputs[2]!.setValue('secret')
+    await wrapper.findAll('button').find(b => b.text() === 'Save')!.trigger('click')
+    await flushPromises()
+    expect(client.updateGitRemote).toHaveBeenCalledTimes(1)
+    expect(client.updateGitRemote).toHaveBeenCalledWith('codeberg', {
+      remote_url: 'https://new.example/r.git', auth_method: 'token', username: 'new-bot', token: 'secret',
+    })
+  })
+})
+
+describe('GitSettings — new remote form', () => {
+  it('lays the fields out as rows', async () => {
+    const wrapper = await mountPage()
+    await wrapper.findAll('button').find(b => b.text() === 'Add remote')!.trigger('click')
+    const fields = wrapper.get('[data-setting-id="git-remotes"]').findAllComponents(FormField)
+    expect(fields.length).toBeGreaterThanOrEqual(3)
+    for (const f of fields) expect(f.props('layout')).toBe('row')
   })
 })

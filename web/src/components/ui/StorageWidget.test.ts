@@ -76,6 +76,17 @@ describe('StorageWidget folder sizes', () => {
     const w = render({ media_bytes: null, total_bytes: 2048 + 4096 })
     expect(rowText(w, 'Media')).toBe('MediaNot measured')
   })
+
+  it('counts generated image variants with the build, so Media is the uploaded files', () => {
+    const w = render({ media_bytes: 1110, media_derived_bytes: 611, output_bytes: 1000, total_bytes: 1110 + 611 + 2048 + 1000 })
+    expect(rowText(w, 'Media')).toBe('Media1.1 KB')
+    expect(rowText(w, 'Build')).toBe('Build1.6 KB')
+  })
+
+  it('keeps the build size when the media folder could not be read', () => {
+    const w = render({ media_bytes: null, media_derived_bytes: null, output_bytes: 1000, total_bytes: 2048 + 1000 })
+    expect(rowText(w, 'Build')).toBe('Build1000 B')
+  })
 })
 
 describe('StorageWidget site upload cap', () => {

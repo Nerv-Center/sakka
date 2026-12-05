@@ -10,7 +10,7 @@ fn rebuild(project: &Path, output: &Path) {
         false,
         &Default::default(),
         "",
-        "[]",
+        &Default::default(),
         &[],
         None,
         false,

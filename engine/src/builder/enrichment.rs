@@ -143,6 +143,7 @@ pub(super) async fn build_in_generation(
     let output_dir = generation.path().to_path_buf();
     let mut post_override = None;
     let mut post_removal = None;
+    let mut home_override = None;
     let (page_override, sidebar_override, portal_override, owned_override, navigation_override) =
         match input {
             Some(sakka_db::publications::Input::Page(page)) => (Some(page), None, None, None, None),
@@ -164,6 +165,10 @@ pub(super) async fn build_in_generation(
             }
             Some(sakka_db::publications::Input::Post(post)) => {
                 post_override = Some(post);
+                (None, None, None, None, None)
+            }
+            Some(sakka_db::publications::Input::HomePortal(home)) => {
+                home_override = Some(home);
                 (None, None, None, None, None)
             }
             None => (None, None, None, None, None),
@@ -225,8 +230,20 @@ pub(super) async fn build_in_generation(
         .with_rendered_homepage(&project_dir.join("themes"))
         .await;
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
-    // Home sections are instance data (settings), not theme data.
-    let home_sections = sakka_db::settings::build::home_sections(&pool).await?;
+    // The home is the published home Portal, or this operation's revision.
+    // Until startup has moved the legacy setting, convert it in memory.
+    let home = match home_override {
+        Some(home) => home.draft.document,
+        None => match sakka_db::home_portal::published(&pool).await? {
+            Some(home) => home.draft.document,
+            None => {
+                tracing::warn!(
+                    "The home Portal has no published version; rendering the home from the home.sections setting"
+                );
+                sakka_db::home_portal::legacy_document(&pool).await?
+            }
+        },
+    };
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::build::crawler_policy(&pool).await?;
     let policy = mamori::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
@@ -412,7 +429,7 @@ pub(super) async fn build_in_generation(
                 include_drafts,
                 &overrides,
                 &spoiler_labels_json,
-                &home_sections,
+                &home,
                 &standalone_pages,
                 canary.as_deref(),
                 minify,

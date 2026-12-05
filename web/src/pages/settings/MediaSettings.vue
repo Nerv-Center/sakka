@@ -338,8 +338,8 @@ async function runMigration() {
           </span>
         </template>
 
-        <div class="space-y-3.5">
-          <FormField :label="t('settings.mediaSettings.backends.typeLabel')">
+        <div>
+          <FormField layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect
               v-model="editing[b.name]!.type"
               :options="backendTypeOptions"
@@ -348,7 +348,7 @@ async function runMigration() {
           </FormField>
 
           <template v-if="editing[b.name]!.type === 's3'">
-            <FormField :label="t('settings.mediaSettings.backends.endpointLabel')">
+            <FormField layout="row" :label="t('settings.mediaSettings.backends.endpointLabel')">
               <input
                 v-model="editing[b.name]!.endpoint"
                 type="text"
@@ -357,7 +357,7 @@ async function runMigration() {
               >
             </FormField>
 
-            <FormField :label="t('settings.mediaSettings.backends.bucketLabel')">
+            <FormField layout="row" :label="t('settings.mediaSettings.backends.bucketLabel')">
               <input
                 v-model="editing[b.name]!.bucket"
                 type="text"
@@ -366,7 +366,7 @@ async function runMigration() {
               >
             </FormField>
 
-            <FormField :label="t('settings.mediaSettings.backends.regionLabel')" :hint="t('settings.mediaSettings.backends.regionHint')">
+            <FormField layout="row" :label="t('settings.mediaSettings.backends.regionLabel')" :hint="t('settings.mediaSettings.backends.regionHint')">
               <input
                 v-model="editing[b.name]!.region"
                 type="text"
@@ -375,7 +375,7 @@ async function runMigration() {
               >
             </FormField>
 
-            <FormField :label="t('settings.mediaSettings.backends.publicUrlLabel')">
+            <FormField layout="row" :label="t('settings.mediaSettings.backends.publicUrlLabel')">
               <input
                 v-model="editing[b.name]!.publicUrl"
                 type="text"
@@ -385,6 +385,7 @@ async function runMigration() {
             </FormField>
 
             <FormField
+              layout="row"
               :label="t('settings.mediaSettings.backends.accessKeyLabel')"
               :hint="b.has_access_key ? t('settings.mediaSettings.backends.keyReplaceHint') : undefined"
             >
@@ -397,6 +398,7 @@ async function runMigration() {
             </FormField>
 
             <FormField
+              layout="row"
               :label="t('settings.mediaSettings.backends.secretKeyLabel')"
               :hint="b.has_secret_key ? t('settings.mediaSettings.backends.keyReplaceHint') : undefined"
             >
@@ -408,9 +410,9 @@ async function runMigration() {
               >
             </FormField>
 
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-4 border-t border-admin-border py-3">
               <div>
-                <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.backends.pathStyleLabel') }}</span>
+                <span class="text-[13.5px] text-admin-fg">{{ t('settings.mediaSettings.backends.pathStyleLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.backends.pathStyleHint') }}</p>
               </div>
               <ToggleSwitch
@@ -421,14 +423,7 @@ async function runMigration() {
             </div>
           </template>
 
-          <div class="flex gap-2 pt-1">
-            <button
-              class="btn-primary text-xs"
-              :disabled="saving"
-              @click="saveBackend(b.name)"
-            >
-              {{ t('settings.mediaSettings.backends.save') }}
-            </button>
+          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
             <button
               v-if="config.backends.length > 1"
               class="btn-danger text-xs"
@@ -436,6 +431,13 @@ async function runMigration() {
               @click="askRemoveBackend(b.name)"
             >
               {{ t('settings.mediaSettings.backends.remove') }}
+            </button>
+            <button
+              class="btn-primary text-xs"
+              :disabled="saving"
+              @click="saveBackend(b.name)"
+            >
+              {{ t('settings.mediaSettings.backends.save') }}
             </button>
           </div>
         </div>
@@ -447,12 +449,13 @@ async function runMigration() {
           class="text-xs text-admin-accent hover:text-admin-accent"
           @click="showNewForm = true"
         >
+          <span class="i-carbon-add" aria-hidden="true" />
           {{ t('settings.mediaSettings.backends.addBackend') }}
         </button>
       </div>
       <SectionCard v-else :title="t('settings.mediaSettings.backends.newBackendTitle')">
-        <div class="space-y-3.5">
-          <FormField :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
+        <div>
+          <FormField layout="row" :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
             <input
               v-model="newName"
               type="text"
@@ -460,15 +463,15 @@ async function runMigration() {
               class="input-base font-mono"
             >
           </FormField>
-          <FormField :label="t('settings.mediaSettings.backends.typeLabel')">
+          <FormField layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" />
           </FormField>
-          <div class="flex gap-2 pt-1">
-            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
-              {{ t('settings.mediaSettings.backends.add') }}
-            </button>
+          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
             <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
               {{ t('settings.mediaSettings.backends.cancel') }}
+            </button>
+            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
+              {{ t('settings.mediaSettings.backends.add') }}
             </button>
           </div>
         </div>

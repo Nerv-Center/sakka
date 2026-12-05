@@ -58,6 +58,11 @@ it('prints the component override count once', async () => {
   expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 component override')
 })
 
+it('links the Portal tile to the site home Portal', async () => {
+  const wrapper = await render()
+  expect(wrapper.get('[data-testid="theme-tool-portal"]').attributes('href')).toBe('/admin/portal')
+})
+
 describe('theme page Duplicate', () => {
   it('opens the copy even when its rebuild fails, and shows the failure there', async () => {
     vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour-copy', templates: [], build_id: 'build-9' })
@@ -94,7 +99,7 @@ describe('theme page site default', () => {
     const wrapper = await render()
     expect(defaultButtons(wrapper)).toHaveLength(0)
     const label = wrapper.findAll('a.site-default')
-    expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Site default', '/admin/settings/appearance']])
+    expect(label.map(a => [a.text(), a.attributes('href')])).toEqual([['Instance default', '/admin/settings/appearance']])
   })
 })
 

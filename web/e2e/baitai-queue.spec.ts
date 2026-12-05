@@ -198,7 +198,7 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
 
     // Connection plumbing is not labeled as encoder availability.
     await expect(page.getByText(/live ·/)).toHaveCount(0)
-    await expect(page.getByText('Jobs can still be queued.', { exact: false })).toBeVisible()
+    await expect(page.getByText('Jobs can still be queued.', { exact: false })).toHaveCount(0)
 
   })
 

@@ -119,6 +119,16 @@ fixtures! {
         Case::shows(format!("/admin/sidebars/{}/editor", world.sidebar), Actor::Owner, Marker::InstanceAdmin),
     ];
     sidebar_targets: "/admin/sidebars/targets" => |_| answers("/admin/sidebars/targets");
+    home_portal_editor: "/admin/home/portal/editor" => |_| vec![
+        Case::shows("/admin/home/portal/editor", Actor::Owner, Marker::InstanceAdmin),
+    ];
+    home_portal_catalog: "/admin/home/portal/catalog" => |_| vec![
+        Case::shows("/admin/home/portal/catalog", Actor::Owner, item(Kind::Published, Space::Public)),
+    ];
+    home_portal_publication: "/admin/home/portal/publications/{id}" => |world| answers(&format!(
+        "/admin/home/portal/publications/{}",
+        world.home_publication
+    ));
     instance_pages: "/admin/pages" => |_| answers("/admin/pages");
     instance_page_templates: "/admin/pages/templates" => |_| answers("/admin/pages/templates");
     instance_page_catalog: "/admin/pages/editor/catalog" => |_| answers("/admin/pages/editor/catalog");

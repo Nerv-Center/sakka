@@ -40,9 +40,6 @@ mod export {
     use crate::api::git_remotes_handler::{
         GitRemoteInfo, GitRemoteStatus, GitRemoteSyncResponse, RemoteDeleteResponse,
     };
-    use crate::api::home_sections::{
-        HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef,
-    };
     use crate::api::honeypot_handler::HoneypotListResponse;
     use crate::api::investigations::{
         InvestigationList, InvestigationPostContent, InvestigationRecord, PreparedInvestigation,
@@ -56,8 +53,8 @@ mod export {
     use crate::api::lsp::LspStatus;
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media::{
-        AdminMediaEntry, BulkDeleteResponse, MediaUsage, MediaUseSummary, SetVisibilityResponse,
-        SpaceMediaEntry, UploadUsageResponse,
+        AdminMediaEntry, BulkDeleteResponse, MediaBackendsResponse, MediaUsage, MediaUseSummary,
+        SetVisibilityResponse, SpaceMediaEntry, UploadUsageResponse,
     };
     use crate::api::media_config::MediaConfigResponse;
     use crate::api::oidc::OidcProviderInfo;
@@ -73,6 +70,7 @@ mod export {
     use crate::api::profile_handler::UpdateProfileResponse;
     use crate::api::remix_handler::RemixUsage;
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
+    use crate::api::section_types::SectionTypeDef;
     use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
     use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
@@ -89,8 +87,8 @@ mod export {
     use crate::api::themes::structure::ThemeStructure;
     use crate::api::themes::tokens::{ThemeOverrides, ThemeTokens};
     use crate::api::themes::{
-        CardPayload, CardStyleInfo, HtmlFragment, OkKeyResponse, SavedCountScope, SavedFlagScope,
-        SavedPath, ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
+        CardPayload, CardStyleInfo, OkKeyResponse, SavedCountScope, SavedFlagScope, SavedPath,
+        ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
     };
     use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
     use crate::api::trash::TrashedPost;
@@ -305,15 +303,6 @@ mod export {
             ("ok_response", schema_for_root::<OkResponse>()),
             ("removed_response", schema_for_root::<RemovedResponse>()),
             ("section_type_def", schema_for_root::<SectionTypeDef>()),
-            (
-                "home_sections_response",
-                schema_for_root::<HomeSectionsResponse>(),
-            ),
-            ("portal_config", schema_for_root::<PortalConfig>()),
-            (
-                "render_token_response",
-                schema_for_root::<RenderTokenResponse>(),
-            ),
             ("media_entry", schema_for_root::<MediaEntry>()),
             ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
             ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
@@ -333,6 +322,10 @@ mod export {
                 schema_for_root::<SetVisibilityResponse>(),
             ),
             ("migrate_response", schema_for_root::<MigrateResponse>()),
+            (
+                "media_backends_response",
+                schema_for_root::<MediaBackendsResponse>(),
+            ),
             (
                 "media_config_response",
                 schema_for_root::<MediaConfigResponse>(),
@@ -357,7 +350,6 @@ mod export {
             ("card_payload", schema_for_root::<CardPayload>()),
             ("section_payload", schema_for_root::<SectionPayload>()),
             ("ok_key_response", schema_for_root::<OkKeyResponse>()),
-            ("html_fragment", schema_for_root::<HtmlFragment>()),
             ("component_info", schema_for_root::<ComponentInfo>()),
             (
                 "component_config_state",
@@ -567,6 +559,14 @@ mod export {
             (
                 "portal_catalog",
                 serialized_schema::<crate::api::space_portals::catalog::PortalCatalog>(),
+            ),
+            (
+                "home_portal_draft",
+                serialized_schema::<sakka_content::home_portal::HomePortalDraft>(),
+            ),
+            (
+                "home_portal_editor_state",
+                serialized_schema::<sakka_content::home_portal::HomePortalEditorState>(),
             ),
             (
                 "space_page_draft",

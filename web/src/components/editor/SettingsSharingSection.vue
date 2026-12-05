@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useEditorState } from '@/composables/useEditorState'
+import { useAuth } from '@/composables/useAuth'
 import {
   listShares, addShare, removeShare, listSpaceMembers,
   type SharedUser, type SpaceMember,
@@ -11,6 +12,7 @@ import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
 const { selectedSpace, selectedCategory, slug, postStatus, isEditing } = useEditorState()
+const { user } = useAuth()
 
 // Sharing applies to a SAVED draft — it needs a slug on the server, and the
 // model only shares posts whose visibility is `private` (draft).
@@ -25,8 +27,9 @@ const error = ref('')
 const sharedIds = computed(() => new Set(shares.value.map(s => s.user_id)))
 const suggestions = computed(() => {
   const q = query.value.trim().toLowerCase()
+  // The member list includes the viewer, who cannot share a draft with themselves.
   return members.value
-    .filter(m => !sharedIds.value.has(m.user_id))
+    .filter(m => m.user_id !== user.value?.id && !sharedIds.value.has(m.user_id))
     .filter(m => !q || m.username.toLowerCase().includes(q))
     .slice(0, 8)
 })

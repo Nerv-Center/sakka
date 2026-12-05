@@ -65,11 +65,13 @@ import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import { useI18n } from 'vue-i18n'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 
 // Local alias matching SearchSelect's internal OptionRecord type.
 type OptionRecord = Record<string, string | number | boolean | null | undefined>
 
 const { t } = useI18n()
+const { t: publishText } = usePageEditorI18n()
 
 const props = withDefaults(defineProps<{
   // Token mode: edit a manifest-driven theme via token overrides instead of a
@@ -101,6 +103,10 @@ const hasStructure = computed(() => structureEntries.value.length > 0)
 // --- Shared state ---
 const building = ref(false)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
+// A token publish writes tokens, structure and page scope one after another,
+// and each write is live at once. Set when a write lands before a later one
+// fails; cleared when a publish completes.
+const partlyLive = ref(false)
 const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
 const previewRef = computed(() => fixtureRef.value?.previewRef ?? null)
 const editMode = ref<'light' | 'dark'>('light')
@@ -504,6 +510,7 @@ function saveTokens(): Promise<boolean> {
       JSON.stringify(dark) !== JSON.stringify(loadedDarkOverrides.value)
     ) {
       await putThemeTokens(themeSlug, { light, dark }, tscope.scope.value)
+      partlyLive.value = true
       loadedLightOverrides.value = light
       loadedDarkOverrides.value = dark
       tv.markSaved()
@@ -511,11 +518,13 @@ function saveTokens(): Promise<boolean> {
 
     if (isStructureDirty.value) {
       await putThemeStructure(themeSlug, { ...structureOverrides }, tscope.scope.value)
+      partlyLive.value = true
       structureOriginal.value = JSON.stringify(structureOverrides)
       structureValuesOriginal.value = JSON.stringify(structureValues)
     }
 
     await ps.saveForScope(tscope.scope.value)
+    partlyLive.value = false
   })
 }
 
@@ -581,8 +590,10 @@ function resetAll() {
       :is-dirty="isDirty"
       :saving="saving"
       :save-status="saveStatus"
+      :partly-live="partlyLive"
       :building="building"
       :busy="scopeLoading"
+      publishes
       :hide-config="false"
       @save="save"
       @reset="resetAll"
@@ -915,7 +926,7 @@ function resetAll() {
 
     <LeavePrompt
       v-if="leave.prompting.value"
-      :save-label="t('ui.uiEditor.save')"
+      :save-label="publishText('publish')"
       :saving="saving"
       @stay="leave.finishLeave(false)"
       @discard="leave.finishLeave(true)"

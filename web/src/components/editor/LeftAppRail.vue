@@ -50,7 +50,7 @@ function cycleTheme() {
 <template>
   <aside class="left-rail">
     <!-- Logo (decorative) -->
-    <div class="logo" aria-hidden="true">S</div>
+    <div class="logo" aria-hidden="true">さ</div>
 
     <button
       data-testid="left-rail-back"
@@ -159,8 +159,7 @@ function cycleTheme() {
 .logo {
   width: 32px; height: 32px;
   background: var(--admin-accent); color: white;
-  font-family: var(--admin-font-display);
-  font-size: 16px; font-weight: 700;
+  font-size: 18px; font-weight: 500;
   border-radius: 4px;
   display: flex; align-items: center; justify-content: center;
   margin-bottom: 16px;

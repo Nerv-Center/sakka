@@ -206,7 +206,7 @@ function coverCommitted(next: unknown) {
 </template>
 
 <style scoped>
-.presentation { padding: 0 28px; max-width: 720px; }
+.presentation { max-width: 768px; }
 .picker-button { width: 100%; font-size: 12px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
 .picker-button:disabled, .fx-tile:disabled { cursor: not-allowed; opacity: .55; }
 .link-danger { font-size: 12px; color: #ef4444; background: transparent; border: 0; padding: 0; cursor: pointer; }

@@ -21,7 +21,7 @@ async function openEditor(page: Page, slug: string) {
 }
 
 const modeSelect = (page: Page) => page.getByTestId('page-settings').locator('select').first()
-const saveAndBuild = (page: Page) => page.locator('.legacy-page-editor').getByRole('button', { name: 'Save & build', exact: true })
+const publish = (page: Page) => page.locator('.legacy-page-editor').getByRole('button', { name: 'Publish', exact: true })
 
 test('switching a block page to code asks first, and the confirmed switch persists', async ({ page }) => {
   const slug = `e2e-mode-switch-${Date.now()}`
@@ -50,8 +50,8 @@ test('switching a block page to code asks first, and the confirmed switch persis
     await expect(heading).toHaveCount(0)
 
     await code.fill('<main><p>Code body</p></main>')
-    await saveAndBuild(page).click()
-    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 30_000 })
+    await publish(page).click()
+    await expect(page.getByTestId('publish-state')).toHaveText('Published', { timeout: 30_000 })
 
     await page.reload()
     await expect(modeSelect(page)).toHaveValue('code')
@@ -75,7 +75,7 @@ test('leaving the block page editor with unsaved edits asks first', async ({ pag
     await title.fill('New title')
     await back.click()
     await expect(dialog).toBeVisible()
-    await expect(dialog.locator('button:visible')).toHaveText(['', 'Stay', 'Discard', 'Save & build'])
+    await expect(dialog.locator('button:visible')).toHaveText(['', 'Stay', 'Discard', 'Publish'])
     await dialog.getByRole('button', { name: 'Stay', exact: true }).click()
     await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(editorUrl)
@@ -88,10 +88,10 @@ test('leaving the block page editor with unsaved edits asks first', async ({ pag
     await openEditor(page, slug)
     await expect(title).toHaveValue('Old title')
 
-    // Save & build saves, then leaves.
+    // Publish saves, then leaves.
     await title.fill('Saved title')
     await back.click()
-    await dialog.getByRole('button', { name: 'Save & build', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Publish', exact: true }).click()
     await expect(page).not.toHaveURL(editorUrl, { timeout: 30_000 })
     await openEditor(page, slug)
     await expect(title).toHaveValue('Saved title')

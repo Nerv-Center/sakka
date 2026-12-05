@@ -11,7 +11,9 @@ test('layout controls leave the full editor width available to the preview', asy
   const p = (await preview.boundingBox())!
   expect(p.y).toBeGreaterThanOrEqual(c.y + c.height - 1)
   expect(Math.abs(p.width - c.width)).toBeLessThan(2)
-  expect(p.width).toBeGreaterThan(1300)
+  // Layout keeps the side navigation; the preview takes the whole width beside it.
+  const surface = (await page.locator('.kanri-surface').boundingBox())!
+  expect(p.width).toBeGreaterThan(surface.width - 2)
 })
 
 test('width ceilings are explained without implying mobile overflow', async ({ page }) => {
@@ -28,7 +30,7 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(375)
   await expect.poll(() => frame.contentFrame().locator('.content-wrap').evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(375)
   // Changing the simulation must not change or dirty site settings.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(1280)
   await page.setViewportSize({ width: 540, height: 840 })
@@ -46,7 +48,11 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   // Changing fixture pages retains the simulated viewport across iframe swaps.
   await page.getByRole('button', { name: 'Wiki page', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
+  // Fit takes the whole width of the area that holds the preview, in whole pixels.
+  const host = frame.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " viewport-host ")][1]')
+  const available = await host.evaluate(el => Math.floor(el.getBoundingClientRect().width))
+  expect(available, 'the preview area must differ from the 430 px custom width').not.toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
-  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThan(540)
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(available)
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
 })

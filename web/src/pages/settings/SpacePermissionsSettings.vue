@@ -5,7 +5,9 @@ import { listAdminSpaces } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import FormField from '@/components/ui/FormField.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
 import SpacePermissionPolicy from './SpacePermissionPolicy.vue'
 
 const { t } = useI18n()
@@ -24,10 +26,11 @@ const options = computed(() => spaces.value.map(space => ({ name: space.name, sl
     <LoadingPlaceholder v-if="loading" />
     <ErrorBanner v-if="error" role="alert" :message="error" :dismissible="false" />
     <template v-if="!loading && spaces.length">
-      <div class="space-picker">
-        <span class="space-picker-label" data-testid="policy-space-label">{{ t('settings.spacePermissions.space') }}</span>
-        <SearchSelect id="policy-space" :aria-label="t('settings.spacePermissions.space')" v-model="selected" :options="options" :clearable="false" size="lg" full-width class="space-selector" />
-      </div>
+      <SectionCard class="space-picker" data-testid="space-picker-card">
+        <FormField layout="row" :label="t('settings.spacePermissions.space')">
+          <SearchSelect id="policy-space" :aria-label="t('settings.spacePermissions.space')" v-model="selected" :options="options" :clearable="false" size="lg" full-width />
+        </FormField>
+      </SectionCard>
       <SpacePermissionPolicy v-if="selected" :key="selected" :space="selected" />
     </template>
     <p v-else-if="!loading && !error" class="text-admin-muted">{{ t('settings.spacePermissions.empty') }}</p>
@@ -36,7 +39,5 @@ const options = computed(() => spaces.value.map(space => ({ name: space.name, sl
 
 <style scoped>
 .space-permissions-settings { min-width: 0; }
-.space-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 24px; }
-.space-picker-label { font-size: 0.8125rem; font-weight: 600; color: var(--admin-fg); }
-.space-selector { max-width: 22rem; }
+.space-picker { margin-bottom: 20px; }
 </style>

@@ -3,6 +3,7 @@
 import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import SettingsShell, { type ShellSection } from '@/components/settings/SettingsShell.vue'
 import type { SettingsSearchEntry } from '@/settings/search-entry'
 import ProfileSection from '@/components/editor-settings/ProfileSection.vue'
@@ -128,7 +129,9 @@ async function onJump(entry: SettingsSearchEntry) {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto">
+  <div class="flex flex-col flex-1 min-h-0">
+    <PageHeader :title="activeSection?.label ?? t('settings.scopeUser')" />
+    <div class="flex-1 overflow-y-auto">
     <div class="p-8">
       <SettingsShell
         :sections="sections"
@@ -139,10 +142,6 @@ async function onJump(entry: SettingsSearchEntry) {
         @jump="onJump"
         @query-change="onQueryChange"
       >
-        <template v-if="activeSection">
-          <h2 class="content-h2">{{ activeSection.label }}</h2>
-        </template>
-
         <ProfileSection v-if="activeId === 'profile'" />
         <LayoutSection v-else-if="activeId === 'layout'" />
         <EditorSection v-else-if="activeId === 'editor'" />
@@ -150,16 +149,6 @@ async function onJump(entry: SettingsSearchEntry) {
         <AccessibilitySection v-else-if="activeId === 'accessibility'" />
       </SettingsShell>
     </div>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.content-h2 {
-  font-family: var(--admin-font-display);
-  font-weight: 600;
-  font-size: 26px;
-  line-height: 1.2;
-  margin-bottom: 22px;
-  color: var(--admin-fg);
-}
-</style>

@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { listCategories, listSpaces, listTrash } from '@/api/client'
+import { destroyTrashedPost, restoreTrashedPost } from '@/api/trash-actions'
+import en from '@/i18n/locales/en.json'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
+import TrashPage from './TrashPage.vue'
+
+vi.mock('@/api/client', () => ({ listTrash: vi.fn(), listSpaces: vi.fn(), listCategories: vi.fn() }))
+vi.mock('@/api/trash-actions', () => ({
+  restoreTrashedPost: vi.fn(),
+  destroyTrashedPost: vi.fn(),
+  trashedPostKey: (p: { space: string; category: string; slug: string }) => `legacy:${p.space}/${p.category}/${p.slug}`,
+}))
+enableAutoUnmount(afterEach)
+
+const post = (slug: string, space: string, category: string) => ({
+  slug, title: `Title ${slug}`, date: '2026-01-01', tags: [], draft: false, space, category, deleted_at: '2026-12-01T10:00:00Z',
+})
+const trash = [post('one', 'blog', 'tech'), post('two', 'wiki', 'guides')]
+
+// The popover reports a show or hide one task later, as the browser does.
+const settle = async () => { await flushPromises(); await new Promise(resolve => setTimeout(resolve, 0)) }
+
+function stubViewport(narrow: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: narrow && query.includes('max-width'), media: query,
+    addEventListener: () => {}, removeEventListener: () => {},
+    addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false, onchange: null,
+  })) as unknown as typeof window.matchMedia
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  stubViewport(false)
+  vi.mocked(listTrash).mockResolvedValue(trash as never)
+  vi.mocked(listSpaces).mockResolvedValue([{ slug: 'blog', name: 'The Blog' }, { slug: 'wiki', name: 'Team Wiki' }] as never)
+  vi.mocked(listCategories).mockImplementation(async (space: string) => (
+    space === 'blog' ? [{ slug: 'tech', name: 'Technology' }] : [{ slug: 'guides', name: 'How-to guides' }]
+  ) as never)
+  vi.mocked(restoreTrashedPost).mockResolvedValue({})
+  vi.mocked(destroyTrashedPost).mockResolvedValue({})
+})
+
+async function render() {
+  const wrapper = mount(TrashPage, {
+    attachTo: document.body,
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+  })
+  await settle()
+  return wrapper
+}
+const rowOf = (w: Awaited<ReturnType<typeof render>>, slug: string) => w.findAll('tbody tr').find(r => r.text().includes(`Title ${slug}`))!
+
+describe('Trash row actions', () => {
+  it('labels Restore on the row and restores that row', async () => {
+    const w = await render()
+    const row = rowOf(w, 'one')
+    const restore = row.findAll('button').find(b => b.text() === 'Restore')!
+    expect(restore.classes()).toContain('btn-secondary')
+    await restore.trigger('click')
+    await settle()
+    expect(restoreTrashedPost).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(restoreTrashedPost).mock.calls[0]![0]).toMatchObject({ slug: 'one' })
+    expect(w.text()).not.toContain('Title one')
+  })
+
+  it('confirms before deleting permanently from the row menu, and Cancel deletes nothing', async () => {
+    const w = await render()
+    const row = rowOf(w, 'one')
+    await row.get('button.icon-btn').trigger('keydown', { key: 'ArrowDown' })
+    await settle()
+    const item = row.findAll('[role="menuitem"]').find(i => i.text() === 'Delete permanently')!
+    await item.trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(document.body.textContent).toContain("Permanently delete 'Title one'?")
+    expect(destroyTrashedPost).not.toHaveBeenCalled()
+
+    ;(document.body.querySelector('[data-testid="confirm-modal-cancel"]') as HTMLElement).click()
+    await settle()
+    expect(document.body.textContent).not.toContain("Permanently delete 'Title one'?")
+    expect(destroyTrashedPost).not.toHaveBeenCalled()
+    expect(w.text()).toContain('Title one')
+  })
+
+  it('deletes the row only after Confirm', async () => {
+    const w = await render()
+    const row = rowOf(w, 'two')
+    await row.get('button.icon-btn').trigger('keydown', { key: 'ArrowDown' })
+    await settle()
+    await row.findAll('[role="menuitem"]').find(i => i.text() === 'Delete permanently')!.trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(destroyTrashedPost).not.toHaveBeenCalled()
+    ;(document.body.querySelector('[data-testid="confirm-modal-confirm"]') as HTMLElement).click()
+    await settle()
+    expect(destroyTrashedPost).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(destroyTrashedPost).mock.calls[0]![0]).toMatchObject({ slug: 'two' })
+    expect(w.text()).not.toContain('Title two')
+  })
+})
+
+describe('Trash space filter', () => {
+  it('is the shared select with All spaces first and filters the rows', async () => {
+    const w = await render()
+    const filter = w.getComponent(OptionSelect)
+    expect(filter.props('options')).toEqual([
+      { value: '', label: 'All spaces' }, { value: 'wiki', label: 'Team Wiki' }, { value: 'blog', label: 'The Blog' },
+    ])
+    filter.vm.$emit('update:modelValue', 'wiki')
+    await settle()
+    expect(w.text()).toContain('Title two')
+    expect(w.text()).not.toContain('Title one')
+    filter.vm.$emit('update:modelValue', '')
+    await settle()
+    expect(w.text()).toContain('Title one')
+  })
+})
+
+describe('Trash location', () => {
+  it('shows space and category names with the slug path in the title', async () => {
+    const w = await render()
+    const cell = rowOf(w, 'one').findAll('td').find(td => td.text() === 'The Blog / Technology')!
+    expect(cell.attributes('title')).toBe('blog/tech')
+    expect(cell.classes()).not.toContain('font-mono')
+  })
+
+  it('falls back to the category slug when its lookup fails, without an error banner', async () => {
+    vi.mocked(listCategories).mockImplementation(async (space: string) => {
+      if (space === 'wiki') throw new Error('gone')
+      return [{ slug: 'tech', name: 'Technology' }] as never
+    })
+    const w = await render()
+    expect(rowOf(w, 'two').text()).toContain('Team Wiki / guides')
+    expect(rowOf(w, 'one').text()).toContain('The Blog / Technology')
+    expect(w.text()).toContain('Title two')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('falls back to slugs for both when the space list fails', async () => {
+    vi.mocked(listSpaces).mockRejectedValue(new Error('down'))
+    const w = await render()
+    expect(rowOf(w, 'one').text()).toContain('blog / Technology')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
+describe('Trash button colours', () => {
+  const noFixedColours = (html: string) => expect(html).not.toMatch(/bg-(emerald|red)-/)
+
+  it('draws the bulk buttons with the shared classes', async () => {
+    const w = await render()
+    await rowOf(w, 'one').get('input[type="checkbox"]').setValue(true)
+    await settle()
+    // The bulk bar is teleported to the body.
+    const bar = document.body.querySelector('.fixed.bottom-6')!
+    const buttons = [...bar.querySelectorAll('button')]
+    expect(buttons.find(b => b.textContent?.trim() === 'Restore')!.classList.contains('btn-secondary')).toBe(true)
+    expect(buttons.find(b => b.textContent?.trim() === 'Delete permanently')!.classList.contains('btn-danger')).toBe(true)
+    expect(bar.innerHTML).not.toMatch(/bg-(emerald|red)-/)
+    noFixedColours(w.html())
+  })
+
+  it('draws the card buttons with the shared classes and shows names in the card', async () => {
+    stubViewport(true)
+    const w = await render()
+    const card = w.findAll('.data-card').find(c => c.text().includes('Title one'))!
+    expect(card.findAll('button').find(b => b.text() === 'Restore')!.classes()).toContain('btn-secondary')
+    expect(card.findAll('button').find(b => b.text() === 'Delete')!.classes()).toContain('btn-danger')
+    expect(card.text()).toContain('The Blog / Technology')
+    noFixedColours(w.html())
+  })
+})

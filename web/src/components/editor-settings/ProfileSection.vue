@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { toErrorMessage } from '@/utils/error'
 import {
@@ -27,6 +28,7 @@ import { USER_SCOPE } from '@/settings/scope'
 import { queueUserPreferencePatch } from '@/settings/userPreferenceWriter'
 
 const { t } = useI18n()
+const { date: formatDate } = useUiDates()
 const roleLabel = useRoleLabel()
 const { user } = useAuth()
 
@@ -139,12 +141,6 @@ async function onDeletePasskey(id: number) {
   } finally {
     passkeyDeleteBusy.value = false
   }
-}
-
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  })
 }
 
 // --- Two-factor (TOTP) ---
@@ -526,7 +522,7 @@ onMounted(() => {
     </SectionCard>
 
     <!-- Preferences -->
-    <SectionCard :title="t('profile.preferences.title')" :subtitle="t('profile.preferences.subtitle')" class="mt-5">
+    <SectionCard :title="t('profile.preferences.title')" class="mt-5">
       <div
         v-if="prefsError"
         class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"

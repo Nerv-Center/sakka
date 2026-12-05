@@ -74,6 +74,15 @@ describe('SettingsPanel', () => {
     expect(w.find('[data-testid="space-console-link"]').exists()).toBe(false)
   })
 
+  it('opens with the shared page header named for the section, for managers and readers alike', () => {
+    for (const canManage of [true, false]) {
+      const w = mountPanel(canManage)
+      expect(w.findAll('h1').map(h => h.text())).toEqual(['Access & publishing'])
+      expect(w.find('h2').exists()).toBe(false)
+      expect(w.text()).not.toContain('alpha /')
+    }
+  })
+
   it('does not mount a page-level save footer', () => {
     const w = mountPanel(true)
     expect(w.findAll('button').some(button => /^(Save|Discard)$/.test(button.text()))).toBe(false)

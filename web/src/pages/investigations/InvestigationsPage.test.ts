@@ -5,6 +5,7 @@ import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
 import * as api from '@/api/investigations'
 import InvestigationsPage from './InvestigationsPage.vue'
+import { formatDateTime } from '@/utils/time-format'
 
 vi.mock('@/api/investigations', () => ({
   listInvestigations: vi.fn(), prepareInvestigation: vi.fn(), createInvestigation: vi.fn(),
@@ -100,7 +101,7 @@ describe('investigation access flow', () => {
     vi.mocked(api.getInvestigation).mockResolvedValueOnce({ ...grant, status: 'revoked', ended_at: now + 125, server_now: now + 125 })
     await wrapper.get('[data-end-access]').trigger('click'); await flushPromises()
     expect(api.getInvestigation).toHaveBeenCalledWith(grant.id, expect.any(AbortSignal))
-    expect(wrapper.text()).toContain(new Date((now + 125) * 1000).toLocaleString())
+    expect(wrapper.text()).toContain(formatDateTime(now + 125, 'en'))
   })
   it('clears content at the server deadline', async () => {
     vi.mocked(api.createInvestigation).mockResolvedValueOnce({ ...grant, expires_at: now + 2 })

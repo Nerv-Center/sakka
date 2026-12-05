@@ -11,7 +11,8 @@ vi.mock('@/api/users', () => ({
   updateUploadAllowance: vi.fn(),
 }))
 const useDialog = vi.hoisted(() => vi.fn())
-vi.mock('mood-web/vue', () => ({ useDialog }))
+// The size input's unit select is the real combobox; only useDialog is replaced.
+vi.mock('mood-web/vue', async importOriginal => ({ ...(await importOriginal<typeof import('mood-web/vue')>()), useDialog }))
 
 import { updateUploadAllowance } from '@/api/users'
 import UploadAllowanceDialog from './UploadAllowanceDialog.vue'

@@ -418,3 +418,71 @@ fn posts_byline_roundtrips_and_rejects_control_text() {
     assert!(make("ZUN\nOther").validate("blog").is_err());
     assert!(make(&"x".repeat(257)).validate("blog").is_err());
 }
+
+#[test]
+fn section_bands_accept_em_scroll_distances() {
+    for height in ["2em", "1.5em", "3rem", "10000em"] {
+        SectionBand {
+            sticky_height: height.into(),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap();
+    }
+    for height in ["0em", "em", "2 em", "10001em"] {
+        assert_eq!(
+            SectionBand {
+                sticky_height: height.into(),
+                ..Default::default()
+            }
+            .validate()
+            .unwrap_err()
+            .to_string(),
+            "Invalid section scroll distance"
+        );
+    }
+}
+
+#[test]
+fn spaces_count_defaults_to_six_and_null_lists_every_space() {
+    let default: PageDocument = serde_json::from_value(serde_json::json!({
+        "version": 3,
+        "sections": [{"id": "s", "name": "S", "type": "spaces"}]
+    }))
+    .unwrap();
+    match &default.sections[0].props {
+        PageSectionProps::Spaces { count, .. } => assert_eq!(*count, Some(6)),
+        _ => panic!("expected a spaces section"),
+    }
+
+    let null: PageDocument = serde_json::from_value(serde_json::json!({
+        "version": 3,
+        "sections": [{"id": "s", "name": "S", "type": "spaces", "count": null}]
+    }))
+    .unwrap();
+    match &null.sections[0].props {
+        PageSectionProps::Spaces { count, .. } => assert_eq!(*count, None),
+        _ => panic!("expected a spaces section"),
+    }
+    null.validate("page").unwrap();
+    assert_eq!(
+        serde_json::to_value(&null).unwrap()["sections"][0]["count"],
+        serde_json::Value::Null
+    );
+
+    let bounded: PageDocument = serde_json::from_value(serde_json::json!({
+        "version": 3,
+        "sections": [{"id": "s", "name": "S", "type": "spaces", "count": 64}]
+    }))
+    .unwrap();
+    bounded.validate("page").unwrap();
+    let oversized: PageDocument = serde_json::from_value(serde_json::json!({
+        "version": 3,
+        "sections": [{"id": "s", "name": "S", "type": "spaces", "count": 65}]
+    }))
+    .unwrap();
+    assert_eq!(
+        oversized.validate("page").unwrap_err().to_string(),
+        "Invalid collection count or layout"
+    );
+}

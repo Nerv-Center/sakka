@@ -17,6 +17,8 @@ const props = defineProps<{
   saving: boolean
   error?: boolean
   colspan: number
+  /** Name of the license a post without its own license gets. */
+  defaultLicense: string
 }>()
 
 const emit = defineEmits<{
@@ -125,7 +127,7 @@ onMounted(() => titleInput.value?.focus())
             <label>{{ t('content.quickEditRow.labelDraft') }}<ToggleSwitch v-model="editDraft" :aria-label="t('content.quickEditRow.labelDraft')" color="amber" :disabled="saving" /></label>
             <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving" /></label>
           </div>
-          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault')" :disabled="saving" /></div>
+          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving" /></div>
         </fieldset>
         <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ t('content.quickEditRow.saveFailed') }}</div>
         <div class="quick-actions">

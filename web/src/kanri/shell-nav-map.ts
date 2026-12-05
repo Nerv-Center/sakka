@@ -36,6 +36,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
       { id: 'portal',     labelKey: 'kanri.shell.nav.views.portal',           icon: 'i-carbon-home',           path: '/admin/portal' },
       { id: 'layout',     labelKey: 'kanri.shell.nav.views.layout',           icon: 'i-carbon-grid',           path: '/admin/layout' },
       { id: 'snippets',   labelKey: 'kanri.shell.nav.views.snippets',         icon: 'i-carbon-terminal',       path: '/admin/snippets' },
+      { id: 'addons',     labelKey: 'kanri.shell.nav.views.addons',           icon: 'i-carbon-plug',           path: '/admin/addons' },
     ] },
   ] },
   { id: 'admin', labelKey: 'kanri.shell.nav.areas.settings', icon: 'i-carbon-settings', groups: [
@@ -43,7 +44,6 @@ export const HOUSE_DOMAINS: DomainDef[] = [
       { id: 'general',      labelKey: 'kanri.shell.nav.views.general',      icon: 'i-carbon-settings', path: '/admin/settings/general' },
       { id: 'content',      labelKey: 'kanri.shell.nav.views.publishing',   icon: 'i-carbon-document', path: '/admin/settings/content' },
       { id: 'integrations', labelKey: 'kanri.shell.nav.views.integrations', icon: 'i-carbon-api',      path: '/admin/settings/integrations' },
-      { id: 'addons',       labelKey: 'kanri.shell.nav.views.addons',       icon: 'i-carbon-plug',     path: '/admin/addons' },
     ] },
     { id: 'access', titleKey: 'kanri.shell.nav.groups.access', views: [
       { id: 'users',             labelKey: 'kanri.shell.nav.views.users',            icon: 'i-carbon-user-multiple', path: '/admin/users' },

@@ -186,12 +186,8 @@ const atomSubRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/ComponentEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
   },
-  {
-    path: '/admin/themes/:slug/portal',
-    name: 'theme-portal',
-    component: () => import('../pages/HomeSectionsPage.vue'),
-    meta: { requiredRole: 'admin', ownScroll: true },
-  },
+  // The home Portal is one document for the site, not one per theme.
+  { path: '/admin/themes/:slug/portal', redirect: '/admin/portal' },
   {
     path: '/admin/themes/:slug/edit',
     name: 'theme-edit',
@@ -335,9 +331,8 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/logs' },
-  // /home-sections is a first-class admin page again (the default theme's
-  // portal). /components opens the default theme's components through
-  // /admin/components.
+  // /home-sections leads to the site home's Portal document. /components
+  // opens the default theme's components through /admin/components.
   { path: '/home-sections', redirect: '/admin/portal' },
   { path: '/components', redirect: '/admin/components' },
   // Sub-paths too: /pages/:slug and /library/:name -> /admin/... so the page

@@ -54,7 +54,7 @@ fn quoted_tags_publish_an_atomic_generation() {
         false,
         &Default::default(),
         "",
-        "[]",
+        &Default::default(),
         &[],
         None,
         false,

@@ -70,6 +70,9 @@ pub(super) struct World {
     pub(super) investigation: String,
     /// Publication operation of the instance page.
     pub(super) instance_publication: Option<String>,
+    /// Publication operation of the home Portal; its published text has no
+    /// marker, its later draft the instance admin marker.
+    pub(super) home_publication: String,
     /// Managed post id per space and managed kind.
     pub(super) managed_posts: HashMap<(Kind, Space), String>,
     /// Publication operation of the managed live post per space.
@@ -382,6 +385,7 @@ impl World {
             member_ids,
             investigation: String::new(),
             instance_publication: None,
+            home_publication: String::new(),
             managed_posts: HashMap::new(),
             managed_publications: HashMap::new(),
             component: String::new(),
@@ -935,6 +939,52 @@ Managed body {}
             )
             .await;
         self.sidebar = sidebar["slug"].as_str().expect("sidebar slug").to_owned();
+        self.seed_home_portal().await;
+    }
+
+    /// Publishes a home Portal without a marker, then saves a draft that
+    /// carries the instance admin marker.
+    async fn seed_home_portal(&mut self) {
+        let draft = |body: String| {
+            json!({"document": {"version": 3, "sections": [{
+                "id": "copy", "name": "Copy", "type": "text", "body": body,
+            }]}})
+        };
+        let revision = self
+            .call(Actor::Owner, Method::GET, "/admin/home/portal/editor", None)
+            .await
+            .json()["revision"]
+            .as_i64()
+            .expect("home Portal revision");
+        self.seed(
+            Method::PUT,
+            "/admin/home/portal/editor",
+            json!({"draft": draft("Walk home".into()), "expected_revision": revision}),
+        )
+        .await;
+        let published = self
+            .seed(
+                Method::POST,
+                "/admin/home/portal/publish",
+                json!({"expected_revision": revision + 1, "request_id": "walk-home-portal"}),
+            )
+            .await;
+        let id = published["id"]
+            .as_str()
+            .expect("home Portal publication id")
+            .to_owned();
+        self.wait_until_done(&format!("/admin/home/portal/publications/{id}"))
+            .await;
+        self.home_publication = id;
+        self.seed(
+            Method::PUT,
+            "/admin/home/portal/editor",
+            json!({
+                "draft": draft(format!("Home draft {}", Marker::InstanceAdmin.text())),
+                "expected_revision": revision + 1,
+            }),
+        )
+        .await;
     }
 }
 

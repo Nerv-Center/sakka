@@ -12,15 +12,18 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import PublishState from '@/components/ui/PublishState.vue'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 
 const { t } = useI18n()
+const { t: publishText } = usePageEditorI18n()
 const route = useRoute()
 const slug = route.params.slug as string
 
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
-const saved = ref(false)
+const publishFailed = ref(false)
 const page = ref<PageFull | null>(null)
 
 // Editable state
@@ -40,17 +43,22 @@ const dirty = computed(() => page.value !== null && currentState.value !== saved
 
 onMounted(async () => {
   try {
-    page.value = await getPage(slug)
-    title.value = page.value.title
-    mode.value = page.value.mode as 'block' | 'code'
-    layout.value = page.value.layout as 'default' | 'blank'
-    inNav.value = page.value.in_nav
-    navOrder.value = page.value.nav_order
-    if (mode.value === 'block') {
-      blocks.value = JSON.parse(page.value.body || '[]')
-    } else {
-      codeBody.value = page.value.body
-    }
+    // Parse before touching any state, and set `page` last: a page that fails
+    // to load leaves it null, which keeps Publish off so the stored page is
+    // not overwritten with empty defaults.
+    const loaded = await getPage(slug)
+    const loadedMode = loaded.mode as 'block' | 'code'
+    const parsedBody: unknown = loadedMode === 'block' ? JSON.parse(loaded.body || '[]') : []
+    // A stored body that parses to anything but a list opens as an empty page.
+    const loadedBlocks: Record<string, unknown>[] = Array.isArray(parsedBody) ? parsedBody : []
+    title.value = loaded.title
+    mode.value = loadedMode
+    layout.value = loaded.layout as 'default' | 'blank'
+    inNav.value = loaded.in_nav
+    navOrder.value = loaded.nav_order
+    if (loadedMode === 'block') blocks.value = loadedBlocks
+    else codeBody.value = loaded.body
+    page.value = loaded
     savedState.value = currentState.value
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not load page. Reload the page to try again.')
@@ -63,6 +71,7 @@ onMounted(async () => {
 async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
+  publishFailed.value = false
   const sent = currentState.value
   try {
     const data: UpdatePageRequest = {
@@ -76,11 +85,10 @@ async function save(): Promise<boolean> {
     page.value = await updatePage(slug, data)
     savedState.value = sent
     await triggerBuild()
-    saved.value = true
-    setTimeout(() => { saved.value = false }, 2000)
     return true
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not save. Try again.')
+    publishFailed.value = true
     return false
   } finally {
     saving.value = false
@@ -168,7 +176,7 @@ function removeLinkItem(block: Record<string, unknown>, index: number) {
   items.splice(index, 1)
 }
 
-const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving') : saved.value ? t('pages.pageEditorPage.saved') : t('pages.pageEditorPage.saveAndBuild'))
+const saveLabel = computed(() => saving.value ? publishText('publishing') : publishText('publish'))
 </script>
 
 <template>
@@ -188,7 +196,8 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
         <span class="text-xs text-admin-muted shrink-0 max-w-1/2 break-all">/{{ slug }}</span>
       </div>
       <div class="flex items-center gap-2 ml-auto">
-        <button class="btn-primary text-xs" :disabled="saving" @click="save">
+        <PublishState v-if="page" :dirty="dirty" :failed="publishFailed" />
+        <button class="btn-primary text-xs" :disabled="saving || !page" @click="save">
           {{ saveLabel }}
         </button>
       </div>
@@ -269,6 +278,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                       </div>
                     </div>
                     <button class="text-xs text-admin-muted hover:text-admin-fg mt-1" @click="addLinkItem(block)">
+                      <span class="i-carbon-add" aria-hidden="true" />
                       {{ t('pages.pageEditorPage.addLink') }}
                     </button>
                   </template>

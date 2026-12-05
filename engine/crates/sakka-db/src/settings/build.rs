@@ -4,7 +4,7 @@ use crate::{Pool, settings as s};
 use anyhow::Result;
 use std::collections::HashMap;
 
-pub(super) const DEFAULT_HOME_SECTIONS: &str = r#"[{"type":"spaces"}]"#;
+pub(crate) const DEFAULT_HOME_SECTIONS: &str = r#"[{"type":"spaces"}]"#;
 
 pub async fn layout_overrides(pool: &Pool) -> Result<s::LayoutOverrides> {
     let int = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok());
@@ -21,12 +21,6 @@ pub async fn layout_overrides(pool: &Pool) -> Result<s::LayoutOverrides> {
         show_date: boolean(s::get(pool, s::LAYOUT_SHOW_DATE).await?),
         show_author: boolean(s::get(pool, s::LAYOUT_SHOW_AUTHOR).await?),
     })
-}
-
-pub async fn home_sections(pool: &Pool) -> Result<String> {
-    Ok(s::get(pool, s::HOME_SECTIONS)
-        .await?
-        .unwrap_or_else(|| DEFAULT_HOME_SECTIONS.into()))
 }
 
 pub async fn crawler_policy(pool: &Pool) -> Result<String> {

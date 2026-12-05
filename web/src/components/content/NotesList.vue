@@ -2,13 +2,13 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, TagInfo } from '@/api/types'
-import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
 import { comparePublicationDates } from '@/utils/publication-date'
 
 const { t } = useI18n()
-const { formatDate } = useLocale()
+const { date: formatDate } = useUiDates()
 
 const props = defineProps<{
   posts: PostEntry[]

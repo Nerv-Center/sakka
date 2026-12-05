@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import {
-  getSettings, listSpaces,
-  createSpace, updateSpace,
-} from '@/api/client'
+import { getSettings, listSpaces, createSpace } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import FormField from '@/components/ui/FormField.vue'
-import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import ItemRow from '@/components/ui/ItemRow.vue'
+import Badge from '@/components/ui/Badge.vue'
+import DataTable from '@/components/ui/DataTable.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
+import RowMenu from '@/components/ui/RowMenu.vue'
+import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useTableFilters } from '@/composables/useTableFilters'
+import { useSpacesListI18n } from '@/composables/useSpacesListI18n'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
@@ -22,6 +25,7 @@ const router = useRouter()
 const route = useRoute()
 const emit = defineEmits<{ 'space-created': [space: SpaceInfo] }>()
 const { t } = useI18n()
+const { t: lt } = useSpacesListI18n()
 
 const spaces = ref<SpaceInfo[]>([])
 const themes = ref<string[]>([])
@@ -43,7 +47,6 @@ const { loading } = usePageLoad(async () => {
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   spaces.value = sbs
-
 }, error)
 
 watch([showNewSpace, loading], async ([open, busy]) => {
@@ -52,16 +55,6 @@ watch([showNewSpace, loading], async ([open, busy]) => {
     nameInput.value?.focus()
   }
 }, { immediate: true })
-
-async function handleSpaceThemeChange(slug: string, theme: string) {
-  try {
-    const updated = await updateSpace(slug, { theme })
-    const idx = spaces.value.findIndex(s => s.slug === slug)
-    if (idx !== -1) spaces.value[idx] = updated
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not update space theme. Try again.')
-  }
-}
 
 async function _handleCreateSpace() {
   if (!newSpaceName.value.trim() || creatingSpace.value) return
@@ -85,9 +78,68 @@ async function _handleCreateSpace() {
 }
 
 const themeOptions = computed(() => [
-  { name: t('pages.spacesPage.siteDefault', { theme: defaultTheme.value }), slug: '' },
+  { name: t('pages.spacesPage.siteDefault', { value: defaultTheme.value }), slug: '' },
   ...themes.value.filter(x => x !== defaultTheme.value).map(x => ({ name: x, slug: x })),
 ])
+
+// ── Table ───────────────────────────────────────────────────────────────────
+
+const typeFilter = ref('')
+const typeOptions = computed(() => [
+  { value: 'all', label: lt('typeAll') },
+  ...(['blog', 'wiki', 'notes'] as const).map(value => ({ value, label: lt(`types.${value}`) })),
+])
+
+const { filtered: filteredSpaces, activeCount: activeFilterCount } = useTableFilters<SpaceInfo, [string]>(
+  spaces,
+  [{
+    key: 'type',
+    value: typeFilter,
+    predicate: (s, v) => !v || v === 'all' || s.space_type === v,
+    isActive: () => !!typeFilter.value && typeFilter.value !== 'all',
+  }],
+)
+
+const columns: ColumnDef[] = [
+  { key: 'name', label: t('pages.spacesPage.colSpace'), sortable: true },
+  { key: 'space_type', label: lt('colType'), sortable: true },
+  { key: 'visibility', label: lt('colVisibility'), sortable: true },
+  { key: 'theme', label: t('pages.spacesPage.colTheme'), sortable: true },
+  { key: 'category_count', label: t('pages.spacesPage.colCategories'), sortable: true },
+  { key: '_actions', label: '', sortable: false },
+]
+
+const table = useDataTable<SpaceInfo>({
+  rows: filteredSpaces,
+  columns,
+  keyFn: s => s.slug,
+  searchFields: ['name', 'slug'],
+  defaultSort: { column: 'name', direction: 'asc' },
+  pageSize: 25,
+})
+
+const typeLabel = (s: SpaceInfo) => {
+  const known = ['blog', 'wiki', 'notes'] as const
+  const type = known.find(k => k === s.space_type)
+  return type ? lt(`types.${type}`) : s.space_type
+}
+const visibilityLabel = (s: SpaceInfo) => lt(`visibility.${s.visibility}`)
+const themeLabel = (s: SpaceInfo) => s.theme || t('pages.spacesPage.form.siteDefault', { value: defaultTheme.value })
+
+const spacePath = (s: SpaceInfo, view = '') => `/s/${s.slug}${view}`
+const menuItems = computed(() => [
+  { id: 'open', label: lt('menu.open'), icon: 'i-carbon-launch' },
+  { id: 'settings', label: lt('menu.settings'), icon: 'i-carbon-settings' },
+  { id: 'customize', label: lt('menu.customize'), icon: 'i-carbon-color-palette' },
+])
+function handleMenuSelect(s: SpaceInfo, id: string) {
+  const views: Record<string, string> = { open: '', settings: '/settings', customize: '/customize' }
+  const view = views[id]
+  if (view !== undefined) void router.push(spacePath(s, view))
+}
+function openSpace(s: SpaceInfo) {
+  void router.push(spacePath(s))
+}
 </script>
 
 <template>
@@ -107,90 +159,139 @@ const themeOptions = computed(() => [
     <LoadingPlaceholder v-if="loading" :text="t('pages.spacesPage.loading')" />
 
     <template v-else>
-      <div class="max-w-xl">
-        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+      <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-        <!-- New space form -->
-        <form v-if="showNewSpace" class="mb-4 p-3 bg-admin-surface rounded-md" @submit.prevent="_handleCreateSpace">
-          <div class="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div class="flex-1 min-w-0">
-              <FormField v-slot="{ id }" :label="t('pages.spacesPage.form.labelName')">
-                <input
-                  :id="id"
-                  ref="nameInput"
-                  v-model="newSpaceName"
-                  :disabled="creatingSpace"
-                  type="text"
-                  :placeholder="t('pages.spacesPage.form.namePlaceholder')"
-                  class="input-base"
-                >
-              </FormField>
+      <!-- New space form -->
+      <form v-if="showNewSpace" class="mb-4 max-w-xl p-3 bg-admin-surface rounded-md" @submit.prevent="_handleCreateSpace">
+        <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div class="flex-1 min-w-0">
+            <FormField v-slot="{ id }" :label="t('pages.spacesPage.form.labelName')">
+              <input
+                :id="id"
+                ref="nameInput"
+                v-model="newSpaceName"
+                :disabled="creatingSpace"
+                type="text"
+                :placeholder="t('pages.spacesPage.form.namePlaceholder')"
+                class="input-base"
+              >
+            </FormField>
+          </div>
+          <div class="w-full sm:w-36">
+            <FormField :label="t('pages.spacesPage.form.labelTheme')">
+              <SearchSelect :aria-label="t('pages.spacesPage.form.labelTheme')" :disabled="creatingSpace" v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault', { value: defaultTheme })" />
+            </FormField>
+          </div>
+          <button
+            class="btn-primary"
+            :disabled="!newSpaceName.trim() || creatingSpace"
+            type="submit"
+          >
+            {{ t('pages.spacesPage.form.create') }}
+          </button>
+        </div>
+      </form>
+
+      <DataTable
+        :rows="table.rows.value"
+        :columns="table.visibleColumns.value"
+        :sort="table.sort.value"
+        :page="table.page.value"
+        :total-pages="table.totalPages.value"
+        :has-next="table.hasNext.value"
+        :has-prev="table.hasPrev.value"
+        :total-count="table.filtered.value.length"
+        :key-fn="s => s.slug"
+        @sort="table.toggleSort"
+        @next-page="table.nextPage"
+        @prev-page="table.prevPage"
+      >
+        <template #toolbar>
+          <DataTableToolbar
+            v-model:search="table.search.value"
+            :active-filter-count="activeFilterCount"
+            :expanded-placeholder="lt('searchPlaceholder')"
+          >
+            <template #filters>
+              <OptionSelect
+                v-model="typeFilter"
+                :options="typeOptions"
+                :placeholder="lt('typeFilter')"
+                :aria-label="lt('typeFilter')"
+                icon="i-carbon-category"
+                :clearable="false"
+              />
+            </template>
+          </DataTableToolbar>
+        </template>
+
+        <template #row="{ row }">
+          <td class="px-4 py-2.5 max-w-0 w-full" :title="row.name">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="space-glyph" aria-hidden="true">{{ row.name.charAt(0).toUpperCase() }}</span>
+              <div class="min-w-0">
+                <router-link :to="spacePath(row)" class="block font-medium text-admin-fg no-underline hover:text-admin-accent truncate">{{ row.name }}</router-link>
+                <div class="text-[11px] text-admin-muted font-mono truncate">{{ row.slug }}</div>
+              </div>
             </div>
-            <div class="w-full sm:w-36">
-              <FormField :label="t('pages.spacesPage.form.labelTheme')">
-                <SearchSelect :aria-label="t('pages.spacesPage.form.labelTheme')" :disabled="creatingSpace" v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault')" />
-              </FormField>
-            </div>
-            <button
-              class="btn-primary"
-              :disabled="!newSpaceName.trim() || creatingSpace"
-              type="submit"
-            >
-              {{ t('pages.spacesPage.form.create') }}
+          </td>
+          <td class="px-4 py-2.5 text-xs cursor-pointer" @click="openSpace(row)">{{ typeLabel(row) }}</td>
+          <td class="px-4 py-2.5 text-xs cursor-pointer" @click="openSpace(row)">
+            <span v-if="row.visibility === 'public'">{{ visibilityLabel(row) }}</span>
+            <Badge v-else variant="gray">{{ visibilityLabel(row) }}</Badge>
+          </td>
+          <td class="px-4 py-2.5 text-xs">
+            <RouterLink :to="spacePath(row, '/customize')" class="text-admin-accent underline underline-offset-2">{{ themeLabel(row) }}</RouterLink>
+          </td>
+          <td class="px-4 py-2.5 text-xs text-admin-muted cursor-pointer" @click="openSpace(row)">{{ row.category_count }}</td>
+          <td class="px-4 py-2.5 text-right">
+            <RowMenu :label="t('common.actions')" :items="menuItems" @select="id => handleMenuSelect(row, id)" />
+          </td>
+        </template>
+
+        <template #card="{ row }">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <button type="button" class="flex items-center gap-2.5 min-w-0 text-left border-none bg-transparent p-0 cursor-pointer" @click="openSpace(row)">
+              <span class="space-glyph" aria-hidden="true">{{ row.name.charAt(0).toUpperCase() }}</span>
+              <span class="min-w-0">
+                <span class="block font-medium text-sm text-admin-fg truncate" :title="row.name">{{ row.name }}</span>
+                <span class="block text-[11px] text-admin-muted font-mono truncate">{{ row.slug }}</span>
+              </span>
             </button>
+            <RowMenu :label="t('common.actions')" :items="menuItems" @select="id => handleMenuSelect(row, id)" />
           </div>
-        </form>
+          <div class="data-card-field">
+            <span class="data-card-label">{{ lt('colType') }}</span>
+            <span class="data-card-value">{{ typeLabel(row) }}</span>
+          </div>
+          <div class="data-card-field">
+            <span class="data-card-label">{{ lt('colVisibility') }}</span>
+            <span class="data-card-value">{{ visibilityLabel(row) }}</span>
+          </div>
+          <div class="data-card-field">
+            <span class="data-card-label">{{ t('pages.spacesPage.colTheme') }}</span>
+            <span class="data-card-value">
+              <RouterLink :to="spacePath(row, '/customize')" class="text-admin-accent underline underline-offset-2">{{ themeLabel(row) }}</RouterLink>
+            </span>
+          </div>
+          <div class="data-card-field">
+            <span class="data-card-label">{{ t('pages.spacesPage.colCategories') }}</span>
+            <span class="data-card-value">{{ row.category_count }}</span>
+          </div>
+        </template>
 
-        <!-- Space list -->
-        <SectionCard>
-          <EmptyState v-if="spaces.length === 0" compact>{{ t('pages.spacesPage.empty') }}</EmptyState>
-          <div v-else class="spaces-list">
-            <!-- Column headers -->
-            <div class="spaces-head flex items-center gap-3 pb-2 border-b border-admin-border text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
-              <div class="flex-1">{{ t('pages.spacesPage.colSpace') }}</div>
-              <div>{{ t('pages.spacesPage.colTheme') }}</div>
-              <div class="w-20 text-right">{{ t('pages.spacesPage.colCategories') }}</div>
-            </div>
-            <div class="divide-y divide-admin-border">
-              <ItemRow v-for="sb in spaces" :key="sb.slug" class="space-row">
-                <div class="space-name flex-1 min-w-0 cursor-pointer" @click="router.push(`/s/${sb.slug}`)">
-                  <div class="text-sm font-medium text-admin-fg hover:text-admin-accent transition-colors">{{ sb.name }}</div>
-                  <div class="text-xs text-admin-muted font-mono">{{ sb.slug }}</div>
-                </div>
-                <div class="space-theme">
-                  <span class="space-theme-label data-card-label text-xs">{{ t('pages.spacesPage.colTheme') }}</span>
-                  <SearchSelect
-                    full-width
-                    :model-value="sb.theme ?? ''"
-                    :options="themeOptions"
-                    :placeholder="t('pages.spacesPage.form.siteDefault')"
-                    @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
-                  />
-                </div>
-                <div class="space-count w-20 text-right text-xs text-admin-muted">
-                  {{ t('pages.spacesPage.categoryCount', { n: sb.category_count }) }}
-                </div>
-              </ItemRow>
-            </div>
-          </div>
-        </SectionCard>
-      </div>
+        <template #empty>
+          <EmptyState compact>{{ t('pages.spacesPage.empty') }}</EmptyState>
+        </template>
+      </DataTable>
     </template>
   </div>
 </template>
 
 <style scoped>
-.spaces-list { container: spaces-list / inline-size; }
-.space-name { overflow-wrap: anywhere; }
-.space-theme { display: flex; }
-.space-theme-label { display: none; }
-@container spaces-list (max-width: 30rem) {
-  .spaces-head { display: none; }
-  .space-row { flex-direction: column; align-items: stretch; gap: 8px; }
-  .space-name { flex: none; min-height: 44px; }
-  .space-theme { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
-  .space-theme-label { display: block; }
-  .space-theme :deep(.select-trigger) { min-height: 44px; }
-  .space-count { width: auto; text-align: left; }
+.space-glyph {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 6px; font-size: 13px; font-weight: 600;
+  background: var(--admin-accent-soft); color: var(--admin-accent);
 }
 </style>

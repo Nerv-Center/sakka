@@ -27,7 +27,7 @@ async fn export_v2_excludes_all_secret_keys_and_includes_infra() {
         .await
         .unwrap();
     // A real, non-manifest KV key (migration-seeded by 0024_layout.sql,
-    // same shape as `site.font_url`/`home.sections`/the component-config
+    // same shape as `site.font_url`/the component-config
     // keys) — proves `extra` carries the breadth `settings` deliberately
     // excludes, rather than that breadth silently vanishing from backups.
     sakka_db::settings::set(&state.pool, "layout.max_width", "800")
@@ -140,6 +140,7 @@ async fn v2_import_round_trips_kv_and_toml_values() {
         settings: export.settings.clone(),
         infra: export.infra.clone(),
         extra: export.extra.clone(),
+        home: None,
     };
     let result = import_settings(
         crate::api::settings::tests_support::import_headers(&state).await,
@@ -208,6 +209,7 @@ async fn v2_import_restores_an_old_export_that_lists_default_role() {
             settings: export.settings.clone(),
             infra: export.infra.clone(),
             extra: export.extra.clone(),
+            home: None,
         }),
     )
     .await
@@ -266,6 +268,7 @@ async fn v2_import_refuses_invalid_values_and_changes_nothing() {
             settings: export.settings,
             infra: export.infra,
             extra: export.extra,
+            home: None,
         }),
     )
     .await
@@ -312,6 +315,7 @@ async fn v2_import_writes_an_empty_value_back_unchecked() {
             settings,
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await
@@ -348,6 +352,7 @@ async fn v2_import_stores_values_the_way_patch_does() {
             settings: HashMap::new(),
             infra,
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await
@@ -385,6 +390,7 @@ async fn v1_import_refuses_an_invalid_value_of_a_known_setting() {
             settings,
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await
@@ -420,6 +426,7 @@ async fn v2_import_rejects_unknown_key_and_writes_nothing() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -468,6 +475,7 @@ async fn v2_import_rejects_secret_key_and_writes_nothing() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -523,6 +531,7 @@ async fn v2_import_rejects_toml_backed_key_inside_settings_and_writes_nothing() 
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -573,6 +582,7 @@ async fn v2_import_rejects_unknown_infra_key() {
         settings: HashMap::new(),
         infra,
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -615,6 +625,7 @@ async fn v2_import_rejects_invalid_infra_key_and_writes_nothing_from_valid_setti
         settings,
         infra,
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -662,6 +673,7 @@ async fn v2_import_strips_secret_key_inside_extra_and_reports_skipped() {
         settings: HashMap::new(),
         infra: HashMap::new(),
         extra,
+        home: None,
     };
 
     let result = import_settings(
@@ -708,6 +720,7 @@ async fn v1_import_strips_secret_keys_and_reports_skipped() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let result = import_settings(
@@ -752,6 +765,7 @@ async fn v1_import_tolerates_unknown_keys() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let result = import_settings(
@@ -825,6 +839,7 @@ async fn import_settings_rejects_unrecognized_version() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let err = import_settings(
@@ -880,6 +895,7 @@ async fn import_settings_hot_applies_reputation_settings() {
         settings,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home: None,
     };
 
     let _ = import_settings(
@@ -923,6 +939,7 @@ async fn import_refuses_a_theme_setting_naming_a_missing_theme() {
                     settings,
                     infra: HashMap::new(),
                     extra: HashMap::new(),
+                    home: None,
                 }),
             )
             .await
@@ -957,6 +974,7 @@ async fn import_refuses_a_theme_setting_naming_a_missing_theme() {
             settings,
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await

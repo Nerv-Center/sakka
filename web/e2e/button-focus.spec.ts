@@ -1,3 +1,4 @@
+import { rebuild } from './_build'
 import { test, expect, type Locator, type Page } from './fixtures'
 import { apiBase, apiFetch, cookie, ensureNotesSpace, png, resizeViewport, seedPost, tokenColour } from './_helpers'
 
@@ -79,7 +80,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const ring = `solid 2px ${await tokenColour(page, '--admin-accent')}`
 
     // An IconButton in a user's row.
-    const remove = page.getByRole('button', { name: 'Delete user', exact: true }).first()
+    const remove = page.getByRole('row').getByRole('button', { name: /^Delete / }).first()
     await tabTo(page, remove)
     expect((await focusStyle(remove)).outline, 'Delete user icon').toBe(ring)
 
@@ -139,7 +140,8 @@ test('buttons on the dark rails and bars draw a focus ring that shows on them', 
 
 test('focus rings in segmented controls and tab strips are not cut off', async ({ page }) => {
   // Each control sits in a container that clips what overflows it, the tab
-  // strips only where they scroll on a phone.
+  // strips only where they scroll on a narrow window. Phones show the menu
+  // instead of the top bar tabs, so those are checked just above phone width.
   await seedNote()
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
@@ -148,7 +150,7 @@ test('focus rings in segmented controls and tab strips are not cut off', async (
     ['theme mode switch', '/admin/themes/vanilla-base/style', 1280, p => p.getByRole('button', { name: 'Dark', exact: true })],
     ['preview tab', '/admin/layout', 1280, p => p.getByRole('button', { name: 'Homepage', exact: true })],
     ['Typst editor tab', NOTE_EDITOR, 1280, p => p.getByTestId('tab-editor')],
-    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['top bar tab', '/admin/dashboard', 700, p => p.getByTestId('kanri-tab-customize')],
     ['settings rail item', '/settings/editor', 390, p => p.getByTestId('shell-rail-item-editor')],
   ]
   for (const [name, screen, width, control] of checks) {
@@ -171,7 +173,13 @@ test('focus rings on the firewall pages and the posts table are not cut off', as
   ]
   for (const [name, screen, control] of checks) {
     await page.goto(`/_kanri${screen}`)
-    await tabTo(page, control(page))
+    if (name === 'firewall tab') {
+      // Only the selected tab is in the Tab order; the arrow key moves focus to the next one.
+      await tabTo(page, page.getByTestId('fw-tab-dashboard'))
+      await page.keyboard.press('ArrowRight')
+    } else {
+      await tabTo(page, control(page))
+    }
     expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 2px/)
     expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
   }
@@ -196,7 +204,7 @@ test('a settings rail item reached with Tab on a phone scrolls fully into view',
 test('the strong focus ring keeps rings inside controls whose container clips them', async ({ page }) => {
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
-    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['top bar tab', '/admin/dashboard', 700, p => p.getByTestId('kanri-tab-customize')],
   ]
   for (const [name, screen, width, control] of checks) {
     await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
@@ -252,18 +260,25 @@ test('range sliders and the firewall rules search show the focus ring', async ({
   expect.soft((await focusStyle(search.locator('xpath=..'))).outline, 'rules search').toBe(ring)
 })
 
-test('the Pages list delete button draws the focus ring once', async ({ page }) => {
+test.describe('Pages list row menu', () => {
   const slug = 'e2e-focus-ring'
-  await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
-  const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Focus ring', template: 'blank-block' } })
-  expect(created.ok()).toBe(true)
-  try {
+
+  // Cleanup runs as its own step, so a failed rebuild is reported apart from
+  // the test's own failure. A page delete closes the public site until the
+  // next build, so later specs on this worker would read 503 pages.
+  test.afterEach(async ({ page }) => {
+    await page.request.delete(`/api/admin/pages/${slug}`)
+    await rebuild(page.request)
+  })
+
+  test('the Pages list row menu button draws the focus ring once', async ({ page }) => {
+    await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
+    const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Focus ring', template: 'blank-block' } })
+    expect(created.ok()).toBe(true)
     await page.goto('/_kanri/admin/pages')
-    const remove = page.getByRole('button', { name: 'Delete page: Focus ring', exact: true })
+    const remove = page.locator('tbody tr', { hasText: 'Focus ring' }).getByRole('button', { name: 'Actions', exact: true })
     await tabTo(page, remove)
     // The outline, with no second ring drawn as a shadow around it.
     expect(await focusStyle(remove)).toEqual({ outline: `solid 2px ${await tokenColour(page, '--admin-accent')}`, shadow: 'none' })
-  } finally {
-    await page.request.delete(`/api/admin/pages/${slug}`)
-  }
+  })
 })

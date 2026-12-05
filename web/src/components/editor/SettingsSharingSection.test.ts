@@ -8,6 +8,13 @@ import { listShares, addShare, removeShare, listSpaceMembers } from '@/api/clien
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
+// The signed-in viewer is user 1.
+vi.mock('@/composables/useAuth', async () => {
+  const { ref } = await import('vue')
+  const user = ref({ id: 1, username: 'me', role: 'user' })
+  return { useAuth: () => ({ user, ensureLoaded: async () => {} }) }
+})
+
 vi.mock('@/api/client', () => ({
   listShares: vi.fn(),
   addShare: vi.fn(),
@@ -105,4 +112,19 @@ it('uses Arrow keys and Enter to add the highlighted member instead of the parti
   await flushPromises()
   expect(w.get('[data-testid="share-list"]').text()).toContain('albert')
   expect(addShare).toHaveBeenCalledWith('sp', 'cat', 'my-post', 'albert')
+})
+
+it('leaves the viewer out of the share suggestions', async () => {
+  vi.mocked(listSpaceMembers).mockResolvedValue([
+    { user_id: 1, username: 'me', role: 'author' },
+    { user_id: 2, username: 'mira', role: 'author' },
+  ])
+  const w = mount(SettingsSharingSection)
+  await flushPromises()
+  const input = w.get('[data-testid="share-add-input"]')
+  await input.trigger('focus')
+  await input.setValue('m')
+  const options = w.findAll('[role="option"]').map(o => o.text())
+  expect(options).toHaveLength(1)
+  expect(options[0]).toContain('mira')
 })

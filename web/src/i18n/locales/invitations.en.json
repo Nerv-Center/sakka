@@ -1,0 +1,116 @@
+{
+  "title": "Invitations",
+  "titleInSpace": "Invitations in {name}",
+  "counts": "{active} active, {used} used, {expired} expired",
+  "newInvitation": "New invitation",
+  "statusTabs": "Invitation status",
+  "status": {
+    "all": "All",
+    "active": "Active",
+    "used": "Used",
+    "expired": "Expired"
+  },
+  "search": "Search invitations",
+  "searchPlaceholder": "Search…",
+  "purgeExpired": "Purge expired",
+  "columns": {
+    "recipient": "Recipient",
+    "role": "Role",
+    "scope": "Scope",
+    "status": "Status",
+    "uses": "Uses",
+    "expires": "Expires"
+  },
+  "link": "Link",
+  "createdOn": "Created {date}",
+  "uses": "{used} of {max}",
+  "usesUnlimited": "{used} of unlimited",
+  "scopeLabel": {
+    "site": "Entire site",
+    "space": "Space",
+    "category": "Category",
+    "post": "Post"
+  },
+  "scopePath": "{space} / {path}",
+  "type": "Type",
+  "delivery": {
+    "url": "Link",
+    "email": "Email",
+    "oauth": "OAuth"
+  },
+  "details": "Details",
+  "revoke": "Revoke",
+  "openFor": "Open invitation for {recipient}",
+  "revokeFor": "Revoke invitation for {recipient}",
+  "linkInvitation": "link invitation",
+  "revokeConfirm": {
+    "title": "Revoke invitation",
+    "message": "Revoke the invitation for {recipient}? This cannot be undone.",
+    "messageLink": "Revoke this link invitation? This cannot be undone.",
+    "confirm": "Revoke"
+  },
+  "purgeConfirm": {
+    "title": "Purge expired invitations",
+    "message": "Delete {n} expired invitation? This cannot be undone. | Delete {n} expired invitations? This cannot be undone.",
+    "confirm": "Purge"
+  },
+  "empty": {
+    "all": "No invitations yet.",
+    "active": "No active invitations.",
+    "used": "No used invitations.",
+    "expired": "No expired invitations."
+  },
+  "detailsTitle": "Invitation details",
+  "back": "Back to invitations",
+  "expiresRelative": "Expires {relative}",
+  "expiredOn": "Expired on {date}",
+  "inviteLink": "Invite link",
+  "copyLink": "Copy link",
+  "linkNotStored": "Link was only shown at creation time",
+  "anyoneWithLink": "Anyone with the link",
+  "fields": {
+    "delivery": "Delivery",
+    "recipient": "Recipient",
+    "email": "Email",
+    "providerId": "Provider:ID",
+    "identityHint": "Must match exactly on registration",
+    "role": "Role",
+    "access": "Access",
+    "target": "Target",
+    "maxUses": "Max uses",
+    "theme": "Landing theme",
+    "message": "Message",
+    "tokenHash": "Token hash",
+    "redeemedBy": "Redeemed by"
+  },
+  "placeholders": {
+    "email": "user{'@'}example.com",
+    "providerId": "github:username",
+    "target": "slug",
+    "message": "Welcome!"
+  },
+  "thisSpace": "This space ({name})",
+  "maxUses": {
+    "single": "Single use",
+    "count": "{n} use | {n} uses",
+    "unlimited": "Unlimited"
+  },
+  "none": "None",
+  "defaultTheme": "Default",
+  "moreOptions": "More options",
+  "create": "Create",
+  "creating": "Creating…",
+  "saving": "Saving…",
+  "created": {
+    "title": "Invitation created",
+    "shareOnce": "Share this link. It cannot be retrieved later.",
+    "copy": "Copy",
+    "expires": "Expires {date}"
+  },
+  "errors": {
+    "revoke": "Could not revoke the invitation. Try again.",
+    "purge": "Could not purge expired invitations. Try again.",
+    "create": "Could not create the invitation. Try again.",
+    "update": "Could not update the invitation. Try again."
+  }
+}

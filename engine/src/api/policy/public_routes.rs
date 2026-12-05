@@ -216,7 +216,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Public,
     },
     // Static section vocabulary for the space Portal editor — same class of
-    // metadata as /home-sections and /components.
+    // metadata as /components.
     RoutePolicy {
         method: Method::GET,
         path: "/spaces/section-types",
@@ -412,18 +412,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/themes/{name}/section-preview",
         auth: Operator,
     },
-    // Auth (NOT Admin, and intentionally NOT escalated in the handler like its
-    // section-/card-/home-preview siblings): theme-scoped, sample-data-only render
-    // — no real or cross-space content is reachable, so there is no per-resource
-    // authz to enforce. Consumed by BOTH the system-admin home editor AND per-space
-    // portal editors (space-admins, gated by SpaceAdmin on PATCH
-    // /settings/space/{space}); an Admin gate here would lock space-admins out of
-    // previewing their own space hero.
-    RoutePolicy {
-        method: Method::POST,
-        path: "/themes/{name}/hero-preview",
-        auth: Operator,
-    },
     RoutePolicy {
         method: Method::GET,
         path: "/theme-tokens.css",
@@ -467,16 +455,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::GET,
         path: "/components/{name}/fixture",
-        auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/home-sections",
-        auth: Admin,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/portal/config",
         auth: Admin,
     },
     RoutePolicy {

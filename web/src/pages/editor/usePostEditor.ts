@@ -10,6 +10,7 @@ import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import { useLocale } from '@/composables/useLocale'
+import { useUiDates } from '@/composables/useUiDates'
 import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -43,7 +44,8 @@ import { isModalDialogOpen } from '@/utils/modal-dialog'
 /** Owns the post editor's document state and lifecycle. */
 export function usePostEditor() {
   const { t } = useI18n()
-  const { formatRelative, setSiteConfig } = useLocale()
+  const { setSiteConfig } = useLocale()
+  const { relative } = useUiDates()
 
   // --- Editor state (shared with blocks) ---
   const es = useEditorState()
@@ -470,7 +472,7 @@ export function usePostEditor() {
 
   const formattedLastSaved = computed(() => {
     if (!lastSavedAt.value) return ''
-    return `saved ${formatRelative(new Date(lastSavedAt.value).toISOString())}`
+    return `saved ${relative(lastSavedAt.value / 1000)}`
   })
 
   const wordCount = computed(() => countWords(body.value || ''))
@@ -884,7 +886,7 @@ export function usePostEditor() {
     historyEntries, canSave, isDirty, saving,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
-    handleSelectionFormat, error, pendingDraft, formatRelative,
+    handleSelectionFormat, error, pendingDraft,
     draftAutosave, compilePreview, exitFocus, previewLayout, isCompactEditor,
     previewTabActive, splitRatio, onEditorDragEnter, onEditorDragLeave,
     onEditorDragOver, onEditorDrop, splitDragging, draggingFile,

@@ -3,9 +3,8 @@ use super::*;
 
 /// The hero feed for the HOME, by source. Visibility-safe by construction: it
 /// projects ONLY the home's already-computed public-post and public-space lists
-/// (`all_public_posts` / `build_spaces_list`, each walked once per render in
-/// [`render_home`]) — a private/unlisted blog and a draft/private post can never
-/// surface here.
+/// (`all_public_posts` / `build_spaces_list`, each walked once per render), so a
+/// private/unlisted blog and a draft/private post can never surface here.
 pub(super) fn home_hero_feed(
     graph: &ContentGraph,
     all_posts: &[ContentId],
@@ -296,155 +295,6 @@ pub(super) fn resolve_home_sections(
         .collect()
 }
 
-/// Chrome fields from the home portal editor that the user has not yet saved.
-/// Passed to [`render_home_preview`] to override the saved site settings for
-/// the duration of a single preview render.
-#[derive(serde::Deserialize, Default)]
-pub struct PreviewChrome {
-    pub nav_links: Vec<crate::config::NavLink>,
-    pub footer_text: String,
-    pub logo_url: String,
-    pub logo_position: String,
-    pub logo_size: String,
-    pub show_title: bool,
-}
-
-/// Shared body for [`render_home`] and its previews.
-///
-/// When `chrome` is `Some`, the six editable site-chrome fields are overridden
-/// with the editor's unsaved values (the rest of `SiteView` — title, base_url,
-/// license — stays as the saved site identity).
-///
-/// When `mode` is `Some`, a `data-theme`-forcing `<script>` is appended before
-/// `</body>` so the admin's chosen light/dark preference wins over any stored
-/// visitor preference.
-///
-/// When `preview` is true, controls that only work on the published site, such
-/// as the new-post button, are left out.
-pub(super) fn render_home_inner(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-    chrome: Option<&PreviewChrome>,
-    mode: Option<&str>,
-    preview: bool,
-) -> Result<String> {
-    let theme = graph.config().home_theme();
-    let mut ctx = Context::new();
-    insert_site_scoped(&mut ctx, graph, theme, "homepage");
-    ctx.insert("editor_preview", &preview);
-    // Override the chrome fields with the editor's UNSAVED values (the rest of
-    // SiteView — title/base_url/license — stays as the saved site identity).
-    if let Some(chrome) = chrome {
-        let mut site = SiteView::from_graph(graph);
-        site.nav_links = chrome.nav_links.clone();
-        site.footer_text = chrome.footer_text.clone();
-        site.logo_url = chrome.logo_url.clone();
-        site.logo_position = chrome.logo_position.clone();
-        site.logo_size = chrome.logo_size.clone();
-        site.show_title = chrome.show_title;
-        ctx.insert("site", &site);
-    }
-    insert_nav(&mut ctx, graph);
-
-    // Compute the public-post + public-space lists ONCE, then thread them through
-    // section resolution (the hero feed + the spaces/recent sections) and reuse
-    // for the back-compat `spaces` context — avoids re-walking the graph per use.
-    let all_posts = all_public_posts(graph);
-    let spaces_list = build_spaces_list(graph);
-    let sections = resolve_home_sections(
-        graph,
-        sections_json,
-        themes_dir,
-        theme,
-        &all_posts,
-        &spaces_list,
-    );
-    ctx.insert("sections", &sections);
-    // Backward compat: also pass spaces directly for themes that don't use sections
-    ctx.insert("spaces", &spaces_list);
-    // Per-theme card data — the generic hub-card partial reads card_specs[theme]
-    // so the identity-card dispatch carries no theme-name branches.
-    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
-    // Named CardSpec catalog — the home grid's uniform-style section reads
-    // catalog[section.card_style] to render every un-themed space.
-    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    // The cascade root: a section with no card_style falls back to the theme's
-    // declared default (home_spaces resolves it).
-    ctx.insert(
-        "card_style_default",
-        &theme_default_card_style(themes_dir, theme),
-    );
-    // The shared hero partial reads `space.name` (brand) + `categories` (band nav).
-    // The home has neither, so provide the site as the brand and no category nav.
-    ctx.insert(
-        "space",
-        &serde_json::json!({ "name": graph.config().title, "base_path": "" }),
-    );
-    ctx.insert("categories", &Vec::<serde_json::Value>::new());
-
-    let html = engine.render(theme, "home.html", &ctx)?;
-    // Force the admin's mode: append a script (runs after the theme's theme-init,
-    // so it wins over any stored visitor preference) right before </body>.
-    if let Some(mode) = mode {
-        let m = if mode == "dark" { "dark" } else { "light" };
-        let force = format!(
-            "<script>document.documentElement.setAttribute('data-theme',{:?})</script>",
-            m
-        );
-        Ok(html.replacen("</body>", &format!("{force}</body>"), 1))
-    } else {
-        Ok(html)
-    }
-}
-
-/// Render the full home page from unsaved sections + chrome, forced into `mode`
-/// ("light"|"dark"). Mirrors `render_home` but overrides the `site` chrome
-/// fields and appends a script that forces `data-theme` after theme-init.
-pub fn render_home_preview(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-    chrome: &PreviewChrome,
-    mode: &str,
-) -> Result<String> {
-    render_home_inner(
-        engine,
-        graph,
-        themes_dir,
-        sections_json,
-        Some(chrome),
-        Some(mode),
-        true,
-    )
-}
-
-/// Render the home page from unsaved sections with the saved chrome, for the
-/// server-side Portal preview. Mirrors `render_home` minus the controls that
-/// only work on the published site.
-pub fn render_home_sections_preview(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-) -> Result<String> {
-    render_home_inner(engine, graph, themes_dir, sections_json, None, None, true)
-}
-
-/// Render the homepage. Always the production `home.html` template — the
-/// Portal previews render through the same body so a preview is exactly what
-/// visitors see.
-pub fn render_home(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-) -> Result<String> {
-    render_home_inner(engine, graph, themes_dir, sections_json, None, None, false)
-}
-
 /// Convert toml::Value props to serde_json::Value for Tera context.
 pub(super) fn toml_props_to_json(
     props: &HashMap<String, toml::Value>,
@@ -580,6 +430,3 @@ pub(super) fn take_posts<T>(posts: &mut Vec<T>, demand: Option<usize>) -> Vec<T>
         None => std::mem::take(posts),
     }
 }
-
-#[cfg(test)]
-mod tests;

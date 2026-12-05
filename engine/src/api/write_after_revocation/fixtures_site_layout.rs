@@ -1,5 +1,5 @@
-//! Fixtures for the instance layout routes: add-on placements, home
-//! sections and portal configuration.
+//! Fixtures for the instance layout routes: add-on placements and the home
+//! Portal.
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
 use super::world::{Actor, DEFAULT_THEME, World};
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 const PLACEMENT: &str = "/addon-placements";
 const DELETE_PLACEMENT: &str =
     "/addon-placements?scope=default&slot_id=page-background&addon_id=scanlines";
+const HOME_EDITOR: &str = "/admin/home/portal/editor";
 
 fn placement() -> Value {
     json!({
@@ -19,8 +20,10 @@ fn placement() -> Value {
     })
 }
 
-fn sections() -> Value {
-    json!([{"type": "text", "title": "Synthetic section", "body": "Synthetic text"}])
+fn home_draft(text: &str) -> Value {
+    json!({"document": {"version": 3, "sections": [
+        {"id": "copy", "name": "Copy", "type": "text", "body": text}
+    ]}})
 }
 
 fn setup_theme(world: &World) -> SetupFuture<'_> {
@@ -33,6 +36,20 @@ fn setup_placement(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         world
             .setup_as(Actor::Operator, "PUT", PLACEMENT, Some(placement()))
+            .await;
+    })
+}
+
+fn setup_saved_home(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        world.install_default_theme(DEFAULT_THEME);
+        world
+            .setup_as(
+                Actor::Admin,
+                "PUT",
+                HOME_EDITOR,
+                Some(json!({"draft": home_draft("Saved home"), "expected_revision": 0})),
+            )
             .await;
     })
 }
@@ -76,67 +93,72 @@ fn addon_preview() -> Fixture {
     )
 }
 
-fn home_sections_put() -> Fixture {
-    fixture(Method::PUT, "/home-sections", Actor::Operator, None, |_| {
-        body("/home-sections", json!({"sections": sections()}))
-    })
-}
-
-fn home_sections_preview() -> Fixture {
+fn home_portal_save() -> Fixture {
     fixture(
-        Method::POST,
-        "/home-sections/preview",
-        Actor::Operator,
+        Method::PUT,
+        HOME_EDITOR,
+        Actor::Admin,
         Some(setup_theme),
-        |_| body("/home-sections/preview", json!({"sections": sections()})),
+        |_| {
+            body(
+                HOME_EDITOR,
+                json!({"draft": home_draft("Synthetic home"), "expected_revision": 0}),
+            )
+        },
     )
 }
 
-fn home_sections_render() -> Fixture {
+fn home_portal_publish() -> Fixture {
     fixture(
         Method::POST,
-        "/home-sections/render",
-        Actor::Operator,
-        Some(setup_theme),
-        |_| body("/home-sections/render", json!({"sections": sections()})),
+        "/admin/home/portal/publish",
+        Actor::Admin,
+        Some(setup_saved_home),
+        |_| {
+            body(
+                "/admin/home/portal/publish",
+                json!({"expected_revision": 1, "request_id": "waw-home-publish"}),
+            )
+        },
     )
 }
 
-fn portal_config_put() -> Fixture {
-    fixture(Method::PUT, "/portal/config", Actor::Admin, None, |_| {
-        body(
-            "/portal/config",
-            json!({"footer": {"text": "Synthetic footer"}}),
-        )
-    })
+fn home_portal_preview() -> Fixture {
+    fixture(
+        Method::POST,
+        "/admin/home/portal/preview",
+        Actor::Admin,
+        Some(setup_theme),
+        |_| {
+            body(
+                "/admin/home/portal/preview",
+                json!({"draft": home_draft("Previewed home")}),
+            )
+        },
+    )
 }
 
 pub(super) fn all() -> Vec<Fixture> {
     vec![
         addon_placement_put(),
         addon_placement_delete(),
-        home_sections_put(),
-        portal_config_put(),
+        home_portal_save(),
+        home_portal_publish(),
     ]
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![
-        addon_preview(),
-        home_sections_preview(),
-        home_sections_render(),
-    ]
+    vec![addon_preview(), home_portal_preview()]
 }
 
 refuses! {
     addon_placement_put_refuses_after_revocation => addon_placement_put,
     addon_placement_delete_refuses_after_revocation => addon_placement_delete,
-    home_sections_put_refuses_after_revocation => home_sections_put,
-    portal_config_put_refuses_after_revocation => portal_config_put,
+    home_portal_save_refuses_after_revocation => home_portal_save,
+    home_portal_publish_refuses_after_revocation => home_portal_publish,
 }
 
 writes_nothing! {
     addon_preview_makes_no_lasting_write => addon_preview,
-    home_sections_preview_makes_no_lasting_write => home_sections_preview,
-    home_sections_render_makes_no_lasting_write => home_sections_render,
+    home_portal_preview_makes_no_lasting_write => home_portal_preview,
 }

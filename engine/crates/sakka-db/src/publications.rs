@@ -6,9 +6,12 @@ use anyhow::{Result, ensure};
 use sakka_content::content::published_inputs::PostLocation;
 use sakka_content::publication_operation::{PublicationOperation, PublicationStatus};
 mod dependencies;
+mod home_portal;
 mod owned;
 mod portals;
 pub mod posts;
+pub(crate) use home_portal::enqueue_home_portal_in;
+pub use home_portal::latest_home_portal;
 pub(crate) use owned::{enqueue_space_navigation_in, enqueue_space_page_in};
 pub use owned::{latest_space_navigation, latest_space_page};
 pub(crate) use portals::enqueue_portal_in;
@@ -98,6 +101,7 @@ pub enum Input {
     SpacePortal(sakka_content::space_portal::PortalSnapshot),
     SpacePage(sakka_content::space_page::SpacePageSnapshot),
     SpaceNavigation(sakka_content::navigation::NavigationSnapshot),
+    HomePortal(sakka_content::home_portal::HomePortalSnapshot),
 }
 
 pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
@@ -114,6 +118,9 @@ pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
     }
     if op.resource_kind == "space_portal" {
         return Ok(Input::SpacePortal(portals::input(pool, op).await?));
+    }
+    if op.resource_kind == "home_portal" {
+        return Ok(Input::HomePortal(home_portal::input(op)?));
     }
     if op.resource_kind == "page" {
         return Ok(Input::Page(page_input(pool, op).await?));
@@ -297,6 +304,9 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
         }
         "space_navigation" => {
             "UPDATE space_navigation SET published_json=$1,published_revision=$2 WHERE id=$3"
+        }
+        "home_portal" => {
+            "UPDATE home_portal SET published_json=$1,published_revision=$2 WHERE id=$3"
         }
         _ => anyhow::bail!("Unsupported publication resource"),
     };

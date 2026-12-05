@@ -66,4 +66,69 @@ describe('FormField', () => {
     expect(labels[1]!.attributes('for')).toBeTruthy()
     expect(labels[0]!.attributes('for')).not.toBe(labels[1]!.attributes('for'))
   })
+
+  it('stays stacked by default: no row columns', () => {
+    const w = mount(FormField, {
+      props: { label: 'API Key', hint: 'Hint' },
+      slots: { default: '<input>' },
+    })
+    expect(w.find('.form-field--row').exists()).toBe(false)
+    expect(w.find('.form-field__text').exists()).toBe(false)
+    expect(w.find('.form-field__control').exists()).toBe(false)
+  })
+
+  describe('layout="row"', () => {
+    const mountRow = () => mount(FormField, {
+      props: { label: 'Region', hint: 'Leave empty for us-east-1', layout: 'row' },
+      slots: { default: '<input data-testid="ctl">' },
+    })
+
+    it('puts the label and hint in the first column and the slot in the second', () => {
+      const w = mountRow()
+      const text = w.get('.form-field__text')
+      const control = w.get('.form-field__control')
+      expect(text.get('label').text()).toBe('Region')
+      expect(text.text()).toContain('Leave empty for us-east-1')
+      expect(text.find('[data-testid="ctl"]').exists()).toBe(false)
+      expect(control.find('[data-testid="ctl"]').exists()).toBe(true)
+      expect(control.text()).not.toContain('Region')
+    })
+
+    it('keeps the label tied to the control through the scoped id', () => {
+      const w = mount(FormField, {
+        props: { label: 'Region', layout: 'row' },
+        slots: { default: '<template #default="{ id }"><input :id="id" data-testid="assoc"></template>' },
+      })
+      expect(w.get('label').attributes('for')).toBe(w.get('[data-testid="assoc"]').attributes('id'))
+    })
+
+    it('declares a container so it stacks by its own width, not the viewport', () => {
+      const w = mountRow()
+      expect(w.get('.form-field--row').classes()).toContain('form-field')
+    })
+  })
+})
+
+describe('FormField hint state', () => {
+  const slot = '<template #default="{ hintId }"><input data-testid="ctl" :data-hint-id="hintId"></template>'
+  it.each(['row', 'stacked'] as const)('shows an invalid hint as an alert in danger colour (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
+    const hint = w.get('[role="alert"]')
+    expect(hint.text()).toBe('Not found')
+    expect(hint.classes()).toContain('text-admin-danger')
+  })
+
+  it.each(['row', 'stacked'] as const)('shows a plain hint without alert or danger colour (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Digits only', layout }, slots: { default: slot } })
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.text()).toContain('Digits only')
+    expect(w.html()).not.toContain('text-admin-danger')
+  })
+
+  it.each(['row', 'stacked'] as const)('gives the hint the id the slot receives (%s layout)', layout => {
+    const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
+    const hintId = w.get('[data-testid="ctl"]').attributes('data-hint-id')!
+    expect(hintId).toBeTruthy()
+    expect(w.get('[role="alert"]').attributes('id')).toBe(hintId)
+  })
 })

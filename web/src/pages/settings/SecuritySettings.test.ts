@@ -181,6 +181,54 @@ describe('SecuritySettings — whole-policy commits', () => {
     expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
   })
 
+  it('shows the server error in the User ID row when the account is unknown and adds nothing', async () => {
+    vi.mocked(client.patchInstanceSettings).mockRejectedValueOnce(new Error('User 999 does not exist'))
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="security-add-override"]').trigger('click')
+    const row = wrapper.get('[data-testid="security-add-row"]')
+    expect(row.text()).toContain('User ID')
+    expect(row.text()).not.toContain('New overrides start')
+    await wrapper.get('[data-testid="security-new-user-id"]').setValue('999')
+    await wrapper.get('[data-testid="security-confirm-add-override"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(row.get('[role="alert"]').text()).toBe('User 999 does not exist')
+    expect(row.text()).toContain('User 999 does not exist')
+    expect(wrapper.find('[data-testid="security-policy-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-user-id="999"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="security-remove-override"]')).toHaveLength(1)
+    const input = wrapper.get<HTMLInputElement>('[data-testid="security-new-user-id"]')
+    expect(input.element.value).toBe('999')
+    expect(input.attributes('aria-describedby')).toBe(row.get('[role="alert"]').attributes('id'))
+    const buttons = row.findAll('button').map(button => button.text())
+    expect(buttons).toEqual(['Add', 'Cancel'])
+  })
+
+  it('adds a valid account from the row and shows its heading row with name, role and Remove', async () => {
+    vi.mocked(client.listUsers).mockResolvedValue([
+      { id: 42, username: 'test-user', role: 'user' },
+      { id: 17, username: 'Mira Okafor', role: 'admin' },
+    ] as never)
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="security-add-override"]').trigger('click')
+    await wrapper.get('[data-testid="security-new-user-id"]').setValue('17')
+    await wrapper.get('[data-testid="security-confirm-add-override"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+    const heading = wrapper.get('[data-user-id="17"] .override-heading')
+    expect(heading.text()).toContain('Mira Okafor')
+    expect(heading.text()).toContain('Mira Okafor Admin')
+    expect(heading.getComponent({ name: 'Badge' }).text()).toBe('Admin')
+    expect(heading.get('[data-testid="security-remove-override"]').text()).toBe('Remove')
+    expect(wrapper.find('[data-testid="security-add-row"]').exists()).toBe(false)
+  })
+
   it('rejects a nonnumeric user id before confirmation or PATCH', async () => {
     const wrapper = await mountPage()
     await wrapper.get('[data-testid="security-add-override"]').trigger('click')
@@ -188,7 +236,7 @@ describe('SecuritySettings — whole-policy commits', () => {
     await wrapper.get('[data-testid="security-confirm-add-override"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="security-user-id-error"]').text()).toContain('numeric user ID')
+    expect(wrapper.get('[data-testid="security-add-row"] [role="alert"]').text()).toContain('numeric user ID')
     expect(document.querySelector('[data-testid="confirm-modal-confirm"]')).toBeNull()
     expect(client.patchInstanceSettings).not.toHaveBeenCalled()
   })

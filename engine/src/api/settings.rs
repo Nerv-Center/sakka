@@ -12,6 +12,7 @@ use crate::serve::AppState;
 #[cfg(test)]
 use sakka_content::config::SiteConfig;
 use sakka_content::config::SiteConfigPublic;
+use sakka_content::home_portal::HomePortalDraft;
 
 use super::ApiError;
 use super::settings_manifest::{MANIFEST, SettingFlag, SettingScope, Store, find, validate_patch};
@@ -213,7 +214,7 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 // naming the offenders, nothing partially written on rejection.
 //
 // The KV `settings` table is also a shared bucket several unrelated
-// features write into (layout.*, component.*, contacts.*, home.sections,
+// features write into (layout.*, component.*, contacts.*,
 // the invite policy cascade, and plain historical cruft like
 // `site.font_url` — none of them ever part of the legacy `UpdateSettings`
 // struct the scoped settings API replaces, each with its own dedicated config
@@ -286,15 +287,21 @@ pub struct SettingsExport {
     pub infra: HashMap<String, String>,
     /// Every `sakka_db::settings::get_all` key that isn't a declared
     /// Instance manifest key (and doesn't match `SECRET_KEY_PREFIXES`) —
-    /// layout/component/contacts config, `home.sections`, migration-seeded
-    /// cruft, and anything else the manifest hasn't caught up to yet. Opaque
-    /// to this endpoint: carried through export untouched, and imported
-    /// with v1-style tolerance rather than validated against the manifest
-    /// (see the module-level comment above). Absent from a v1 export; a v2
-    /// export produced before this field existed also omits it, which
-    /// deserializes here as empty — never a raw secret value, by the same
-    /// exclusion `settings` relies on.
+    /// layout/component/contacts config, migration-seeded cruft, and
+    /// anything else the manifest hasn't caught up to yet. Opaque to this
+    /// endpoint: carried through export untouched, and imported with
+    /// v1-style tolerance rather than validated against the manifest (see
+    /// the module-level comment above). An import converts a
+    /// `home.sections` entry into a home Portal draft instead of writing it
+    /// back. Absent from a v1 export; a v2 export produced before this
+    /// field existed also omits it, which deserializes here as empty —
+    /// never a raw secret value, by the same exclusion `settings` relies
+    /// on.
     pub extra: HashMap<String, String>,
+    /// The published home Portal. Absent when the home has never been
+    /// published. An import saves it as an unpublished draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<HomePortalDraft>,
 }
 
 pub async fn export_settings(
@@ -354,6 +361,11 @@ pub async fn export_settings(
         extra.insert(key.clone(), value.clone());
     }
 
+    // The published home, never the unpublished draft.
+    let home = sakka_db::home_portal::published(&state.pool)
+        .await?
+        .map(|published| published.draft);
+
     let now = sakka_content::dates::utc_rfc3339(sakka_content::dates::now());
 
     Ok(Json(SettingsExport {
@@ -362,6 +374,7 @@ pub async fn export_settings(
         settings,
         infra,
         extra,
+        home,
     }))
 }
 
@@ -379,6 +392,10 @@ pub struct SettingsImport {
     /// import cleanly.
     #[serde(default)]
     pub extra: HashMap<String, String>,
+    /// The home Portal of an export that carries one. An older file has
+    /// none, which deserializes here as `None`.
+    #[serde(default)]
+    pub home: Option<HomePortalDraft>,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -401,9 +418,17 @@ pub async fn import_settings(
     crate::api::mutation::run(state.clone(), move |operation| async move {
         let prepared = match payload.version {
             EXPORT_VERSION => {
-                prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
+                prepare_import_v2(
+                    &state,
+                    &auth_user,
+                    payload.settings,
+                    payload.infra,
+                    payload.extra,
+                    payload.home,
+                )
+                .await?
             }
-            1 => prepare_import_v1(&state, payload.settings).await?,
+            1 => prepare_import_v1(&state, &auth_user, payload.settings).await?,
             v => {
                 return Err(ApiError::bad_request(format!(
                     "This file comes from an unsupported version ({v}). Export the settings again from this server."
@@ -444,7 +469,7 @@ pub async fn import_settings(
 
         // An import can also change what the public pages show: manifest keys
         // flagged `RebuildRequired`, and `extra` keys the manifest does not
-        // declare (layout, home sections, components). Rebuild the site.
+        // declare (layout, components). Rebuild the site.
         state.build_queue.build_background();
 
         Ok(Json(result))
@@ -457,7 +482,15 @@ struct PreparedImport {
     settings: HashMap<String, String>,
     infra: HashMap<String, String>,
     extra: HashMap<String, String>,
+    /// The home Portal draft to save, when the file carries one.
+    home: Option<PreparedHome>,
     result: ImportResult,
+}
+
+/// A checked home Portal draft and the revision it replaces.
+struct PreparedHome {
+    draft: HomePortalDraft,
+    expected_revision: i64,
 }
 
 async fn write_import(
@@ -466,6 +499,18 @@ async fn write_import(
     writer: &mut sakka_db::settings::admin_write::AdminWrite,
     operation: &crate::api::mutation::Operation,
 ) -> Result<ImportResult, ApiError> {
+    // First, so a draft saved since the import was checked refuses the
+    // import before anything else is written.
+    if let Some(home) = &prepared.home {
+        writer
+            .save_home_portal(&home.draft, home.expected_revision)
+            .await?
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "The home Portal changed during the import. Import the file again.",
+                )
+            })?;
+    }
     if !prepared.settings.is_empty() {
         let entries: Vec<(&str, &str)> = prepared
             .settings
@@ -492,17 +537,84 @@ async fn write_import(
     Ok(prepared.result)
 }
 
+/// Longest part of an import's home conversion note that goes into the log.
+const LOGGED_NOTE_CHARS: usize = 300;
+
+/// The first `LOGGED_NOTE_CHARS` characters of `note`, with "..." when it was cut.
+fn log_excerpt(note: &str) -> std::borrow::Cow<'_, str> {
+    match note.char_indices().nth(LOGGED_NOTE_CHARS) {
+        Some((end, _)) => format!("{}...", &note[..end]).into(),
+        None => note.into(),
+    }
+}
+
+/// The home Portal draft an import saves: the file's `home`, or else its
+/// legacy `home.sections` value converted the way startup converts it.
+/// The draft gets the editor's checks against the current draft, so an
+/// import cannot add or enable a script the editor would refuse.
+async fn prepare_home(
+    state: &AppState,
+    user: &AuthUser,
+    home: Option<HomePortalDraft>,
+    legacy: Option<String>,
+) -> Result<Option<PreparedHome>, ApiError> {
+    let draft = match (home, legacy) {
+        (Some(home), _) => home,
+        (None, Some(value)) => {
+            let (document, log) = sakka_db::home_portal::convert_setting(Some(value))?;
+            if let Some(first) = log.first() {
+                tracing::warn!(
+                    "Settings import: home values dropped: {}, first: {}",
+                    log.len(),
+                    log_excerpt(first)
+                );
+            }
+            HomePortalDraft { document }
+        }
+        (None, None) => return Ok(None),
+    };
+    draft.validate().map_err(|e| {
+        ApiError::bad_request(format!("The home Portal in the file is not valid: {e:#}"))
+    })?;
+    let (previous, expected_revision) = match sakka_db::home_portal::get(&state.pool).await? {
+        Some(stored) => (stored.draft.document, stored.revision),
+        None => (
+            sakka_db::home_portal::legacy_document(&state.pool).await?,
+            0,
+        ),
+    };
+    crate::api::space_portals::check_scripts(state, user, &draft.document, &previous)
+        .await
+        .map_err(|e| {
+            if e.status() == axum::http::StatusCode::FORBIDDEN {
+                ApiError::forbidden(
+                    "The home Portal in the file attaches or enables a script. Allow custom JavaScript, then import the file again.",
+                )
+            } else {
+                e
+            }
+        })?;
+    Ok(Some(PreparedHome {
+        draft,
+        expected_revision,
+    }))
+}
+
 /// Validate and strip secrets from a legacy free-form KV import before writing.
 /// Manifest keys receive the same value checks as PATCH.
+/// A `home.sections` key becomes the home Portal draft ([`prepare_home`]).
 async fn prepare_import_v1(
     state: &AppState,
-    settings: HashMap<String, String>,
+    user: &AuthUser,
+    mut settings: HashMap<String, String>,
 ) -> Result<PreparedImport, ApiError> {
     if settings.is_empty() {
         return Err(ApiError::bad_request(
             "The file has no settings to import. Choose a file exported from this page.",
         ));
     }
+
+    let legacy = settings.remove(sakka_db::settings::HOME_SECTIONS);
 
     let mut skipped_secrets = 0usize;
     let mut kept = HashMap::with_capacity(settings.len());
@@ -524,14 +636,17 @@ async fn prepare_import_v1(
     )
     .await?;
 
+    let home = prepare_home(state, user, None, legacy).await?;
+
     Ok(PreparedImport {
         result: ImportResult {
-            imported: kept.len(),
+            imported: kept.len() + usize::from(home.is_some()),
             skipped_secrets,
         },
         settings: kept,
         infra: HashMap::new(),
         extra: HashMap::new(),
+        home,
     })
 }
 
@@ -607,11 +722,17 @@ const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
 /// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
 /// of that, and logged: exports made before the setting was removed still
 /// list it, and those backups must restore.
+///
+/// A `home` Portal, or else a `home.sections` entry in `extra`, becomes
+/// the home Portal draft ([`prepare_home`]); the `home.sections` entry is
+/// not written back.
 async fn prepare_import_v2(
     state: &AppState,
+    user: &AuthUser,
     mut settings: HashMap<String, String>,
     infra: HashMap<String, String>,
-    extra: HashMap<String, String>,
+    mut extra: HashMap<String, String>,
+    home: Option<HomePortalDraft>,
 ) -> Result<PreparedImport, ApiError> {
     settings.retain(|key, _| {
         let retired = RETIRED_SETTING_KEYS.contains(&key.as_str());
@@ -620,11 +741,13 @@ async fn prepare_import_v2(
         }
         !retired
     });
-    if settings.is_empty() && infra.is_empty() && extra.is_empty() {
+    if settings.is_empty() && infra.is_empty() && extra.is_empty() && home.is_none() {
         return Err(ApiError::bad_request(
             "The file has no settings to import. Choose a file exported from this page.",
         ));
     }
+
+    let legacy = extra.remove(sakka_db::settings::HOME_SECTIONS);
 
     let mut unknown: Vec<&str> = Vec::new();
     let mut secret: Vec<&str> = Vec::new();
@@ -700,6 +823,8 @@ async fn prepare_import_v2(
     )
     .await?;
 
+    let home = prepare_home(state, user, home, legacy).await?;
+
     // `extra`'s stripping pass — computed before any write, but it never
     // rejects the request by itself, so it doesn't need to run before the
     // `settings`/`infra` validation above; ordering it after just keeps the
@@ -716,12 +841,16 @@ async fn prepare_import_v2(
 
     Ok(PreparedImport {
         result: ImportResult {
-            imported: settings.len() + infra.len() + extra_entries.len(),
+            imported: settings.len()
+                + infra.len()
+                + extra_entries.len()
+                + usize::from(home.is_some()),
             skipped_secrets,
         },
         settings,
         infra,
         extra: extra_entries,
+        home,
     })
 }
 
@@ -735,13 +864,15 @@ async fn prepare_import_v2(
 // a v1 import still round-trips but silently strips secrets instead of
 // smuggling them through. They also pin the fix to a follow-up regression
 // scoping `settings`/`infra` to the manifest introduced: a raw KV key with
-// no manifest entry (`layout.*`, `home.sections`, migration cruft, ...) now
+// no manifest entry (`layout.*`, migration cruft, ...) now
 // round-trips through the export's `extra` map instead of silently
 // vanishing from the backup — and `extra`'s v1-style import tolerance still
 // can't be used to smuggle a secret past the write-only endpoints.
 
 #[cfg(test)]
 mod export_import_v2_tests;
+#[cfg(test)]
+mod home_export_tests;
 #[cfg(test)]
 mod inflight_import_tests;
 

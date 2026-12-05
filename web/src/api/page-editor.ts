@@ -1,5 +1,5 @@
 import { request } from './http-request'
-import { PageEditorState as StateSchema, PageEditorCatalog as CatalogSchema, PublicationOperation as OperationSchema, RenderTokenResponse } from './generated'
+import { PageEditorState as StateSchema, PageEditorCatalog as CatalogSchema, PublicationOperation as OperationSchema, StorePreviewResponse } from './generated'
 export type { PageDocument, PageDraft, PageEditorState, PageEditorCatalog, PublicationOperation } from './generated'
 import type { PageDraft, PageDocument } from './generated'
 
@@ -16,4 +16,4 @@ export const publishPageDraft = (slug: string, expected_revision: number, reques
 export const getPublication = (id: string) => request(`/admin/publications/${encodeURIComponent(id)}`, {}, OperationSchema)
 export const previewPageDraft = (slug: string, draft: PageDraft, test_scripts = false) => request(`${path(slug)}/preview`, {
   method: 'POST', body: JSON.stringify({ draft, test_scripts }),
-}, RenderTokenResponse)
+}, StorePreviewResponse)

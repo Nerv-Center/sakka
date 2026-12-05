@@ -31,7 +31,10 @@ function inspect(elements: Element[], { width, minHeight }: Limits): PhoneProble
   return elements.flatMap(element => {
     const box = element.getBoundingClientRect()
     if (box.width === 0 || box.height === 0 || !element.checkVisibility({ visibilityProperty: true })) return []
-    if (box.height >= minHeight && box.left >= 0 && box.right <= width) return []
+    // Layout sizes are whole 1/64 px units, but the rectangle is single precision: a 44 px row
+    // placed at a fractional offset can measure 43.99997 px.
+    const height = Math.round(box.height * 64) / 64
+    if (height >= minHeight && box.left >= 0 && box.right <= width) return []
     return [{ name: name(element), width: round(box.width), height: round(box.height), left: round(box.left), right: round(box.right) }]
   })
 }

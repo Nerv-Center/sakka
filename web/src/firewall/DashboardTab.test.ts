@@ -453,6 +453,9 @@ describe('DashboardTab — cockpit telemetry', () => {
     expect(sources).toContain('AbuseIPDB Connected')
     expect(sources).toContain('CrowdSec Connected')
     expect(sources).toContain('GetIPIntel Not configured')
+    const link = wrapper.get('[data-testid="fw-sources"] a')
+    expect(link.text()).toBe('Integrations')
+    expect(link.attributes('href')).toBe('/admin/settings/integrations')
   })
 })
 

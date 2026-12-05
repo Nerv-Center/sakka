@@ -17,10 +17,12 @@ import PageAdvanced from './PageAdvanced.vue'
 import SectionFields from './SectionFields.vue'
 import SectionOutline from './SectionOutline.vue'
 import SidebarAssignments from './SidebarAssignments.vue'
+import { documentStatusKey } from './document-status'
 
 const props = defineProps<{ adapter: EditorAdapter; readonly?: boolean }>()
 const sidebar = props.adapter.kind === 'sidebar'
-const portal = props.adapter.kind === 'space'
+const home = props.adapter.kind === 'home'
+const portal = props.adapter.kind === 'space' || home
 const ownedPage = props.adapter.kind === 'space-page'
 const slug = props.adapter.slug
 const { t } = usePageEditorI18n()
@@ -34,7 +36,8 @@ const { draft, selectedId, selected, loading, busy, dirty, error, previewError, 
 const catalog = ref<PageEditorCatalog | null>(null)
 const posts = ref<PostEntry[]>([])
 const spaces = ref<EditorSpace[]>([])
-provide(destinationOwner, computed(() => props.adapter.owner?.slug ?? (portal ? slug : draft.value?.document.space ?? undefined)))
+// The site home belongs to no space.
+provide(destinationOwner, computed(() => props.adapter.owner?.slug ?? (home ? undefined : portal ? slug : draft.value?.document.space ?? undefined)))
 const sidebarDraft = computed(() => draft.value && 'targets' in draft.value ? draft.value : null)
 const settingsLabel = computed(() => t(portal ? 'portalSettings' : sidebar ? 'sidebarSettings' : 'pageSettings'))
 const title = computed(() => portal ? t('portal') : draft.value && 'title' in draft.value ? draft.value.title : t('loading'))
@@ -73,12 +76,12 @@ const definition = computed(() => {
   const type = catalog.value?.types.find(type => type.name === selected.value?.type)
   if (!type) return undefined
   const styles = catalog.value?.styles?.[theme.value]?.[type.name] ?? []
-  return { ...type, fields: type.fields.filter(field => (field.name !== 'style' || styles.length > 0) && (!sidebar || field.name !== 'pagination'))
+  return { ...type, fields: type.fields.filter(field => (field.name !== 'style' || styles.length > 0) && ((!sidebar && !home) || field.name !== 'pagination'))
     .map(field => field.name === 'style' ? { ...field, options: ['', ...styles] } : field) }
 })
 const selectedIndex = computed(() => editor.selectedEntry.value?.index ?? -1)
 const siblingCount = computed(() => editor.selectedEntry.value?.siblings.length ?? 0)
-const status = computed(() => publicationUnknown.value ? t('checkingPublication') : publicationAccepted.value ? t('publishing') : publicationFailed.value ? t('publishFailed') : dirty.value ? t('unsaved') : publishedRevision.value === null ? t('unpublished') : publishedRevision.value === editor.revision.value ? t('published') : t('saved'))
+const status = computed(() => t(documentStatusKey({ publicationUnknown: publicationUnknown.value, publicationAccepted: publicationAccepted.value, publicationFailed: publicationFailed.value, dirty: dirty.value, publishedRevision: publishedRevision.value, revision: editor.revision.value })))
 function updateTarget(values: Record<string, unknown>) {
   if (!draft.value) return
   if (selected.value) editor.updateSection(selected.value.id, values)
@@ -200,7 +203,7 @@ onUnmounted(() => { clearTimeout(timer); editor.dispose(); window.removeEventLis
             </div></div>
             <label class="field"><span>{{ t('name') }}</span><input ref="sectionName" :value="selected.name" @input="editor.updateSection(selected.id, { name: ($event.target as HTMLInputElement).value })"></label>
             <label v-if="sidebar" class="field"><span>{{ t('showOn') }}</span><select :value="selected.show_on ?? 'all'" @change="editor.updateSection(selected.id, { show_on: ($event.target as HTMLSelectElement).value })"><option value="all">{{ t('allPages') }}</option><option value="articles">{{ t('articles') }}</option><option value="pages">{{ t('archivesAndPages') }}</option></select></label>
-            <SectionFields :key="selected.id" :section="selected" :default-space="adapter.owner?.slug ?? (portal ? slug : undefined)" :definition="definition" :theme="theme" :posts="posts" :spaces="spaces" :categories="catalog?.categories ?? []" :bylines="catalog?.bylines ?? []" :types="catalog?.types ?? []" :depth="editor.selectedEntry.value?.depth ?? 0" :section-count="editor.entries.value.length" @select="select" @update="editor.updateSection(selected.id, $event)" />
+            <SectionFields :key="selected.id" :section="selected" :default-space="adapter.owner?.slug ?? (portal && !home ? slug : undefined)" :definition="definition" :theme="theme" :posts="posts" :spaces="spaces" :categories="catalog?.categories ?? []" :bylines="catalog?.bylines ?? []" :types="catalog?.types ?? []" :depth="editor.selectedEntry.value?.depth ?? 0" :section-count="editor.entries.value.length" @select="select" @update="editor.updateSection(selected.id, $event)" />
             <button type="button" class="advanced-entry" :disabled="!catalog" @click="advanced = true">{{ t('advanced') }}<span class="i-carbon-chevron-right" aria-hidden="true" /></button>
             <div class="section-actions"><button type="button" :disabled="editor.entries.value.length >= 64" @click="editor.duplicate()"><span class="i-carbon-copy" aria-hidden="true" />{{ t('duplicate') }}</button>
               <button type="button" class="danger" @click="editor.remove()"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('remove') }}</button></div>
