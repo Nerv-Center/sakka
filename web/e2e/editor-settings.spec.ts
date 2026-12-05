@@ -23,10 +23,10 @@ test.describe('Editor Settings', () => {
   test('switches between Profile and Editor in one navigation', async ({ page }) => {
     await page.goto('/_kanri/profile')
     const nav = page.getByRole('navigation', { name: 'Your settings' })
-    await expect(page.getByRole('heading', { level: 2, name: 'Profile', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Profile', exact: true })).toBeVisible()
 
     await nav.getByRole('button', { name: 'Editor' }).click()
-    await expect(page.getByRole('heading', { level: 2, name: 'Editor', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Editor', exact: true })).toBeVisible()
     await expect(page.locator('[data-setting-id="word-wrap"]')).toBeVisible()
     await expect(page).toHaveURL(/\/_kanri\/profile\?section=editor$/)
 
