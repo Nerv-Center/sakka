@@ -395,6 +395,13 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await expect(hexInput).toHaveValue('#aa0044')
       await expect(page.getByRole('status').filter({ hasText: 'Publish failed. The previous version is still live.' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled()
+      // The edit still counts as unpublished: switching scope asks again, and Stay keeps it.
+      await pickScope('Homepage')
+      await expect(prompt).toBeVisible()
+      await page.getByTestId('leave-stay').click({ timeout: 10_000 })
+      await expect(prompt).not.toBeVisible()
+      await expect(scopeTrigger).toContainText('All pages')
+      await expect(hexInput).toHaveValue('#aa0044')
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' })
       await request.patch('/api/settings/instance', { data: { 'site.homepage_theme': '' } })
