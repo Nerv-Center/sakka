@@ -64,7 +64,7 @@ test('responsive navigation keeps focused drafts and keyboard destinations intac
     await menuButton.click()
     const row = page.getByRole('dialog', { name: 'Menu' }).getByTestId(`kanri-menu-view-${view}`)
     await row.focus()
-    await expect(row).toBeInViewport()
+    await expect(row).toBeInViewport({ ratio: 1 })
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(url)
     await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
