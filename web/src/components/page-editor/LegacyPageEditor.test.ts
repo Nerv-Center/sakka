@@ -386,6 +386,22 @@ describe('block page editor publishing', () => {
     }
   })
 
+  it('keeps Publish off when the stored blocks cannot be parsed, so they are not overwritten', async () => {
+    api.getPage.mockResolvedValue(page({ body: 'not json' }))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('JSON')
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('keeps Publish disabled and shows no status when the page failed to load', async () => {
     api.getPage.mockRejectedValue(new Error('Not found'))
     const wrapper = mountWith()

@@ -43,17 +43,20 @@ const dirty = computed(() => page.value !== null && currentState.value !== saved
 
 onMounted(async () => {
   try {
-    page.value = await getPage(slug)
-    title.value = page.value.title
-    mode.value = page.value.mode as 'block' | 'code'
-    layout.value = page.value.layout as 'default' | 'blank'
-    inNav.value = page.value.in_nav
-    navOrder.value = page.value.nav_order
-    if (mode.value === 'block') {
-      blocks.value = JSON.parse(page.value.body || '[]')
-    } else {
-      codeBody.value = page.value.body
-    }
+    // Parse before touching any state, and set `page` last: a page that fails
+    // to load leaves it null, which keeps Publish off so the stored page is
+    // not overwritten with empty defaults.
+    const loaded = await getPage(slug)
+    const loadedMode = loaded.mode as 'block' | 'code'
+    const loadedBlocks = loadedMode === 'block' ? JSON.parse(loaded.body || '[]') : []
+    title.value = loaded.title
+    mode.value = loadedMode
+    layout.value = loaded.layout as 'default' | 'blank'
+    inNav.value = loaded.in_nav
+    navOrder.value = loaded.nav_order
+    if (loadedMode === 'block') blocks.value = loadedBlocks
+    else codeBody.value = loaded.body
+    page.value = loaded
     savedState.value = currentState.value
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not load page. Reload the page to try again.')
