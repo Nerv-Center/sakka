@@ -83,6 +83,14 @@ describe('addons scope selector', () => {
     expect(scope.find('button[aria-label="Clear"]').exists()).toBe(false)
   })
 
+  it('names the scope select for a screen reader', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const trigger = wrapper.get('.scope-sel [aria-labelledby]')
+    const [nameId] = trigger.attributes('aria-labelledby')!.split(' ')
+    expect(wrapper.get(`#${nameId}`).text()).toBe('Applies to')
+  })
+
   it('is an option select in the page header that changes scope', async () => {
     const wrapper = mountPage()
     await flushPromises()

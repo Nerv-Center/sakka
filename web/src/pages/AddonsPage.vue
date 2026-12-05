@@ -16,8 +16,10 @@ import ManifestField, { type ManifestFieldSpec } from '@/components/theme/Manife
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import { useI18n } from 'vue-i18n'
+import { useAddonsI18n } from '@/composables/useAddonsI18n'
 
 const { t } = useI18n()
+const { t: lt } = useAddonsI18n()
 
 const scope = ref('default')
 const slots = ref<AddonSlot[]>([])
@@ -199,6 +201,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
       <template #actions>
         <OptionSelect
           :model-value="scope" :options="scopeOptions"
+          :aria-label="lt('scope')"
           :clearable="false" class="scope-sel"
           @update:model-value="onScopeChange"
         />
