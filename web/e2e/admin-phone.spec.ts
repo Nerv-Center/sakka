@@ -101,3 +101,19 @@ test('tapping the dimmed page beside the menu closes it', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
   await expect(page.getByTestId('kanri-menu-button')).toBeFocused()
 })
+
+test('the menu switches the admin theme and stays open', async ({ page }) => {
+  // In auto mode a dark system scheme shows the dark theme, so the next mode, light, changes the page.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/_kanri/admin/dashboard')
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-admin-theme', 'dark')
+  await page.getByTestId('kanri-menu-button').click()
+  const menu = page.getByRole('dialog', { name: 'Menu' })
+  const theme = menu.getByTestId('kanri-menu-theme')
+  const label = await theme.textContent()
+  await theme.click()
+  await expect(html).toHaveAttribute('data-admin-theme', 'light')
+  await expect(menu).toBeVisible()
+  await expect(theme).not.toHaveText(label!)
+})

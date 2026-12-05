@@ -563,6 +563,17 @@ describe('phone menu', () => {
     expect(wrapper.find('[data-testid="kanri-menu-settings"]').exists()).toBe(false)
   })
 
+  it('switches the theme from the menu and keeps the menu open', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    await openMenu(wrapper)
+    await wrapper.get('[data-testid="kanri-menu-theme"]').trigger('click')
+    await flushPromises()
+    // The mocked theme is dark; the next mode in the cycle is auto.
+    expect(setMode).toHaveBeenCalledWith('auto')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+  })
+
   it('opens the Spaces list from the scope row and closes the menu', async () => {
     setWidth(true)
     const wrapper = await mountShell('/s/alpha/overview')
