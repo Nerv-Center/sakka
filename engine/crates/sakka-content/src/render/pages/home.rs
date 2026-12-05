@@ -3,9 +3,8 @@ use super::*;
 
 /// The hero feed for the HOME, by source. Visibility-safe by construction: it
 /// projects ONLY the home's already-computed public-post and public-space lists
-/// (`all_public_posts` / `build_spaces_list`, each walked once per render in
-/// [`render_home`]) — a private/unlisted blog and a draft/private post can never
-/// surface here.
+/// (`all_public_posts` / `build_spaces_list`, each walked once per render), so a
+/// private/unlisted blog and a draft/private post can never surface here.
 pub(super) fn home_hero_feed(
     graph: &ContentGraph,
     all_posts: &[ContentId],
@@ -309,7 +308,7 @@ pub struct PreviewChrome {
     pub show_title: bool,
 }
 
-/// Shared body for [`render_home`] and its previews.
+/// Shared body of the home previews.
 ///
 /// When `chrome` is `Some`, the six editable site-chrome fields are overridden
 /// with the editor's unsaved values (the rest of `SiteView` — title, base_url,
@@ -400,8 +399,8 @@ pub(super) fn render_home_inner(
 }
 
 /// Render the full home page from unsaved sections + chrome, forced into `mode`
-/// ("light"|"dark"). Mirrors `render_home` but overrides the `site` chrome
-/// fields and appends a script that forces `data-theme` after theme-init.
+/// ("light"|"dark"). It overrides the `site` chrome fields and appends a
+/// script that forces `data-theme` after theme-init.
 pub fn render_home_preview(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -422,8 +421,8 @@ pub fn render_home_preview(
 }
 
 /// Render the home page from unsaved sections with the saved chrome, for the
-/// server-side Portal preview. Mirrors `render_home` minus the controls that
-/// only work on the published site.
+/// server-side Portal preview, without the controls that only work on the
+/// published site.
 pub fn render_home_sections_preview(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -431,18 +430,6 @@ pub fn render_home_sections_preview(
     sections_json: &str,
 ) -> Result<String> {
     render_home_inner(engine, graph, themes_dir, sections_json, None, None, true)
-}
-
-/// Render the homepage. Always the production `home.html` template — the
-/// Portal previews render through the same body so a preview is exactly what
-/// visitors see.
-pub fn render_home(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-) -> Result<String> {
-    render_home_inner(engine, graph, themes_dir, sections_json, None, None, false)
 }
 
 /// Convert toml::Value props to serde_json::Value for Tera context.

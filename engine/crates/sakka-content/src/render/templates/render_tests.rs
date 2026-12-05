@@ -335,7 +335,7 @@ fn home_spaces_coverless_nameplate_and_og_optin() {
         .expect("failed to load vanilla-base theme");
 
     // The looks route through the catalog + universal partial, so the home
-    // context must carry `catalog` (mirrors render_home).
+    // context must carry `catalog`, as the section-page renderer's does.
     let catalog = serde_json::to_value(
         crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
             .unwrap()

@@ -703,14 +703,9 @@ fn theme_default_card_style_reads_image_style_validated() {
 }
 
 // ── Posts section merge (recent_posts + featured_posts -> posts+source) ──
-// These exercise `resolve_home_sections` directly (the Rust view-model
-// layer this commit unifies) rather than the full `render_home` pipeline:
-// `home.html` doesn't grow a "posts" branch until the next commit, so a
-// "posts"-typed section renders nothing end-to-end until then. What's
-// provable here — and what actually changed — is that the resolved VIEW
-// (post selection, layout, title, section_type, and the new posts_source)
-// is identical between a legacy-typed section and its "posts"+source
-// equivalent.
+// These exercise `resolve_home_sections` directly: the resolved view (post
+// selection, layout, title, section_type and posts_source) is identical
+// between a legacy-typed section and its "posts"+source equivalent.
 
 fn resolve(graph: &ContentGraph, sections_json: &str) -> Vec<HomeSectionView> {
     let all_posts = all_public_posts(graph);
