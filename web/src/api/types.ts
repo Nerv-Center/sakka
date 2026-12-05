@@ -799,8 +799,10 @@ export type LoginResult = AuthResponse | MfaRequiredResponse
 // --- Stats ---
 
 export interface DiskUsage {
-  /** Folder sizes; null when a folder could not be read. */
+  /** Folder sizes; null when a folder could not be read. media_bytes is the uploaded files only. */
   media_bytes?: number | null
+  /** Image variants and the media index in the media folder. */
+  media_derived_bytes?: number | null
   content_bytes?: number | null
   output_bytes?: number | null
   /** Size of the database files; null when it could not be read. */
