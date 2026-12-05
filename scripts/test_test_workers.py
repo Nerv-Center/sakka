@@ -1,13 +1,14 @@
 """Regression tests for local and constrained CI test-worker selection."""
 from __future__ import annotations
 
+from fractions import Fraction
 import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from _test_workers import select_test_workers
+from _test_workers import parse_cpu_share, select_test_workers
 
 GIB = 1024 ** 3
 
@@ -35,8 +36,8 @@ class TestWorkerLimits(unittest.TestCase):
         self.write("/sys/fs/cgroup/jobs/test/memory.max", "max\n")
         self.write("/sys/fs/cgroup/jobs/test/memory.high", "max\n")
 
-    def choose(self, env: dict[str, str] | None = None) -> tuple[int, str]:
-        return select_test_workers({"CI": "woodpecker"} if env is None else env, root=self.root)
+    def choose(self, env: dict[str, str] | None = None, cpu_share: Fraction | None = None) -> tuple[int, str]:
+        return select_test_workers({"CI": "woodpecker"} if env is None else env, root=self.root, cpu_share=cpu_share)
 
     def test_local_defaults_to_eight(self) -> None:
         self.assertEqual(self.choose({})[0], 8)
@@ -226,6 +227,39 @@ class TestWorkerLimits(unittest.TestCase):
     def test_membership_cannot_escape_mount(self) -> None:
         self.v2(member="/../../outside")
         self.assertEqual(self.choose()[0], 1)
+
+    def test_a_ci_share_takes_its_fraction_of_the_effective_cpus(self) -> None:
+        self.v2()
+        self.affinity.return_value = set(range(32))
+        self.write("/sys/fs/cgroup/jobs/test/cpu.max", "2400000 100000\n")
+        for share, workers in ((Fraction(7, 24), 7), (Fraction(4, 24), 4), (Fraction(1, 2), 8), (Fraction(1), 8)):
+            with self.subTest(share=share):
+                count, reason = self.choose(cpu_share=share)
+                self.assertEqual(count, workers)
+                self.assertIn(f"share {share} of 24 effective CPUs", reason)
+
+    def test_a_share_rounds_down_but_keeps_one_worker(self) -> None:
+        self.v2()
+        for share, workers in ((Fraction(7, 24), 4), (Fraction(1, 24), 1)):
+            with self.subTest(share=share):
+                self.assertEqual(self.choose(cpu_share=share)[0], workers)
+
+    def test_a_share_applies_to_local_runs(self) -> None:
+        count, reason = self.choose({}, cpu_share=Fraction(1, 4))
+        self.assertEqual(count, 4)
+        self.assertIn("share 1/4 of 16 available CPUs", reason)
+
+    def test_an_explicit_override_wins_over_a_share(self) -> None:
+        # `just check release` runs one step at a time and sets RUST_TEST_THREADS.
+        self.v2()
+        self.assertEqual(self.choose({"CI": "woodpecker", "RUST_TEST_THREADS": "8"}, cpu_share=Fraction(1, 6))[0], 8)
+
+    def test_a_share_is_a_fraction_above_zero_and_at_most_one(self) -> None:
+        self.assertEqual(parse_cpu_share("7/24"), Fraction(7, 24))
+        self.assertEqual(parse_cpu_share("1"), Fraction(1))
+        for text in ("0", "0/24", "-1/24", "25/24", "1/0", "0.5", "half", ""):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_cpu_share(text)
 
 
 if __name__ == "__main__":

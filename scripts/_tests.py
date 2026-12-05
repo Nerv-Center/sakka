@@ -25,13 +25,17 @@ one group of BIN_TEST_GROUPS:
 
 CI runs the groups side by side in a later stage, from the first part's build.
 In the postgres scope --no-bin-tests also builds the database tests without
-running them, and --database-tests runs them, beside the groups.
+running them, and --database-tests runs them, beside the groups. Steps that run
+side by side each take a share of the runner's CPUs as test workers:
+
+    python scripts/_tests.py engine --bin-tests other --cpu-share 4/24
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 import json
 import os
 import subprocess
@@ -40,7 +44,7 @@ from pathlib import Path
 
 import _web
 from _editor_browser import run_editor_browser_tests
-from _test_workers import select_test_workers
+from _test_workers import parse_cpu_share, select_test_workers
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -89,9 +93,9 @@ ENGINE_OTHER_TESTS = (("--lib", "--test", "*"), ("--doc",))
 POSTGRES_ENGINE_OTHER_TESTS = (("--test", "*"),)
 
 
-def select_workers() -> int:
+def select_workers(cpu_share: Fraction | None = None) -> int:
     try:
-        threads, reason = select_test_workers()
+        threads, reason = select_test_workers(cpu_share=cpu_share)
     except ValueError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
@@ -232,7 +236,15 @@ def run_postgres_tests(threads: int, part: str, group: str = ALL_BIN_TESTS) -> i
     return run_engine_tests(threads, POSTGRES_ENGINE, POSTGRES_ENGINE, POSTGRES_ENGINE_OTHER_TESTS, part, group)
 
 
-def main() -> None:
+def cpu_share_argument(text: str) -> Fraction:
+    try:
+        return parse_cpu_share(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """The scope and options of a run; argv defaults to the command line."""
     parser = argparse.ArgumentParser(description="Run sakka test suites.")
     parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres", "editor-browser"))
     part = parser.add_mutually_exclusive_group()
@@ -248,7 +260,10 @@ def main() -> None:
     parser.set_defaults(part="all")
     parser.add_argument("--no-timing", dest="timing", action="store_false",
                         help="editor-browser: leave out the tests tagged @timing")
-    args = parser.parse_args()
+    parser.add_argument("--cpu-share", type=cpu_share_argument, metavar="FRACTION",
+                        help="engine and postgres: run at most this fraction of the CPUs as test workers, "
+                             "such as 7/24; RUST_TEST_THREADS overrides it")
+    args = parser.parse_args(argv)
     scope = args.scope
     if args.bin_group is not None:
         args.part = "bins"
@@ -258,20 +273,27 @@ def main() -> None:
         parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
     if not args.timing and scope != "editor-browser":
         parser.error("--no-timing applies to the editor-browser scope")
+    if args.cpu_share is not None and scope not in ("engine", "postgres"):
+        parser.error("--cpu-share applies to the engine and postgres scopes")
+    return args
 
+
+def main() -> None:
+    args = parse_arguments()
+    scope = args.scope
     failed: list[str] = []
 
     if scope == "postgres":
         if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
             print("SAKKA_TEST_DATABASE_URL must name a disposable PostgreSQL database", file=sys.stderr)
             sys.exit(2)
-        if run_postgres_tests(select_workers(), args.part, args.bin_group or ALL_BIN_TESTS) != 0:
+        if run_postgres_tests(select_workers(args.cpu_share), args.part, args.bin_group or ALL_BIN_TESTS) != 0:
             failed.append("postgres")
         else:
             print("PostgreSQL tests passed.")
 
     if scope in ("all", "engine"):
-        threads = select_workers()
+        threads = select_workers(args.cpu_share)
         if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part,
                             args.bin_group or ALL_BIN_TESTS) != 0:
             failed.append("engine")
