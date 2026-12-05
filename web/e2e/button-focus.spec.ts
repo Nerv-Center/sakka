@@ -260,21 +260,25 @@ test('range sliders and the firewall rules search show the focus ring', async ({
   expect.soft((await focusStyle(search.locator('xpath=..'))).outline, 'rules search').toBe(ring)
 })
 
-test('the Pages list row menu button draws the focus ring once', async ({ page }) => {
+test.describe('Pages list row menu', () => {
   const slug = 'e2e-focus-ring'
-  await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
-  const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Focus ring', template: 'blank-block' } })
-  expect(created.ok()).toBe(true)
-  try {
+
+  // Cleanup runs as its own step, so a failed rebuild is reported apart from
+  // the test's own failure. A page delete closes the public site until the
+  // next build, so later specs on this worker would read 503 pages.
+  test.afterEach(async ({ page }) => {
+    await page.request.delete(`/api/admin/pages/${slug}`)
+    await rebuild(page.request)
+  })
+
+  test('the Pages list row menu button draws the focus ring once', async ({ page }) => {
+    await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
+    const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Focus ring', template: 'blank-block' } })
+    expect(created.ok()).toBe(true)
     await page.goto('/_kanri/admin/pages')
     const remove = page.locator('tbody tr', { hasText: 'Focus ring' }).getByRole('button', { name: 'Actions', exact: true })
     await tabTo(page, remove)
     // The outline, with no second ring drawn as a shadow around it.
     expect(await focusStyle(remove)).toEqual({ outline: `solid 2px ${await tokenColour(page, '--admin-accent')}`, shadow: 'none' })
-  } finally {
-    await page.request.delete(`/api/admin/pages/${slug}`)
-    // A page delete closes the public site until the next build, so later
-    // specs on this worker would read 503 pages.
-    await rebuild(page.request)
-  }
+  })
 })
