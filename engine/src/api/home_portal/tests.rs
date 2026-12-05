@@ -649,3 +649,186 @@ async fn home_portal_publication_status_refuses_other_resources() {
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["id"], home.id);
 }
+
+#[tokio::test]
+async fn home_portal_publish_rejects_a_malformed_request_id() {
+    let (_tmp, state, token) = app().await;
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "POST",
+        "/admin/home/portal/publish",
+        json!({"expected_revision": 0, "request_id": "bad id!"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    assert!(
+        response
+            .to_string()
+            .contains("Invalid publication request ID"),
+        "{response}"
+    );
+}
+
+#[tokio::test]
+async fn home_portal_preview_refuses_a_caller_who_is_no_longer_an_administrator() {
+    let (_tmp, state, _admin_token) = app().await;
+    let (user_id, session) = user(&state.pool, "demoted", sakka_db::users::Role::User).await;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    let body: super::preview::PreviewRequest = serde_json::from_value(json!({
+        "draft": text_draft("x")
+    }))
+    .unwrap();
+    let result = super::preview::preview(
+        State(state),
+        Extension(AuthUser {
+            id: user_id,
+            username: "demoted".into(),
+            role: "admin".into(),
+        }),
+        headers,
+        Json(body),
+    )
+    .await;
+    assert!(result.is_err(), "preview accepted a demoted caller");
+    let Err(error) = result else {
+        unreachable!("checked above");
+    };
+    assert_eq!(error.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn home_portal_save_with_a_stale_revision_is_refused_before_the_script_check() {
+    let (tmp, state, token) = app().await;
+    allow_custom_js(&tmp, true);
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "PUT",
+        "/admin/home/portal/editor",
+        json!({
+            "draft": script_draft("home-script", "One"),
+            "expected_revision": 0
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["revision"], 1);
+
+    allow_custom_js(&tmp, false);
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "PUT",
+        "/admin/home/portal/editor",
+        json!({"draft": text_draft("Two"), "expected_revision": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["revision"], 2);
+
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "PUT",
+        "/admin/home/portal/editor",
+        json!({
+            "draft": script_draft("home-script", "Three"),
+            "expected_revision": 2
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "PUT",
+        "/admin/home/portal/editor",
+        json!({
+            "draft": script_draft("home-script", "Three"),
+            "expected_revision": 1
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{response}");
+}
+
+#[tokio::test]
+async fn home_portal_preview_uses_the_homepage_theme_and_falls_back_to_the_site_theme() {
+    let (tmp, state, token) = app().await;
+    let marked = tmp.path().join("themes/marked");
+    crate::commands::copy_dir_recursive(&tmp.path().join("themes/vanilla-base"), &marked).unwrap();
+    let base = marked.join("base.html");
+    let html = std::fs::read_to_string(&base).unwrap();
+    std::fs::write(
+        &base,
+        html.replacen("<head>", "<head>\n    <!-- marked-home-theme -->", 1),
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='Test'\nbase_url='http://localhost'\nhomepage_theme='marked'\n",
+    )
+    .unwrap();
+
+    let (status, body) = call(
+        &state,
+        Some(&token),
+        "POST",
+        "/admin/home/portal/preview",
+        json!({"draft": text_draft("Marked")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        preview_html(&state, &body)
+            .await
+            .contains("marked-home-theme")
+    );
+
+    std::fs::remove_dir_all(&marked).unwrap();
+    let (status, body) = call(
+        &state,
+        Some(&token),
+        "POST",
+        "/admin/home/portal/preview",
+        json!({"draft": text_draft("Fallback")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        !preview_html(&state, &body)
+            .await
+            .contains("marked-home-theme")
+    );
+}
+
+#[tokio::test]
+async fn home_portal_preview_refuses_a_draft_that_adds_a_script_without_custom_javascript() {
+    let (tmp, state, token) = app().await;
+    allow_custom_js(&tmp, false);
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "PUT",
+        "/admin/home/portal/editor",
+        json!({"draft": text_draft("Stored"), "expected_revision": 0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+
+    let (status, response) = call(
+        &state,
+        Some(&token),
+        "POST",
+        "/admin/home/portal/preview",
+        json!({"draft": script_draft("preview-script", "Preview")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+}

@@ -20,6 +20,9 @@ pub(super) async fn preview(
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
     let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
+    if !crate::api::access::is_system_admin(&user) {
+        return Err(ApiError::forbidden("Administrator permission required"));
+    }
     let previous = load(&state).await?;
     validate(&state, &user, &body.draft, &previous.draft).await?;
     crate::api::space_portals::check_script_testing(&state, &user, body.test_scripts).await?;

@@ -91,6 +91,11 @@ async fn save(
 ) -> Result<Json<HomePortalEditorState>, ApiError> {
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let previous = load(&state).await?;
+    if body.expected_revision != previous.revision {
+        return Err(ApiError::conflict(
+            "Home Portal changed. Reload before saving.",
+        ));
+    }
     validate(&state, &user, &body.draft, &previous.draft).await?;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &user, &headers, false)
@@ -119,15 +124,7 @@ async fn publish(
         let _sources = sources;
         let current = load(&state).await?;
         validate(&state, &user, &current.draft, &current.draft).await?;
-        let id = body
-            .request_id
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        if id.is_empty()
-            || id.len() > 64
-            || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        {
-            return Err(ApiError::bad_request("Invalid publication request ID"));
-        }
+        let id = crate::api::space_navigation::request_id(body.request_id)?;
         let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &user, &headers, false)
                 .await?;
