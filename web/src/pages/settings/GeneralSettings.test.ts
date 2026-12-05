@@ -3,7 +3,8 @@ import { ref } from 'vue'
 import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/messages'
-import { getInstanceSettings, importSettings, patchInstanceSettings } from '@/api/client'
+import { getInstanceSettings, patchInstanceSettings } from '@/api/client'
+import { importSettings } from '@/api/settings-export'
 import type { PatchSettingsResponse } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
@@ -14,8 +15,9 @@ const operator = ref(true)
 vi.mock('@/composables/useOperator', () => ({ useOperator: () => ({ isOperator: operator }) }))
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
-  triggerBuild: vi.fn(async () => ({})), exportSettings: vi.fn(), importSettings: vi.fn(), lastRestartRequired: { value: [] },
+  triggerBuild: vi.fn(async () => ({})), lastRestartRequired: { value: [] },
 }))
+vi.mock('@/api/settings-export', () => ({ exportSettings: vi.fn(), importSettings: vi.fn() }))
 const VALUES = { 'site.title': 'Test Blog', base_url: 'http://localhost:4700', 'site.description': 'A test site', 'site.locale': '', 'site.date_format': 'short', registration_open: false, invite_ttl_hours: 72 }
 beforeEach(() => {
   operator.value = true

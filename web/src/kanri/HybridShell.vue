@@ -6,7 +6,7 @@
  * tabs + grouped sub-nav come from useShellNav. The context header and rail
  * active state are derived from shell.level/shell.space, not query params.
  */
-import { ref, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, defineAsyncComponent, nextTick, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -21,12 +21,13 @@ import { railSpaces } from './rail-spaces'
 import { buildShellSearch } from './shell-search'
 import SearchPalette from './SearchPalette.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
-import ShellMenuDrawer from './ShellMenuDrawer.vue'
 import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
+// The phone menu is closed until its button is pressed, so it loads then.
+const ShellMenuDrawer = defineAsyncComponent(() => import('./ShellMenuDrawer.vue'))
 const { t, locale } = useI18n()
 const roleLabel = useRoleLabel()
 const { t: navText } = useNavigationI18n()

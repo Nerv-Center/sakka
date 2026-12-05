@@ -34,6 +34,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import HybridShell from './HybridShell.vue'
+import ShellMenuDrawer from './ShellMenuDrawer.vue'
 import { listSpaces, getMySpacePermission } from '@/api/client'
 
 enableAutoUnmount(afterEach)
@@ -468,6 +469,23 @@ describe('phone menu', () => {
   }
   beforeEach(() => { queries = [] })
   afterEach(() => { window.matchMedia = realMatchMedia })
+  /** Press the menu button and wait for the drawer, which loads on first use. */
+  async function openMenu(wrapper: Awaited<ReturnType<typeof mountShell>>) {
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('loads the drawer only when the menu opens', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    expect(wrapper.findComponent(ShellMenuDrawer).exists()).toBe(false)
+    await openMenu(wrapper)
+    // An async wrapper keeps the drawer out of the app's entry chunk.
+    const lazy = wrapper.findComponent({ name: 'AsyncComponentWrapper' })
+    expect(lazy.exists()).toBe(true)
+    expect(lazy.findComponent(ShellMenuDrawer).exists()).toBe(true)
+  })
+
 
   it('replaces the rail, area tabs and view strip with a menu button on a phone', async () => {
     setWidth(true)
@@ -494,7 +512,7 @@ describe('phone menu', () => {
   it('opens the menu, goes to the chosen view and unmounts the drawer', async () => {
     setWidth(true)
     const wrapper = await mountShell('/admin/dashboard')
-    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await openMenu(wrapper)
     expect(wrapper.get('[data-testid="kanri-menu-button"]').attributes('aria-expanded')).toBe('true')
     expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
     await wrapper.get('[data-testid="kanri-menu-view-themes"]').trigger('click')
@@ -506,7 +524,7 @@ describe('phone menu', () => {
   it('closes the open menu when the window grows past a phone, without a missing button to focus', async () => {
     setWidth(true)
     const wrapper = await mountShell('/s/alpha/overview')
-    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await openMenu(wrapper)
     expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
     setWidth(false)
     await flushPromises()
@@ -527,7 +545,7 @@ describe('phone menu', () => {
   it('shows the space type label in the menu', async () => {
     setWidth(true)
     const wrapper = await mountShell('/s/alpha/overview')
-    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await openMenu(wrapper)
     expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).toContain('Wiki')
     expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).not.toContain('wiki')
   })
@@ -537,7 +555,7 @@ describe('phone menu', () => {
     user.value = { role: 'user', username: 'tester', display_name: null }
     vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'reader', can_write: false } as never)
     const wrapper = await mountShell('/s/alpha/overview')
-    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await openMenu(wrapper)
     expect(wrapper.find('[data-testid="kanri-menu-view-overview"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kanri-menu-section-customize"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="kanri-menu-view-pages"]').exists()).toBe(false)
@@ -548,7 +566,7 @@ describe('phone menu', () => {
   it('opens the Spaces list from the scope row and closes the menu', async () => {
     setWidth(true)
     const wrapper = await mountShell('/s/alpha/overview')
-    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    await openMenu(wrapper)
     await wrapper.get('[data-testid="kanri-menu-scope"]').trigger('click')
     expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(true)

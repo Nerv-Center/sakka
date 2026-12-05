@@ -6,9 +6,9 @@ import {
   putInstanceSecret, deleteInstanceSecret,
   updateSettings, getUserPreferences, updateUserPreferences,
   updateSpaceSettings,
-  exportSettings, importSettings,
 } from './client'
-import type { SettingsExport } from './client'
+import { exportSettings, importSettings } from './settings-export'
+import type { SettingsExport } from './settings-export'
 
 // ── Scoped settings client + legacy adapters ──
 //
