@@ -15,10 +15,15 @@ database; `all` does not include it. editor-browser needs `just web install`
 and `just web image` (scripts/_editor_browser.py); `all` does not include it
 either.
 
-engine and postgres can run in two parts. --no-bin-tests builds every test
-and runs all except the unit tests of binary targets; --bin-tests then runs
-only those, which are mostly sakka's own and take most of the time. CI runs
-the second part in a later stage, beside the browser tests.
+engine and postgres can run in parts. --no-bin-tests builds every test and
+runs all except the unit tests of binary targets; --bin-tests then runs only
+those, which are mostly sakka's own and take most of the time, all of them or
+one group of BIN_TEST_GROUPS:
+
+    python scripts/_tests.py engine --bin-tests read-access-walk
+    python scripts/_tests.py engine --bin-tests other   # every test no named group runs
+
+CI runs the groups side by side in a later stage, from the first part's build.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -65,6 +70,17 @@ ENGINE_PROBE = ("-p", "sakka")
 PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
+# CI runs the binaries' unit tests in these groups, each in a step of its own
+# beside the others. A named group runs the tests whose names contain one of
+# its prefixes; OTHER_BIN_TESTS runs every test no named group selects, and
+# the one-worker pass for every isolated test, named groups included. Move a
+# module here when its tests make one group much longer than the rest.
+BIN_TEST_GROUPS = {
+    "read-access-walk": ("api::read_access_walk::",),
+    "write-after-revocation": ("api::write_after_revocation::",),
+}
+ALL_BIN_TESTS = "all"
+OTHER_BIN_TESTS = "other"
 # Every other test target, run by --no-bin-tests. The sakka package has no
 # library, and Cargo refuses --lib and --doc for such a package.
 ENGINE_OTHER_TESTS = (("--lib", "--test", "*"), ("--doc",))
@@ -81,17 +97,47 @@ def select_workers() -> int:
     return threads
 
 
-def run_rust_tests(threads: int, selection: tuple[str, ...], env: dict[str, str]) -> int:
+def skip_arguments(names: tuple[str, ...]) -> list[str]:
+    """libtest arguments that skip every test whose name contains one of `names`."""
+    return [argument for name in names for argument in ("--skip", name)]
+
+
+def run_rust_tests(threads: int, selection: tuple[str, ...], env: dict[str, str], include: tuple[str, ...] = (),
+                   exclude: tuple[str, ...] = (), isolated_pass: bool = True) -> int:
+    """Run the selection's tests that match `include` (all if empty) and none of `exclude`.
+
+    With `isolated_pass`, every isolated test runs afterwards with one worker.
+    """
     command = ["cargo", "test", *selection, "--locked", "--"]
-    skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
+    skipped = skip_arguments((*ISOLATED_FILTERS, *exclude))
     print(f"Running independent Rust tests ({threads} workers)...", flush=True)
-    result = subprocess.run([*command, f"--test-threads={threads}", *skipped], cwd=REPO_ROOT, env=env)
-    if result.returncode != 0:
+    result = subprocess.run([*command, f"--test-threads={threads}", *include, *skipped], cwd=REPO_ROOT, env=env)
+    if result.returncode != 0 or not isolated_pass:
         return result.returncode
 
     print("Running compiler isolation and preview admission tests (one worker)...", flush=True)
     result = subprocess.run([*command, "--test-threads=1", *ISOLATED_FILTERS], cwd=REPO_ROOT, env=env)
     return result.returncode
+
+
+def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str], group: str) -> int:
+    """Run one group of the binaries' unit tests; ALL_BIN_TESTS runs every one."""
+    if group == ALL_BIN_TESTS:
+        return run_rust_tests(threads, selection, env)
+    if group == OTHER_BIN_TESTS:
+        named = tuple(prefix for prefixes in BIN_TEST_GROUPS.values() for prefix in prefixes)
+        return run_rust_tests(threads, selection, env, exclude=named)
+    include = BIN_TEST_GROUPS[group]
+    result = subprocess.run(["cargo", "test", *selection, "--locked", "--", "--list", "--format", "terse",
+                             *include, *skip_arguments(ISOLATED_FILTERS)],
+                            cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        return result.returncode
+    if not [line for line in result.stdout.splitlines() if line.endswith(": test")]:
+        print(f"No test of the binaries matches {' or '.join(include)}: the {group} group would run none.",
+              "Update BIN_TEST_GROUPS in scripts/_tests.py.", file=sys.stderr)
+        return 1
+    return run_rust_tests(threads, selection, env, include=include, isolated_pass=False)
 
 
 def test_executables(command: list[str]) -> set[str] | None:
@@ -155,7 +201,7 @@ def build_probe(probe: tuple[str, ...]) -> str | None:
 
 
 def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str, ...],
-                     others: tuple[tuple[str, ...], ...], part: str) -> int:
+                     others: tuple[tuple[str, ...], ...], part: str, group: str = ALL_BIN_TESTS) -> int:
     print("Preparing native compiler isolation tests...", flush=True)
     executable = build_probe(probe)
     if executable is None:
@@ -164,11 +210,11 @@ def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str,
     if part == "others":
         return run_other_tests(threads, selection, others, env)
     if part == "bins":
-        return run_rust_tests(threads, (*selection, *BIN_TESTS), env)
+        return run_bin_tests(threads, (*selection, *BIN_TESTS), env, group)
     return run_rust_tests(threads, selection, env)
 
 
-def run_postgres_tests(threads: int, part: str) -> int:
+def run_postgres_tests(threads: int, part: str, group: str = ALL_BIN_TESTS) -> int:
     if part != "bins":
         print("Running database tests on PostgreSQL...", flush=True)
         result = subprocess.run(
@@ -176,7 +222,7 @@ def run_postgres_tests(threads: int, part: str) -> int:
         )
         if result.returncode != 0:
             return result.returncode
-    return run_engine_tests(threads, POSTGRES_ENGINE, POSTGRES_ENGINE, POSTGRES_ENGINE_OTHER_TESTS, part)
+    return run_engine_tests(threads, POSTGRES_ENGINE, POSTGRES_ENGINE, POSTGRES_ENGINE_OTHER_TESTS, part, group)
 
 
 def main() -> None:
@@ -185,13 +231,17 @@ def main() -> None:
     part = parser.add_mutually_exclusive_group()
     part.add_argument("--no-bin-tests", dest="part", action="store_const", const="others",
                       help="build every test; run all except the unit tests of binary targets")
-    part.add_argument("--bin-tests", dest="part", action="store_const", const="bins",
-                      help="run only the unit tests of binary targets")
+    part.add_argument("--bin-tests", dest="bin_group", nargs="?", const=ALL_BIN_TESTS, metavar="GROUP",
+                      choices=(ALL_BIN_TESTS, *BIN_TEST_GROUPS, OTHER_BIN_TESTS),
+                      help="run only the unit tests of binary targets, all of them or one GROUP: "
+                           + ", ".join((*BIN_TEST_GROUPS, OTHER_BIN_TESTS)))
     parser.set_defaults(part="all")
     parser.add_argument("--no-timing", dest="timing", action="store_false",
                         help="editor-browser: leave out the tests tagged @timing")
     args = parser.parse_args()
     scope = args.scope
+    if args.bin_group is not None:
+        args.part = "bins"
     if args.part != "all" and scope not in ("engine", "postgres"):
         parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
     if not args.timing and scope != "editor-browser":
@@ -203,14 +253,15 @@ def main() -> None:
         if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
             print("SAKKA_TEST_DATABASE_URL must name a disposable PostgreSQL database", file=sys.stderr)
             sys.exit(2)
-        if run_postgres_tests(select_workers(), args.part) != 0:
+        if run_postgres_tests(select_workers(), args.part, args.bin_group or ALL_BIN_TESTS) != 0:
             failed.append("postgres")
         else:
             print("PostgreSQL tests passed.")
 
     if scope in ("all", "engine"):
         threads = select_workers()
-        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part) != 0:
+        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part,
+                            args.bin_group or ALL_BIN_TESTS) != 0:
             failed.append("engine")
         else:
             print("Rust tests passed.")
