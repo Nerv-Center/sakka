@@ -47,7 +47,9 @@ const hintId = `${id}-hint`
   container-name: form-field;
   container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  /* The control column can shrink: a stacked row spans both columns, and a
+     fixed 320px track would hold the row at 336px on a phone. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
   gap: 1rem;
   align-items: center;
   padding: 0.75rem 0;
