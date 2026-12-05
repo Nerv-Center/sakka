@@ -52,4 +52,18 @@ describe('useUiDates', () => {
     expect(dates.relative(Math.floor(Date.now() / 1000) + 2 * 86400 + 60)).toBe('in 2 days')
     expect(dates.relative(new Date(Date.now() + 2 * 86400000 + 60000).toISOString())).toBe('in 2 days')
   })
+
+  it('reads a bare date as a calendar day in the relative wording, west of UTC', () => {
+    process.env.TZ = 'America/Los_Angeles'
+    vi.useFakeTimers()
+    try {
+      // 23:00 on Oct 21 in Los Angeles, which is already Oct 22 in UTC.
+      vi.setSystemTime(new Date('2026-10-22T06:00:00Z'))
+      const { dates } = mountDates('en')
+      expect(dates.relative('2026-10-21')).toBe('23 hours ago')
+    } finally {
+      vi.useRealTimers()
+      process.env.TZ = 'UTC'
+    }
+  })
 })

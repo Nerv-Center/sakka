@@ -16,6 +16,6 @@ export function useUiDates() {
   return {
     date: (value: number | string) => readable(value) ? formatDate(calendar(value), locale.value) : '',
     dateTime: (value: number | string) => readable(value) ? formatDateTime(calendar(value), locale.value) : '',
-    relative: (value: number | string) => readable(value) ? formatRelative(seconds(value), Date.now(), locale.value) : '',
+    relative: (value: number | string) => readable(value) ? formatRelative(seconds(calendar(value)), Date.now(), locale.value) : '',
   }
 }
