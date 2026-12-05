@@ -8,6 +8,30 @@ use serde_json::{Value, json};
 
 const LEGACY: &str = r#"[{"type":"text","title":"Old","body":"Old home"}]"#;
 
+#[test]
+fn a_long_import_note_is_cut_for_the_log() {
+    let note = "é".repeat(2_000_000);
+    let excerpt = super::log_excerpt(&note);
+
+    assert_eq!(excerpt.chars().count(), super::LOGGED_NOTE_CHARS + 3);
+    assert!(excerpt.ends_with("..."));
+    assert!(excerpt.starts_with(&"é".repeat(super::LOGGED_NOTE_CHARS)));
+}
+
+#[test]
+fn an_import_note_at_the_limit_is_logged_whole() {
+    let note = "a".repeat(super::LOGGED_NOTE_CHARS);
+
+    assert_eq!(super::log_excerpt(&note).as_ref(), note.as_str());
+}
+
+#[test]
+fn a_short_import_note_is_logged_whole() {
+    let note = "Home section 1: dropped, it has no section type";
+
+    assert_eq!(super::log_excerpt(note).as_ref(), note);
+}
+
 fn text_draft(body: &str) -> HomePortalDraft {
     serde_json::from_value(json!({"document": {"version": 3, "sections": [
         {"id": "intro", "name": "Intro", "type": "text", "body": body}

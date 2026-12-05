@@ -537,6 +537,17 @@ async fn write_import(
     Ok(prepared.result)
 }
 
+/// Longest part of an import's home conversion note that goes into the log.
+const LOGGED_NOTE_CHARS: usize = 300;
+
+/// The first `LOGGED_NOTE_CHARS` characters of `note`, with "..." when it was cut.
+fn log_excerpt(note: &str) -> std::borrow::Cow<'_, str> {
+    match note.char_indices().nth(LOGGED_NOTE_CHARS) {
+        Some((end, _)) => format!("{}...", &note[..end]).into(),
+        None => note.into(),
+    }
+}
+
 /// The home Portal draft an import saves: the file's `home`, or else its
 /// legacy `home.sections` value converted the way startup converts it.
 /// The draft gets the editor's checks against the current draft, so an
@@ -553,8 +564,9 @@ async fn prepare_home(
             let (document, log) = sakka_db::home_portal::convert_setting(Some(value))?;
             if let Some(first) = log.first() {
                 tracing::warn!(
-                    "Settings import: {} home values could not be kept, first: {first}",
-                    log.len()
+                    "Settings import: home values dropped: {}, first: {}",
+                    log.len(),
+                    log_excerpt(first)
                 );
             }
             HomePortalDraft { document }
