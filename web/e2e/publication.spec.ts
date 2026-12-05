@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test as base, expect, workerServer } from './fixtures'
 import { deletePost } from './_helpers'
+import { homePortalState } from './_portal'
 
 // SQLite applies crawler settings to reader middleware on a 60-second poll.
 // Wait for the observable anonymous response, including when DB already says
@@ -119,7 +120,8 @@ test('portal server preview returns retrievable HTML without publishing a legacy
   const legacyPreview = join(dirname(workerServer().dbPath), 'public', '_home-preview.html')
   expect(existsSync(legacyPreview)).toBe(false)
   const before = await (await readPublic('/')).text()
-  const preview = await request.post('/api/home-sections/preview', { data: { sections: [] } })
+  const { draft } = await homePortalState(request)
+  const preview = await request.post('/api/admin/home/portal/preview', { data: { draft, test_scripts: false } })
   expect(preview.ok(), await preview.text()).toBe(true)
   const { token } = await preview.json() as { token: string }
   expect(token).toEqual(expect.any(String))

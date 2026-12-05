@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { APIResponse } from '@playwright/test'
 import { test, expect, type APIRequestContext } from './fixtures'
-import { finishBuildId, rebuild } from './_build'
-import { heroSection, removePortalPosts, seedPortalSpace } from './_portal'
+import { finishBuildId } from './_build'
+import { heroSection, homePortalState, publishHomeDraft, publishHomePortalSections, removePortalPosts, seedPortalSpace } from './_portal'
+import type { HomePortalDraft } from '../src/api/generated'
 
 // A child theme made before the shell moved onto the CSS standard keeps its
 // own base.html, which has only the old class names, while it still gets the
@@ -96,25 +97,20 @@ async function listCardStyles(page: import('@playwright/test').Page) {
 
 test.describe('A child theme with a card.html from before the CSS standard', () => {
   let previousTheme = ''
-  let previousSections: unknown[] = []
+  let previousHome: HomePortalDraft | undefined
 
   test.beforeAll(async ({ request }) => {
     const settings = await request.get('/api/settings/instance')
     const value = (await settings.json() as { values: Record<string, unknown> }).values['site.default_theme']
     previousTheme = typeof value === 'string' && value !== CARD_THEME ? value : ''
-    const portal = await request.get('/api/portal/config')
-    expect(portal.ok(), await portal.text()).toBe(true)
-    previousSections = (await portal.json() as { sections: unknown[] }).sections
-    const put = await request.put('/api/portal/config', { data: { sections: [{ type: 'spaces', layout: 'list' }] } })
-    expect(put.ok(), await put.text()).toBe(true)
-    await rebuild(request)
+    previousHome = (await homePortalState(request)).draft
+    await publishHomePortalSections(request, [{ id: 'legacy-card-spaces', name: 'Spaces', type: 'spaces', layout: 'list' }])
   })
 
   test.afterAll(async ({ request }) => {
     await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previousTheme } }))
     await request.delete(`/api/themes/${CARD_THEME}`)
-    await request.put('/api/portal/config', { data: { sections: previousSections } })
-    await rebuild(request)
+    if (previousHome) await publishHomeDraft(request, previousHome)
   })
 
   test('the list layout styles an old card like a current one', async ({ page, request }) => {

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { ensureNotesSpace, seedPost, deletePost } from './_helpers'
+import { addPortalSection } from './_portal'
 
 // Shortcuts that must not act behind a modal dialog (the launchers, the
 // editor's Escape) leave their keys to it; the editor's Ctrl+S still saves
@@ -7,9 +8,9 @@ import { ensureNotesSpace, seedPost, deletePost } from './_helpers'
 
 test('the card style dialog closes on Escape and keeps Ctrl+K to itself', async ({ page }) => {
   await page.goto('/_kanri/admin/portal')
-  await page.getByRole('button', { name: 'Add section', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Add section', exact: true }).getByTestId('portal-add-spaces').click()
-  const trigger = page.getByTestId('portal-section-row').last().getByTestId('card-style-trigger')
+  await expect(page.getByTestId('save-draft')).toBeEnabled()
+  await addPortalSection(page, 'Spaces')
+  const trigger = page.locator('.section-settings').getByTestId('card-style-trigger')
   await trigger.click()
 
   const dialog = page.getByRole('dialog', { name: 'Card style' })

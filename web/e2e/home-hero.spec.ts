@@ -1,104 +1,81 @@
-import { finishBuild } from './_build'
-// E2E: catalog hero section on the instance home — configure, build, verify.
+// E2E: a Featured posts hero on the site home: author it in the home Portal,
+// publish, and check the public home.
 //
 // Verifies:
-//   1. Authoring round-trip — open the instance Portal (/admin/portal), add a
-//      catalog `hero` section (the decorator×catalog hero introduced in Inc 2),
-//      save, trigger a build, then load the public home and confirm the
-//      `.hero-stage` element is present (the catalog hero partial emits it).
-//   2. Draft exclusion — a draft post seeded in the `example` space must never
-//      appear in the hero feed. The engine's `home_hero_feed` filters by
-//      is_draft=false; this test confirms the rendered home honours that.
+//   1. Authoring round-trip: add a Featured posts section to the home Portal
+//      (/admin/portal), save the draft and publish it, then load the public
+//      home and confirm the hero renders with posts from the feed and a
+//      scroll cue that targets the anchor after the hero.
+//   2. Draft exclusion: a draft post seeded in the `example` space never
+//      appears in the hero feed.
 //
 // Uses the per-worker isolated server (e2e/fixtures.ts): authed as
-// system admin. Mirrors setup and build-trigger patterns from space-hero.spec.ts.
-import { test, expect, type Page } from './fixtures'
+// system admin. Mirrors space-hero.spec.ts.
+import { test, expect } from './fixtures'
 import { seedPost, deletePost } from './_helpers'
+import { addPortalSection, homePortalState, publishHomeDraft, publishPortal, saveHomePortal } from './_portal'
+import type { HomePortalDraft } from '../src/api/generated'
 
-
-// Instance Portal: the top-level admin atom (/admin/portal) edits the
-// home page sections via PUT /api/portal/config. Base is /_kanri/, so
-// the full URL is /_kanri/admin/portal.
 const PORTAL = '/_kanri/admin/portal'
-const HOME = '/'
 
 const LIVE_SLUG = 'home-hero-e2e-live'
 const LIVE_TITLE = 'Home Hero E2E Live Post'
 const DRAFT_SLUG = 'home-hero-e2e-draft'
 const DRAFT_TITLE = 'Home Hero E2E DRAFT ONLY 13579'
 
-/** Wait for HomeSectionsPage.vue to finish loading.
- *  The portal-add-hero chip (rendered by SectionsEditor) is injected only
- *  after the async usePageLoad call completes and SectionsEditor mounts. */
-async function waitForPortalLoaded(page: Page) {
-  await expect(page.getByTestId('portal-add-section')).toBeVisible({ timeout: 10_000 })
-}
-
-/** Follow the save's own build instead of starting another publication. */
-async function clickSaveAndWait(page: Page) {
-  const resp = page.waitForResponse(
-    r => r.url().includes('/portal/config') && r.request().method() === 'PUT',
-  )
-  const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  const response = await resp
-  expect(response.ok(), await response.text()).toBe(true)
-  expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
-}
-
 test.describe('Home Hero', { tag: '@heavy' }, () => {
-  // Both tests share the hero section configured by the first test; run serially.
+  // The second test reads the hero the first one published; run serially.
   test.describe.configure({ mode: 'serial' })
+  let original: HomePortalDraft | undefined
+  // The id of the published hero section's root element on the home.
+  let heroRoot = ''
 
-  test.beforeAll(async () => {
-    // Seed a public post (so the hero feed has a candidate) and a draft post
-    // (which the feed must exclude). Both are in the `example` space so the
-    // home hero "spaces" source surfaces the example blog.
+  test.beforeAll(async ({ request }) => {
+    original = (await homePortalState(request)).draft
+    // A public post gives the hero feed a candidate; the draft post is the
+    // one the feed must leave out. Both are in the `example` space.
     await seedPost(LIVE_SLUG, LIVE_TITLE, { space: 'example', draft: false })
     await seedPost(DRAFT_SLUG, DRAFT_TITLE, { space: 'example', draft: true })
   })
 
-  test.afterAll(async () => {
+  test.afterAll(async ({ request }) => {
+    if (original) await publishHomeDraft(request, original)
     await deletePost(LIVE_SLUG, { space: 'example' })
     await deletePost(DRAFT_SLUG, { space: 'example' })
   })
 
-  test('configure a catalog hero on the home and confirm it renders on the public page', async ({ page }) => {
+  test('configure a hero on the home and confirm it renders on the public page', async ({ page }) => {
     await page.goto(PORTAL)
-    await waitForPortalLoaded(page)
+    await expect(page.getByTestId('save-draft')).toBeEnabled()
+    await addPortalSection(page, 'Featured posts')
+    await page.locator('.section-settings').getByRole('textbox', { name: 'Name', exact: true }).fill('Home hero')
+    await page.getByTestId('hero-style-gallery').locator('[data-style="focus"]').click()
+    await expect(page.getByTestId('hero-style-gallery').locator('[data-style="focus"]')).toHaveAttribute('aria-pressed', 'true')
+    // A decorator gives the hero its scroll cue.
+    await page.getByTestId('hero-decorator-gallery').locator('[data-style="rune"]').click()
+    await expect(page.getByTestId('hero-decorator-gallery').locator('[data-style="rune"]')).toHaveAttribute('aria-pressed', 'true')
 
-    // Click the "Content" tab so the section list and add-buttons are visible.
-    // HomeSectionsPage defaults to 'content' but guard against tab state.
-    const contentTab = page.locator('.editor-tab', { hasText: 'Content' })
-    if (await contentTab.isVisible()) await contentTab.click()
+    const saved = await saveHomePortal(page)
+    const hero = (saved.draft.document.sections as { id: string; name: string }[]).find(s => s.name === 'Home hero')!
+    expect(hero).toMatchObject({ type: 'featured_posts', hero_style: 'focus', decorator: 'rune' })
+    await publishPortal(page)
+    heroRoot = `home-portal-section-${hero.id}`
 
-    // Add the catalog hero section type — SectionsEditor renders the add chip
-    // with testid portal-add-hero.
-    await page.getByTestId('portal-add-section').click()
-    await page.getByTestId('portal-add-hero').click()
-    // A new section row for the hero type must now be present.
-    await expect(page.getByTestId('portal-section-row').last()).toBeVisible()
-    await expect(page.locator('[data-testid="portal-section-row"] .row-label', { hasText: 'Hero' }).last()).toBeVisible()
-
-    await clickSaveAndWait(page)
-
-    // Public home: the hero section partial (partials/hero.html) emits
-    // `.hero-stage` as its root element — confirm it is present.
-    await page.goto(HOME)
-    await expect(page.locator('.hero-stage')).toBeVisible({ timeout: 15_000 })
-    // The focus-lead article inside the hero is rendered from the feed —
-    // its presence confirms the catalog hero received posts, not an empty feed.
-    await expect(page.locator('.focus-lead')).toBeVisible()
+    await page.goto(`/?_cb=${Date.now()}`)
+    const section = page.locator(`#home-portal [id="${heroRoot}"]`)
+    await expect(section.locator('.hero-stage')).toBeVisible({ timeout: 15_000 })
+    // The focus lead is rendered from the feed, so the hero received posts.
+    await expect(section.locator('.focus-lead')).toBeVisible()
+    // Home hero anchors are named after the section's root element.
+    await expect(section.locator('.hero-scroll-cue')).toHaveAttribute('href', `#hero-end-${heroRoot}`)
+    await expect(page.locator(`[id="hero-end-${heroRoot}"]`)).toHaveCount(1)
   })
 
   test('draft posts are excluded from the home hero feed', async ({ page }) => {
-    // The catalog hero configured in the previous test is now live.
-    await page.goto(HOME)
-    await expect(page.locator('.hero-stage')).toBeVisible({ timeout: 15_000 })
-
-    // The draft post must not appear anywhere in the hero-stage subtree.
-    // The engine's home_hero_feed filters to is_draft=false; this confirms
-    // the rendered page honours that constraint end-to-end.
-    await expect(page.locator('.hero-stage')).not.toContainText(DRAFT_TITLE)
+    await page.goto(`/?_cb=${Date.now()}`)
+    const stage = page.locator(`#home-portal [id="${heroRoot}"] .hero-stage`)
+    await expect(stage).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator(`#home-portal [id="${heroRoot}"] .focus-lead`)).toBeVisible()
+    await expect(stage).not.toContainText(DRAFT_TITLE)
   })
 })
