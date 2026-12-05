@@ -694,10 +694,6 @@ class = "home-hero-subtitle"
 reason = "The sample home page of the admin theme preview uses it; published pages do not."
 
 [[legacy]]
-class = "home-text-body"
-reason = "Not part of the standard; the text of a home page text section."
-
-[[legacy]]
 class = "inherited__"
 reason = "highlight.js adds it to highlighted code."
 
