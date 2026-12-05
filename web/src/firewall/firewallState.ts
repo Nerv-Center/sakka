@@ -300,10 +300,9 @@ export function graphBars(buckets: HourlyBucket[], nowSec: number): GraphBar[] {
 // ── Relative time (cockpit live line) ───────────────────────────────────
 
 /**
- * Second-granularity relative time for the cockpit's live line ("2s ago"),
- * finer than logs/LogFeed.vue's own `timeAgo` (which starts at "just now"
- * under a minute) — the live line polls every 10s and a block can be
- * seconds old, where minute-granularity would read as stale. `nowMs` is
+ * Second-granularity relative time for the cockpit's live line ("2s ago"):
+ * the live line polls every 10s and a block can be seconds old, where
+ * minute-granularity would read as stale. `nowMs` is
  * threaded in rather than read from `Date.now()` so the ticking display and
  * its tests stay deterministic.
  */
