@@ -17,6 +17,7 @@ import PageAdvanced from './PageAdvanced.vue'
 import SectionFields from './SectionFields.vue'
 import SectionOutline from './SectionOutline.vue'
 import SidebarAssignments from './SidebarAssignments.vue'
+import { documentStatusKey } from './document-status'
 
 const props = defineProps<{ adapter: EditorAdapter; readonly?: boolean }>()
 const sidebar = props.adapter.kind === 'sidebar'
@@ -80,7 +81,7 @@ const definition = computed(() => {
 })
 const selectedIndex = computed(() => editor.selectedEntry.value?.index ?? -1)
 const siblingCount = computed(() => editor.selectedEntry.value?.siblings.length ?? 0)
-const status = computed(() => publicationUnknown.value ? t('checkingPublication') : publicationAccepted.value ? t('publishing') : publicationFailed.value ? t('publishFailed') : dirty.value ? t('unsaved') : publishedRevision.value === null ? t('unpublished') : publishedRevision.value === editor.revision.value ? t('published') : t('saved'))
+const status = computed(() => t(documentStatusKey({ publicationUnknown: publicationUnknown.value, publicationAccepted: publicationAccepted.value, publicationFailed: publicationFailed.value, dirty: dirty.value, publishedRevision: publishedRevision.value, revision: editor.revision.value })))
 function updateTarget(values: Record<string, unknown>) {
   if (!draft.value) return
   if (selected.value) editor.updateSection(selected.value.id, values)
