@@ -4,7 +4,7 @@
 
 - The site home is edited as a Portal document, with a draft and Publish, like a space Portal. Its sections are converted from the old home settings on first start.
 - Custom `home.html` theme overrides are no longer used. A theme that overrides `section_page.html` should handle `page_scope == "homepage"`; without that, the home gets the section-page title and heading.
-- The home's markup changed: `.home` and `.section-wrap` are now `article.page > .page-content > #home-portal.section-page` with one `section.page-section` per section, text blocks use `page-prose` instead of `home-text`, and hero anchor ids changed. Update custom CSS that targets the old classes.
+- The home's markup changed: `.home` and its `div.section-wrap` children are now `article.page > .page-content > #home-portal.section-page` with one `section.page-section` per section (it keeps the `section-wrap` class), text blocks use `page-prose` instead of `home-text`, and hero anchor ids changed. Update custom CSS that targets the old structure.
 - Values the conversion cannot keep, such as a `sticky_height` that is not a valid size, are dropped, and the server log lists each one as a warning on that first start.
 - An older binary does not read the Portal document; after a downgrade the home shows the default home sections.
 - Submit keys created before this release now reach only what their owner can read: the lowest-id site admin, or only public and unlisted spaces when the install has no site admin. A script that sends jobs for a private space is refused until the key's owner has a role in that space. Deleting a key's owner revokes the key. List keys with `sakka baitai-key list`; change a key's owner or scope with `sakka baitai-key set-scope`.
