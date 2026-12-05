@@ -106,6 +106,9 @@ let resizeObserver: ResizeObserver | null = null
 // Provide previewWidth so child components (e.g. CssUnitInput) can inject it
 provide('uiEditorPreviewWidth', previewWidth)
 
+// A failed publish can be run again even though nothing is edited.
+const canSave = computed(() => props.isDirty || (!!props.publishes && props.saveStatus === 'error'))
+
 async function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') {
     e.preventDefault()
@@ -113,7 +116,7 @@ async function handleKeydown(e: KeyboardEvent) {
     const focused = document.activeElement
     if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) focused.blur()
     await nextTick()
-    if (!props.saveDisabled && !props.saving && props.isDirty && !props.readOnly) emit('save')
+    if (!props.saveDisabled && !props.saving && canSave.value && !props.readOnly) emit('save')
   }
 }
 
@@ -185,7 +188,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
       <button
         v-if="!readOnly"
         class="btn-primary flex items-center gap-1.5"
-        :disabled="!isDirty || saving || saveDisabled"
+        :disabled="!canSave || saving || saveDisabled"
         @click="emit('save')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>

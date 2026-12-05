@@ -75,4 +75,21 @@ describe('Publish', () => {
     expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
     wrapper.unmount()
   })
+
+  it('keeps an edit made while the build runs as an unpublished change', async () => {
+    const wrapper = await render()
+    let finish!: () => void
+    api.waitForBuild.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ status: 'ok', theme_exclusions: [] }) }))
+    await wrapper.get('input[placeholder="Snippet name..."]').setValue('First')
+    await button(wrapper, 'Save').trigger('click')
+    await button(wrapper, 'Publish').trigger('click'); await flushPromises()
+
+    await wrapper.find('[draggable="true"]').trigger('click')
+    await wrapper.get('input[placeholder="Snippet name..."]').setValue('Second')
+    await button(wrapper, 'Save').trigger('click')
+    finish(); await flushPromises()
+
+    expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Unpublished changes')
+    wrapper.unmount()
+  })
 })

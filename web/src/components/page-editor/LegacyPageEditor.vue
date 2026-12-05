@@ -191,8 +191,8 @@ const saveLabel = computed(() => saving.value ? publishText('publishing') : publ
         <span class="text-xs text-admin-muted shrink-0 max-w-1/2 break-all">/{{ slug }}</span>
       </div>
       <div class="flex items-center gap-2 ml-auto">
-        <PublishState :dirty="dirty" :failed="publishFailed" />
-        <button class="btn-primary text-xs" :disabled="saving" @click="save">
+        <PublishState v-if="page" :dirty="dirty" :failed="publishFailed" />
+        <button class="btn-primary text-xs" :disabled="saving || !page" @click="save">
           {{ saveLabel }}
         </button>
       </div>

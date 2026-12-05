@@ -361,4 +361,41 @@ describe('block page editor publishing', () => {
       wrapper.unmount()
     }
   })
+
+  const mountWith = (i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })) => mount(LegacyPageEditor, {
+    global: {
+      plugins: [i18n],
+      stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' }, teleport: true },
+    },
+  })
+
+  it('keeps Publish disabled and shows no status until the page has loaded', async () => {
+    let load!: (p: PageFull) => void
+    api.getPage.mockReturnValue(new Promise<PageFull>(resolve => { load = resolve }))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+      load(page())
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeUndefined()
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps Publish disabled and shows no status when the page failed to load', async () => {
+    api.getPage.mockRejectedValue(new Error('Not found'))
+    const wrapper = mountWith()
+    try {
+      await flushPromises()
+      expect(publish(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).not.toContain('Published')
+      expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

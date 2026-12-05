@@ -216,7 +216,8 @@ function resetAll() {
 }
 
 function save() {
-  if (invalidFields.value.size || saving.value || !isDirty.value) return
+  // After a failed build the layout is already written; publishing again only rebuilds.
+  if (invalidFields.value.size || saving.value || (!isDirty.value && saveStatus.value !== 'error')) return
   doSave(async () => {
     building.value = true
     try {
@@ -230,8 +231,7 @@ function save() {
         }
       }
       if (resets.length) patch.reset = resets
-      const st = await updateLayout(patch)
-      applyState(st)
+      if (Object.keys(patch).length) applyState(await updateLayout(patch))
       await triggerBuild()
       fixtureRef.value?.renderPreview()
     } finally {

@@ -149,6 +149,23 @@ describe('LayoutPage publishing', () => {
     wrapper.unmount()
   })
 
+  it('lets a failed build be published again', async () => {
+    const wrapper = await mountEditor()
+    vi.mocked(triggerBuild).mockRejectedValueOnce(new Error('Build failed'))
+    await edit(wrapper)
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(status(wrapper)).toBe('Publish failed. The previous version is still live.')
+    expect(button(wrapper, 'Publish')!.attributes('disabled')).toBeUndefined()
+
+    await button(wrapper, 'Publish')!.trigger('click')
+    await flushPromises()
+    expect(triggerBuild).toHaveBeenCalledTimes(2)
+    expect(updateLayout).toHaveBeenCalledTimes(1)
+    expect(status(wrapper)).toBe('Published')
+    wrapper.unmount()
+  })
+
   it('shows the publish failure when the build fails', async () => {
     const wrapper = await mountEditor()
     vi.mocked(triggerBuild).mockRejectedValueOnce(new Error('Build failed'))

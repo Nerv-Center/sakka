@@ -28,7 +28,7 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(375)
   await expect.poll(() => frame.contentFrame().locator('.content-wrap').evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(375)
   // Changing the simulation must not change or dirty site settings.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Desktop (1280px)', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(1280)
   await page.setViewportSize({ width: 540, height: 840 })
@@ -48,5 +48,5 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThan(540)
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
 })

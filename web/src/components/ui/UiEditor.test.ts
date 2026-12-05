@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
@@ -60,6 +61,25 @@ describe('UiEditor', () => {
     it('shows the publish failure', () => {
       const w = render(false, { publishes: true, isDirty: true, saveStatus: 'error' })
       expect(w.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
+    })
+
+    it('lets a failed publish be retried with nothing edited', async () => {
+      const w = render(false, { publishes: true, isDirty: false, saveStatus: 'error' })
+      const publish = w.findAll('button').find(b => b.text() === 'Publish')!
+      expect(publish.attributes('disabled')).toBeUndefined()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
+      await nextTick(); await nextTick()
+      expect(w.emitted('save')).toHaveLength(1)
+      w.unmount()
+    })
+
+    it('keeps Publish disabled with nothing edited and no failure', async () => {
+      const w = render(false, { publishes: true, isDirty: false })
+      expect(w.findAll('button').find(b => b.text() === 'Publish')!.attributes('disabled')).toBeDefined()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
+      await nextTick(); await nextTick()
+      expect(w.emitted('save')).toBeUndefined()
+      w.unmount()
     })
 
     it('shows no publish status for a read-only editor with edits', () => {

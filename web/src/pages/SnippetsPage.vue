@@ -147,11 +147,11 @@ function onDragEnd() {
 function save() {
   doSave(async () => {
     // The save starts the rebuild; wait for that one rather than start another.
-    const { build_id } = await patchInstanceSettings({
-      'site.custom_snippets': JSON.stringify(snippets.value),
-    })
+    // Edits made while it runs are not part of what was sent.
+    const sent = JSON.stringify(snippets.value)
+    const { build_id } = await patchInstanceSettings({ 'site.custom_snippets': sent })
     if (build_id) await waitForBuild(build_id)
-    originalJson.value = JSON.stringify(snippets.value)
+    originalJson.value = sent
   })
 }
 </script>
