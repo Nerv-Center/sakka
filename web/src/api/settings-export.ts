@@ -6,18 +6,9 @@ import {
   SettingsExport as SettingsExportSchema,
   ImportResult as ImportResultSchema,
 } from './generated'
+import type { SettingsExport } from './generated'
 
-export interface SettingsExport {
-  version: number
-  exported_at: string
-  settings: Record<string, string>
-  /** Store::Toml instance keys (base_url, editor.tinymist_lsp). Absent from
-   *  a v1 export, or a v2 export produced before this field existed. */
-  infra?: Record<string, string>
-  /** Non-manifest KV keys carried through untouched. Absent from a v1
-   *  export, or an older v2 export produced before this field existed. */
-  extra?: Record<string, string>
-}
+export type { SettingsExport }
 
 export interface ImportResult {
   imported: number

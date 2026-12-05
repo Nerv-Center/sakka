@@ -245,7 +245,8 @@ describe('settings export/import v2', () => {
   })
 
   it('a v1 parsed file (no infra/extra) sends a payload without those keys', async () => {
-    const v1 = { version: 1, exported_at: 't', settings: { a: '1' } } as SettingsExport
+    // A parsed v1 file lacks infra and extra, which the engine contract lists for a v2 export.
+    const v1 = { version: 1, exported_at: 't', settings: { a: '1' } } as unknown as SettingsExport
     await importSettings(v1)
 
     const body = find('/api/admin/settings/import', 'POST')?.body as Record<string, unknown>
