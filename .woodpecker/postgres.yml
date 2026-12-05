@@ -4,8 +4,8 @@
 #
 # This workflow runs beside main.yml in the same pipeline, with its own
 # workspace, its own build and its own 60-minute limit on Codeberg. On a tag,
-# main.yml's wait-for-postgres-tests step holds back sign until both steps here
-# have passed. A pipeline's status is success only when both workflows passed.
+# main.yml's wait-for-postgres-tests step holds back sign until every step here
+# has passed. A pipeline's status is success only when both workflows passed.
 
 # The events of main.yml; on a push, only for the changes that run its Rust
 # steps (the paths of its rust_changes variable, or [ALL] in the message).
@@ -39,7 +39,10 @@ when:
 # threads, and a write_after_revocation fixture holds up to 21 connections
 # (engine/src/api/write_after_revocation/restore.rs), so eight of them at once
 # exceeded the default max_connections of 100 ("sorry, too many clients
-# already").
+# already"). The read access walk's shared world holds 8 more for the whole
+# run: two pools of FIXTURE_MAX_CONNECTIONS (4) from
+# engine/crates/sakka-db/src/test_support.rs. Four test steps run at once
+# against this server, so it admits 4 * (8 * 21 + 8) = 704.
 services:
   postgres:
     image: postgres:16
@@ -48,12 +51,16 @@ services:
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
     entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
-                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=200]
+                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=704]
 
-# test-engine-postgres builds every test and runs all but the binaries' unit
-# tests, mostly sakka's own, which take most of the time; test-engine-postgres-bins
-# runs those from the same target directory. A failed first part skips the
-# second part.
+# test-engine-postgres builds the database tests and every engine test, and
+# runs the engine tests outside the binaries. One stage later four steps run
+# the rest from that build side by side: the database tests, and the
+# binaries' unit tests, mostly sakka's own, split as in main.yml: the two
+# modules named in BIN_TEST_GROUPS of scripts/_tests.py, and every other
+# binary test with the one-worker isolation pass. Run one after another they
+# took more than the workflow's 60 minutes on Codeberg (pipeline 228). A
+# failed first part skips the rest.
 #
 # `just check release` runs this workflow and main.yml in one workspace. There
 # test-engine builds other features in the default target/, so these steps
@@ -76,10 +83,34 @@ steps:
       - python3 scripts/_tests.py postgres --no-bin-tests
     depends_on: []
 
+  test-database-postgres:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --database-tests
+    depends_on: [test-engine-postgres]
+
   test-engine-postgres-bins:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests
+      - python3 scripts/_tests.py postgres --bin-tests other
+    depends_on: [test-engine-postgres]
+
+  test-engine-postgres-read-access-walk:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests read-access-walk
+    depends_on: [test-engine-postgres]
+
+  test-engine-postgres-write-after-revocation:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
     depends_on: [test-engine-postgres]

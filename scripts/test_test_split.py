@@ -1,4 +1,4 @@
-"""Running the engine tests in two parts runs every test exactly once, through real Cargo."""
+"""Running the engine tests in parts runs every test exactly once, through real Cargo."""
 from __future__ import annotations
 
 import os
@@ -63,6 +63,28 @@ mod compiler_process {
         sakka::record("binary isolated");
     }
 }
+#[cfg(test)]
+mod api {
+    mod read_access_walk {
+        #[test]
+        fn walk() {
+            sakka::record("read access walk");
+        }
+        mod compiler_process {
+            #[test]
+            fn isolated() {
+                sakka::assert_probe_built();
+                sakka::record("read access walk isolated");
+            }
+        }
+    }
+    mod write_after_revocation {
+        #[test]
+        fn revoked() {
+            sakka::record("write after revocation");
+        }
+    }
+}
 '''
 
 
@@ -105,8 +127,40 @@ class TestSplit(unittest.TestCase):
         self.assertCountEqual(others, ["library", "library isolated", "integration", "doc"])
         result, binaries = self.run_part("--bin-tests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertCountEqual(binaries, ["binary", "binary isolated"])
+        self.assertCountEqual(binaries, ["binary", "binary isolated", "read access walk", "read access walk isolated",
+                                         "write after revocation"])
         self.assertCountEqual(everything, others + binaries)
+
+    def test_the_binary_test_groups_run_every_binary_test_once(self):
+        # An isolated test inside a named group runs in the one-worker pass of
+        # the other group, not in its own group's parallel pass.
+        expected = {"read-access-walk": ["read access walk"],
+                    "write-after-revocation": ["write after revocation"],
+                    "other": ["binary", "binary isolated", "read access walk isolated"]}
+        runs = []
+        for group, tests in expected.items():
+            with self.subTest(group=group):
+                result, ran = self.run_part("--bin-tests", group)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertCountEqual(ran, tests)
+                runs += ran
+        result, binaries = self.run_part("--bin-tests", "all")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertCountEqual(binaries, runs)
+
+    def test_a_group_that_selects_no_test_stops_the_run(self):
+        # A renamed module moves its tests to the other group, which still runs
+        # them; the empty step would pass without this check.
+        source = self.fixture / "src/main.rs"
+        source.write_text(source.read_text(encoding="utf-8").replace("mod write_after_revocation", "mod renamed"),
+                          encoding="utf-8")
+        result, runs = self.run_part("--bin-tests", "write-after-revocation")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(runs, [])
+        self.assertIn("api::write_after_revocation::", result.stderr)
+        result, runs = self.run_part("--bin-tests", "other")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("write after revocation", runs)
 
     def test_a_test_target_outside_both_parts_stops_the_run(self):
         # An example with `test = true` runs in a plain `cargo test`, but neither part selects it.

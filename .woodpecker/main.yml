@@ -12,8 +12,9 @@
 #                       the PostgreSQL workflow
 #   Tags only:          editor WASM and frontend builds; then all checks, the editor
 #                       browser specs and the binary builds side by side; then
-#                       the browser suite beside the engine binaries' unit
-#                       tests and the wait for the PostgreSQL workflow; then
+#                       the browser suite beside the three groups of the engine
+#                       binaries' unit tests and the wait for the PostgreSQL
+#                       workflow; then
 #                       sign; then release beside the upload of tools built
 #                       from source
 #
@@ -38,11 +39,12 @@ when:
     branch: main
 
 variables:
-  # The Rust steps (check-format, audit-deps, test-engine, test-engine-bins)
-  # run on a push only when it changes one of these paths. The only file under
-  # web/ they read is web/e2e/data/css-standard.json, which a sakka-css test
-  # compares with the generated standard. Tags ignore path conditions and run
-  # every step. test-web has no path filter, because it reads engine/schema,
+  # The Rust steps (check-format, audit-deps, test-engine and the three
+  # binary test steps after it) run on a push only when it changes one of
+  # these paths. The only file under web/ they read is
+  # web/e2e/data/css-standard.json, which a sakka-css test compares with the
+  # generated standard. Tags ignore path conditions and run every step.
+  # test-web has no path filter, because it reads engine/schema,
   # engine/scaffold and engine/src/api/components.rs.
   #
   # Woodpecker takes a push's changed files from the Forgejo push webhook,
@@ -195,10 +197,13 @@ steps:
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # The binaries' unit tests, mostly sakka's own, take most of the engine test
-  # time. test-engine builds them and runs every other test; this step runs
-  # them from the same target directory one stage later, beside test-browser,
-  # which would otherwise wait for them too. A failed first part skips the
-  # second part.
+  # time. test-engine builds them and runs every other test; these three steps
+  # run them from the same target directory one stage later, side by side:
+  # the two modules named in BIN_TEST_GROUPS of scripts/_tests.py, and every
+  # other binary test with the one-worker isolation pass. In one step they
+  # took 22 min of a 60-minute workflow on Codeberg (pipeline 228). On a tag
+  # they share the stage of test-browser, which would otherwise wait for them
+  # too. A failed first part skips the groups.
 
   test-engine-bins:
     image: rust:1.100.0-bookworm
@@ -206,7 +211,25 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests
+      - python3 scripts/_tests.py engine --bin-tests other
+    depends_on: [test-engine]
+
+  test-engine-read-access-walk:
+    image: rust:1.100.0-bookworm
+    when: *rust_changes
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests read-access-walk
+    depends_on: [test-engine]
+
+  test-engine-write-after-revocation:
+    image: rust:1.100.0-bookworm
+    when: *rust_changes
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests write-after-revocation
     depends_on: [test-engine]
 
   test-web:
@@ -356,7 +379,7 @@ steps:
 
   # sign cannot depend on the steps of .woodpecker/postgres.yml, which run in
   # another workflow. This step reads this pipeline from Woodpecker's API until
-  # that workflow has ended, and fails unless the workflow and both of its
+  # that workflow has ended, and fails unless the workflow and each of its
   # steps succeeded. The dependency on test-engine only puts it in the stage of
   # test-browser: in an earlier stage it would hold back every later step until
   # the PostgreSQL tests had finished.
@@ -366,7 +389,8 @@ steps:
       - event: tag
     commands:
       - apk add --no-cache python3
-      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-engine-postgres-bins
+      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-database-postgres test-engine-postgres-bins
+        test-engine-postgres-read-access-walk test-engine-postgres-write-after-revocation
     depends_on: [test-engine]
 
   sign:
@@ -392,8 +416,9 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [check-format, audit-deps, test-engine, test-engine-bins, test-web, test-editor-browser, build-amd64,
-                 build-arm64, build-sbom, test-browser, wait-for-postgres-tests]
+    depends_on: [check-format, audit-deps, test-engine, test-engine-bins, test-engine-read-access-walk,
+                 test-engine-write-after-revocation, test-web, test-editor-browser, build-amd64, build-arm64, build-sbom,
+                 test-browser, wait-for-postgres-tests]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

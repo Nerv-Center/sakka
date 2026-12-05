@@ -8,6 +8,7 @@ import yaml
 
 from _ci_pipeline import CHECKS, WAITS, local_pipeline, verify_results, assembly_step, workflow_name
 from _test_workers import MAX_WORKERS
+from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,7 +88,7 @@ class ReleaseOrderTests(unittest.TestCase):
         required = required_steps(self.steps, 'sign')
         for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-web', 'test-browser',
                       'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins',
-                      'wait-for-postgres-tests'):
+                      'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'wait-for-postgres-tests'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
@@ -112,15 +113,25 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
                           {'check-format', 'audit-deps', 'test-engine', 'test-web', 'test-editor-browser', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
-                          {'test-browser', 'test-engine-bins', 'wait-for-postgres-tests'},
+                          {'test-browser', 'test-engine-bins', 'test-engine-read-access-walk',
+                           'test-engine-write-after-revocation', 'wait-for-postgres-tests'},
                           {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
-    def test_the_postgres_workflow_runs_its_two_parts_in_order(self):
+    def test_the_postgres_workflow_builds_once_then_runs_its_tests_side_by_side(self):
         for event in ('push', 'tag'):
             with self.subTest(event=event):
-                self.assertEqual([{'test-engine-postgres'}, {'test-engine-postgres-bins'}], stages(self.postgres, event))
+                self.assertEqual([{'test-engine-postgres'},
+                                  {'test-database-postgres', 'test-engine-postgres-bins',
+                                   'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'}],
+                                 stages(self.postgres, event))
         self.assertEqual([], stages(self.postgres, 'manual'))
+        steps = self.postgres['steps']
+        self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', steps['test-engine-postgres']['commands'])
+        database = steps['test-database-postgres']
+        self.assertEqual(['python3 scripts/_tests.py postgres --database-tests'],
+                         [command for command in database['commands'] if '_tests.py' in command])
+        self.assertEqual(steps['test-engine-postgres']['environment'], database['environment'])
 
     def test_the_postgres_workflow_runs_when_the_rust_steps_do(self):
         # Same push and tag filters as the main workflow, and on a push the same
@@ -188,24 +199,29 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_push_starts_its_checks_together(self):
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-web'},
-                          {'test-engine-bins'}],
+                          {'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation'}],
                          stages(self.config, 'push'))
 
     def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
         # The first part builds every test and runs all but the binaries' unit
-        # tests; the second runs those from the same build one stage later.
-        for first, second, scope, steps in (('test-engine', 'test-engine-bins', 'engine', self.steps),
-                                            ('test-engine-postgres', 'test-engine-postgres-bins', 'postgres',
-                                             self.postgres['steps'])):
-            with self.subTest(step=second):
+        # tests; steps one stage later run those from the same build, one group
+        # of _tests.py's BIN_TEST_GROUPS per step and every group once.
+        groups = sorted((*BIN_TEST_GROUPS, OTHER_BIN_TESTS))
+        for first, scope, steps in (('test-engine', 'engine', self.steps),
+                                    ('test-engine-postgres', 'postgres', self.postgres['steps'])):
+            prefix = f'python3 scripts/_tests.py {scope} --bin-tests'
+            runs = {name: command.removeprefix(prefix).strip() or ALL_BIN_TESTS
+                    for name, step in steps.items() for command in step.get('commands', []) if command.startswith(prefix)}
+            with self.subTest(workflow=scope):
                 self.assertIn(f'python3 scripts/_tests.py {scope} --no-bin-tests', steps[first]['commands'])
-                self.assertEqual(['python3 scripts/_tests.py ' + scope + ' --bin-tests'],
-                                 [command for command in steps[second]['commands'] if '_tests.py' in command])
-                self.assertEqual([(first, False)], dependencies(steps[second]))
-                self.assertEqual(steps[first].get('when'), steps[second].get('when'))
-                for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
-                    self.assertEqual(steps[first].get('environment', {}).get(name),
-                                     steps[second].get('environment', {}).get(name))
+                self.assertEqual(groups, sorted(runs.values()))
+                for second in runs:
+                    self.assertEqual(1, len([command for command in steps[second]['commands'] if '_tests.py' in command]))
+                    self.assertEqual([(first, False)], dependencies(steps[second]))
+                    self.assertEqual(steps[first].get('when'), steps[second].get('when'))
+                    for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
+                        self.assertEqual(steps[first].get('environment', {}).get(name),
+                                         steps[second].get('environment', {}).get(name))
 
     def test_frontend_steps_wait_for_both_wasm_modules(self):
         for step in ('build-web', 'test-web', 'test-editor-browser'):
@@ -325,9 +341,14 @@ class ReleaseOrderTests(unittest.TestCase):
         # A write_after_revocation fixture holds up to 21 connections (see
         # engine/src/api/write_after_revocation/restore.rs) and the read access
         # walk's shared world up to 8, for the whole run. PostgreSQL's default
-        # of 100 failed runs with "sorry, too many clients already".
+        # of 100 failed runs with "sorry, too many clients already". Every test
+        # step of a stage runs at the same time against the one server.
         settings = self.database_settings()
-        self.assertGreaterEqual(int(settings.get('max_connections', '100')), MAX_WORKERS * 21 + 8)
+        at_once = max(len([name for name in stage
+                           if 'SAKKA_TEST_DATABASE_URL' in self.postgres['steps'][name].get('environment', {})])
+                      for stage in stages(self.postgres, 'tag'))
+        self.assertEqual(4, at_once)
+        self.assertGreaterEqual(int(settings.get('max_connections', '100')), at_once * (MAX_WORKERS * 21 + 8))
 
 
 class PipelineTests(unittest.TestCase):
@@ -417,7 +438,9 @@ class PipelineTests(unittest.TestCase):
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.workflows)['steps']
         cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
-                       'test-engine-bins', 'test-engine-postgres-bins',
+                       'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                       'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
+                       'test-engine-postgres-write-after-revocation',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.
         self.assertEqual(cargo_steps | {'prepare-existing-release'},

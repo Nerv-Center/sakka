@@ -17,11 +17,14 @@ PROBE_BUILD = ["cargo", "build", *ENGINE, "--locked", "--example", "compiler_pro
 PROBE = "/target/debug/examples/compiler_probe"
 PROBE_ARTIFACT = json.dumps({"reason": "compiler-artifact", "executable": PROBE,
                              "target": {"name": "compiler_probe", "kind": ["example"]}})
+# What `cargo test -- --list --format terse` prints for one selected test.
+LISTING = "api::read_access_walk::existence::hidden: test\n"
+SKIPPED = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
 
 
 class TestPostgresScope(unittest.TestCase):
     def run_scope(self, env: dict[str, str], failing: int | None = None, part: tuple[str, ...] = (),
-                  probe_output: str = PROBE_ARTIFACT) -> tuple[int, list[list[str]], str]:
+                  probe_output: str = PROBE_ARTIFACT, listing: str = LISTING) -> tuple[int, list[list[str]], str]:
         commands: list[list[str]] = []
         self.environments: list[dict[str, str] | None] = []
 
@@ -29,7 +32,7 @@ class TestPostgresScope(unittest.TestCase):
             commands.append(list(command))
             self.environments.append(env)
             failed = failing is not None and len(commands) == failing
-            stdout = probe_output if list(command) == PROBE_BUILD else ""
+            stdout = probe_output if list(command) == PROBE_BUILD else listing if "--list" in command else ""
             return subprocess.CompletedProcess(command, 1 if failed else 0, stdout=stdout)
 
         with mock.patch.dict(os.environ, env, clear=True), \
@@ -64,13 +67,14 @@ class TestPostgresScope(unittest.TestCase):
         for env in self.environments[2:]:
             self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
 
-    def test_first_part_runs_the_database_crate_and_builds_the_binary_tests(self):
+    def test_first_part_builds_the_database_tests_without_running_them(self):
+        # The database tests run in a part of their own, beside the binary tests.
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--no-bin-tests",))
         self.assertEqual(code, 0)
         skipped = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
         listing = ["--no-run", "--message-format=json-render-diagnostics"]
         self.assertEqual(commands, [
-            ["cargo", "test", *DATABASE, "--locked", "--", "--test-threads=3"],
+            ["cargo", "test", *DATABASE, "--locked", "--no-run"],
             PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--locked", *listing],
             ["cargo", "test", *ENGINE, "--locked", "--test", "*", *listing],
@@ -80,6 +84,25 @@ class TestPostgresScope(unittest.TestCase):
         ])
         for env in self.environments[5:]:
             self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
+
+    def test_the_database_part_runs_only_the_database_tests(self):
+        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--database-tests",))
+        self.assertEqual(code, 0)
+        self.assertEqual(commands, [["cargo", "test", *DATABASE, "--locked", "--", "--test-threads=3"]])
+
+    def test_a_failed_database_build_stops_the_first_part(self):
+        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, failing=1,
+                                           part=("--no-bin-tests",))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(commands), 1)
+
+    def test_the_database_part_applies_only_to_the_postgres_scope(self):
+        with mock.patch.object(sys, "argv", ["_tests.py", "engine", "--database-tests"]), \
+                mock.patch.object(_tests.subprocess, "run") as run, \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit) as exit:
+            _tests.main()
+        self.assertEqual(exit.exception.code, 2)
+        run.assert_not_called()
 
     def test_second_part_runs_only_the_engine_binary_tests(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--bin-tests",))
@@ -92,6 +115,37 @@ class TestPostgresScope(unittest.TestCase):
         ])
         for env in self.environments[1:]:
             self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
+
+    def test_a_named_group_runs_only_its_binary_tests_without_the_isolation_pass(self):
+        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"},
+                                           part=("--bin-tests", "read-access-walk"))
+        self.assertEqual(code, 0)
+        self.assertEqual(commands, [
+            PROBE_BUILD,
+            ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--list", "--format", "terse",
+             "api::read_access_walk::", *SKIPPED],
+            ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=3", "api::read_access_walk::", *SKIPPED],
+        ])
+        self.assertEqual(self.environments[2][_tests.PROBE_VARIABLE], PROBE)
+
+    def test_the_other_group_skips_the_named_groups_and_runs_every_isolated_test(self):
+        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--bin-tests", "other"))
+        self.assertEqual(code, 0)
+        groups = [argument for prefixes in _tests.BIN_TEST_GROUPS.values() for prefix in prefixes
+                  for argument in ("--skip", prefix)]
+        self.assertEqual(["--skip", "api::read_access_walk::", "--skip", "api::write_after_revocation::"], groups)
+        self.assertEqual(commands, [
+            PROBE_BUILD,
+            ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=3", *SKIPPED, *groups],
+            ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
+        ])
+
+    def test_a_named_group_that_selects_no_test_fails_before_running(self):
+        code, commands, output = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"},
+                                                part=("--bin-tests", "write-after-revocation"), listing="")
+        self.assertEqual(code, 1)
+        self.assertEqual(2, len(commands))
+        self.assertIn("--list", commands[1])
 
     def test_a_probe_build_that_names_no_executable_stops_the_engine(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--bin-tests",),
