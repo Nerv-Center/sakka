@@ -176,20 +176,27 @@ test('the invitations list starts at the page title's left edge', async ({ page 
   }
 })
 
-test('at 1280 px a row opens its details beside the list', async ({ page }) => {
-  const { email, tokenHash } = await seedInvitation('row')
-  try {
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto('/_kanri/admin/invitations')
-    const list = page.getByTestId('invitations-list')
-    const row = list.getByRole('row').filter({ hasText: email })
-    await expect(row).toBeVisible()
-    await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
-    const panel = page.getByTestId('invitation-panel')
-    await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
-    await expect(panel).toContainText(email)
-    await expect(list).toBeVisible()
-  } finally {
-    await revokeInvitation(tokenHash)
-  }
-})
+// 1280 px leaves the surface 1006 px; 1234 px leaves 960 px, the narrowest that keeps the table.
+for (const width of [1280, 1234]) {
+  test(`at ${width} px a row opens its details beside the list, and the table fits beside them`, async ({ page }) => {
+    const { email, tokenHash } = await seedInvitation(`row-${width}`)
+    try {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/_kanri/admin/invitations')
+      const list = page.getByTestId('invitations-list')
+      const row = list.getByRole('row').filter({ hasText: email })
+      await expect(row).toBeVisible()
+      await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
+      const panel = page.getByTestId('invitation-panel')
+      await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
+      await expect(panel).toContainText(email)
+      await expect(list).toBeVisible()
+      // Every column stays in view: the table's scroll box does not scroll sideways.
+      const scroller = list.getByRole('table').locator('xpath=..')
+      const { scroll, client } = await scroller.evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }))
+      expect(scroll, `table scroll width against its ${client} px box at ${width} px`).toBeLessThanOrEqual(client)
+    } finally {
+      await revokeInvitation(tokenHash)
+    }
+  })
+}
