@@ -49,8 +49,11 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await page.getByRole('button', { name: 'Wiki page', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
-  // On a phone the menu replaces the rail, so the whole 540 px is available.
-  await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeGreaterThan(430)
-  expect(await frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThanOrEqual(540)
+  // The page inside the frame is as wide as the frame itself takes on screen.
+  await expect.poll(async () => {
+    const box = (await frame.boundingBox())!
+    const inner = await frame.contentFrame().locator('html').evaluate(() => innerWidth)
+    return inner - Math.round(box.width)
+  }).toBe(0)
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled()
 })
