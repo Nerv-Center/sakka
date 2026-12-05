@@ -13,7 +13,7 @@ test.describe('Theme Editor - Save Persistence', () => {
     await request.delete(`/api/themes/${THEME}`)
   })
 
-  test('reset discards unsaved changes', async ({ page }) => {
+  test('reset discards unpublished changes', async ({ page }) => {
     await page.goto(`/_kanri/admin/themes/${THEME}/edit`)
     await expect(page.locator('.ui-editor')).toBeVisible()
 
