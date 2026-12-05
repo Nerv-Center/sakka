@@ -1,6 +1,6 @@
 import { expect, type Page, type APIRequestContext } from './fixtures'
 import { apiFetch, purgePost, seedPost } from './_helpers'
-import type { SpacePortalEditorState } from '../src/api/generated'
+import type { HomePortalDraft, HomePortalEditorState, SpacePortalEditorState } from '../src/api/generated'
 
 export async function portalState(request: APIRequestContext, space = 'example'): Promise<SpacePortalEditorState> {
   const response = await request.get(`/api/spaces/${space}/portal/editor`)
@@ -52,6 +52,44 @@ export async function publishPortalSections(request: APIRequestContext, space: s
     const operation = await request.get(`/api/spaces/${space}/portal/publications/${id}`)
     return (await operation.json() as { status: string }).status
   }, { timeout: 60_000 }).toBe('succeeded')
+}
+
+export async function homePortalState(request: APIRequestContext): Promise<HomePortalEditorState> {
+  const response = await request.get('/api/admin/home/portal/editor')
+  expect(response.ok(), await response.text()).toBe(true)
+  return response.json()
+}
+
+export async function saveHomePortal(page: Page) {
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/admin/home/portal/editor') && r.request().method() === 'PUT')
+  await page.getByTestId('save-draft').click()
+  const response = await saved
+  expect(response.ok(), await response.text()).toBe(true)
+  await expect(page.getByTestId('save-draft')).toBeEnabled()
+  return response.json() as Promise<HomePortalEditorState>
+}
+
+/** Save the draft as the site home's draft and publish it. */
+export async function publishHomeDraft(request: APIRequestContext, draft: HomePortalDraft) {
+  const state = await homePortalState(request)
+  const saved = await request.put('/api/admin/home/portal/editor', { data: { draft, expected_revision: state.revision } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  const { revision } = await saved.json() as HomePortalEditorState
+  const accepted = await request.post('/api/admin/home/portal/publish', {
+    data: { expected_revision: revision, request_id: crypto.randomUUID() },
+  })
+  expect(accepted.ok(), await accepted.text()).toBe(true)
+  const { id } = await accepted.json() as { id: string }
+  await expect.poll(async () => {
+    const operation = await request.get(`/api/admin/home/portal/publications/${id}`)
+    return (await operation.json() as { status: string }).status
+  }, { timeout: 60_000 }).toBe('succeeded')
+}
+
+/** Replace the site home's sections and publish them. */
+export async function publishHomePortalSections(request: APIRequestContext, sections: Record<string, unknown>[]) {
+  const { draft } = await homePortalState(request)
+  await publishHomeDraft(request, { ...draft, document: { ...draft.document, sections } } as HomePortalDraft)
 }
 
 /**
