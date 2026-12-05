@@ -70,6 +70,23 @@ describe('block page editor', () => {
   })
 })
 
+describe('a stored body that is not a list', () => {
+  it.each(['null', '{}', '"text"', '5'])('opens the editor with no blocks for the body %s', async body => {
+    const wrapper = await render(undefined, page({ body }))
+    try {
+      expect(wrapper.get('input[placeholder="Page title"]').element).toHaveProperty('value', 'Contact')
+      expect(wrapper.text()).not.toContain('Could not load page')
+      expect(wrapper.findAll('.block-actions')).toHaveLength(0)
+      // Switching mode reads the block count; with no blocks it switches without asking.
+      await wrapper.get('[data-testid="page-settings"] select').setValue('code')
+      expect(wrapper.find('dialog').exists()).toBe(false)
+      expect((wrapper.get('[data-testid="page-settings"] select').element as HTMLSelectElement).value).toBe('code')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
 /** A test locale, `xx`, that replaces some of the editor's English strings. */
 function testLocale(strings: Record<string, string>) {
   const xx = { ...en, pages: { ...en.pages, pageEditorPage: { ...en.pages.pageEditorPage, ...strings } } }

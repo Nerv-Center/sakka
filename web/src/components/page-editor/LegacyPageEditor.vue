@@ -48,7 +48,9 @@ onMounted(async () => {
     // not overwritten with empty defaults.
     const loaded = await getPage(slug)
     const loadedMode = loaded.mode as 'block' | 'code'
-    const loadedBlocks = loadedMode === 'block' ? JSON.parse(loaded.body || '[]') : []
+    const parsedBody: unknown = loadedMode === 'block' ? JSON.parse(loaded.body || '[]') : []
+    // A stored body that parses to anything but a list opens as an empty page.
+    const loadedBlocks: Record<string, unknown>[] = Array.isArray(parsedBody) ? parsedBody : []
     title.value = loaded.title
     mode.value = loadedMode
     layout.value = loaded.layout as 'default' | 'blank'
