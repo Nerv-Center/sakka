@@ -276,7 +276,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 
 <template>
   <LoadingPlaceholder v-if="loading" :text="t('settings.securitySettings.loadingSettings')" />
-  <div v-else class="security-settings max-w-2xl" data-testid="security-settings">
+  <div v-else class="security-settings max-w-3xl" data-testid="security-settings">
     <div v-if="!ready">
       <ErrorBanner role="alert" :message="error" :dismissible="false" />
       <button class="btn-secondary" data-testid="security-load-retry" @click="_handleReload">{{ t('settings.row.retry') }}</button>

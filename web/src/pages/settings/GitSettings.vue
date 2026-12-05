@@ -197,7 +197,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
   <LoadingPlaceholder v-if="loading" :text="t('settings.gitSettings.loadingSettings')" />
 
   <template v-else>
-    <div class="max-w-xl space-y-4">
+    <div class="max-w-3xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Version History -->

@@ -134,7 +134,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
   <div v-else-if="error" role="alert" class="text-sm text-admin-danger space-y-3">
     <p>{{ error }}</p><button type="button" class="btn-secondary" data-testid="settings-retry" @click="loadSettings">{{ t('settings.row.retry') }}</button>
   </div>
-  <div v-else class="bot-settings max-w-4xl space-y-5">
+  <div v-else class="bot-settings max-w-3xl space-y-5">
     <SectionCard>
       <SettingRow key-name="crawler.policy" :scope="INSTANCE_SCOPE" :initial-value="policy" :disabled="writesBlocked" :commit-fn="commitPolicy" :confirm-when="confirmLockdown" multiline undoable>
         <template #default="{ value, commit, disabled, controlAttrs }">
