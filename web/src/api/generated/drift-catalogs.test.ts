@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import { Value } from '@sinclair/typebox/value'
 import {
-  CardStyleInfo, CardPayload, SectionPayload, OkKeyResponse, HtmlFragment,
+  CardStyleInfo, CardPayload, SectionPayload, OkKeyResponse,
   ComponentInfo, ComponentConfigState, LayoutState,
   AddonSlot, AddonType, AddonPlacement, CssResponse, SnippetDef,
 } from './index'
@@ -243,16 +243,6 @@ describe('OkKeyResponse (putCard, putSection)', () => {
   })
   it('rejects a retyped field', () => {
     expect(Value.Check(OkKeyResponse, { ...valid, key: 42 })).toBe(false)
-  })
-})
-
-describe('HtmlFragment (heroPreview)', () => {
-  const valid = { html: '<div class="hero">...</div>' }
-  it('accepts a complete payload', () => {
-    expect(Value.Check(HtmlFragment, valid)).toBe(true)
-  })
-  it('rejects a retyped field', () => {
-    expect(Value.Check(HtmlFragment, { html: 42 })).toBe(false)
   })
 })
 

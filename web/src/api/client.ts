@@ -1,5 +1,4 @@
 import { API_BASE, request } from './http-request'
-export { heroPreview } from './hero-preview'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,

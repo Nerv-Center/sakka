@@ -456,37 +456,6 @@ pub async fn hero_decorator_preview(
     Ok(inert_preview_response(html.await?, true))
 }
 
-#[derive(serde::Deserialize)]
-pub struct HeroPreviewBody {
-    #[serde(flatten)]
-    pub props: serde_json::Value,
-}
-
-/// A rendered HTML fragment — the live-preview response shape shared by
-/// endpoints that splice server-rendered markup into the editor.
-#[derive(Serialize, schemars::JsonSchema)]
-pub struct HtmlFragment {
-    pub html: String,
-}
-
-/// `POST /api/themes/{name}/hero-preview` — the real hero partial rendered with
-/// the section's props + sample items, as a fragment the editor splices into its
-/// live preview. Auth-gated (an editor feature); sample items only (no real content).
-pub async fn hero_preview(
-    State(state): State<Arc<AppState>>,
-    Path(name): Path<String>,
-    Json(body): Json<HeroPreviewBody>,
-) -> Result<Json<HtmlFragment>, ApiError> {
-    validate_slug(&name)?;
-    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let html = crate::blocking::themes(&state.project_dir, move |themes| {
-        let _sources = sources;
-        sakka_content::render::pages::render_hero_fragment(themes, &name, &body.props)
-            .map_err(preview_unavailable)
-    });
-    Ok(Json(HtmlFragment { html: html.await? }))
-}
-
 /// Shared response builder for the self-contained preview pages the admin app
 /// loads in iframes (card/section/hero tiles and the editors' ad-hoc previews).
 /// The restrictive CSP keeps them inert (no `script-src`), so e.g. a carousel's

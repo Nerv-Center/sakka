@@ -158,12 +158,6 @@ pub(super) fn exemptions() -> Vec<Exemption> {
         ),
         exempt(
             Method::POST,
-            "/themes/{name}/hero-preview",
-            NoLastingWrite,
-            "renders a hero fragment from sample items",
-        ),
-        exempt(
-            Method::POST,
             "/admin/investigations/prepare",
             NoLastingWrite,
             "normalizes a reference and returns a deadline",

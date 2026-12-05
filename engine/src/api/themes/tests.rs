@@ -663,18 +663,10 @@ async fn theme_catalog_reads_leave_the_runtime_thread_free() {
     ok(assert_reads_off_runtime(&manifest, &source, request)
         .await
         .unwrap());
-    let request = hero_decorator_preview(State(state.clone()), pair("rune"));
+    let request = hero_decorator_preview(State(state), pair("rune"));
     ok(assert_reads_off_runtime(&manifest, &source, request)
         .await
         .unwrap());
-    let body = Json(HeroPreviewBody {
-        props: serde_json::json!({ "hero_style": "focus" }),
-    });
-    let request = hero_preview(State(state), name(), body);
-    let hero = assert_reads_off_runtime(&manifest, &source, request)
-        .await
-        .unwrap();
-    assert!(!hero.0.html.is_empty());
 }
 
 /// The manifest and token reads behind the token editor wait for the theme

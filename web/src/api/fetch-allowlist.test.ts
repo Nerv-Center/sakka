@@ -12,7 +12,6 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 // path relative to src/ (forward slashes) -> why raw fetch is legitimate
 const ALLOWED: Record<string, string> = {
   'api/http-request.ts': 'hosts the canonical request() cookie-auth and response-validation boundary',
-  'api/hero-preview.ts': 'validates the HTML-fragment JSON response while preserving preview-local HTTP failure handling without redirecting the editor',
   'api/client.ts': 'its raw sites (FormData uploads, blob/text downloads, and endpoints that read the error body directly) all validate any JSON response via validateResponse',
   'api/media.ts': 'its raw sites (the FormData upload and the zip blob download) validate any JSON response via validateResponse',
   'composables/useAuth.ts': 'avoids the request()<->router circular dependency; request() redirects to /login on 401, which the login flow itself must not do',

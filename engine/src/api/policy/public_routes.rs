@@ -412,18 +412,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/themes/{name}/section-preview",
         auth: Operator,
     },
-    // Auth (NOT Admin, and intentionally NOT escalated in the handler like its
-    // section-/card-/home-preview siblings): theme-scoped, sample-data-only render
-    // — no real or cross-space content is reachable, so there is no per-resource
-    // authz to enforce. Consumed by BOTH the system-admin home editor AND per-space
-    // portal editors (space-admins, gated by SpaceAdmin on PATCH
-    // /settings/space/{space}); an Admin gate here would lock space-admins out of
-    // previewing their own space hero.
-    RoutePolicy {
-        method: Method::POST,
-        path: "/themes/{name}/hero-preview",
-        auth: Operator,
-    },
     RoutePolicy {
         method: Method::GET,
         path: "/theme-tokens.css",

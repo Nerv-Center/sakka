@@ -395,10 +395,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             "/themes/{name}/section-preview",
             post(themes::section_preview),
         )
-        // Live preview of a hero section's props: renders the real partial with
-        // sample items and returns the bare fragment for the portal editor.
-        // Auth-gated (editor feature, sample data only — not Admin).
-        .route("/themes/{name}/hero-preview", post(themes::hero_preview))
         .route(
             "/themes/{name}/tokens",
             get(themes::get_tokens).put(themes::put_tokens),

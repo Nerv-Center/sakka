@@ -87,8 +87,8 @@ mod export {
     use crate::api::themes::structure::ThemeStructure;
     use crate::api::themes::tokens::{ThemeOverrides, ThemeTokens};
     use crate::api::themes::{
-        CardPayload, CardStyleInfo, HtmlFragment, OkKeyResponse, SavedCountScope, SavedFlagScope,
-        SavedPath, ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
+        CardPayload, CardStyleInfo, OkKeyResponse, SavedCountScope, SavedFlagScope, SavedPath,
+        ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
     };
     use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
     use crate::api::trash::TrashedPost;
@@ -350,7 +350,6 @@ mod export {
             ("card_payload", schema_for_root::<CardPayload>()),
             ("section_payload", schema_for_root::<SectionPayload>()),
             ("ok_key_response", schema_for_root::<OkKeyResponse>()),
-            ("html_fragment", schema_for_root::<HtmlFragment>()),
             ("component_info", schema_for_root::<ComponentInfo>()),
             (
                 "component_config_state",
