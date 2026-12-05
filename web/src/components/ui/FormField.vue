@@ -5,7 +5,7 @@ withDefaults(defineProps<{
   label: string
   hint?: string
   hideLabel?: boolean
-  /** 'row': label and hint on the left, control in a fixed right column, as in SettingRow. */
+  /** 'row': label and hint on the left, control in a right column up to 320px wide, as in SettingRow. */
   layout?: 'stacked' | 'row'
   /** Shows the hint as an error: danger colour, announced when it appears. */
   invalid?: boolean
