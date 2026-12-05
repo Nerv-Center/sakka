@@ -12,15 +12,18 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import PublishState from '@/components/ui/PublishState.vue'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 
 const { t } = useI18n()
+const { t: publishText } = usePageEditorI18n()
 const route = useRoute()
 const slug = route.params.slug as string
 
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
-const saved = ref(false)
+const publishFailed = ref(false)
 const page = ref<PageFull | null>(null)
 
 // Editable state
@@ -63,6 +66,7 @@ onMounted(async () => {
 async function save(): Promise<boolean> {
   saving.value = true
   error.value = ''
+  publishFailed.value = false
   const sent = currentState.value
   try {
     const data: UpdatePageRequest = {
@@ -76,11 +80,10 @@ async function save(): Promise<boolean> {
     page.value = await updatePage(slug, data)
     savedState.value = sent
     await triggerBuild()
-    saved.value = true
-    setTimeout(() => { saved.value = false }, 2000)
     return true
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not save. Try again.')
+    publishFailed.value = true
     return false
   } finally {
     saving.value = false
@@ -168,7 +171,7 @@ function removeLinkItem(block: Record<string, unknown>, index: number) {
   items.splice(index, 1)
 }
 
-const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving') : saved.value ? t('pages.pageEditorPage.saved') : t('pages.pageEditorPage.saveAndBuild'))
+const saveLabel = computed(() => saving.value ? publishText('publishing') : publishText('publish'))
 </script>
 
 <template>
@@ -188,6 +191,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
         <span class="text-xs text-admin-muted shrink-0 max-w-1/2 break-all">/{{ slug }}</span>
       </div>
       <div class="flex items-center gap-2 ml-auto">
+        <PublishState :dirty="dirty" :failed="publishFailed" />
         <button class="btn-primary text-xs" :disabled="saving" @click="save">
           {{ saveLabel }}
         </button>

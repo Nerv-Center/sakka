@@ -6,7 +6,7 @@ import UiEditor from './UiEditor.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
-function render(busy: boolean) {
+function render(busy: boolean, extra: Record<string, unknown> = {}) {
   return mount(UiEditor, {
     props: {
       groups: [{ key: 'colors', label: 'Colors', icon: 'i-carbon-color-palette' }],
@@ -15,6 +15,7 @@ function render(busy: boolean) {
       saving: false,
       saveStatus: 'idle',
       busy,
+      ...extra,
     },
     slots: { config: '<input class="field">' },
     global: { plugins: [i18n] },
@@ -34,5 +35,48 @@ describe('UiEditor', () => {
     const body = render(false).get('.panel-body')
     expect(body.attributes('inert')).toBeUndefined()
     expect(body.attributes('aria-busy')).toBeUndefined()
+  })
+
+  describe('publishes', () => {
+    const buttons = (w: ReturnType<typeof render>) => w.findAll('button').map(b => b.text())
+
+    it('reads Unpublished changes and Publish when edited', () => {
+      const w = render(false, { publishes: true, isDirty: true })
+      expect(w.get('[data-testid="publish-state"]').text()).toBe('Unpublished changes')
+      expect(buttons(w)).toContain('Publish')
+      expect(buttons(w)).not.toContain('Save')
+    })
+
+    it('reads Published when nothing is pending', () => {
+      expect(render(false, { publishes: true }).get('[data-testid="publish-state"]').text()).toBe('Published')
+    })
+
+    it('reads Publishing while saving and drops the building indicator', () => {
+      const w = render(false, { publishes: true, isDirty: true, saving: true, building: true })
+      expect(buttons(w)).toContain('Publishing…')
+      expect(w.text()).not.toContain('Building')
+    })
+
+    it('shows the publish failure', () => {
+      const w = render(false, { publishes: true, isDirty: true, saveStatus: 'error' })
+      expect(w.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
+    })
+
+    it('shows no publish status for a read-only editor with edits', () => {
+      const w = render(false, { publishes: true, isDirty: true, readOnly: true })
+      expect(w.get('[data-testid="publish-state"]').text()).toBe('Published')
+    })
+  })
+
+  it('keeps the Save wording without publishes', () => {
+    const w = render(false, { isDirty: true })
+    expect(w.find('[data-testid="publish-state"]').exists()).toBe(false)
+    expect(w.text()).toContain('Unsaved changes')
+    expect(w.findAll('button').map(b => b.text())).toContain('Save')
+  })
+
+  it('hides Refresh with hideRefresh and shows it otherwise', () => {
+    expect(render(false).findAll('button').map(b => b.text())).toContain('Refresh')
+    expect(render(false, { hideRefresh: true }).findAll('button').map(b => b.text())).not.toContain('Refresh')
   })
 })

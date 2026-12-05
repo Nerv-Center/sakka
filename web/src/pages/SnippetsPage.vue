@@ -5,17 +5,22 @@ import { getSettings, patchInstanceSettings, waitForBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import PublishState from '@/components/ui/PublishState.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import type { CustomSnippet } from '@/api/types'
 import placementMessages from '@/i18n/locales/snippet-placement.en.json'
+import pageEditorMessages from '@/i18n/locales/page-editor.en.json'
 
 type PlacedSnippet = CustomSnippet & { placement?: 'site' | 'pages' }
 
 const { t } = useI18n()
-const { t: placementText } = useI18n<{ message: typeof placementMessages }, 'en'>({ useScope: 'local', messages: { en: placementMessages } })
+// One local scope: a second local useI18n call in the same component breaks it.
+const { t: localText } = useI18n<{ message: typeof placementMessages & typeof pageEditorMessages }, 'en'>({ useScope: 'local', messages: { en: { ...placementMessages, ...pageEditorMessages } } })
+const placementText = localText
+const publishText = localText
 
 const snippets = ref<PlacedSnippet[]>([])
 const originalJson = ref('[]')
@@ -163,13 +168,13 @@ function save() {
   <template v-else>
     <PageHeader :title="t('pages.snippetsPage.title')">
       <template #actions>
-        <span v-if="saveStatus === 'saved'" class="text-xs text-green-600 mr-2">{{ t('pages.snippetsPage.saved') }}</span>
+        <PublishState class="mr-2" :dirty="isDirty" :failed="saveStatus === 'error'" />
         <button
           class="btn-primary text-xs"
           :disabled="!isDirty || saving"
           @click="save"
         >
-          {{ saving ? t('pages.snippetsPage.saving') : t('pages.snippetsPage.saveAndBuild') }}
+          {{ saving ? publishText('publishing') : publishText('publish') }}
         </button>
       </template>
     </PageHeader>

@@ -65,11 +65,13 @@ import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import { useI18n } from 'vue-i18n'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 
 // Local alias matching SearchSelect's internal OptionRecord type.
 type OptionRecord = Record<string, string | number | boolean | null | undefined>
 
 const { t } = useI18n()
+const { t: publishText } = usePageEditorI18n()
 
 const props = withDefaults(defineProps<{
   // Token mode: edit a manifest-driven theme via token overrides instead of a
@@ -583,6 +585,7 @@ function resetAll() {
       :save-status="saveStatus"
       :building="building"
       :busy="scopeLoading"
+      publishes
       :hide-config="false"
       @save="save"
       @reset="resetAll"
@@ -915,7 +918,7 @@ function resetAll() {
 
     <LeavePrompt
       v-if="leave.prompting.value"
-      :save-label="t('ui.uiEditor.save')"
+      :save-label="publishText('publish')"
       :saving="saving"
       @stay="leave.finishLeave(false)"
       @discard="leave.finishLeave(true)"

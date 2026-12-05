@@ -2,7 +2,9 @@
 import { ref, onMounted, onBeforeUnmount, computed, provide, useSlots, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorPanes } from '@/composables/useEditorPanes'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import EditorViewSwitch from './EditorViewSwitch.vue'
+import PublishState from './PublishState.vue'
 
 export interface UiEditorGroup {
   key: string
@@ -25,6 +27,9 @@ const props = defineProps<{
   hideFilter?: boolean
   /** Keep controls above a preview whose width is part of the task. */
   configPlacement?: 'side' | 'top'
+  /** Saving goes live: show Publish and Published / Unpublished changes. */
+  publishes?: boolean
+  hideRefresh?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -35,6 +40,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: publishText } = usePageEditorI18n()
 
 const slots = useSlots()
 const { editorRoot, compact, activePane, showControls, showPreview } = useEditorPanes()
@@ -140,21 +146,25 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
       <div class="flex-1"></div>
 
       <!-- Save status -->
-      <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('ui.uiEditor.saved') }}
-      </span>
-      <span class="text-xs text-amber-500" v-else-if="!readOnly && isDirty">
-        {{ t('ui.uiEditor.unsavedChanges') }}
-      </span>
+      <PublishState v-if="publishes" :dirty="isDirty && !readOnly" :failed="saveStatus === 'error'" />
+      <template v-else>
+        <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
+          <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('ui.uiEditor.saved') }}
+        </span>
+        <span class="text-xs text-amber-500" v-else-if="!readOnly && isDirty">
+          {{ t('ui.uiEditor.unsavedChanges') }}
+        </span>
+      </template>
 
       <!-- Building indicator -->
-      <span v-if="building" class="text-xs text-admin-accent flex items-center gap-1">
+      <span v-if="building && !publishes" class="text-xs text-admin-accent flex items-center gap-1">
         <div class="i-carbon-renew text-sm animate-spin"></div>
         {{ t('ui.uiEditor.building') }}
       </span>
 
       <!-- Refresh preview -->
       <button
+        v-if="!hideRefresh"
         class="text-xs px-2.5 py-1 rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors flex items-center gap-1"
         @click="emit('refresh-preview')"
       >
@@ -179,7 +189,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
         @click="emit('save')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-        {{ saving ? t('ui.uiEditor.saving') : t('ui.uiEditor.save') }}
+        {{ publishes ? (saving ? publishText('publishing') : publishText('publish')) : (saving ? t('ui.uiEditor.saving') : t('ui.uiEditor.save')) }}
       </button>
     </div>
 

@@ -32,7 +32,7 @@ describe('managed JavaScript placement', () => {
     expect(wrapper.find('#snippet-placement').element).toHaveProperty('value', 'site')
     await wrapper.find('#snippet-placement').setValue('pages')
     await button(wrapper, 'Save').trigger('click')
-    await button(wrapper, 'Save & build').trigger('click'); await flushPromises()
+    await button(wrapper, 'Publish').trigger('click'); await flushPromises()
     const saved = JSON.parse(api.patchInstanceSettings.mock.calls[0]![0]['site.custom_snippets'])
     expect(saved[0].placement).toBe('pages')
     expect(saved[0].enabled).toBe(true)
@@ -43,23 +43,25 @@ describe('managed JavaScript placement', () => {
     await wrapper.findAll('select')[0]!.setValue('css')
     expect(wrapper.find('#snippet-placement').exists()).toBe(false)
     await button(wrapper, 'Save').trigger('click')
-    await button(wrapper, 'Save & build').trigger('click'); await flushPromises()
+    await button(wrapper, 'Publish').trigger('click'); await flushPromises()
     const saved = JSON.parse(api.patchInstanceSettings.mock.calls[0]![0]['site.custom_snippets'])
     expect(saved[0]).toMatchObject({ type: 'css', placement: 'site' })
     wrapper.unmount()
   })
 })
 
-describe('Save & build', () => {
+describe('Publish', () => {
   it('waits for the build its save started instead of starting another', async () => {
     const wrapper = await render()
+    expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Published')
     await button(wrapper, 'Save').trigger('click')
-    await button(wrapper, 'Save & build').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Unpublished changes')
+    await button(wrapper, 'Publish').trigger('click'); await flushPromises()
 
     expect(api.patchInstanceSettings).toHaveBeenCalledTimes(1)
     expect(api.waitForBuild).toHaveBeenCalledWith('build-7')
     expect(api.triggerBuild).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Saved')
+    expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Published')
     wrapper.unmount()
   })
 
@@ -67,10 +69,10 @@ describe('Save & build', () => {
     const wrapper = await render()
     api.waitForBuild.mockRejectedValueOnce(new Error('Build failed. Check the server logs.'))
     await button(wrapper, 'Save').trigger('click')
-    await button(wrapper, 'Save & build').trigger('click'); await flushPromises()
+    await button(wrapper, 'Publish').trigger('click'); await flushPromises()
 
     expect(wrapper.text()).toContain('Build failed. Check the server logs.')
-    expect(wrapper.text()).not.toContain('Saved')
+    expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
     wrapper.unmount()
   })
 })

@@ -106,9 +106,9 @@ test.describe('Standalone Pages', () => {
     const toggle = page.locator('button[role="switch"]')
     await toggle.click()
 
-    // Save — wait for the build to complete (button cycles: Save & build → Saving... → Saved)
-    await page.getByRole('button', { name: 'Save & build' }).click()
-    await expect(page.getByRole('button', { name: /Saved/ })).toBeVisible({ timeout: 15000 })
+    // Save — wait for the build to complete (button cycles: Publish → Publishing… → status Published)
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await expect(page.getByTestId('publish-state')).toHaveText('Published', { timeout: 15000 })
 
     // Reload and verify persistence
     await page.reload()

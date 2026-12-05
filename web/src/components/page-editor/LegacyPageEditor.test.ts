@@ -73,7 +73,9 @@ describe('block page editor', () => {
 /** A test locale, `xx`, that replaces some of the editor's English strings. */
 function testLocale(strings: Record<string, string>) {
   const xx = { ...en, pages: { ...en.pages, pageEditorPage: { ...en.pages.pageEditorPage, ...strings } } }
-  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
+  // The Publish button and status come from the editor's English-only local
+  // messages, which `xx` does not replace.
+  return createI18n({ legacy: false, locale: 'xx', messages: { en, xx }, missingWarn: false, fallbackWarn: false })
 }
 
 describe('block page editor labels', () => {
@@ -224,7 +226,7 @@ describe('block page editor leave guard', () => {
       await flushPromises()
       const dialog = wrapper.get('dialog')
       expect(dialog.text()).toContain('Leave without saving?')
-      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & build'])
+      expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Publish'])
 
       await wrapper.get('[data-testid="leave-stay"]').trigger('click')
       expect(await result).toBe(false)
@@ -249,7 +251,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('saves and builds, then leaves, on Save & build', async () => {
+  it('saves and builds, then leaves, on Publish', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
@@ -268,7 +270,7 @@ describe('block page editor leave guard', () => {
     }
   })
 
-  it('stays when Save & build fails', async () => {
+  it('stays when Publish fails', async () => {
     const wrapper = await render()
     try {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
@@ -303,6 +305,58 @@ describe('block page editor leave guard', () => {
       const event = new Event('beforeunload', { cancelable: true })
       window.dispatchEvent(event)
       expect(event.defaultPrevented).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('block page editor publishing', () => {
+  const status = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('[data-testid="publish-state"]').text()
+  const publish = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('button.btn-primary')
+
+  it('names the action Publish and has no Save & build', async () => {
+    const wrapper = await render()
+    try {
+      expect(publish(wrapper).text()).toBe('Publish')
+      expect(wrapper.text()).not.toContain('Save & build')
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows Unpublished changes after an edit and Published after Publish', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Page title"]').setValue('Contact us')
+      expect(status(wrapper)).toBe('Unpublished changes')
+      api.updatePage.mockResolvedValue(page({ title: 'Contact us' }))
+      api.triggerBuild.mockResolvedValue(undefined)
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledTimes(1)
+      expect(api.triggerBuild).toHaveBeenCalledTimes(1)
+      expect(status(wrapper)).toBe('Published')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the publish failure when the build fails, and clears it on the next attempt', async () => {
+    const wrapper = await render()
+    try {
+      await wrapper.get('input[placeholder="Page title"]').setValue('Contact us')
+      api.updatePage.mockResolvedValue(page({ title: 'Contact us' }))
+      api.triggerBuild.mockRejectedValueOnce(new Error('Build failed'))
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(status(wrapper)).toBe('Publish failed. The previous version is still live.')
+
+      api.triggerBuild.mockResolvedValue(undefined)
+      await publish(wrapper).trigger('click')
+      await flushPromises()
+      expect(status(wrapper)).toBe('Published')
     } finally {
       wrapper.unmount()
     }

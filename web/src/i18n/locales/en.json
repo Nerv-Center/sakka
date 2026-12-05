@@ -2626,9 +2626,6 @@
     "snippetsPage": {
       "title": "Snippets",
       "loading": "Loading snippets...",
-      "saved": "Saved",
-      "saving": "Saving...",
-      "saveAndBuild": "Save & build",
       "jsWarningTitle": "JavaScript enabled.",
       "jsWarningBody": "Custom JS runs on every page. Only add code you trust.",
       "tabAll": "All",
@@ -2977,9 +2974,6 @@
     "pageEditorPage": {
       "backToPages": "Back to pages",
       "titlePlaceholder": "Page title",
-      "saving": "Saving...",
-      "saved": "Saved",
-      "saveAndBuild": "Save & build",
       "blockText": "Text",
       "blockImage": "Image",
       "blockLinks": "Links",

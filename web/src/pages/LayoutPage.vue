@@ -301,10 +301,11 @@ function setHighlight(setting: PreviewHighlight | null) {
       :save-status="saveStatus"
       :building="building"
       hide-filter
+      publishes
+      hide-refresh
       config-placement="top"
       @save="save"
       @reset="resetAll"
-      @refresh-preview="fixtureRef?.renderPreview()"
     >
       <template #toolbar-start>
         <EditorToolbarNav :back-label="t('pages.layoutPage.backLabel')" back-to="/admin/settings/appearance" :title="t('pages.layoutPage.title')" />
