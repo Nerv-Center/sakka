@@ -280,6 +280,19 @@ describe('MembersSurface — space scope', () => {
     expect(w.find('[data-testid="role-select-2"]').exists()).toBe(true)
   })
 
+  it('offers no role select or Remove on any row when the signed-in user cannot be loaded', async () => {
+    // loadUser swallows an /auth/me failure: ensureLoaded resolves and user stays null.
+    auth.user.value = null
+    vi.mocked(listSpaceMembers).mockResolvedValue([ME, { user_id: 2, username: 'bob', role: 'author' }])
+    const w = mountSpace()
+    await flushPromises()
+    expect(roster(w).text()).toContain('bob')
+    expect(w.find('[data-testid="role-select-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="remove-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="role-select-2"]').exists()).toBe(false)
+    expect(w.find('[data-testid="remove-2"]').exists()).toBe(false)
+  })
+
   it('surfaces a load error', async () => {
     vi.mocked(listSpaceMembers).mockRejectedValue(new Error('boom'))
     const w = mountSpace()

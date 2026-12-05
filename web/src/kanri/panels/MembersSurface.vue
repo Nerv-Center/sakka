@@ -54,14 +54,14 @@ const members = ref<SpaceMember[]>([])
 const error = ref('')
 // The count shows only for a list that loaded; "0 members" while loading or after a failure would be wrong.
 const loaded = ref(false)
-// Row actions wait for the signed-in user, so the viewer's own row never offers them. The list loads in parallel.
+// Row actions wait for a known signed-in user (a failed /auth/me leaves it null), so the viewer's own row never offers them.
 const viewerKnown = ref(false)
 
 function isViewer(m: SpaceMember) {
   return user.value != null && m.user_id === user.value.id
 }
 function canManage(m: SpaceMember) {
-  return viewerKnown.value && !isViewer(m)
+  return viewerKnown.value && user.value != null && !isViewer(m)
 }
 
 async function load() {
