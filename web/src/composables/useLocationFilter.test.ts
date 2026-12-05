@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ref, nextTick } from 'vue'
 import { useLocationFilter } from './useLocationFilter'
+import { railSpaces } from '@/kanri/rail-spaces'
 
 interface Item { space: string; category: string; title: string }
 
@@ -25,7 +26,7 @@ describe('useLocationFilter', () => {
     expect(f.spaceOptions.value.map(o => o.slug)).toEqual(['blog', 'notes', 'wiki'])
   })
 
-  it('sorts option names like the space rail, ignoring case and accents', () => {
+  it('sorts option names in the UI language, not by code point', () => {
     const names = ref<Item[]>([
       { space: 'zeta', category: 'x', title: '' },
       { space: 'alpha', category: 'x', title: '' },
@@ -34,6 +35,17 @@ describe('useLocationFilter', () => {
     const label: Record<string, string> = { zeta: 'Zeta', alpha: 'alpha', emile: 'Émile' }
     const f = useLocationFilter(names, i => i.space, i => i.category, { space: slug => label[slug]! })
     expect(f.spaceOptions.value.map(o => o.name)).toEqual(['alpha', 'Émile', 'Zeta'])
+  })
+
+  it('orders spaces the same as the space rail', () => {
+    const spaces = [
+      { slug: 's10', name: 'Space 10' }, { slug: 's2', name: 'Space 2' }, { slug: 's1', name: 'space 1' },
+      { slug: 'emile', name: 'Émile' }, { slug: 'same-b', name: 'Same' }, { slug: 'same-a', name: 'Same' },
+    ]
+    const rows = ref<Item[]>(spaces.map(s => ({ space: s.slug, category: 'x', title: '' })))
+    const name = (slug: string) => spaces.find(s => s.slug === slug)!.name
+    const f = useLocationFilter(rows, i => i.space, i => i.category, { space: name })
+    expect(f.spaceOptions.value.map(o => o.slug)).toEqual(railSpaces(spaces, null, spaces.length, 'en'))
   })
 
   it('derives category options for selected space', () => {

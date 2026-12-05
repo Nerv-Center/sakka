@@ -1,12 +1,12 @@
 import { ref, computed, watch, unref, type Ref, type ComputedRef } from 'vue'
 import i18n from '@/i18n'
+import { compareNames } from '@/utils/compare-names'
 
 type Named = { name: string; slug: string }
 
-/** Sorts names in the UI language, as the space rail orders them; the slug breaks ties. */
+/** Sorts names in the UI language, in the space rail's order. */
 function sortByName(options: Named[]): Named[] {
-  const collator = new Intl.Collator(unref(i18n.global.locale), { sensitivity: 'base', numeric: true })
-  return options.sort((a, b) => collator.compare(a.name, b.name) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+  return options.sort(compareNames(unref(i18n.global.locale)))
 }
 
 /**

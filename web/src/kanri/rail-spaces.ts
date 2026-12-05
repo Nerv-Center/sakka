@@ -1,3 +1,5 @@
+import { compareNames } from '@/utils/compare-names'
+
 /**
  * Which spaces get a tile in the shell rail.
  *
@@ -12,10 +14,7 @@ export function railSpaces(
   locale?: string,
 ): string[] {
   if (size <= 0) return []
-  const collator = new Intl.Collator(locale)
-  const sorted = [...all]
-    .sort((a, b) => collator.compare(a.name, b.name) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
-    .map(space => space.slug)
+  const sorted = [...all].sort(compareNames(locale)).map(space => space.slug)
   const shown = sorted.slice(0, size)
   if (current && !shown.includes(current) && sorted.includes(current)) shown[shown.length - 1] = current
   return shown
