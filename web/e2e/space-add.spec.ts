@@ -5,7 +5,8 @@ test('rail creation reaches the new space through search when compact shortcuts 
     const existing = await request.post('/api/spaces', { data: { name: `Existing rail ${Date.now()} ${index}`, space_type: 'blog' } })
     expect(existing.ok(), await existing.text()).toBe(true)
   }
-  await page.setViewportSize({ width: 540, height: 900 })
+  // A short window keeps the rail with two space shortcuts; phones replace the rail with the menu.
+  await page.setViewportSize({ width: 900, height: 560 })
   await page.goto('/_kanri/admin/baitai')
   await page.getByTestId('kanri-rail-new').click()
   await expect(page).toHaveURL(/admin\/spaces\?create=space$/)
@@ -18,8 +19,11 @@ test('rail creation reaches the new space through search when compact shortcuts 
   const newName = `Rail test ${Date.now()}`
   await name.fill(newName)
   const form = page.locator('form')
+  await page.setViewportSize({ width: 540, height: 900 })
+  await expect(name).toHaveValue(newName)
   expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('space-create-narrow.png') })
+  await page.setViewportSize({ width: 900, height: 560 })
   const created = page.waitForResponse(r => r.url().endsWith('/api/spaces') && r.request().method() === 'POST')
   await name.press('Enter')
   const response = await created
