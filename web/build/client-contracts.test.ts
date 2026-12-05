@@ -19,9 +19,11 @@ describe('api client bundle', () => {
         write: false,
         minify: false,
         lib: { entry: resolve('src/api/client.ts'), formats: ['es'] },
-        // The client loads the router lazily after a sign-out; the router is
-        // the whole app and not part of this measurement.
-        rollupOptions: { external: id => id === '../router' },
+        // Bundle only the client and the generated contracts. The router (the
+        // whole app, loaded after a sign-out), app modules and packages are
+        // not part of this measurement; the contracts are pure annotated, so
+        // an unused one still drops with TypeBox left external.
+        rollupOptions: { external: id => id === '../router' || id.startsWith('@/') || /^[a-z@]/.test(id) },
       },
     })
     const output = (Array.isArray(result) ? result[0]! : result).output
