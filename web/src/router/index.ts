@@ -331,9 +331,8 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/logs' },
-  // /home-sections is a first-class admin page again (the default theme's
-  // portal). /components opens the default theme's components through
-  // /admin/components.
+  // /home-sections leads to the site home's Portal document. /components
+  // opens the default theme's components through /admin/components.
   { path: '/home-sections', redirect: '/admin/portal' },
   { path: '/components', redirect: '/admin/components' },
   // Sub-paths too: /pages/:slug and /library/:name -> /admin/... so the page

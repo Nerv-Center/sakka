@@ -2,7 +2,7 @@
 /**
  * Row-head summary for a posts section — "Newest {n}, {space}" (recent) or
  * "{n} picked" (featured). Exported as a plain function (not a component
- * method) so SectionsEditor's row-head can compute it without mounting this
+ * method) so a section row-head can compute it without mounting this
  * component, and so it is unit-testable without a full mount.
  *
  * Mirrors the engine's effective-source clamp: anything but the literal
@@ -34,8 +34,8 @@ export function postsSummary(
 /**
  * PostsSectionBody — the bespoke editor body for the home's merged "posts"
  * section type (`source: "recent" | "featured"`; see
- * engine/src/api/home_sections.rs::section_type_defs). SectionsEditor swaps
- * this in for the generic def-driven field rendering whenever a row is
+ * the Portal catalog's section types). SectionFields mounts
+ * this in place of the generic def-driven field rendering whenever a row is
  * `scope === null && sec.type === 'posts'` — the section body has two intent
  * modes, not one form that rearranges its fields: an auto-filling stream
  * configured as a rule (a count + a space), and a hand-arranged shelf built
@@ -49,7 +49,7 @@ export function postsSummary(
  * hero calls out the same trap for "hero"). This component's fields only
  * make sense for the home's source-based posts type.
  *
- * Controlled like SectionsEditor itself: `modelValue` is the section object;
+ * Controlled like SectionFields itself: `modelValue` is the section object;
  * every edit spreads it into a fresh object and emits `update:modelValue` —
  * never mutates the prop in place, and never touches fields it doesn't own.
  * Switching modes only ever touches `source` — count/space/slugs from the
@@ -77,10 +77,10 @@ interface FieldDef {
 
 const props = defineProps<{
   modelValue: SpaceSection
-  /** The home's public post pool (HomeSectionsPage's listAllPosts()) — source
+  /** The home's public post pool (from the editor catalog) — source
    *  for both the hand-picked search and resolving a picked slug's title. */
   posts: PostEntry[]
-  /** All spaces (HomeSectionsPage's listSpaces()) — the Recent source select,
+  /** All spaces (from the editor catalog) — the Recent source select,
    *  and the tray/picker's "Space" label resolution. */
   spaces: Pick<SpaceInfo, 'slug' | 'name'>[]
   /** The engine's own FieldDef for 'layout' (field_type 'preset'), rendered
@@ -137,7 +137,7 @@ const countValue = computed(() => typeof props.modelValue.count === 'number' ? p
 function onCountChange(raw: string) {
   const next = { ...props.modelValue }
   if (raw === '') {
-    // Absent = engine default (6) — mirrors SectionsEditor's setNumberField.
+    // Absent = engine default (6) — mirrors the other number fields.
     delete next.count
   } else {
     const n = Number(raw)

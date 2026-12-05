@@ -63,7 +63,7 @@ describe('PostsSectionBody', () => {
     await w.find('[data-testid="posts-mode-featured"]').trigger('click')
     expect(lastEmitted(w).source).toBe('featured')
 
-    // The component is controlled — re-drive modelValue like SectionsEditor would.
+    // The component is controlled — re-drive modelValue like SectionFields would.
     await w.setProps({ modelValue: { type: 'posts', source: 'featured', slugs: [] } })
     expect(w.find('[data-testid="posts-picked-body"]').exists()).toBe(true)
     expect(w.find('[data-testid="posts-recent-body"]').exists()).toBe(false)
@@ -82,7 +82,7 @@ describe('PostsSectionBody', () => {
     expect(next.count).toBe(15)
     expect(next.space).toBe('karryns-prison')
 
-    // Re-drive modelValue like SectionsEditor would, then switch back.
+    // Re-drive modelValue like SectionFields would, then switch back.
     await w.setProps({ modelValue: next })
     await w.find('[data-testid="posts-mode-recent"]').trigger('click')
     next = lastEmitted(w)

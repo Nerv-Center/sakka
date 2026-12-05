@@ -64,7 +64,7 @@ export type SpaceSection = { type: string } & Record<string, unknown>
 export type SpaceWithSections = import('./generated').SpaceInfo & { sections?: SpaceSection[] }
 
 /** One entry of GET /api/spaces/section-types — the space landing-page
- *  section vocabulary (same shape as the home-sections catalog). */
+ *  section vocabulary (same shape as the Portal catalog's section types). */
 export interface SpaceSectionTypeDef {
   name: string
   label: string

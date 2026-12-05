@@ -1108,18 +1108,6 @@
         "summaryRecent": "Newest {n}, {space}",
         "summaryPicked": "{n} picked"
       },
-      "sectionsEditor": {
-        "moveUp": "Move up",
-        "moveDown": "Move down",
-        "remove": "Remove",
-        "noSections": "No sections yet.",
-        "sections": "Sections",
-        "addSection": "Add section",
-        "startFromPreset": "Start from preset",
-        "presetHint": "Replaces the section list.",
-        "preview": "Preview",
-        "previewFrameTitle": "Landing page preview"
-      },
       "settingsPanel": {
         "consoleLink": "Instance administration",
         "crumbSettings": "Settings",
@@ -2885,29 +2873,6 @@
       },
       "honeypotLoadFailed": "Could not load honeypot activity. Reload the page to try again.",
       "loadingHoneypot": "Loading honeypot activity…"
-    },
-    "homeSectionsPage": {
-      "title": "Portal",
-      "saved": "Saved",
-      "saving": "Saving...",
-      "save": "Save",
-      "loading": "Loading...",
-      "toggleHeaderTitle": "Toggle header in preview",
-      "toggleFooterTitle": "Toggle footer in preview",
-      "serverPreviewTitle": "Server preview",
-      "openInNewTabTitle": "Open in new tab",
-      "tabHeader": "Header",
-      "tabContent": "Content",
-      "tabFooter": "Footer",
-      "navigation": "Navigation",
-      "iconPlaceholder": "🔗",
-      "iconTitle": "Emoji icon (optional)",
-      "labelPlaceholder": "Label",
-      "urlPlaceholder": "https://...",
-      "moveUpTitle": "Move up",
-      "moveDownTitle": "Move down",
-      "removeTitle": "Remove",
-      "addLink": "Add link"
     },
     "layoutPage": {
       "loading": "Loading...",

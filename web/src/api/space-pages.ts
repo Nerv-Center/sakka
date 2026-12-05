@@ -1,7 +1,7 @@
 import { Type } from '@sinclair/typebox'
 import { request } from './http-request'
 import { noContent } from './validate'
-import { SpacePageEditorState, SpacePageList, PageTemplate, PortalCatalog, PublicationOperation, RenderTokenResponse } from './generated'
+import { SpacePageEditorState, SpacePageList, PageTemplate, PortalCatalog, PublicationOperation, StorePreviewResponse } from './generated'
 import type { SpacePageDraft } from './generated'
 export type { SpacePageDraft, SpacePageEditorState, SpacePageList } from './generated'
 
@@ -21,4 +21,4 @@ export const getSpacePageCatalog = (space: string, key: string) => request(`${pa
 export const saveSpacePage = (space: string, key: string, draft: SpacePageDraft, expected_revision: number) => request(`${path(space, key)}/editor`, { method: 'PUT', body: JSON.stringify({ draft, expected_revision }) }, SpacePageEditorState)
 export const publishSpacePage = (space: string, key: string, expected_revision: number, request_id: string) => request(`${path(space, key)}/publish`, { method: 'POST', body: JSON.stringify({ expected_revision, request_id }) }, PublicationOperation)
 export const getSpacePagePublication = (space: string, key: string, id: string) => request(`${path(space, key)}/publications/${encodeURIComponent(id)}`, {}, PublicationOperation)
-export const previewSpacePage = (space: string, key: string, draft: SpacePageDraft, test_scripts = false) => request(`${path(space, key)}/preview`, { method: 'POST', body: JSON.stringify({ draft, test_scripts }) }, RenderTokenResponse)
+export const previewSpacePage = (space: string, key: string, draft: SpacePageDraft, test_scripts = false) => request(`${path(space, key)}/preview`, { method: 'POST', body: JSON.stringify({ draft, test_scripts }) }, StorePreviewResponse)
