@@ -113,7 +113,9 @@ test.describe('Members surface', () => {
 
 test('the signed-in admin is listed, marked You, with no role select or Remove', async ({ page }) => {
   const me = await (await apiFetch('/auth/me')).json() as { id: number; username: string }
-  const wasMember = (await spaceRole(me.id)) !== 'absent'
+  const ownRole = await spaceRole(me.id)
+  if (ownRole === 'fetch-failed') throw new Error(`GET /admin/spaces/${SPACE_SLUG}/permissions failed`)
+  const wasMember = ownRole !== 'absent'
   if (!wasMember) {
     const res = await seedSpaceRole(me.id, 'space-admin')
     if (!res.ok) throw new Error(`Grant failed: ${res.status} ${await res.text()}`)
@@ -139,6 +141,7 @@ test('the Add member dialog stays on screen on phones', async ({ page }, testInf
       expect(bounds, `${testId} at ${width}px`).not.toBeNull()
       expect(bounds!.x, `${testId} left edge at ${width}px`).toBeGreaterThanOrEqual(0)
       expect(bounds!.x + bounds!.width, `${testId} right edge at ${width}px`).toBeLessThanOrEqual(width)
+      expect(bounds!.height, `${testId} touch target at ${width}px`).toBeGreaterThanOrEqual(44)
     }
     await page.screenshot({ path: testInfo.outputPath(`members-add-${width}.png`) })
     await page.keyboard.press('Escape')

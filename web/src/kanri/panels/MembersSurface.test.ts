@@ -20,11 +20,16 @@ vi.mock('@/api/client', () => ({
 }))
 
 // The signed-in viewer is user 1.
-const auth = vi.hoisted(() => ({ ensureLoaded: vi.fn(async () => {}) }))
+type Viewer = { id: number; username: string; role: string }
+const auth = vi.hoisted(() => ({
+  ensureLoaded: vi.fn(async () => {}),
+  user: undefined as unknown as import('vue').Ref<Viewer | null>,
+}))
+const VIEWER: Viewer = { id: 1, username: 'me', role: 'user' }
 vi.mock('@/composables/useAuth', async () => {
   const { ref } = await import('vue')
-  const user = ref({ id: 1, username: 'me', role: 'user' })
-  return { useAuth: () => ({ user, ensureLoaded: auth.ensureLoaded }) }
+  auth.user = ref<Viewer | null>({ id: 1, username: 'me', role: 'user' })
+  return { useAuth: () => ({ user: auth.user, ensureLoaded: auth.ensureLoaded }) }
 })
 
 // happy-dom has no modal <dialog>; the dialog's own behaviour is mood-web's and tested there.
@@ -77,6 +82,7 @@ const addMemberButton = (w: VueWrapper) => w.findAll('button').find(b => b.text(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  auth.user.value = { ...VIEWER }
   vi.mocked(listSpaceMembers).mockResolvedValue([])
 })
 
@@ -238,6 +244,40 @@ describe('MembersSurface — space scope', () => {
     await flushPromises()
     expect(roster(w).text()).toContain('No members yet.')
     expect(headerCount(w)).toBe('0 members')
+  })
+
+  it('shows no member count while the list loads', async () => {
+    vi.mocked(listSpaceMembers).mockReturnValue(new Promise(() => {}))
+    const w = mountSpace()
+    await flushPromises()
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+  })
+
+  it('shows no member count when the list fails to load', async () => {
+    vi.mocked(listSpaceMembers).mockRejectedValue(new Error('boom'))
+    const w = mountSpace()
+    await flushPromises()
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+  })
+
+  it('offers no role select or Remove on any row until the signed-in user is known', async () => {
+    // Until /auth/me answers, nobody is signed in as far as the page knows.
+    auth.user.value = null
+    let signIn!: () => void
+    auth.ensureLoaded.mockReturnValueOnce(new Promise<void>(resolve => {
+      signIn = () => { auth.user.value = { ...VIEWER }; resolve() }
+    }))
+    vi.mocked(listSpaceMembers).mockResolvedValue([ME, { user_id: 2, username: 'bob', role: 'author' }])
+    const w = mountSpace()
+    await flushPromises()
+    expect(roster(w).text()).toContain('me')
+    expect(w.find('[data-testid="role-select-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="remove-1"]').exists()).toBe(false)
+    signIn()
+    await flushPromises()
+    expect(w.find('[data-testid="role-select-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="remove-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="role-select-2"]').exists()).toBe(true)
   })
 
   it('surfaces a load error', async () => {

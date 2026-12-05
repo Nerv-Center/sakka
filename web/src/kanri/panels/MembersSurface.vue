@@ -52,21 +52,34 @@ const roleOptions = computed(() => ROLES.map(value => ({ value, label: roleLabel
 
 const members = ref<SpaceMember[]>([])
 const error = ref('')
+// The count shows only for a list that loaded; "0 members" while loading or after a failure would be wrong.
+const loaded = ref(false)
+// Row actions wait for the signed-in user, so the viewer's own row never offers them. The list loads in parallel.
+const viewerKnown = ref(false)
 
 function isViewer(m: SpaceMember) {
   return user.value != null && m.user_id === user.value.id
+}
+function canManage(m: SpaceMember) {
+  return viewerKnown.value && !isViewer(m)
 }
 
 async function load() {
   if (!props.scope) return
   error.value = ''
+  loaded.value = false
   try {
     members.value = await listSpaceMembers(props.scope.slug)
+    loaded.value = true
   } catch (e) {
     error.value = toErrorMessage(e, t('kanri.panels.membersSurface.loadError'))
   }
 }
-onMounted(() => Promise.all([ensureLoaded(), load()]))
+async function loadViewer() {
+  await ensureLoaded()
+  viewerKnown.value = true
+}
+onMounted(() => Promise.all([loadViewer(), load()]))
 
 const columns: ColumnDef[] = [
   { key: 'username', label: t('kanri.panels.membersSurface.columnMember'), sortable: true },
@@ -155,7 +168,7 @@ async function invite() {
 
   <!-- Space scope: the per-space membership roster. -->
   <div v-else class="flex flex-col h-full min-h-0 min-w-0">
-    <PageHeader :title="t('kanri.panels.membersSurface.title')" :count="lt('count', members.length)">
+    <PageHeader :title="t('kanri.panels.membersSurface.title')" :count="loaded ? lt('count', members.length) : undefined">
       <template #actions>
         <button type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" @click="openAdd">
           <div class="i-carbon-add text-sm" aria-hidden="true" />
@@ -194,7 +207,7 @@ async function invite() {
               <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
             </td>
             <td class="px-4 py-2.5 text-right">
-              <div v-if="!isViewer(row)" class="flex items-center justify-end gap-2">
+              <div v-if="canManage(row)" class="flex items-center justify-end gap-2">
                 <OptionSelect
                   :model-value="row.role"
                   :options="roleOptions"
@@ -223,7 +236,7 @@ async function invite() {
               </span>
               <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
             </div>
-            <div v-if="!isViewer(row)" class="flex items-center gap-2 mt-2.5 pt-2 border-t border-admin-border">
+            <div v-if="canManage(row)" class="flex items-center gap-2 mt-2.5 pt-2 border-t border-admin-border">
               <OptionSelect
                 :model-value="row.role"
                 :options="roleOptions"
@@ -264,7 +277,7 @@ async function invite() {
         <input
           v-model="inviteUsername"
           type="text"
-          class="input-base"
+          class="input-base member-add-field"
           :aria-label="t('kanri.panels.membersSurface.columnMember')"
           :placeholder="t('kanri.panels.membersSurface.invitePlaceholder')"
           :disabled="adding"
@@ -279,14 +292,15 @@ async function invite() {
           :clearable="false"
           :disabled="adding"
           size="lg"
+          class="member-add-role"
           data-testid="invite-role"
         />
       </div>
       <template #footer>
-        <button type="button" class="btn-secondary" :disabled="adding" @click="closeAdd">{{ t('common.cancel') }}</button>
+        <button type="button" class="btn-secondary member-add-button" :disabled="adding" @click="closeAdd">{{ t('common.cancel') }}</button>
         <button
           type="button"
-          class="btn-primary"
+          class="btn-primary member-add-button"
           data-testid="invite-add"
           :disabled="adding || !inviteUsername.trim()"
           @click="invite"
@@ -295,3 +309,11 @@ async function invite() {
     </BaseModal>
   </div>
 </template>
+
+<style scoped>
+/* Phones: touch-sized controls, and 16px text so focusing the field does not zoom the page. */
+@media (max-width: 600px) {
+  .member-add-field, .member-add-role :deep(.select-trigger), .member-add-button { min-height: 44px; }
+  .member-add-field, .member-add-role :deep(.select-trigger) { font-size: 16px; }
+}
+</style>
