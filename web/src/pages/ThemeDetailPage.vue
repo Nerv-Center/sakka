@@ -255,14 +255,13 @@ async function doDelete() {
             <span class="lab">{{ t('pages.themeDetailPage.palette') }}</span>
             <span v-for="(c, i) in palette" :key="i" class="sw" :style="{ background: c }"></span>
           </div>
-          <!-- Workspace tools: the theme's sub-editors. These routes existed but
-               had no inbound links since /components and /home-sections were
-               folded into the per-theme workspace. -->
+          <!-- Workspace tools: the theme's components, and the site home's
+               Portal, which is one document for the whole site. -->
           <div class="tools">
             <router-link :to="`/admin/themes/${slug}/components`" class="tool" data-testid="theme-tool-components">
               <div class="i-carbon-cube"></div> {{ t('pages.themeDetailPage.toolComponents') }}
             </router-link>
-            <router-link :to="`/admin/themes/${slug}/portal`" class="tool" data-testid="theme-tool-portal">
+            <router-link to="/admin/portal" class="tool" data-testid="theme-tool-portal">
               <div class="i-carbon-home"></div> {{ t('pages.themeDetailPage.toolPortal') }}
             </router-link>
           </div>

@@ -186,12 +186,8 @@ const atomSubRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/ComponentEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
   },
-  {
-    path: '/admin/themes/:slug/portal',
-    name: 'theme-portal',
-    component: () => import('../pages/HomeSectionsPage.vue'),
-    meta: { requiredRole: 'admin', ownScroll: true },
-  },
+  // The home Portal is one document for the site, not one per theme.
+  { path: '/admin/themes/:slug/portal', redirect: '/admin/portal' },
   {
     path: '/admin/themes/:slug/edit',
     name: 'theme-edit',

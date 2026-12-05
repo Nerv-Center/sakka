@@ -94,17 +94,15 @@ export const atoms: Atom[] = [
     },
   },
   {
-    // Top-level entry for the default theme's portal (home sections, nav
-    // links); also mounts per-theme in the workspace. Logo/footer/admin-bar
-    // fields moved to Settings -> Branding; this page keeps a read-only
-    // preview of them plus nav link editing.
+    // The site home's Portal document, edited with drafts in the same
+    // workspace as a space Portal.
     id: 'portal',
     icon: 'i-carbon-home',
     category: 'appearance',
     requiredRole: 'admin',
     ownScroll: true,
     views: {
-      admin: () => import('@/pages/HomeSectionsPage.vue'),
+      admin: () => import('@/pages/HomePortalPage.vue'),
     },
   },
   {
