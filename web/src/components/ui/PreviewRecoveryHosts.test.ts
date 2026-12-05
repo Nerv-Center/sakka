@@ -4,9 +4,6 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import FixturePreview from './FixturePreview.vue'
 
-vi.mock('@/api/client', () => ({
-  heroPreview: vi.fn().mockRejectedValue(new Error('offline')),
-}))
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 

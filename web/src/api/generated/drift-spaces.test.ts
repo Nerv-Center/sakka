@@ -1,4 +1,4 @@
-// Drift tests for the spaces/portal/home-sections domain's GENERATED API
+// Drift tests for the spaces/portal domain's GENERATED API
 // contracts. Same pattern as drift.test.ts: these assert the failure modes a
 // hand-written validation layer would have caught (missing field, retyped
 // field, malformed nested object, additive forward-compat) - now against the
@@ -15,7 +15,7 @@ import {
   OkResponse, DeletedName, DeletedFlag, DeletedId, RemovedResponse,
 } from './index'
 
-describe('SectionTypeDef (/api/spaces/section-types, /api/home-sections)', () => {
+describe('SectionTypeDef (/api/spaces/section-types)', () => {
   const valid = {
     name: 'posts',
     label: 'Posts',

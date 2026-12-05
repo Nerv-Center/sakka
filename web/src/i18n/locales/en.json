@@ -1104,9 +1104,7 @@
         "noResults": "No matching posts",
         "titleLabel": "Section title",
         "titlePlaceholderRecent": "Recent posts (default)",
-        "titlePlaceholderFeatured": "Featured (default)",
-        "summaryRecent": "Newest {n}, {space}",
-        "summaryPicked": "{n} picked"
+        "titlePlaceholderFeatured": "Featured (default)"
       },
       "settingsPanel": {
         "consoleLink": "Instance administration",

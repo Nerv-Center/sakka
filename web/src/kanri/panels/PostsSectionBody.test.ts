@@ -2,12 +2,11 @@ import { describe, it, expect, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { mount, config } from '@vue/test-utils'
 import en from '@/i18n/locales/en.json'
-import PostsSectionBody, { postsSummary } from './PostsSectionBody.vue'
+import PostsSectionBody from './PostsSectionBody.vue'
 import type { SpaceSection, SpaceInfo, PostEntry } from '@/api/types'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 config.global.plugins = [i18n]
-const t = (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params ?? {})
 
 const SPACES: SpaceInfo[] = [
   { slug: 'example', name: 'Example', space_type: 'blog', visibility: 'public', category_count: 0 },
@@ -226,37 +225,5 @@ describe('PostsSectionBody', () => {
       expect(lastEmitted(w).title).toBe('My Custom Heading')
       w.unmount()
     })
-  })
-})
-
-describe('postsSummary', () => {
-  it('recent: shows the count and the resolved space name', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'recent', count: 6, space: 'karryns-prison' }
-    expect(postsSummary(sec, SPACES, t)).toBe("Newest 6, Karryn's Prison")
-  })
-
-  it('recent: falls back to the raw slug when the space is not in the list', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'recent', count: 3, space: 'ghost-space' }
-    expect(postsSummary(sec, SPACES, t)).toBe('Newest 3, ghost-space')
-  })
-
-  it('recent: defaults to count 6 and "all spaces" when unset', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'recent' }
-    expect(postsSummary(sec, SPACES, t)).toBe('Newest 6, all spaces')
-  })
-
-  it('featured: shows the picked count', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'featured', slugs: ['a/b/c', 'd/e/f'] }
-    expect(postsSummary(sec, SPACES, t)).toBe('2 picked')
-  })
-
-  it('featured: zero when slugs is absent', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'featured' }
-    expect(postsSummary(sec, SPACES, t)).toBe('0 picked')
-  })
-
-  it('an unknown/garbage source clamps to recent, mirroring the engine', () => {
-    const sec: SpaceSection = { type: 'posts', source: 'nonsense' }
-    expect(postsSummary(sec, SPACES, t)).toBe('Newest 6, all spaces')
   })
 })
