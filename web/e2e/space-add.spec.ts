@@ -20,6 +20,7 @@ test('rail creation reaches the new space through search when compact shortcuts 
   await name.fill(newName)
   const form = page.locator('form')
   await page.setViewportSize({ width: 540, height: 900 })
+  // Waits for the rail-to-phone layout swap, and proves the typed draft survives it.
   await expect(name).toHaveValue(newName)
   expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('space-create-narrow.png') })
