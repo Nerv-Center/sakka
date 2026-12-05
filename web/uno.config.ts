@@ -367,7 +367,7 @@ export default defineConfig({
     'icon-btn': 'w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg',
     'icon-btn-active': 'bg-admin-accent-soft! text-admin-accent!',
     'tab-group': 'flex border-b border-admin-border px-1',
-    'tab-btn': 'px-3 py-2 text-xs font-medium border-0 border-b-2 border-b-transparent border-solid rounded-t-md -mb-px cursor-pointer transition-all bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg hover:border-b-admin-border',
+    'tab-btn': 'px-3 py-2 text-xs font-medium border-0 border-b-2 border-b-transparent border-solid rounded-t-md -mb-px cursor-pointer transition-colors bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg hover:border-b-admin-border',
     'tab-btn-active': 'text-admin-accent! border-b-admin-accent! font-semibold! hover:bg-admin-accent-soft!',
     'tab-btn-sm': 'px-2 py-1.5 text-[11px]',
     'tab-btn-lg': 'px-4 py-2.5 text-sm',

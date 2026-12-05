@@ -26,6 +26,17 @@ describe('btn-danger', () => {
   })
 })
 
+// A tab reached with the keyboard shows its 2px focus ring at once. With every
+// property animated, the outline grew from a 3px grey ring for 150 ms.
+describe('tab-btn', () => {
+  it('animates colours only, not the focus outline', async () => {
+    const [base] = await rulesFor('tab-btn')
+    const property = /transition-property:([^;}]+)/.exec(base ?? '')?.[1] ?? ''
+    expect(property).not.toBe('')
+    expect(property).not.toMatch(/\ball\b|outline/)
+  })
+})
+
 // Disabled controls keep their colours instead of fading to half opacity, which
 // made disabled selects unreadable in dark mode.
 const disabledStyle = 'disabled:bg-admin-bg disabled:text-admin-muted disabled:cursor-not-allowed'
