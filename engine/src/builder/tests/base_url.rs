@@ -41,7 +41,7 @@ date='2026-01-01'
         false,
         &Default::default(),
         "",
-        "[]",
+        &Default::default(),
         &[],
         None,
         false,

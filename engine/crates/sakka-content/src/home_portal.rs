@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod legacy;
-pub use legacy::legacy_home_document;
+pub use legacy::{default_document, legacy_home_document};
 
 /// Validation slug of the home document; it scopes page CSS as `page-home`.
 pub(crate) const VALIDATION_SLUG: &str = "home";

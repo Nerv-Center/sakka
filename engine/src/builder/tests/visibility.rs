@@ -43,7 +43,7 @@ fn build_site(project: &Path) -> crate::publication::Snapshot {
         false,
         &Default::default(),
         "",
-        "[]",
+        &Default::default(),
         &[],
         None,
         false,

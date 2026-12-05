@@ -133,7 +133,9 @@ fn convert_all(sections: &[Value], log: &mut Vec<String>) -> Result<PageDocument
     })
 }
 
-fn default_document() -> PageDocument {
+/// The home a build renders without a database: one section listing every
+/// public space as cards.
+pub fn default_document() -> PageDocument {
     PageDocument {
         sections: vec![section(
             1,

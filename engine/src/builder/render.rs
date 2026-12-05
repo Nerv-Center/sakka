@@ -59,7 +59,7 @@ pub(super) fn render_into(
     include_drafts: bool,
     overrides: &sakka_content::config::SiteOverrides,
     spoiler_labels_json: &str,
-    home_sections: &str,
+    home: &sakka_content::page_document::PageDocument,
     standalone_pages: &[PageData],
     canary_secret: Option<&str>,
     minify: bool,
@@ -76,7 +76,7 @@ pub(super) fn render_into(
         include_drafts,
         overrides,
         spoiler_labels_json,
-        home_sections,
+        home,
         standalone_pages,
         canary_secret,
         minify,
@@ -96,7 +96,7 @@ pub(super) fn render_with_portals(
     include_drafts: bool,
     overrides: &sakka_content::config::SiteOverrides,
     spoiler_labels_json: &str,
-    home_sections: &str,
+    home: &sakka_content::page_document::PageDocument,
     standalone_pages: &[PageData],
     _canary_secret: Option<&str>,
     minify: bool,
@@ -459,11 +459,25 @@ pub(super) fn render_with_portals(
     };
 
     // Home page
-    let home_html = pages::render_home(&templates, &graph, &themes_dir, home_sections)?;
+    let home_renderer = pages::SectionPageRenderer::for_home(
+        &templates,
+        &graph,
+        &themes_dir,
+        home,
+        portal_snippets,
+        graph.config().security.allow_custom_js,
+        false,
+    )?;
     std::fs::write(
         output_dir.join("index.html"),
-        bar(&home_html, None, None, "/"),
+        bar(&home_renderer.render(1)?, None, None, "/"),
     )?;
+    let home_scripts = home_renderer.scripts()?;
+    if !home_scripts.is_empty() {
+        let directory = output_dir.join("static");
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(directory.join("home-portal.js"), home_scripts)?;
+    }
 
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
