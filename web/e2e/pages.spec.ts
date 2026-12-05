@@ -1,3 +1,4 @@
+import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
 test.describe('Standalone Pages', () => {
@@ -132,7 +133,10 @@ test.describe('Standalone Pages', () => {
     // Delete from the row menu and confirm
     await row.getByRole('button', { name: 'Actions' }).click()
     await page.getByRole('menuitem', { name: 'Delete page' }).click()
+    // The list drops the row once the site rebuild after the delete finishes.
+    const built = page.waitForResponse(r => r.url().endsWith('/api/build') && r.request().method() === 'POST')
     await page.getByTestId('confirm-modal-confirm').click()
+    expect((await finishBuild(page.request, await built)).status).toBe('succeeded')
     await expect(row).not.toBeVisible({ timeout: 5000 })
 
     // Reload and verify it's gone
