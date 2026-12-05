@@ -80,13 +80,29 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
         Type.Union([
           Type.Number({
             description:
-              "Size of the media directory in bytes; null when it could not be read.",
+              "Size of the uploaded files in the media directory in bytes, image variants and the manifest left out; null when it could not be read.",
             format: "uint64",
             minimum: 0,
           }),
           Type.Null({
             description:
-              "Size of the media directory in bytes; null when it could not be read.",
+              "Size of the uploaded files in the media directory in bytes, image variants and the manifest left out; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
+      media_derived_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description:
+              "Size of the image variants and the `.manifest.json` index in the media directory in bytes; null when it could not be read.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description:
+              "Size of the image variants and the `.manifest.json` index in the media directory in bytes; null when it could not be read.",
             format: "uint64",
             minimum: 0,
           }),
@@ -180,7 +196,14 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
           },
           media_bytes: {
             description:
-              "Size of the media directory in bytes; null when it could not be read.",
+              "Size of the uploaded files in the media directory in bytes, image variants and the manifest left out; null when it could not be read.",
+            type: ["integer", "null"],
+            format: "uint64",
+            minimum: 0,
+          },
+          media_derived_bytes: {
+            description:
+              "Size of the image variants and the `.manifest.json` index in the media directory in bytes; null when it could not be read.",
             type: ["integer", "null"],
             format: "uint64",
             minimum: 0,
