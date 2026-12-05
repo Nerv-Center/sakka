@@ -1,14 +1,16 @@
 """Keep local validation in sync with the hosted workflow."""
 from copy import deepcopy
+from fractions import Fraction
 import json
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
 import yaml
 
 from _ci_pipeline import CHECKS, WAITS, local_pipeline, verify_results, assembly_step, workflow_name
 from _test_workers import MAX_WORKERS
-from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS
+from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,6 +43,19 @@ def required_steps(steps: dict, name: str) -> set:
                 required.add(dep)
                 pending.append(dep)
     return required
+
+
+def runner_arguments(steps: dict) -> dict:
+    """The arguments of each step's scripts/_tests.py command, parsed as the script does."""
+    runs = {}
+    for name, step in steps.items():
+        commands = [command for command in step.get('commands', []) if '_tests.py' in command]
+        if commands:
+            assert len(commands) == 1, name
+            words = shlex.split(commands[0])
+            assert words[0] == 'python3' and words[1].endswith('scripts/_tests.py'), name
+            runs[name] = parse_arguments(words[2:])
+    return runs
 
 
 def stages(config: dict, event: str) -> list:
@@ -129,8 +144,8 @@ class ReleaseOrderTests(unittest.TestCase):
         steps = self.postgres['steps']
         self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', steps['test-engine-postgres']['commands'])
         database = steps['test-database-postgres']
-        self.assertEqual(['python3 scripts/_tests.py postgres --database-tests'],
-                         [command for command in database['commands'] if '_tests.py' in command])
+        run = runner_arguments(steps)['test-database-postgres']
+        self.assertEqual(('postgres', 'database'), (run.scope, run.part))
         self.assertEqual(steps['test-engine-postgres']['environment'], database['environment'])
 
     def test_the_postgres_workflow_runs_when_the_rust_steps_do(self):
@@ -209,19 +224,46 @@ class ReleaseOrderTests(unittest.TestCase):
         groups = sorted((*BIN_TEST_GROUPS, OTHER_BIN_TESTS))
         for first, scope, steps in (('test-engine', 'engine', self.steps),
                                     ('test-engine-postgres', 'postgres', self.postgres['steps'])):
-            prefix = f'python3 scripts/_tests.py {scope} --bin-tests'
-            runs = {name: command.removeprefix(prefix).strip() or ALL_BIN_TESTS
-                    for name, step in steps.items() for command in step.get('commands', []) if command.startswith(prefix)}
+            parsed = runner_arguments(steps)
+            runs = {name: run.bin_group for name, run in parsed.items() if run.part == 'bins'}
             with self.subTest(workflow=scope):
-                self.assertIn(f'python3 scripts/_tests.py {scope} --no-bin-tests', steps[first]['commands'])
+                self.assertEqual((scope, 'others'), (parsed[first].scope, parsed[first].part))
                 self.assertEqual(groups, sorted(runs.values()))
+                self.assertNotIn(ALL_BIN_TESTS, runs.values())
                 for second in runs:
-                    self.assertEqual(1, len([command for command in steps[second]['commands'] if '_tests.py' in command]))
+                    self.assertEqual(scope, parsed[second].scope)
                     self.assertEqual([(first, False)], dependencies(steps[second]))
                     self.assertEqual(steps[first].get('when'), steps[second].get('when'))
                     for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
                         self.assertEqual(steps[first].get('environment', {}).get(name),
                                          steps[second].get('environment', {}).get(name))
+
+    def test_test_steps_that_run_side_by_side_share_the_runner_cpus(self):
+        # Pipeline 229 ran eight test workers in each of the seven steps that
+        # run the tests of an earlier build, 56 on a 24-CPU runner, and requests
+        # the tests sent waited past the 30 s route timeout. Each such step
+        # takes a share of the runner's CPUs instead. The PostgreSQL steps run
+        # on after the SQLite groups end, so the two workflows together may ask
+        # for a little more than the whole runner, but neither does on its own.
+        shares = {}
+        for workflow in (self.config, self.postgres):
+            runs = runner_arguments(workflow['steps'])
+            for event in ('push', 'tag'):
+                for stage in stages(workflow, event):
+                    stage_runs = {name: runs[name] for name in stage if name in runs}
+                    with self.subTest(event=event, stage=sorted(stage)):
+                        for name, run in stage_runs.items():
+                            if run.part in ('bins', 'database'):
+                                self.assertIsNotNone(run.cpu_share, name)
+                                shares[name] = run.cpu_share
+                            else:
+                                # --no-bin-tests builds every test, then runs the short part with every CPU.
+                                self.assertIsNone(run.cpu_share, name)
+                        self.assertLessEqual(sum(run.cpu_share or 0 for run in stage_runs.values()), 1)
+        self.assertEqual(7, len(shares))
+        self.assertLessEqual(sum(shares.values()), Fraction(28, 24))
+        # On Codeberg's 24-CPU agent each share is a whole number of workers.
+        self.assertEqual({1}, {(share * 24).denominator for share in shares.values()})
 
     def test_frontend_steps_wait_for_both_wasm_modules(self):
         for step in ('build-web', 'test-web', 'test-editor-browser'):

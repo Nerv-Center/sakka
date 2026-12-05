@@ -35,7 +35,7 @@ when:
 # ends anyway. Dynamic shared memory goes to files in the data directory
 # instead of /dev/shm: a container's /dev/shm holds 64 MB, and with hundreds of
 # tests migrating at once PostgreSQL ran out of it ("could not resize shared
-# memory segment ... No space left on device"). The steps run eight test
+# memory segment ... No space left on device"). The steps run up to eight test
 # threads, and a write_after_revocation fixture holds up to 21 connections
 # (engine/src/api/write_after_revocation/restore.rs), so eight of them at once
 # exceeded the default max_connections of 100 ("sorry, too many clients
@@ -60,7 +60,9 @@ services:
 # modules named in BIN_TEST_GROUPS of scripts/_tests.py, and every other
 # binary test with the one-worker isolation pass. Run one after another they
 # took more than the workflow's 60 minutes on Codeberg (pipeline 228). A
-# failed first part skips the rest.
+# failed first part skips the rest. Each of the four takes a share of the
+# runner's CPUs as test workers, with the SQLite groups of main.yml; the shares
+# are explained there. The binaries' other group has the most test time.
 #
 # `just check release` runs this workflow and main.yml in one workspace. There
 # test-engine builds other features in the default target/, so these steps
@@ -88,7 +90,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --database-tests
+      - python3 scripts/_tests.py postgres --database-tests --cpu-share 3/24
     depends_on: [test-engine-postgres]
 
   test-engine-postgres-bins:
@@ -96,7 +98,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests other
+      - python3 scripts/_tests.py postgres --bin-tests other --cpu-share 7/24
     depends_on: [test-engine-postgres]
 
   test-engine-postgres-read-access-walk:
@@ -104,7 +106,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests read-access-walk
+      - python3 scripts/_tests.py postgres --bin-tests read-access-walk --cpu-share 3/24
     depends_on: [test-engine-postgres]
 
   test-engine-postgres-write-after-revocation:
@@ -112,5 +114,5 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
+      - python3 scripts/_tests.py postgres --bin-tests write-after-revocation --cpu-share 3/24
     depends_on: [test-engine-postgres]

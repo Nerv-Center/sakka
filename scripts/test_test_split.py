@@ -178,6 +178,33 @@ class TestSplit(unittest.TestCase):
                                 cwd=self.fixture, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 2)
 
+    def test_a_cpu_share_sets_the_workers_of_the_run(self):
+        sys.path.insert(0, str(self.fixture / "scripts"))
+        self.addCleanup(sys.path.remove, str(self.fixture / "scripts"))
+        from _test_workers import MAX_WORKERS, _available_cpus
+        cpus = _available_cpus()
+        workers = min(MAX_WORKERS, max(1, cpus // 2))
+        env = {name: value for name, value in os.environ.items() if name not in ("CI", "RUST_TEST_THREADS")}
+        env.update(CARGO_TARGET_DIR=str(self.fixture / "target"), SPLIT_RECORDS=str(self.fixture))
+        result = subprocess.run([sys.executable, str(self.fixture / "scripts/_tests.py"), "engine", "--bin-tests",
+                                 "write-after-revocation", "--cpu-share", "1/2"],
+                                cwd=self.fixture, env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"Test worker selection: {workers} (local cap {MAX_WORKERS}, share 1/2 of {cpus} available CPUs)",
+                      result.stdout)
+        self.assertIn(f"Running independent Rust tests ({workers} workers)", result.stdout)
+        self.assertEqual(["write after revocation"], (self.fixture / "runs").read_text().splitlines())
+
+    def test_a_cpu_share_applies_only_to_cargo_scopes_and_must_be_a_fraction(self):
+        for arguments, message in ((("web", "--cpu-share", "1/2"), "--cpu-share applies to the engine and postgres scopes"),
+                                   (("engine", "--cpu-share", "3/2"), "must be above 0 and at most 1"),
+                                   (("engine", "--cpu-share", "0.5"), "must be a fraction such as 7/24")):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, str(self.fixture / "scripts/_tests.py"), *arguments],
+                                        cwd=self.fixture, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

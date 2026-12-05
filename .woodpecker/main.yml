@@ -204,6 +204,19 @@ steps:
   # took 22 min of a 60-minute workflow on Codeberg (pipeline 228). On a tag
   # they share the stage of test-browser, which would otherwise wait for them
   # too. A failed first part skips the groups.
+  #
+  # Each group runs a share of the runner's CPUs as test workers (--cpu-share,
+  # counted by scripts/_test_workers.py), and so do the PostgreSQL test steps
+  # that run beside them in postgres.yml. With eight workers in each of the
+  # seven steps, Codeberg's 24-CPU agent ran 56 test threads, and requests the
+  # tests sent waited past the 30 s route timeout (pipeline 229). The shares
+  # add up to 28/24: the PostgreSQL steps run about twice as long as these
+  # groups, and with 24/24 they would keep too few workers after the groups end.
+  # On a tag the groups start after the release builds and must end within
+  # test-browser's 15 minutes, which sets their shares. write-after-revocation
+  # needs few workers: its two longest tests wait about 4 minutes each.
+  # `just check release` runs one step at a time with RUST_TEST_THREADS=8,
+  # which overrides the shares.
 
   test-engine-bins:
     image: rust:1.100.0-bookworm
@@ -211,7 +224,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests other
+      - python3 scripts/_tests.py engine --bin-tests other --cpu-share 4/24
     depends_on: [test-engine]
 
   test-engine-read-access-walk:
@@ -220,7 +233,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests read-access-walk
+      - python3 scripts/_tests.py engine --bin-tests read-access-walk --cpu-share 6/24
     depends_on: [test-engine]
 
   test-engine-write-after-revocation:
@@ -229,7 +242,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests write-after-revocation
+      - python3 scripts/_tests.py engine --bin-tests write-after-revocation --cpu-share 2/24
     depends_on: [test-engine]
 
   test-web:
