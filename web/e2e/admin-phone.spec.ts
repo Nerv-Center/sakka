@@ -59,10 +59,10 @@ test('the media usage controls are tappable on a phone', async ({ page }) => {
 
 test('Your settings does not scroll sideways, and the paste choice is tappable, on a phone', async ({ page }) => {
   await page.goto('/_kanri/settings/editor?section=profile')
-  await expect(page.getByRole('heading', { name: 'Profile', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Profile', level: 1, exact: true })).toBeVisible()
   await expectNoSidewaysScroll(page)
   await page.goto('/_kanri/settings/editor?section=editor')
-  await expect(page.getByRole('heading', { name: 'Editor', level: 2, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Editor', level: 1, exact: true })).toBeVisible()
   await expectFitsPhone(page, { tap: [page.getByRole('radiogroup', { name: 'Ctrl+V pastes' }).getByRole('radio')] })
 })
 
