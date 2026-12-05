@@ -119,6 +119,15 @@ describe('RulesTab — rendering', () => {
     expect(rows[1]!.find('[data-testid="fw-rule-verdict"]').text()).toContain('Allow')
   })
 
+  it('draws Add rule as the filled primary button with the add icon', async () => {
+    const wrapper = await mountTab()
+    const add = wrapper.find('[data-testid="fw-rule-add"]')
+    expect(add.classes()).toContain('btn-primary')
+    expect(add.classes()).not.toContain('btn-secondary')
+    expect(add.find('.i-carbon-add').exists()).toBe(true)
+    expect(add.text()).toBe('Add rule')
+  })
+
   it('shows the EmptyState when there are zero rules', async () => {
     const wrapper = await mountTab()
     expect(wrapper.find('[data-testid="fw-rules-empty"]').exists()).toBe(true)

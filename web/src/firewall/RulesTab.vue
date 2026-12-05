@@ -266,7 +266,7 @@ async function commitAdd() {
 
     <div class="rules-card">
       <div class="rules-head">
-        <button type="button" class="btn-secondary rules-add-btn" data-testid="fw-rule-add" @click="openAddModal">
+        <button type="button" class="btn-primary rules-add-btn" data-testid="fw-rule-add" @click="openAddModal">
           <span class="i-carbon-add" />{{ t('pages.firewallPage.rules.addButton') }}
         </button>
 
