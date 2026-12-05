@@ -450,12 +450,6 @@ pub async fn layout_overrides(pool: &Pool) -> LayoutOverrides {
     build::layout_overrides(pool).await.unwrap_or_default()
 }
 
-pub async fn home_sections(pool: &Pool) -> String {
-    build::home_sections(pool)
-        .await
-        .unwrap_or_else(|_| build::DEFAULT_HOME_SECTIONS.into())
-}
-
 pub async fn crawler_policy(pool: &Pool) -> String {
     build::crawler_policy(pool)
         .await

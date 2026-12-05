@@ -23,12 +23,6 @@ pub async fn layout_overrides(pool: &Pool) -> Result<s::LayoutOverrides> {
     })
 }
 
-pub async fn home_sections(pool: &Pool) -> Result<String> {
-    Ok(s::get(pool, s::HOME_SECTIONS)
-        .await?
-        .unwrap_or_else(|| DEFAULT_HOME_SECTIONS.into()))
-}
-
 pub async fn crawler_policy(pool: &Pool) -> Result<String> {
     Ok(s::get(pool, s::CRAWLER_POLICY)
         .await?
