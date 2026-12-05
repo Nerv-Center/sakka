@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import { getInstanceSettings } from '@/api/client'
 import { exportSettings, importSettings } from '@/api/settings-export'
-import type { SettingsExport } from '@/api/settings-export'
+import type { SettingsImport } from '@/api/settings-export'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useLocale } from '@/composables/useLocale'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -34,7 +34,7 @@ const { loading } = usePageLoad(loadSettings, error)
 // --- Export / Import ---
 const exporting = ref(false)
 const importing = ref(false)
-const importPreview = ref<SettingsExport | null>(null)
+const importPreview = ref<SettingsImport | null>(null)
 const importStatus = ref<'idle' | 'preview' | 'done'>('idle')
 const importRevision = ref(0)
 
@@ -57,7 +57,7 @@ function handleImportFile(event: Event) {
   const reader = new FileReader()
   reader.onload = () => {
     try {
-      const data = JSON.parse(reader.result as string) as SettingsExport
+      const data = JSON.parse(reader.result as string) as SettingsImport
       if (!data.version || !data.settings) {
         error.value = t('settings.generalSettings.exportImport.invalidFile')
         return

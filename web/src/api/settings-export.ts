@@ -10,6 +10,12 @@ import type { SettingsExport } from './generated'
 
 export type { SettingsExport }
 
+/** A parsed export file as the engine's import reads it: `version` and
+ *  `settings` are required; a v1 file has no `infra` or `extra`, and an
+ *  older file has no `home`. */
+export type SettingsImport = Pick<SettingsExport, 'version' | 'settings'>
+  & Partial<Pick<SettingsExport, 'exported_at' | 'infra' | 'extra' | 'home'>>
+
 export interface ImportResult {
   imported: number
   /** Secret/Internal-flagged (or legacy-secret-prefixed) keys stripped
@@ -25,7 +31,7 @@ export function exportSettings(): Promise<SettingsExport> {
  *  present. A v1 file simply lacks those keys on the parsed object, which
  *  JSON.stringify omits from the request body rather than sending them as
  *  empty maps — matching what the backend's v1/v2 import path tolerates. */
-export function importSettings(data: SettingsExport): Promise<ImportResult> {
+export function importSettings(data: SettingsImport): Promise<ImportResult> {
   return request('/admin/settings/import', {
     method: 'POST',
     body: JSON.stringify(data),
