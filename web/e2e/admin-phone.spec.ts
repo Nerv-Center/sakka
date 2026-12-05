@@ -102,20 +102,33 @@ test('tapping the dimmed page beside the menu closes it', async ({ page }) => {
   await expect(page.getByTestId('kanri-menu-button')).toBeFocused()
 })
 
-test('the menu switches the admin theme and stays open', async ({ page }) => {
-  // In auto mode a dark system scheme shows the dark theme, so the next mode, light, changes the page.
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await page.goto('/_kanri/admin/dashboard')
-  const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-admin-theme', 'dark')
-  await page.getByTestId('kanri-menu-button').click()
-  const menu = page.getByRole('dialog', { name: 'Menu' })
-  const theme = menu.getByTestId('kanri-menu-theme')
-  const label = await theme.textContent()
-  await theme.click()
-  await expect(html).toHaveAttribute('data-admin-theme', 'light')
-  await expect(menu).toBeVisible()
-  await expect(theme).not.toHaveText(label!)
+test('the menu switches the admin theme and stays open', async ({ page, request }) => {
+  // The saved mode wins over the system scheme on load, and other specs on this
+  // server change it: start from auto and put the saved value back after.
+  const settings = await request.get('/api/settings/user')
+  expect(settings.ok()).toBe(true)
+  const before = (await settings.json()).values['admin-theme-mode'] ?? 'auto'
+  expect((await request.patch('/api/settings/user', { data: { 'admin-theme-mode': 'auto' } })).ok()).toBe(true)
+  try {
+    // In auto mode a dark system scheme shows the dark theme, so the next mode, light, changes the page.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/_kanri/admin/dashboard')
+    const html = page.locator('html')
+    await expect(html).toHaveAttribute('data-admin-theme', 'dark')
+    await page.getByTestId('kanri-menu-button').click()
+    const menu = page.getByRole('dialog', { name: 'Menu' })
+    const theme = menu.getByTestId('kanri-menu-theme')
+    const label = await theme.textContent()
+    // Waited for, so the restore below cannot land before the page's own save.
+    const saved = page.waitForResponse(r => r.url().includes('/api/settings/user') && r.request().method() === 'PATCH')
+    await theme.click()
+    await expect(html).toHaveAttribute('data-admin-theme', 'light')
+    await expect(menu).toBeVisible()
+    await expect(theme).not.toHaveText(label!)
+    expect((await saved).ok()).toBe(true)
+  } finally {
+    expect((await request.patch('/api/settings/user', { data: { 'admin-theme-mode': before } })).ok()).toBe(true)
+  }
 })
 
 test('a space created from the menu is reached through the menu', async ({ page }) => {
