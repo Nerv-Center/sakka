@@ -117,3 +117,32 @@ test('the menu switches the admin theme and stays open', async ({ page }) => {
   await expect(menu).toBeVisible()
   await expect(theme).not.toHaveText(label!)
 })
+
+test('a space created from the menu is reached through the menu', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  const button = page.getByTestId('kanri-menu-button')
+  const picker = page.getByTestId('kanri-space-picker')
+  await button.click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope').click()
+  await picker.getByTestId('picker-new-space').click()
+  await expect(page).toHaveURL(/admin\/spaces\?create=space$/)
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  await expect(name).toBeFocused()
+  const newName = `Phone space ${Date.now()}`
+  await name.fill(newName)
+  const created = page.waitForResponse(r => r.url().endsWith('/api/spaces') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const response = await created
+  expect(response.ok(), await response.text()).toBe(true)
+  const space = await response.json()
+  await expect(page).toHaveURL(/admin\/spaces$/)
+
+  await button.click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope').click()
+  await picker.getByRole('combobox', { name: 'Search spaces…' }).fill(newName)
+  await picker.getByRole('option').filter({ hasText: newName }).click()
+  await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/overview$`))
+  await expect(page.locator('.kanri-ctx-title')).toHaveText(newName)
+  await button.click()
+  await expect(page.getByRole('dialog', { name: 'Menu' }).getByTestId('kanri-menu-scope')).toContainText(newName)
+})

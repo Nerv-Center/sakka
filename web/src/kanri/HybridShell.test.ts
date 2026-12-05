@@ -582,6 +582,17 @@ describe('phone menu', () => {
     expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(true)
   })
+
+  it('opens the create form from the Spaces list New space button', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await openMenu(wrapper)
+    await wrapper.get('[data-testid="kanri-menu-scope"]').trigger('click')
+    await wrapper.get('[data-testid="picker-new-space"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.fullPath).toBe('/admin/spaces?create=space')
+    expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
+  })
 })
 
 describe('Layout screen navigation', () => {
