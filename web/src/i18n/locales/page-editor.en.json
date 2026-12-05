@@ -96,6 +96,7 @@
   "publicationConnectionLost": "Connection lost. Checking publication status…",
   "publishFailed": "Publish failed",
   "publishFailedPreviousLive": "Publish failed. The previous version is still live.",
+  "publishFailedPartlyLive": "Publish failed. Some changes are live.",
   "retryPublish": "Retry publish",
   "publicationDetails": "Details",
   "draft": "Draft",

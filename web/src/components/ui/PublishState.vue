@@ -6,6 +6,8 @@ import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 defineProps<{
   dirty: boolean
   failed: boolean
+  /** The failed publish wrote part of the change before it stopped. */
+  partlyLive?: boolean
 }>()
 
 const { t } = usePageEditorI18n()
@@ -13,7 +15,7 @@ const { t } = usePageEditorI18n()
 
 <template>
   <span v-if="failed" role="status" data-testid="publish-state" class="text-xs text-admin-danger">
-    {{ t('publishFailedPreviousLive') }}
+    {{ partlyLive ? t('publishFailedPartlyLive') : t('publishFailedPreviousLive') }}
   </span>
   <span v-else-if="dirty" role="status" data-testid="publish-state" class="text-xs text-amber-500">
     {{ t('unpublishedChanges') }}

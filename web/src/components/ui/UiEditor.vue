@@ -29,6 +29,8 @@ const props = defineProps<{
   configPlacement?: 'side' | 'top'
   /** Saving goes live: show Publish and Published / Unpublished changes. */
   publishes?: boolean
+  /** The failed publish wrote part of the change before it stopped. */
+  partlyLive?: boolean
   hideRefresh?: boolean
 }>()
 
@@ -149,7 +151,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
       <div class="flex-1"></div>
 
       <!-- Save status -->
-      <PublishState v-if="publishes" :dirty="isDirty && !readOnly" :failed="saveStatus === 'error'" />
+      <PublishState v-if="publishes" :dirty="isDirty && !readOnly" :failed="saveStatus === 'error'" :partly-live="partlyLive" />
       <template v-else>
         <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('ui.uiEditor.saved') }}

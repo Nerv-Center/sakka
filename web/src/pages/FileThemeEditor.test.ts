@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import * as client from '@/api/client'
 import en from '@/i18n/locales/en.json'
 import FileThemeEditor, { isBgOverridden, editableVarGroups } from './FileThemeEditor.vue'
+import PublishState from '@/components/ui/PublishState.vue'
 import { VAR_GROUPS } from '@/utils/css-vars'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 
@@ -26,11 +27,23 @@ vi.mock('vue-router', () => ({
 }))
 // The background override is the one edit the stubbed editor can make; set it before mounting.
 const bgDirty = vi.hoisted(() => ({ value: false }))
+// Set to make the page scope's own save (background, decoration, card style) fail.
+const scopeSaveError = vi.hoisted(() => ({ value: null as Error | null }))
 vi.mock('@/composables/useThemePageScope', async importOriginal => {
   const actual = await importOriginal<typeof import('@/composables/useThemePageScope')>()
   return {
     ...actual,
-    useThemePageScope: (slug: string) => ({ ...actual.useThemePageScope(slug), isBgDirty: computed(() => bgDirty.value) }),
+    useThemePageScope: (slug: string) => {
+      const scope = actual.useThemePageScope(slug)
+      return {
+        ...scope,
+        isBgDirty: computed(() => bgDirty.value),
+        saveForScope: async (...args: Parameters<typeof scope.saveForScope>) => {
+          if (scopeSaveError.value) throw scopeSaveError.value
+          return scope.saveForScope(...args)
+        },
+      }
+    },
   }
 })
 
@@ -95,15 +108,16 @@ describe('editableVarGroups', () => {
 // page asks the toolbar to show.
 const UiEditorStub = defineComponent({
   name: 'UiEditor',
-  props: { publishes: Boolean, saveStatus: String, isDirty: Boolean, saving: Boolean },
+  components: { PublishState },
+  props: { publishes: Boolean, saveStatus: String, isDirty: Boolean, saving: Boolean, partlyLive: Boolean },
   emits: ['save', 'reset', 'refresh-preview'],
-  template: `<div data-testid="ui-editor-stub"><button data-testid="stub-save" @click="$emit('save')" /></div>`,
+  template: `<div data-testid="ui-editor-stub"><PublishState :dirty="isDirty" :failed="saveStatus === 'error'" :partly-live="partlyLive" /><button data-testid="stub-save" @click="$emit('save')" /></div>`,
 })
 
 describe('theme editor publishing', () => {
-  afterEach(() => { vi.clearAllMocks(); bgDirty.value = false })
+  afterEach(() => { vi.clearAllMocks(); bgDirty.value = false; scopeSaveError.value = null })
 
-  async function mountEditor() {
+  async function mountEditor(props: Record<string, unknown> = {}) {
     api.getThemeFile.mockResolvedValue({ content: ':root { --accent: #336699; }' } as never)
     api.updateThemeFile.mockResolvedValue({} as never)
     vi.mocked(client.listThemeFonts).mockResolvedValue([])
@@ -111,6 +125,7 @@ describe('theme editor publishing', () => {
     vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
     api.triggerBuild.mockResolvedValue(undefined as never)
     const wrapper = mount(FileThemeEditor, {
+      props,
       global: {
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
         stubs: { UiEditor: UiEditorStub, FixturePreview: true, EditorToolbarNav: true, MediaPickerModal: true, teleport: true },
@@ -152,5 +167,39 @@ describe('theme editor publishing', () => {
     await wrapper.get('[data-testid="leave-stay"]').trigger('click')
     expect(await result).toBe(false)
     wrapper.unmount()
+  })
+
+  describe('in a token theme', () => {
+    // A stored override for a path the theme no longer maps: the full override
+    // set drops it, so Publish writes the tokens first. The page scope's save
+    // is the write after it.
+    async function mountTokenEditor() {
+      vi.mocked(client.listSpaces).mockResolvedValue([])
+      vi.mocked(client.getSettings).mockResolvedValue({ config: {} } as never)
+      vi.mocked(client.getThemeTokens).mockResolvedValue({
+        values: { 'color.accent': '#336699' }, cssVars: { 'color.accent': '--accent' },
+        overrides: { 'color.gone': '#000000' }, darkValues: {}, darkOverrides: {},
+      } as never)
+      return mountEditor({ tokenMode: true })
+    }
+
+    it('says some changes are live when a later write fails after the tokens were written', async () => {
+      const wrapper = await mountTokenEditor()
+      scopeSaveError.value = new Error('disk full')
+      await wrapper.get('[data-testid="stub-save"]').trigger('click')
+      await flushPromises()
+      expect(client.putThemeTokens).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Publish failed. Some changes are live.')
+      wrapper.unmount()
+    })
+
+    it('says the previous version is still live when the first write fails', async () => {
+      const wrapper = await mountTokenEditor()
+      vi.mocked(client.putThemeTokens).mockRejectedValueOnce(new Error('disk full'))
+      await wrapper.get('[data-testid="stub-save"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
+      wrapper.unmount()
+    })
   })
 })
