@@ -91,7 +91,7 @@ fn default_sections() -> Result<Vec<serde_json::Value>> {
 
 /// Convert a `home.sections` value. A missing or unparseable value converts
 /// the default spaces section; every dropped value comes back as a log line.
-fn convert_setting(value: Option<String>) -> Result<(PageDocument, Vec<String>)> {
+pub fn convert_setting(value: Option<String>) -> Result<(PageDocument, Vec<String>)> {
     let mut log = Vec::new();
     let sections = match value {
         None => default_sections()?,

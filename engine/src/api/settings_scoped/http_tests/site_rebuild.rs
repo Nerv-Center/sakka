@@ -100,6 +100,7 @@ async fn importing_settings_requests_a_rebuild() {
             settings: HashMap::from([("site.title".to_string(), "Imported".to_string())]),
             infra: HashMap::new(),
             extra: HashMap::new(),
+            home: None,
         }),
     )
     .await
