@@ -74,3 +74,32 @@ test('Branding owns navigation; publishing a stale home Portal keeps the links',
     await publishHomeDraft(request, original)
   }
 })
+
+test('home Portal fields have separated rows and stacked labels on narrow screens', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 881, height: 1042 })
+  await page.goto('/_kanri/admin/portal')
+  await expect(page.getByTestId('save-draft')).toBeEnabled()
+  // The section stays an unsaved draft change.
+  await addPortalSection(page, 'Spaces')
+  const count = page.locator('.section-settings .editor-field').filter({ has: page.getByText('Number of spaces', { exact: true }) })
+  await expect(count).toBeVisible()
+  for (const width of [881, 540, 390, 320, 1440]) {
+    await page.setViewportSize({ width, height: 1042 })
+    await count.scrollIntoViewIfNeeded()
+    const spacing = await count.evaluate(el => {
+      const field = el.getBoundingClientRect()
+      const previous = el.previousElementSibling!.getBoundingClientRect()
+      const next = el.nextElementSibling!.getBoundingClientRect()
+      const label = el.querySelector('span')!.getBoundingClientRect()
+      const control = el.querySelector('input')!.getBoundingClientRect()
+      return { above: field.top - previous.bottom, below: next.top - field.bottom,
+        labelGap: control.top - label.bottom, aligned: Math.abs(label.left - control.left) }
+    })
+    expect(spacing.above).toBeGreaterThanOrEqual(12)
+    expect(spacing.below).toBeGreaterThanOrEqual(12)
+    expect(spacing.labelGap).toBeGreaterThanOrEqual(4)
+    expect(spacing.aligned).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: testInfo.outputPath(`portal-fields-${width}.png`) })
+  }
+})

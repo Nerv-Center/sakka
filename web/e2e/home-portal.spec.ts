@@ -39,10 +39,15 @@ test.describe('Home Portal', { tag: '@heavy' }, () => {
 
   test('a saved draft leaves the site home unchanged until Publish', async ({ page, request }) => {
     const text = `Home draft ${Date.now()}`
+    const before = await homePortalState(request)
     await openPortal(page)
     await addPortalSection(page, 'Text')
     await fillTextBody(page, `<p>${text}</p>`)
-    await saveHomePortal(page)
+    const saved = await saveHomePortal(page)
+    // Saving moves the draft revision and starts no publication.
+    expect(saved.revision).toBeGreaterThan(before.revision)
+    expect(saved.published_revision).toBe(before.published_revision)
+    expect(saved.publication?.id ?? null).toBe(before.publication?.id ?? null)
     expect(await (await request.get('/')).text()).not.toContain(text)
 
     await publishPortal(page)
@@ -50,14 +55,6 @@ test.describe('Home Portal', { tag: '@heavy' }, () => {
     await page.goto(`/?_cb=${Date.now()}`)
     await expect(page.locator('#home-portal .page-prose', { hasText: text })).toBeVisible()
   })
-
-  for (const path of ['/admin/themes/vanilla-base/portal', '/home-sections']) {
-    test(`${path} opens the home Portal`, async ({ page }) => {
-      await page.goto(`/_kanri${path}`)
-      await expect(page).toHaveURL(/\/_kanri\/admin\/portal$/)
-      await expect(page.getByTestId('home-portal')).toBeVisible()
-    })
-  }
 
   test('a removed section stays removed after saving and reloading', async ({ page }) => {
     await openPortal(page)
@@ -131,3 +128,12 @@ test.describe('Home Portal', { tag: '@heavy' }, () => {
     }
   })
 })
+
+// The old home editor addresses lead to the home Portal; they change nothing.
+for (const path of ['/admin/themes/vanilla-base/portal', '/home-sections']) {
+  test(`${path} opens the home Portal`, async ({ page }) => {
+    await page.goto(`/_kanri${path}`)
+    await expect(page).toHaveURL(/\/_kanri\/admin\/portal$/)
+    await expect(page.getByTestId('home-portal')).toBeVisible()
+  })
+}

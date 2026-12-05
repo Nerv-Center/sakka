@@ -39,9 +39,16 @@ test.describe('Home Hero', { tag: '@heavy' }, () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (original) await publishHomeDraft(request, original)
-    await deletePost(LIVE_SLUG, { space: 'example' })
-    await deletePost(DRAFT_SLUG, { space: 'example' })
+    // Each cleanup runs even when an earlier one throws, and the hook still fails.
+    try {
+      if (original) await publishHomeDraft(request, original)
+    } finally {
+      try {
+        await deletePost(LIVE_SLUG, { space: 'example' })
+      } finally {
+        await deletePost(DRAFT_SLUG, { space: 'example' })
+      }
+    }
   })
 
   test('configure a hero on the home and confirm it renders on the public page', async ({ page }) => {

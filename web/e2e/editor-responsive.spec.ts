@@ -2,8 +2,8 @@ import { addPortalSection, homePortalState, publishHomeDraft, saveHomePortal } f
 import { finishBuild } from './_build'
 import { test, expect } from './fixtures'
 
-// The home Portal and space Portals share one workspace; the space Portal
-// tests below and editor-breakpoints.spec.ts cover its narrow panes.
+// The home Portal and space Portals share one workspace; editor-breakpoints.spec.ts
+// covers the width where its panes switch.
 
 test('layout collapses into full-width panes before the preview gets squeezed', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 1000 })
@@ -13,6 +13,26 @@ test('layout collapses into full-width panes before the preview gets squeezed', 
   await expect(switcher.getByRole('button', { name: 'Controls', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const controls = page.getByTestId('editor-controls')
   const preview = page.getByTestId('editor-preview')
+  await expect(controls).toBeVisible()
+  await expect(preview).toBeHidden()
+  await switcher.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(controls).toBeHidden()
+  await expect(preview).toBeVisible()
+  const box = await preview.boundingBox()
+  expect(box!.width).toBeGreaterThan(750)
+  await switcher.getByRole('button', { name: 'Controls', exact: true }).click()
+  await expect(controls).toBeVisible()
+})
+
+test('home Portal collapses into full-width panes before the preview gets squeezed', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1000 })
+  await page.goto('/_kanri/admin/portal')
+  await expect(page.getByTestId('save-draft')).toBeEnabled()
+  const switcher = page.locator('.pane-tabs')
+  await expect(switcher).toBeVisible()
+  await expect(switcher.getByRole('button', { name: 'Controls', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const controls = page.locator('.inspector')
+  const preview = page.locator('.preview-pane')
   await expect(controls).toBeVisible()
   await expect(preview).toBeHidden()
   await switcher.getByRole('button', { name: 'Preview', exact: true }).click()
@@ -64,6 +84,24 @@ for (const theme of ['light', 'dark'] as const) {
       const box = await save.boundingBox()
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
       if (width === 540 || width === 1280) await page.screenshot({ path: testInfo.outputPath(`layout-${theme}-${width}.png`) })
+    }
+  })
+
+  test(`home Portal keeps its navigation and actions on screen at phone widths in ${theme}`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await page.goto('/_kanri/admin/portal')
+    await expect(page.getByTestId('save-draft')).toBeEnabled()
+    for (const width of [1280, 800, 760, 540, 390, 320]) {
+      await page.setViewportSize({ width, height: width <= 540 ? 840 : 1000 })
+      expect(await page.locator('.kanri-surface').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      // Scroll offsets round to pixels; allow the fractional-pixel edge.
+      await expect(page.locator('.kanri-subnav-item.on')).toBeInViewport({ ratio: 0.99 })
+      for (const action of [page.getByTestId('save-draft'), page.getByTestId('publish-page')]) {
+        await expect(action).toBeInViewport()
+        const box = (await action.boundingBox())!
+        expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
+      }
+      if (width === 540 || width === 1280) await page.screenshot({ path: testInfo.outputPath(`portal-${theme}-${width}.png`) })
     }
   })
 }

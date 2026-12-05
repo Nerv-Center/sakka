@@ -82,8 +82,12 @@ test.describe('Built-in theme styles', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (home) await publishHomeDraft(request, home)
-    await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    // The theme is restored even when the home restore throws.
+    try {
+      if (home) await publishHomeDraft(request, home)
+    } finally {
+      await finishSave(request, await request.patch('/api/settings/instance', { data: { 'site.default_theme': previous } }))
+    }
   })
 
   test('built_in_themes_keep_their_computed_styles', async ({ browser, baseURL, request }) => {
@@ -371,19 +375,25 @@ test.describe('The sticky header of a theme without a header background', () => 
 
 test('chapter_card_shows_the_animation_background', async ({ page, request }) => {
   const home = (await homePortalState(request)).draft
-  await publishHomePortalSections(request, [{ id: 'chapter-spaces', name: 'Spaces', type: 'spaces', card_style: 'chapter' }])
-  const space = await request.patch('/api/settings/space/example', { data: { card_source: 'animation', card_animation: 'aurora' } })
-  expect(space.ok(), await space.text()).toBe(true)
   try {
+    await publishHomePortalSections(request, [{ id: 'chapter-spaces', name: 'Spaces', type: 'spaces', card_style: 'chapter' }])
+    const space = await request.patch('/api/settings/space/example', { data: { card_source: 'animation', card_animation: 'aurora' } })
+    expect(space.ok(), await space.text()).toBe(true)
     await rebuild(request)
     await page.goto(`/?_cb=${Date.now()}`, { waitUntil: 'load' })
     const media = page.locator('.space-card--chapter .card-media.fx-aurora').first()
     await expect(media).toBeAttached()
     expect(await media.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(10, 14, 26)')
   } finally {
-    await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
-    await publishHomeDraft(request, home)
-    await rebuild(request)
+    try {
+      await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
+    } finally {
+      try {
+        await publishHomeDraft(request, home)
+      } finally {
+        await rebuild(request)
+      }
+    }
   }
 })
 
