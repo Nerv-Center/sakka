@@ -46,7 +46,8 @@ class RoutingTests(unittest.TestCase):
         originals = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT/'.woodpecker').iterdir()
                      if path.suffix in ('.yml', '.yaml')}
         self.assertEqual({'main.yml', 'postgres.yml'}, set(originals))
-        postgres = {'test-engine-postgres', 'test-engine-postgres-bins'}
+        postgres = {'test-engine-postgres', 'test-database-postgres', 'test-engine-postgres-bins',
+                    'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'}
         normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine',
                   'test-web', 'test-editor-browser', 'build-amd64', 'build-tinymist',
                   'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-read-access-walk',

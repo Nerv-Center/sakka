@@ -379,7 +379,7 @@ steps:
 
   # sign cannot depend on the steps of .woodpecker/postgres.yml, which run in
   # another workflow. This step reads this pipeline from Woodpecker's API until
-  # that workflow has ended, and fails unless the workflow and both of its
+  # that workflow has ended, and fails unless the workflow and each of its
   # steps succeeded. The dependency on test-engine only puts it in the stage of
   # test-browser: in an earlier stage it would hold back every later step until
   # the PostgreSQL tests had finished.
@@ -389,7 +389,8 @@ steps:
       - event: tag
     commands:
       - apk add --no-cache python3
-      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-engine-postgres-bins
+      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-database-postgres test-engine-postgres-bins
+        test-engine-postgres-read-access-walk test-engine-postgres-write-after-revocation
     depends_on: [test-engine]
 
   sign:

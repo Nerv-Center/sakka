@@ -24,6 +24,8 @@ one group of BIN_TEST_GROUPS:
     python scripts/_tests.py engine --bin-tests other   # every test no named group runs
 
 CI runs the groups side by side in a later stage, from the first part's build.
+In the postgres scope --no-bin-tests also builds the database tests without
+running them, and --database-tests runs them, beside the groups.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -215,12 +217,17 @@ def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str,
 
 
 def run_postgres_tests(threads: int, part: str, group: str = ALL_BIN_TESTS) -> int:
-    if part != "bins":
-        print("Running database tests on PostgreSQL...", flush=True)
-        result = subprocess.run(
-            ["cargo", "test", *POSTGRES_DATABASE, "--locked", "--", f"--test-threads={threads}"], cwd=REPO_ROOT,
-        )
+    """Run a part of the PostgreSQL tests; --no-bin-tests only builds the database tests."""
+    database = ["cargo", "test", *POSTGRES_DATABASE, "--locked"]
+    if part == "others":
+        print("Building database tests for PostgreSQL...", flush=True)
+        result = subprocess.run([*database, "--no-run"], cwd=REPO_ROOT)
         if result.returncode != 0:
+            return result.returncode
+    elif part in ("all", "database"):
+        print("Running database tests on PostgreSQL...", flush=True)
+        result = subprocess.run([*database, "--", f"--test-threads={threads}"], cwd=REPO_ROOT)
+        if result.returncode != 0 or part == "database":
             return result.returncode
     return run_engine_tests(threads, POSTGRES_ENGINE, POSTGRES_ENGINE, POSTGRES_ENGINE_OTHER_TESTS, part, group)
 
@@ -230,7 +237,10 @@ def main() -> None:
     parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres", "editor-browser"))
     part = parser.add_mutually_exclusive_group()
     part.add_argument("--no-bin-tests", dest="part", action="store_const", const="others",
-                      help="build every test; run all except the unit tests of binary targets")
+                      help="build every test; run all except the unit tests of binary targets and the database "
+                           "tests of the postgres scope")
+    part.add_argument("--database-tests", dest="part", action="store_const", const="database",
+                      help="postgres: run only the database tests")
     part.add_argument("--bin-tests", dest="bin_group", nargs="?", const=ALL_BIN_TESTS, metavar="GROUP",
                       choices=(ALL_BIN_TESTS, *BIN_TEST_GROUPS, OTHER_BIN_TESTS),
                       help="run only the unit tests of binary targets, all of them or one GROUP: "
@@ -242,6 +252,8 @@ def main() -> None:
     scope = args.scope
     if args.bin_group is not None:
         args.part = "bins"
+    if args.part == "database" and scope != "postgres":
+        parser.error("--database-tests applies to the postgres scope")
     if args.part != "all" and scope not in ("engine", "postgres"):
         parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
     if not args.timing and scope != "editor-browser":
