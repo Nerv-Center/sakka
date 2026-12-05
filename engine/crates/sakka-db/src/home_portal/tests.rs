@@ -139,8 +139,70 @@ async fn migration_converts_home_sections_once_and_deletes_the_key() {
         crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
             .await
             .unwrap(),
-        Some(r#"[{"type":"text"}]"#.into())
+        None
     );
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn migration_deletes_a_leftover_setting_once_the_home_is_published() {
+    let pool = pool().await;
+    let json = serde_json::to_string(&draft("& {color:red}")).unwrap();
+    sqlx::query(crate::sq(
+        "INSERT INTO home_portal (id,draft_json,revision,published_json,published_revision) VALUES (1,$1,2,$1,1)",
+    ))
+    .bind(&json)
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::settings::set(
+        &pool,
+        crate::settings::HOME_SECTIONS,
+        r#"[{"type":"text","title":"Leftover","body":"Legacy home"}]"#,
+    )
+    .await
+    .unwrap();
+
+    assert!(migrate_home_sections(&pool).await.unwrap().is_none());
+    assert!(
+        crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.revision, 2);
+    assert_eq!(state.published_revision, Some(1));
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn migration_keeps_the_setting_while_the_home_is_unpublished() {
+    let pool = pool().await;
+    let json = serde_json::to_string(&draft("& {color:blue}")).unwrap();
+    sqlx::query(crate::sq(
+        "INSERT INTO home_portal (id,draft_json,revision,published_json,published_revision) VALUES (1,$1,1,NULL,NULL)",
+    ))
+    .bind(&json)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let setting = r#"[{"type":"text","title":"Draft","body":"Legacy home"}]"#;
+    crate::settings::set(&pool, crate::settings::HOME_SECTIONS, setting)
+        .await
+        .unwrap();
+
+    assert!(migrate_home_sections(&pool).await.unwrap().is_none());
+    assert_eq!(
+        crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(setting)
+    );
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.revision, 1);
+    assert_eq!(state.published_revision, None);
     cleanup(pool).await;
 }
 
