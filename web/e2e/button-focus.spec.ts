@@ -139,7 +139,8 @@ test('buttons on the dark rails and bars draw a focus ring that shows on them', 
 
 test('focus rings in segmented controls and tab strips are not cut off', async ({ page }) => {
   // Each control sits in a container that clips what overflows it, the tab
-  // strips only where they scroll on a phone.
+  // strips only where they scroll on a narrow window. Phones show the menu
+  // instead of the top bar tabs, so those are checked just above phone width.
   await seedNote()
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
@@ -148,7 +149,7 @@ test('focus rings in segmented controls and tab strips are not cut off', async (
     ['theme mode switch', '/admin/themes/vanilla-base/style', 1280, p => p.getByRole('button', { name: 'Dark', exact: true })],
     ['preview tab', '/admin/layout', 1280, p => p.getByRole('button', { name: 'Homepage', exact: true })],
     ['Typst editor tab', NOTE_EDITOR, 1280, p => p.getByTestId('tab-editor')],
-    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['top bar tab', '/admin/dashboard', 700, p => p.getByTestId('kanri-tab-customize')],
     ['settings rail item', '/settings/editor', 390, p => p.getByTestId('shell-rail-item-editor')],
   ]
   for (const [name, screen, width, control] of checks) {
@@ -202,7 +203,7 @@ test('a settings rail item reached with Tab on a phone scrolls fully into view',
 test('the strong focus ring keeps rings inside controls whose container clips them', async ({ page }) => {
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
-    ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
+    ['top bar tab', '/admin/dashboard', 700, p => p.getByTestId('kanri-tab-customize')],
   ]
   for (const [name, screen, width, control] of checks) {
     await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })
