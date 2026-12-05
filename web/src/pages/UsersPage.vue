@@ -16,6 +16,7 @@ import UploadUsageCell from '@/components/users/UploadUsageCell.vue'
 import UploadAllowanceDialog from '@/components/users/UploadAllowanceDialog.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useRoleLabel } from '@/composables/useRoleLabel'
+import { useUsersI18n } from '@/composables/useUsersI18n'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { updateUserRole, deleteUser } from '@/api/client'
@@ -27,6 +28,7 @@ import { systemRoleBadgeVariant } from '@/utils/roleBadge'
 import { useUiDates } from '@/composables/useUiDates'
 
 const { t } = useI18n()
+const { t: lt } = useUsersI18n()
 const { date: formatDate, dateTime } = useUiDates()
 const roleLabel = useRoleLabel()
 
@@ -95,7 +97,7 @@ const columns: ColumnDef[] = [
   { key: 'email', label: 'Email', sortable: true },
   { key: 'providers', label: 'Origin', sortable: false },
   { key: 'upload_used_bytes', label: t('pages.usersPage.uploads.column'), sortable: false },
-  { key: 'created_at', label: 'Created', sortable: true },
+  { key: 'created_at', label: t('common.created'), sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
 
@@ -149,10 +151,9 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <PageHeader title="Users" :count="t('pages.usersPage.count', { n: users.length })" />
+  <PageHeader :title="t('kanri.shell.nav.views.users')" :count="t('pages.usersPage.count', { n: users.length })" />
 
   <div class="flex-1 overflow-y-auto p-8">
-    <p class="text-sm text-admin-muted mb-5">Password recovery for password-only accounts requires a local operator.</p>
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
@@ -215,13 +216,15 @@ async function confirmDelete() {
           <td class="px-4 py-2.5 text-admin-muted" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
-              <select
-                :value="row.role"
-                class="text-xs border border-admin-border rounded px-1.5 py-0.5 bg-admin-surface"
-                @change="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
-              </select>
+              <OptionSelect
+                :model-value="row.role"
+                :options="roleOptions"
+                :aria-label="lt('role')"
+                :placeholder="lt('role')"
+                :clearable="false"
+                size="sm"
+                @update:model-value="value => handleRoleChange(row, value)"
+              />
               <IconButton
                 icon="i-carbon-data-base"
                 :label="t('pages.usersPage.uploads.action')"
@@ -229,7 +232,7 @@ async function confirmDelete() {
               />
               <IconButton
                 icon="i-carbon-trash-can"
-                label="Delete user"
+                :label="lt('deleteUser', { username: row.username })"
                 variant="danger"
                 @click="pendingDelete = row"
               />
@@ -264,18 +267,20 @@ async function confirmDelete() {
                 :default-allowance-bytes="defaultAllowanceBytes"
               />
             </span>
-            <span class="data-card-label">Created</span>
+            <span class="data-card-label">{{ t('common.created') }}</span>
             <span class="data-card-value" :title="dateTime(row.created_at)">{{ formatDate(row.created_at) }}</span>
           </div>
           <div class="mt-2.5 pt-2 border-t border-admin-border">
-            <select
-              :value="row.role"
-              class="w-full text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
+            <OptionSelect
+              :model-value="row.role"
+              :options="roleOptions"
+              :aria-label="lt('role')"
+              :placeholder="lt('role')"
+              :clearable="false"
+              size="sm"
               @click.stop
-              @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
-            </select>
+              @update:model-value="value => handleRoleChange(row, value)"
+            />
             <div class="flex flex-wrap gap-2 mt-2">
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
@@ -284,7 +289,7 @@ async function confirmDelete() {
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
                 @click.stop="pendingDelete = row"
-              >Delete</button>
+              >{{ t('common.delete') }}</button>
             </div>
           </div>
         </template>

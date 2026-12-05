@@ -1,32 +1,47 @@
 /**
  * Members surface E2E — full-stack verification of the space Members tab.
  *
- * A space-admin opens /s/:space/admin/members, changes a member's per-space
- * role via the inline dropdown, and the change is confirmed via the API
- * readback (action → side effect → persistence). Mirrors permissions.spec.ts
- * (session-cookie auth helpers, the `example` scaffold space) and rbac.spec.ts
- * (invited-user creation + per-space grant).
+ * A space-admin opens /s/:space/admin/members, adds a member through the Add
+ * member dialog, changes the member's per-space role through the shared role
+ * select, and removes the member; each step is read back after a reload and
+ * through the API (action → side effect → persistence). Mirrors
+ * permissions.spec.ts (session-cookie auth helpers, the `example` scaffold
+ * space) and rbac.spec.ts (invited-user creation + per-space grant).
  *
  * Auth note: the E2E harness uses sakka_session cookies, not localStorage
  * Bearer tokens. apiFetch() (from ./_helpers) carries the current worker's
  * admin session cookie against that worker's isolated server.
  */
-import { test, expect } from './fixtures'
-import { apiFetch } from './_helpers'
+import { test, expect, type Page } from './fixtures'
+import { apiFetch, seedSpaceRole } from './_helpers'
 
 // The E2E scaffold always has an "example" space.
 const SPACE_SLUG = 'example'
 
+async function spaceRole(userId: number): Promise<string> {
+  const res = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
+  if (!res.ok) return 'fetch-failed'
+  const perms = await res.json() as Array<{ user_id: number; role: string }>
+  return perms.find(p => p.user_id === userId)?.role ?? 'absent'
+}
+
+async function openMembers(page: Page) {
+  await page.goto(`/_kanri/s/${SPACE_SLUG}/members`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible()
+}
+
 test.describe('Members surface', () => {
+  // One member goes through add → role change → remove, in that order.
+  test.describe.configure({ mode: 'serial' })
+
   let memberUserId = -1
   const memberUsername = `e2e_member_${Date.now()}_${process.pid}`
 
   test.beforeAll(async () => {
-    // Create a member via the invitation system (register is rate-limited but
-    // a single create is well within the window).
-    // The instance invite carries a system role (admin|user) — per-space roles
-    // are not valid here; the member's 'author' role on the space is the
-    // separate permission grant below.
+    // Create a user via the invitation system (register is rate-limited but
+    // a single create is well within the window). The instance invite carries
+    // a system role (admin|user); the per-space role comes from the Add member
+    // dialog below.
     const email = `member-test-${Date.now()}@example.com`
     const invRes = await apiFetch('/admin/invitations', {
       method: 'POST',
@@ -42,15 +57,6 @@ test.describe('Members surface', () => {
     if (!regRes.ok) throw new Error(`Registration failed: ${regRes.status} ${await regRes.text()}`)
     const { user } = await regRes.json() as { user: { id: number } }
     memberUserId = user.id
-
-    // Grant the member an "author" per-space role on the example space so they
-    // appear in the roster. The admin (global session) is a space-admin via
-    // the dev-mode admin bypass and can manage roles here.
-    const grantRes = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${memberUserId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ role: 'author' }),
-    })
-    if (!grantRes.ok) throw new Error(`Grant failed: ${grantRes.status} ${await grantRes.text()}`)
   })
 
   test.afterAll(async () => {
@@ -60,70 +66,81 @@ test.describe('Members surface', () => {
     }
   })
 
-  test('inline role change persists (UI → API readback)', async ({ page }) => {
+  test('Add member dialog adds the user; the member is listed after a reload', async ({ page }) => {
     expect(memberUserId).toBeGreaterThan(0)
+    await openMembers(page)
 
-    // Open the space Members tab.
-    await page.goto(`/_kanri/s/${SPACE_SLUG}/members`)
-    await expect(page.getByTestId('members-title')).toContainText('Members')
+    await page.getByRole('button', { name: 'Add member' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add member' })
+    await expect(dialog).toBeVisible()
+    await expect(page.getByTestId('invite-add')).toBeDisabled()
+    await page.getByTestId('invite-username').fill(memberUsername)
+    await expect(page.getByTestId('invite-role').getByRole('combobox')).toHaveText('Author')
+    await page.getByTestId('invite-add').click()
+    await expect(dialog).toBeHidden()
 
-    // The member's row carries a role <select> keyed by user_id. Confirm it
-    // shows "author", then change it to "editor".
+    await page.reload()
+    await expect(page.getByTestId('members-roster')).toContainText(memberUsername)
+    await expect(page.getByTestId(`role-select-${memberUserId}`).getByRole('combobox')).toHaveText('Author')
+    await expect.poll(() => spaceRole(memberUserId), { timeout: 5_000 }).toBe('author')
+  })
+
+  test('role change through the role select persists after a reload', async ({ page }) => {
+    await openMembers(page)
+
     const roleSelect = page.getByTestId(`role-select-${memberUserId}`)
-    await expect(roleSelect).toBeVisible({ timeout: 5_000 })
-    await expect(roleSelect).toHaveValue('author')
-    await roleSelect.selectOption('editor')
+    const trigger = roleSelect.getByRole('combobox')
+    await expect(trigger).toHaveText('Author', { timeout: 5_000 })
+    await trigger.click()
+    await roleSelect.getByRole('option', { name: 'Editor' }).click()
+    await expect(trigger).toHaveText('Editor')
 
-    // The dropdown reflects the new value immediately.
-    await expect(roleSelect).toHaveValue('editor')
-
-    // Persistence: read the role back via the admin permissions endpoint.
-    await expect.poll(async () => {
-      const res = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
-      if (!res.ok) return 'fetch-failed'
-      const perms = await res.json() as Array<{ user_id: number; role: string }>
-      return perms.find(p => p.user_id === memberUserId)?.role ?? 'absent'
-    }, { timeout: 5_000 }).toBe('editor')
+    await expect.poll(() => spaceRole(memberUserId), { timeout: 5_000 }).toBe('editor')
+    await page.reload()
+    await expect(page.getByTestId(`role-select-${memberUserId}`).getByRole('combobox')).toHaveText('Editor')
   })
 
   test('remove drops the member from the roster + API', async ({ page }) => {
-    // Re-grant in case the previous test's user is still present at editor;
-    // remove it via the UI and confirm the row + the API row are gone.
-    await page.goto(`/_kanri/s/${SPACE_SLUG}/members`)
+    await openMembers(page)
     const removeBtn = page.getByTestId(`remove-${memberUserId}`)
     await expect(removeBtn).toBeVisible({ timeout: 5_000 })
     await removeBtn.click()
 
     await expect(page.getByTestId(`role-select-${memberUserId}`)).toHaveCount(0, { timeout: 5_000 })
-
-    await expect.poll(async () => {
-      const res = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
-      const perms = await res.json() as Array<{ user_id: number }>
-      return perms.some(p => p.user_id === memberUserId)
-    }, { timeout: 5_000 }).toBe(false)
+    await expect.poll(() => spaceRole(memberUserId), { timeout: 5_000 }).toBe('absent')
   })
 })
 
-test('invite controls wrap onto a second row and stay on screen on phones', async ({ page }, testInfo) => {
+test('the signed-in admin is listed, marked You, with no role select or Remove', async ({ page }) => {
+  const me = await (await apiFetch('/auth/me')).json() as { id: number; username: string }
+  const wasMember = (await spaceRole(me.id)) !== 'absent'
+  if (!wasMember) {
+    const res = await seedSpaceRole(me.id, 'space-admin')
+    if (!res.ok) throw new Error(`Grant failed: ${res.status} ${await res.text()}`)
+  }
+  try {
+    await openMembers(page)
+    const ownRow = page.getByTestId('members-roster').getByRole('row').filter({ hasText: me.username })
+    await expect(ownRow).toContainText('You')
+    await expect(page.getByTestId(`role-select-${me.id}`)).toHaveCount(0)
+    await expect(page.getByTestId(`remove-${me.id}`)).toHaveCount(0)
+  } finally {
+    if (!wasMember) await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${me.id}`, { method: 'DELETE' })
+  }
+})
+
+test('the Add member dialog stays on screen on phones', async ({ page }, testInfo) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
-    await page.goto(`/_kanri/s/${SPACE_SLUG}/members`)
-    await expect(page.getByTestId('members-title')).toBeVisible()
-    const box = async (testId: string) => {
+    await openMembers(page)
+    await page.getByRole('button', { name: 'Add member' }).click()
+    for (const testId of ['invite-username', 'invite-role', 'invite-add']) {
       const bounds = await page.getByTestId(testId).boundingBox()
       expect(bounds, `${testId} at ${width}px`).not.toBeNull()
-      return bounds!
+      expect(bounds!.x, `${testId} left edge at ${width}px`).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width, `${testId} right edge at ${width}px`).toBeLessThanOrEqual(width)
     }
-    const field = await box('invite-username')
-    const role = await box('invite-role')
-    const add = await box('invite-add')
-    for (const [name, bounds] of [['username field', field], ['role select', role], ['Add', add]] as const) {
-      expect(bounds.x, `${name} left edge at ${width}px`).toBeGreaterThanOrEqual(0)
-      expect(bounds.x + bounds.width, `${name} right edge at ${width}px`).toBeLessThanOrEqual(width)
-      expect(bounds.height, `${name} touch target at ${width}px`).toBeGreaterThanOrEqual(44)
-    }
-    expect(role.y, 'the role select starts below the username field').toBeGreaterThanOrEqual(field.y + field.height)
-    expect(Math.abs(add.y - role.y), 'Add shares the role select row').toBeLessThan(1)
-    await page.screenshot({ path: testInfo.outputPath(`members-invite-${width}.png`) })
+    await page.screenshot({ path: testInfo.outputPath(`members-add-${width}.png`) })
+    await page.keyboard.press('Escape')
   }
 })

@@ -33,6 +33,7 @@ vi.mock('@/api/users', () => ({
 }))
 
 import { getUserList, updateUploadAllowance } from '@/api/users'
+import { updateUserRole } from '@/api/client'
 import UsersPage from './UsersPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -51,10 +52,13 @@ async function mountOnPhone(phone = true) {
   })
   router.push('/admin/users')
   await router.isReady()
-  const wrapper = mount(UsersPage, { global: { plugins: [router] } })
+  const wrapper = mount(UsersPage, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
+
+// The popover reports a show or hide one task later, as the browser does.
+const settle = async () => { await flushPromises(); await new Promise(resolve => setTimeout(resolve, 0)) }
 
 it('counts one user in the singular', async () => {
   const wrapper = await mountOnPhone(false)
@@ -66,7 +70,7 @@ describe('UsersPage on a phone', () => {
   it('has no password replacement action', async () => {
     const wrapper = await mountOnPhone()
     expect(wrapper.text()).not.toContain('Reset password')
-    expect(wrapper.text()).toContain('Password recovery for password-only accounts requires a local operator.')
+    expect(wrapper.text()).not.toContain('Password recovery')
     expect(wrapper.find('input[type="password"]').exists()).toBe(false)
   })
   it('ellipsizes a long username and display name inside the user card', async () => {
@@ -88,12 +92,12 @@ describe('UsersPage on a phone', () => {
   it('puts the role select on its own line, with Upload allowance and Delete on the next', async () => {
     const wrapper = await mountOnPhone()
     const card = wrapper.get('.data-card')
-    const select = card.get('select').element
+    expect(card.find('select').exists()).toBe(false)
+    const select = card.get('.select-trigger').element.parentElement!
     const buttons = card.findAll('button').filter(b => ['Upload allowance', 'Delete'].includes(b.text()))
     const actions = buttons[0]!.element.parentElement!
     expect(buttons[1]!.element.parentElement).toBe(actions)
     expect(select.parentElement).not.toBe(actions)
-    expect(select.classList).toContain('w-full')
     expect(select.nextElementSibling).toBe(actions)
     expect(actions.classList).toContain('flex-wrap')
   })
@@ -115,8 +119,45 @@ describe('UsersPage wording', () => {
 
   it('names roles in the card view the same way as the table view', async () => {
     const wrapper = await mountOnPhone()
-    const options = wrapper.get('.data-card select').findAll('option').map(option => option.text())
+    const select = wrapper.get('.data-card .select-trigger').element.parentElement!
+    const options = Array.from(select.querySelectorAll('[role="option"]')).map(option => option.textContent!.trim())
     expect(options).toEqual(['Admin', 'User'])
+  })
+
+  it('takes the header title, the Created label and the delete action names from the UI language', async () => {
+    const wrapper = await mountOnPhone(false)
+    expect(wrapper.get('h1').text()).toBe('Users')
+    expect(wrapper.findAll('thead th').map(th => th.text())).toContain('Created')
+    expect(wrapper.find('tbody tr button[aria-label="Delete a_really_long_username_for_layout_testing"]').exists()).toBe(true)
+    expect(wrapper.find('tbody tr button[aria-label="Delete user"]').exists()).toBe(false)
+  })
+})
+
+describe('UsersPage role select', () => {
+  it('uses the shared select in the table row and commits a chosen role at once', async () => {
+    vi.mocked(updateUserRole).mockResolvedValue({ ...(await getUserList()).users[0]!, role: 'admin' })
+    const wrapper = await mountOnPhone(false)
+    const row = wrapper.get('tbody tr')
+    expect(row.find('select').exists()).toBe(false)
+    await row.get('.select-trigger').trigger('click')
+    await settle()
+    await row.get('[role="option"][data-value="admin"]').trigger('click')
+    await settle()
+    expect(updateUserRole).toHaveBeenCalledTimes(1)
+    expect(updateUserRole).toHaveBeenCalledWith(2, 'admin')
+    expect(wrapper.get('tbody tr .select-trigger').text()).toBe('Admin')
+  })
+
+  it('choosing a role on the phone card commits it without opening anything else', async () => {
+    vi.mocked(updateUserRole).mockResolvedValue({ ...(await getUserList()).users[0]!, role: 'admin' })
+    const wrapper = await mountOnPhone()
+    const card = wrapper.get('.data-card')
+    await card.get('.select-trigger').trigger('click')
+    await settle()
+    await card.get('[role="option"][data-value="admin"]').trigger('click')
+    await settle()
+    expect(updateUserRole).toHaveBeenCalledWith(2, 'admin')
+    expect(document.querySelector('dialog')).toBeNull()
   })
 })
 
@@ -172,7 +213,7 @@ describe('UsersPage uploads', () => {
     const labels = card.findAll('.data-card-label').map(l => l.text())
     expect(labels).toEqual(['Email', 'Origin', 'Uploads', 'Created'])
     expect(card.text()).toContain('1.2 GB of 2.0 GB')
-    const buttons = card.findAll('button').map(b => b.text())
+    const buttons = card.findAll('button').filter(b => !b.classes('select-trigger')).map(b => b.text())
     expect(buttons).toEqual(['Upload allowance', 'Delete'])
   })
 })

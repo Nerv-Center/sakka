@@ -5,14 +5,16 @@
  * account roster: SYSTEM role admin/user, identity origin, filters; delegated
  * to UsersPage, which already owns that view) and a space's Members tab
  * (scope = that space → the per-space roster: reader/author/editor/space-admin
- * roles, with inline role edit, remove, and invite-by-username). Mirrors the
+ * roles, with inline role edit, remove, and add-by-username). Mirrors the
  * PostsPanel scope-prop pattern. /admin/users renders this via MembersPage
  * (house, scope=null); /s/:space/admin/members renders it via SpaceView
  * (space scope).
  *
- * Space roster source = listSpaceMembers (usernames resolved, gated to
- * space writers — which includes space-admins — and excludes the caller
- * server-side; you cannot change your own role and lock yourself out). Role
+ * Space roster source = listSpaceMembers (usernames resolved, gated to space
+ * writers — which includes space-admins). The roster includes the caller, so
+ * the header count matches the rows. The viewer's own row is marked and offers
+ * no role change or removal: the server does not stop a space admin from
+ * demoting or removing themselves, so the UI does not offer it. Role
  * mutations use the system-admin permission endpoints (setSpacePermission /
  * deleteSpacePermission), which are gated require_space_admin (system admin OR
  * this space's space-admin) — the same gate the nav uses to show this tab.
@@ -25,27 +27,35 @@ import {
   type SpaceMember,
 } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
+import { useAuth } from '@/composables/useAuth'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useMembersI18n } from '@/composables/useMembersI18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{ scope: SpaceInfo | null }>()
 const { t } = useI18n()
+const { t: lt } = useMembersI18n()
 const roleLabel = useRoleLabel()
+const { user, ensureLoaded } = useAuth()
 
 // The four per-space roles, low → high. Same list the backend validates.
 const ROLES = ['reader', 'author', 'editor', 'space-admin'] as const
+const roleOptions = computed(() => ROLES.map(value => ({ value, label: roleLabel(value) })))
 
 const members = ref<SpaceMember[]>([])
 const error = ref('')
 
-// --- Invite form ---
-const inviteUsername = ref('')
-const inviteRole = ref('author')
+function isViewer(m: SpaceMember) {
+  return user.value != null && m.user_id === user.value.id
+}
 
 async function load() {
   if (!props.scope) return
@@ -56,7 +66,7 @@ async function load() {
     error.value = toErrorMessage(e, t('kanri.panels.membersSurface.loadError'))
   }
 }
-onMounted(load)
+onMounted(() => Promise.all([ensureLoaded(), load()]))
 
 const columns: ColumnDef[] = [
   { key: 'username', label: t('kanri.panels.membersSurface.columnMember'), sortable: true },
@@ -82,7 +92,7 @@ function roleBadgeVariant(role: string): string {
 }
 
 async function changeRole(m: SpaceMember, newRole: string) {
-  if (!props.scope || newRole === m.role) return
+  if (!props.scope || !newRole || newRole === m.role) return
   error.value = ''
   try {
     const updated = await setSpacePermission(props.scope.slug, m.user_id, newRole)
@@ -104,16 +114,37 @@ async function remove(m: SpaceMember) {
   }
 }
 
+// --- Add member dialog ---
+const addOpen = ref(false)
+const adding = ref(false)
+const addError = ref('')
+const inviteUsername = ref('')
+const inviteRole = ref('author')
+
+function openAdd() {
+  inviteUsername.value = ''
+  inviteRole.value = 'author'
+  addError.value = ''
+  addOpen.value = true
+}
+
+function closeAdd() {
+  addOpen.value = false
+}
+
 async function invite() {
-  if (!props.scope) return
+  if (!props.scope || adding.value) return
   const name = inviteUsername.value.trim()
   if (!name) return
-  error.value = ''
+  addError.value = ''
+  adding.value = true
   try {
     members.value = await inviteSpaceMember(props.scope.slug, name, inviteRole.value)
-    inviteUsername.value = ''
+    addOpen.value = false
   } catch (e) {
-    error.value = toErrorMessage(e, t('kanri.panels.membersSurface.inviteError', { name }))
+    addError.value = toErrorMessage(e, t('kanri.panels.membersSurface.inviteError', { name }))
+  } finally {
+    adding.value = false
   }
 }
 </script>
@@ -123,135 +154,144 @@ async function invite() {
   <UsersPage v-if="!scope" />
 
   <!-- Space scope: the per-space membership roster. -->
-  <div v-else class="members">
-    <div class="members-head">
-      <h2 class="members-title" data-testid="members-title">{{ t('kanri.panels.membersSurface.title') }}</h2>
-      <p class="members-sub">{{ scope.name }}, {{ members.length }} {{ members.length === 1 ? t('kanri.panels.membersSurface.member') : t('kanri.panels.membersSurface.members') }}</p>
-    </div>
+  <div v-else class="flex flex-col h-full min-h-0 min-w-0">
+    <PageHeader :title="t('kanri.panels.membersSurface.title')" :count="lt('count', members.length)">
+      <template #actions>
+        <button type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" @click="openAdd">
+          <div class="i-carbon-add text-sm" aria-hidden="true" />
+          {{ lt('addMember') }}
+        </button>
+      </template>
+    </PageHeader>
 
-    <div class="invite-row">
-      <input
-        v-model="inviteUsername"
-        type="text"
-        :placeholder="t('kanri.panels.membersSurface.invitePlaceholder')"
-        data-testid="invite-username"
-        class="invite-input"
-        @keydown.enter.prevent="invite"
-      />
-      <select v-model="inviteRole" data-testid="invite-role" class="invite-select">
-        <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
-      </select>
-      <button
-        class="invite-btn"
-        data-testid="invite-add"
-        :disabled="!inviteUsername.trim()"
-        @click="invite"
-      ><span class="i-carbon-add"></span> {{ t('kanri.panels.membersSurface.addButton') }}</button>
-    </div>
+    <div class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4">
+      <div v-if="error" data-testid="members-error" class="mb-3">
+        <ErrorBanner :message="error" :dismissible="false" />
+      </div>
 
-    <div v-if="error" data-testid="members-error">
-      <ErrorBanner :message="error" :dismissible="false" />
-    </div>
+      <div data-testid="members-roster">
+        <DataTable
+          :rows="table.rows.value"
+          :columns="table.visibleColumns.value"
+          :sort="table.sort.value"
+          :page="table.page.value"
+          :total-pages="table.totalPages.value"
+          :has-next="table.hasNext.value"
+          :has-prev="table.hasPrev.value"
+          :total-count="table.filtered.value.length"
+          @sort="table.toggleSort"
+          @next-page="table.nextPage"
+          @prev-page="table.prevPage"
+        >
+          <template #row="{ row }">
+            <td class="px-4 py-2.5">
+              <span class="flex items-center gap-2">
+                <span class="font-medium text-admin-fg">{{ row.username }}</span>
+                <Badge v-if="isViewer(row)" variant="gray" size="xs">{{ lt('you') }}</Badge>
+              </span>
+            </td>
+            <td class="px-4 py-2.5">
+              <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            </td>
+            <td class="px-4 py-2.5 text-right">
+              <div v-if="!isViewer(row)" class="flex items-center justify-end gap-2">
+                <OptionSelect
+                  :model-value="row.role"
+                  :options="roleOptions"
+                  :aria-label="t('kanri.panels.membersSurface.columnRole')"
+                  :placeholder="t('kanri.panels.membersSurface.columnRole')"
+                  :clearable="false"
+                  size="sm"
+                  :data-testid="`role-select-${row.user_id}`"
+                  @update:model-value="value => changeRole(row, value)"
+                />
+                <button
+                  class="text-admin-muted hover:text-red-500 text-xs"
+                  :data-testid="`remove-${row.user_id}`"
+                  :aria-label="t('kanri.panels.membersSurface.removeAriaLabel', { username: row.username })"
+                  @click="remove(row)"
+                >{{ t('kanri.panels.membersSurface.removeButton') }}</button>
+              </div>
+            </td>
+          </template>
 
-    <div data-testid="members-roster">
-      <DataTable
-        :rows="table.rows.value"
-        :columns="table.visibleColumns.value"
-        :sort="table.sort.value"
-        :page="table.page.value"
-        :total-pages="table.totalPages.value"
-        :has-next="table.hasNext.value"
-        :has-prev="table.hasPrev.value"
-        :total-count="table.filtered.value.length"
-        @sort="table.toggleSort"
-        @next-page="table.nextPage"
-        @prev-page="table.prevPage"
-      >
-        <template #row="{ row }">
-          <td class="px-4 py-2.5">
-            <span class="font-medium text-admin-fg">{{ row.username }}</span>
-          </td>
-          <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
-          </td>
-          <td class="px-4 py-2.5 text-right">
-            <div class="flex items-center justify-end gap-2">
-              <select
-                :value="row.role"
+          <template #card="{ row }">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</span>
+                <Badge v-if="isViewer(row)" class="shrink-0" variant="gray" size="xs">{{ lt('you') }}</Badge>
+              </span>
+              <Badge class="shrink-0" :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
+            </div>
+            <div v-if="!isViewer(row)" class="flex items-center gap-2 mt-2.5 pt-2 border-t border-admin-border">
+              <OptionSelect
+                :model-value="row.role"
+                :options="roleOptions"
+                :aria-label="t('kanri.panels.membersSurface.columnRole')"
+                :placeholder="t('kanri.panels.membersSurface.columnRole')"
+                :clearable="false"
+                size="sm"
                 :data-testid="`role-select-${row.user_id}`"
-                class="text-xs border border-admin-border rounded px-1.5 py-0.5 bg-admin-surface"
-                @change="changeRole(row, ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
-              </select>
+                @update:model-value="value => changeRole(row, value)"
+              />
+              <div class="flex-1" />
               <button
-                class="text-admin-muted hover:text-red-500 text-xs"
+                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer"
                 :data-testid="`remove-${row.user_id}`"
                 :aria-label="t('kanri.panels.membersSurface.removeAriaLabel', { username: row.username })"
                 @click="remove(row)"
               >{{ t('kanri.panels.membersSurface.removeButton') }}</button>
             </div>
-          </td>
-        </template>
+          </template>
 
-        <template #card="{ row }">
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="font-medium text-sm text-admin-fg">{{ row.username }}</span>
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
-          </div>
-          <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
-            <select
-              :value="row.role"
-              :data-testid="`role-select-${row.user_id}`"
-              class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
-              @change="changeRole(row, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
-            </select>
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer"
-              :data-testid="`remove-${row.user_id}`"
-              @click="remove(row)"
-            >{{ t('kanri.panels.membersSurface.removeButton') }}</button>
-          </div>
-        </template>
-
-        <template #empty>
-          <EmptyState icon="i-carbon-user-multiple">{{ t('kanri.panels.membersSurface.noMembers') }}</EmptyState>
-        </template>
-      </DataTable>
+          <template #empty>
+            <EmptyState icon="i-carbon-user-multiple">{{ t('kanri.panels.membersSurface.noMembers') }}</EmptyState>
+          </template>
+        </DataTable>
+      </div>
     </div>
+
+    <BaseModal
+      v-if="addOpen"
+      :title="lt('addMember')"
+      width="400px"
+      initial-focus="[data-testid='invite-username']"
+      :dismissible="!adding"
+      @close="closeAdd"
+    >
+      <div class="px-5 py-4 space-y-3">
+        <ErrorBanner v-if="addError" :message="addError" @dismiss="addError = ''" />
+        <input
+          v-model="inviteUsername"
+          type="text"
+          class="input-base"
+          :aria-label="t('kanri.panels.membersSurface.columnMember')"
+          :placeholder="t('kanri.panels.membersSurface.invitePlaceholder')"
+          :disabled="adding"
+          data-testid="invite-username"
+          @keydown.enter.prevent="invite"
+        />
+        <OptionSelect
+          v-model="inviteRole"
+          :options="roleOptions"
+          :aria-label="t('kanri.panels.membersSurface.columnRole')"
+          :placeholder="t('kanri.panels.membersSurface.columnRole')"
+          :clearable="false"
+          :disabled="adding"
+          size="lg"
+          data-testid="invite-role"
+        />
+      </div>
+      <template #footer>
+        <button type="button" class="btn-secondary" :disabled="adding" @click="closeAdd">{{ t('common.cancel') }}</button>
+        <button
+          type="button"
+          class="btn-primary"
+          data-testid="invite-add"
+          :disabled="adding || !inviteUsername.trim()"
+          @click="invite"
+        >{{ t('kanri.panels.membersSurface.addButton') }}</button>
+      </template>
+    </BaseModal>
   </div>
 </template>
-
-<style scoped>
-.members { padding: 22px 28px; max-width: 880px; }
-.members-head { margin-bottom: 16px; }
-.members-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--admin-fg); }
-.members-sub { font-size: 12px; color: var(--admin-muted); margin-top: 2px; }
-/* The row wraps instead of pushing Add past the edge: a text input never
-   shrinks below its intrinsic width on its own. */
-.invite-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.invite-input {
-  flex: 1 1 14rem; min-width: 0; font-size: 13px; border: 1px solid var(--admin-border); border-radius: 8px;
-  padding: 7px 12px; background: var(--admin-surface); color: var(--admin-fg);
-}
-.invite-input:focus { outline: none; border-color: var(--admin-accent); }
-.invite-select {
-  font-size: 13px; border: 1px solid var(--admin-border); border-radius: 8px;
-  padding: 7px 10px; background: var(--admin-surface); color: var(--admin-fg);
-}
-.invite-btn {
-  display: inline-flex; align-items: center; gap: 6px; background: var(--admin-accent);
-  color: var(--admin-accent-fg); border: none; border-radius: 8px; padding: 7px 14px;
-  cursor: pointer; font-size: 13px; font-weight: 500;
-}
-.invite-btn:disabled { opacity: .5; cursor: not-allowed; }
-/* Phone: the username field on its own row, the role select and Add below it. */
-@media (max-width: 600px) {
-  .invite-input { flex-basis: 100%; }
-  .invite-select { flex: 1 1 0; min-width: 0; }
-  .invite-input, .invite-select, .invite-btn { min-height: 44px; }
-  .invite-input, .invite-select { font-size: 16px; }
-}
-</style>

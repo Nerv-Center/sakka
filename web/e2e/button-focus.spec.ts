@@ -79,7 +79,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const ring = `solid 2px ${await tokenColour(page, '--admin-accent')}`
 
     // An IconButton in a user's row.
-    const remove = page.getByRole('button', { name: 'Delete user', exact: true }).first()
+    const remove = page.getByRole('row').getByRole('button', { name: /^Delete / }).first()
     await tabTo(page, remove)
     expect((await focusStyle(remove)).outline, 'Delete user icon').toBe(ring)
 

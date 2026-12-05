@@ -1127,7 +1127,7 @@ export function removeShare(space: string, category: string, slug: string, usern
 }
 
 /** Members of a space (username + role). Gated to space writers (author+);
- *  the caller is excluded server-side. Used for both draft-share suggestions
+ *  the list includes the caller. Used for both draft-share suggestions
  *  and the space-admin management view. */
 export function listSpaceMembers(space: string): Promise<SpaceMember[]> {
   return request(`/spaces/${e(space)}/members`, {}, Type.Array(SpaceMemberSchema))
