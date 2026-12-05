@@ -62,6 +62,25 @@ const pageRow = (over: Record<string, unknown>) => ({
   in_nav: false, nav_order: 0, created_at: 0, updated_at: 0, space: null, ...over,
 })
 
+describe('page count in the header', () => {
+  it('shows no count while the lists load', async () => {
+    vi.mocked(listPages).mockReturnValue(new Promise(() => {}))
+    const { wrapper } = await render()
+    expect(wrapper.find('[data-testid="page-header-count"]').exists()).toBe(false)
+  })
+
+  it('shows no count when the lists fail to load', async () => {
+    vi.mocked(listPages).mockRejectedValue(new Error('boom'))
+    const { wrapper } = await render()
+    expect(wrapper.find('[data-testid="page-header-count"]').exists()).toBe(false)
+  })
+
+  it('shows the count once the lists have loaded', async () => {
+    const { wrapper } = await render()
+    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('1 page')
+  })
+})
+
 describe('Pages lists', () => {
   it('shows both tabs with their unfiltered counts', async () => {
     const { wrapper } = await render()

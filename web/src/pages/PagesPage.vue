@@ -82,8 +82,12 @@ const tabs = computed(() => [
   { id: 'pages', label: t('pages.pagesPage.title'), count: loaded.value ? pages.value.length : undefined, domId: 'pages-tab', controls: 'pages-list' },
   { id: 'sidebars', label: pageText('sharedSidebars'), count: loaded.value ? sidebars.value.length : undefined, domId: 'sidebars-tab', testId: 'sidebars-tab', controls: 'pages-list' },
 ])
-const headerCount = computed(() => listTab.value === 'pages'
-  ? navText('pagesCount', { n: pages.value.length }) : navText('sidebarsCount', { n: sidebars.value.length }))
+// No count until the lists have loaded: 0 while loading or after a failure would be wrong.
+const headerCount = computed(() => {
+  if (!loaded.value) return undefined
+  return listTab.value === 'pages'
+    ? navText('pagesCount', { n: pages.value.length }) : navText('sidebarsCount', { n: sidebars.value.length })
+})
 
 // The sidebars list searches and shows the target slugs as one string.
 interface SidebarRow extends SidebarSummary { used_on: string; status: string }
