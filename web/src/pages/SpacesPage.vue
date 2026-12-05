@@ -226,11 +226,11 @@ function openSpace(s: SpaceInfo) {
         </template>
 
         <template #row="{ row }">
-          <td class="px-4 py-2.5 cursor-pointer max-w-0 w-full" :title="row.name" @click="openSpace(row)">
+          <td class="px-4 py-2.5 max-w-0 w-full" :title="row.name">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="space-glyph" aria-hidden="true">{{ row.name.charAt(0).toUpperCase() }}</span>
               <div class="min-w-0">
-                <div class="font-medium text-admin-fg truncate">{{ row.name }}</div>
+                <router-link :to="spacePath(row)" class="block font-medium text-admin-fg no-underline hover:text-admin-accent truncate">{{ row.name }}</router-link>
                 <div class="text-[11px] text-admin-muted font-mono truncate">{{ row.slug }}</div>
               </div>
             </div>
