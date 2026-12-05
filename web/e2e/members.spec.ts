@@ -141,7 +141,8 @@ test('the Add member dialog stays on screen on phones', async ({ page }, testInf
       expect(bounds, `${testId} at ${width}px`).not.toBeNull()
       expect(bounds!.x, `${testId} left edge at ${width}px`).toBeGreaterThanOrEqual(0)
       expect(bounds!.x + bounds!.width, `${testId} right edge at ${width}px`).toBeLessThanOrEqual(width)
-      expect(bounds!.height, `${testId} touch target at ${width}px`).toBeGreaterThanOrEqual(44)
+      // Layout sizes are whole 1/64 px units; the box is single precision and can read 43.99997.
+      expect(Math.round(bounds!.height * 64) / 64, `${testId} touch target at ${width}px`).toBeGreaterThanOrEqual(44)
     }
     await page.screenshot({ path: testInfo.outputPath(`members-add-${width}.png`) })
     await page.keyboard.press('Escape')
