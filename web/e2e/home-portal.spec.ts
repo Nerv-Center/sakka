@@ -44,10 +44,12 @@ test.describe('Home Portal', { tag: '@heavy' }, () => {
     await addPortalSection(page, 'Text')
     await fillTextBody(page, `<p>${text}</p>`)
     const saved = await saveHomePortal(page)
-    // Saving moves the draft revision and starts no publication.
     expect(saved.revision).toBeGreaterThan(before.revision)
-    expect(saved.published_revision).toBe(before.published_revision)
-    expect(saved.publication?.id ?? null).toBe(before.publication?.id ?? null)
+    // Saving queues no publication: the stored state still names the
+    // publication and published revision it had before the edit.
+    const after = await homePortalState(request)
+    expect(after.publication?.id ?? null).toBe(before.publication?.id ?? null)
+    expect(after.published_revision).toBe(before.published_revision)
     expect(await (await request.get('/')).text()).not.toContain(text)
 
     await publishPortal(page)
