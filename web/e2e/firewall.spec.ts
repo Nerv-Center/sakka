@@ -305,7 +305,7 @@ test.describe('Firewall', () => {
     await page.goto(FW_AUTOMATED)
     const countriesRow = page.getByTestId('fw-countries-row')
     await expect(countriesRow).toHaveAttribute('href', /\/admin\/settings\/integrations$/)
-    await expect(countriesRow).toContainText('Set up in Settings')
+    await expect(countriesRow).toContainText('No GeoIP database')
 
     // A fake, non-existent MMDB path is safe here: geoip.mmdb_path is a
     // plain Str-typed setting with no filesystem check at write time, and

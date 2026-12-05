@@ -346,8 +346,6 @@ async function commitAdd() {
           </div>
         </template>
       </div>
-
-      <div class="rules-foot">{{ t('pages.firewallPage.rules.footnote') }}</div>
     </div>
 
     <BaseModal
@@ -636,12 +634,4 @@ async function commitAdd() {
   padding: 10px 8px;
 }
 
-.rules-foot {
-  font-size: 0.7rem;
-  color: var(--admin-muted);
-  padding: 9px 16px 11px;
-  border-top: 1px solid var(--admin-border);
-  background: var(--admin-bg);
-  flex-shrink: 0;
-}
 </style>

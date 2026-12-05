@@ -17,6 +17,7 @@
  */
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useFirewallI18n } from '@/composables/useFirewallI18n'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -29,6 +30,7 @@ import { INSTANCE_SCOPE } from '@/settings/scope'
 import { LEVEL_PRESETS, levelForThreshold, providerCount, parseCsv } from './firewallState'
 
 const { t } = useI18n()
+const { t: tf } = useFirewallI18n()
 
 const master = useSettingCommit<boolean>({
   scope: INSTANCE_SCOPE,
@@ -173,7 +175,7 @@ const geoipBlocked = blockedCountries.value
 const geoipAllowed = allowedCountries.value
 
 const countriesSummary = computed(() => {
-  if (!geoipPath.value) return t('pages.firewallPage.countriesNotConfigured')
+  if (!geoipPath.value) return tf('noGeoipDatabase')
   if (geoipBlocked.value.length > 0) {
     return t('pages.firewallPage.countriesBlockedSummary', { list: geoipBlocked.value.join(', ') })
   }
@@ -290,8 +292,8 @@ function commitAllowedCountries(next: string[]) {
       </template>
 
       <div v-else class="setup-hint" data-testid="fw-level-hint">
-        <span>{{ t('pages.firewallPage.levelSetupHintPrefix') }}</span>
-        <RouterLink to="/admin/settings/integrations">{{ t('pages.firewallPage.levelSetupHintLink') }}</RouterLink>
+        <span>{{ tf('noReputationProvider') }}</span>
+        <RouterLink to="/admin/settings/integrations">{{ tf('setUp') }}</RouterLink>
       </div>
     </div>
 
@@ -327,8 +329,8 @@ function commitAllowedCountries(next: string[]) {
           />
         </div>
 
-        <!-- No GeoIP database configured: the row IS the path to fix it
-             (a real navigation link), not a dead end opening an empty sheet. -->
+        <!-- No GeoIP database configured: the row is a real navigation link to
+             Integrations, not a dead end opening an empty sheet. -->
         <RouterLink
           v-if="!geoipPath"
           to="/admin/settings/integrations"
@@ -336,7 +338,7 @@ function commitAllowedCountries(next: string[]) {
           class="row countries-row"
         >
           <div class="r-main"><div class="r-title">{{ t('pages.firewallPage.countriesTitle') }}</div></div>
-          <span class="r-value setup-link">{{ countriesSummary }}</span>
+          <span class="r-value">{{ countriesSummary }} <span class="setup-link">{{ tf('setUp') }}</span></span>
         </RouterLink>
         <button
           v-else
@@ -353,7 +355,7 @@ function commitAllowedCountries(next: string[]) {
     </div>
 
     <p class="sources">
-      <RouterLink to="/admin/settings/integrations">{{ t('pages.firewallPage.settingsIntegrationsLink') }}</RouterLink>
+      <RouterLink to="/admin/settings/integrations">{{ t('kanri.shell.nav.views.integrations') }}</RouterLink>
     </p>
 
     <CountriesSheet

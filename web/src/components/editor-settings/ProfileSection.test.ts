@@ -104,6 +104,12 @@ describe('ProfileSection — structure', () => {
     expect(input.element.value).toBe('Flynn')
   })
 
+  it('shows no saved-automatically text on the Preferences card', async () => {
+    const w = mountProfile()
+    await flushPromises()
+    expect(w.text()).not.toContain('Saved automatically')
+  })
+
   it('renders every SectionCard', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -216,7 +222,6 @@ describe('ProfileSection — display name', () => {
 
     expect(patchProfileDisplayName).toHaveBeenCalledWith('Flynn Rider')
     expect((input.element as HTMLInputElement).value).toBe('Flynn Rider')
-    expect(w.text()).toContain('Saved')
   })
 
   it('submitting an empty value clears the display name', async () => {

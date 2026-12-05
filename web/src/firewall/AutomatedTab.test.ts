@@ -285,7 +285,11 @@ describe('AutomatedTab — reputation level (no providers)', () => {
     expect(wrapper.find('[data-testid="fw-level-standard"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-level-strict"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-level-custom"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="fw-level-hint"] a').attributes('href')).toBe('/admin/settings/integrations')
+    const hint = wrapper.get('[data-testid="fw-level-hint"]')
+    expect(hint.text()).toContain('No reputation provider set up')
+    expect(hint.get('a').text()).toBe('Set up')
+    expect(hint.get('a').attributes('href')).toBe('/admin/settings/integrations')
+    expect(hint.text()).not.toContain('needs an intelligence provider')
   })
 })
 
@@ -334,11 +338,20 @@ describe('AutomatedTab — block categories: Tor / VPN', () => {
 })
 
 describe('AutomatedTab — countries row', () => {
-  it('reads the setup wording and links to Settings Integrations when no GeoIP database is configured', async () => {
+  it('reads the state with a Set up link to Integrations when no GeoIP database is configured', async () => {
     const wrapper = await mountTab() // no geoip.mmdb_path
     const row = wrapper.find('[data-testid="fw-countries-row"]')
-    expect(row.text()).toContain('Set up in Settings › Integrations')
+    expect(row.text()).toContain('No GeoIP database')
+    expect(row.text()).toContain('Set up')
+    expect(row.text()).not.toContain('Settings ›')
     expect(row.attributes('href')).toBe('/admin/settings/integrations')
+  })
+
+  it('links the sources line to Integrations', async () => {
+    const wrapper = await mountTab()
+    const link = wrapper.get('.sources a')
+    expect(link.text()).toBe('Integrations')
+    expect(link.attributes('href')).toBe('/admin/settings/integrations')
   })
 
   it('reads "Off" when the database is configured but no country lists are set', async () => {
@@ -374,11 +387,11 @@ describe('AutomatedTab — countries row', () => {
 
   it('keeps the Countries label clear of its value, which wraps in the space left beside it', async () => {
     // The value never shrank and the label could, so on a phone the label
-    // printed over "Set up in Settings › Integrations".
+    // printed over "No GeoIP database".
     const wrapper = await mountTab()
     const row = wrapper.get('[data-testid="fw-countries-row"]')
     expect(row.get('.r-main').text()).toBe('Countries')
-    expect(row.get('.r-value').text()).toBe('Set up in Settings › Integrations')
+    expect(row.get('.r-value').text()).toBe('No GeoIP database Set up')
     expect(automatedSource).toMatch(/\.countries-row \.r-main\s*\{[^}]*flex:\s*none/)
     const valueRule = automatedSource.match(/\.countries-row \.r-value\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(valueRule).toMatch(/min-width:\s*0/)

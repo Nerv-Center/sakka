@@ -61,6 +61,11 @@ describe('Encoding jobs and presets page', () => {
     expect(wrapper.find('table').exists()).toBe(false)
   })
 
+  it('shows no explanation text when no encoder is online', async () => {
+    const { wrapper } = await render('?media=target.mp4')
+    expect(wrapper.text()).not.toContain('Jobs can still be queued')
+  })
+
   it('shows the date and time a job was created in the table', async () => {
     const { wrapper } = await render('?media=target.mp4')
     expect(wrapper.get('tbody tr td.whitespace-nowrap').text()).toBe(formatDateTime(1, 'en'))

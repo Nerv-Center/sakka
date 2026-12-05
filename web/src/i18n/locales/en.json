@@ -755,7 +755,6 @@
     },
     "preferences": {
       "title": "Preferences",
-      "subtitle": "Saved automatically.",
       "fabLabel": "Show \"New post\" button on site",
       "loadFailed": "Could not load preferences. Reload the page to try again."
     },
@@ -1456,7 +1455,6 @@
         "notDetectedLspOff": "Not detected (LSP is off)."
       }
     },
-    "editorAutosaveChip": "Saved automatically",
     "editorEyebrow": "Your preferences",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
@@ -2706,15 +2704,12 @@
       "levelStrictHint": "Some legitimate visitors may be blocked.",
       "levelScoreValue": "score ≥ {n}",
       "levelScoreValuePlaceholder": "score ≥ …",
-      "levelSetupHintPrefix": "Reputation blocking needs an intelligence provider.",
-      "levelSetupHintLink": "Add AbuseIPDB, CrowdSec, or GetIPIntel in Settings › Integrations",
       "torTitle": "Tor exit nodes",
       "vpnTitle": "VPN & datacenter IPs",
       "categoriesGroupLabel": "Block categories",
       "countriesTitle": "Countries",
       "countriesBlockedSummary": "{list} blocked",
       "countriesAllowedSummary": "Allowed only: {list}",
-      "countriesNotConfigured": "Set up in Settings › Integrations",
       "countriesBlockedLabel": "Blocked countries",
       "countriesBlockedHint": "ISO 3166-1 alpha-2 codes",
       "countriesBlockedPlaceholder": "Add country code…",
@@ -2782,7 +2777,6 @@
       "connected": "Connected",
       "notConfigured": "Not configured",
       "dataSources": "Data sources: AbuseIPDB {abuseipdb}, CrowdSec {crowdsec}, GetIPIntel {getipintel}.",
-      "settingsIntegrationsLink": "Settings › Integrations",
       "level": {
         "relaxed": "Relaxed",
         "standard": "Standard",
@@ -2804,7 +2798,6 @@
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
         "loadedCount": "{loaded} of {total} loaded",
-        "footnote": "Allow always wins over Block.",
         "empty": "No rules yet",
         "emptyFiltered": "No rules match this filter",
         "emptySearch": "No rules match your search",
@@ -3235,7 +3228,6 @@
         "statusUnavailable": "Status unavailable",
         "refreshing": "Refreshing…",
         "stale": "Could not refresh the queue. Showing the last available information; try Refresh.",
-        "offlineHelp": "Jobs can still be queued. They will start when an encoder connects.",
         "reconnecting": "Instant updates are reconnecting. Checking the queue every 15 seconds.",
         "loadFailed": "The encoding queue could not be loaded. Try Refresh.",
         "emptyTitle": "No encoding jobs yet",

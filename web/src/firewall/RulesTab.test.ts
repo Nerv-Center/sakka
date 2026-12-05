@@ -85,7 +85,13 @@ afterEach(() => {
 })
 
 describe('RulesTab — load failure', () => {
-  it('surfaces a failed initial load via fw-action-error instead of failing silently', async () => {
+  it('shows no explanation footnote under the rules list', async () => {
+  const wrapper = await mountTab()
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('Allow always wins over Block.')
+})
+
+it('surfaces a failed initial load via fw-action-error instead of failing silently', async () => {
     vi.mocked(client.listAllowlist).mockRejectedValue(new Error('backend unreachable'))
     vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 0 })
 

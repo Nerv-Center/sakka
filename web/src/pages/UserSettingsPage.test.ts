@@ -127,7 +127,7 @@ describe('UserSettingsPage — shell rail', () => {
 
   it('does not repeat save behavior in a status chip', async () => {
     const { wrapper } = await mountPage()
-    expect(wrapper.text()).not.toContain(t('settings.editorAutosaveChip'))
+    expect(wrapper.text()).not.toContain('Saved automatically')
   })
 
 })

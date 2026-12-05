@@ -366,10 +366,6 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
       <template v-else>
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
         <p v-if="statusUnavailable && lastSyncedAt" class="text-sm text-admin-muted" role="status">{{ t('pages.baitaiPage.ux.stale') }}</p>
-        <div v-if="!statusUnavailable && !encoderOnline" class="encoding-notice text-sm text-admin-muted">
-          <span class="i-carbon-information text-base shrink-0" aria-hidden="true" />
-          <p>{{ t('pages.baitaiPage.ux.offlineHelp') }}</p>
-        </div>
         <p v-if="!connected && !statusUnavailable" class="text-xs text-admin-muted" role="status">{{ t('pages.baitaiPage.ux.reconnecting') }}</p>
 
         <EmptyState v-if="!lastSyncedAt" icon="i-carbon-warning-alt">{{ t('pages.baitaiPage.ux.loadFailed') }}</EmptyState>

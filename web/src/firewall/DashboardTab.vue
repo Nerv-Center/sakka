@@ -385,7 +385,7 @@ const getipintelStatus = computed(() =>
     <!-- Data sources -->
     <p class="text-xs text-admin-muted leading-relaxed px-1" data-testid="fw-sources">
       {{ t('pages.firewallPage.dataSources', { abuseipdb: abuseStatus, crowdsec: crowdsecStatus, getipintel: getipintelStatus }) }}
-      <RouterLink to="/admin/settings/integrations" class="text-admin-accent hover:underline">{{ t('pages.firewallPage.settingsIntegrationsLink') }}</RouterLink>
+      <RouterLink to="/admin/settings/integrations" class="text-admin-accent hover:underline">{{ t('kanri.shell.nav.views.integrations') }}</RouterLink>
     </p>
   </div>
 </template>
