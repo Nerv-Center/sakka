@@ -17,6 +17,15 @@ describe('input-base', () => {
   })
 })
 
+describe('btn-danger', () => {
+  it('fills destructive buttons with the admin danger colour, not a fixed red', async () => {
+    const [base] = await rulesFor('btn-danger')
+    expect(base).toContain('var(--admin-danger)')
+    const shortcuts = unoConfig.shortcuts as Record<string, string>
+    expect(shortcuts['btn-danger']).not.toMatch(/\bred-\d/)
+  })
+})
+
 // Disabled controls keep their colours instead of fading to half opacity, which
 // made disabled selects unreadable in dark mode.
 const disabledStyle = 'disabled:bg-admin-bg disabled:text-admin-muted disabled:cursor-not-allowed'

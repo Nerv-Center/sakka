@@ -363,7 +363,7 @@ export default defineConfig({
     'input-base': 'w-full px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent disabled:bg-admin-bg disabled:text-admin-muted disabled:cursor-not-allowed',
     'btn-primary': 'px-3 py-1.5 text-sm rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer no-underline',
     'btn-secondary': 'px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-admin-border text-admin-fg bg-admin-surface hover:bg-admin-accent-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer no-underline',
-    'btn-danger': 'px-3 py-1.5 text-sm rounded-md bg-red-500 text-white hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer no-underline',
+    'btn-danger': 'px-3 py-1.5 text-sm rounded-md bg-admin-danger text-white hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer no-underline',
     'icon-btn': 'w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg',
     'icon-btn-active': 'bg-admin-accent-soft! text-admin-accent!',
     'tab-group': 'flex border-b border-admin-border px-1',
