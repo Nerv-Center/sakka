@@ -549,14 +549,17 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         | RevocationWait::TransactionLock
         | RevocationWait::Stuck(_)) => {
             hold.release().await;
-            let response = tokio::time::timeout(RESPONSE_WAIT, held)
-                .await
-                .expect("held response")
-                .expect("request task");
+            // Poll the revocation while the held request finishes. A
+            // revocation queued for the project gate gets it before a later
+            // request even while nothing polls it, so the released request
+            // may need the revocation to run before it can answer.
+            let (response, after) = tokio::join!(
+                tokio::time::timeout(RESPONSE_WAIT, held),
+                tokio::time::timeout(RESPONSE_WAIT, revocation),
+            );
+            let response = response.expect("held response").expect("request task");
+            let after = after.expect("revocation after release");
             let (status, _) = read_response(response).await;
-            let after = tokio::time::timeout(RESPONSE_WAIT, revocation)
-                .await
-                .expect("revocation after release");
             line.status = status.as_u16().to_string();
             return match (wait, after) {
                 (RevocationWait::GateBlocked, Ok(_)) => {

@@ -102,3 +102,18 @@ async fn a_revocation_slower_than_the_route_timeout_is_reported_before_the_held_
         "{row}"
     );
 }
+
+/// A post creation owns the project gate exclusively while it writes, so the
+/// password change waits for it. Once released, the request also takes the
+/// gate shared after its write; the revocation queued ahead of it then has to
+/// run for the request to answer.
+#[tokio::test]
+async fn a_request_released_after_a_gate_wait_answers_before_its_route_timeout() {
+    let fixture = fixture_for(Method::POST, "/spaces/{space}/{category}/posts");
+    let (row, line, outcome) = attack_at(&fixture, "request_policy::require_space_write").await;
+    assert!(
+        line.status.starts_with('2'),
+        "the held request did not answer before its route timeout:\n{row}"
+    );
+    assert_eq!(outcome, Outcome::Blocked, "{row}");
+}
