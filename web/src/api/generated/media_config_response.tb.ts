@@ -40,6 +40,10 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
     default_backend: Type.String({
       description: "The name of the default backend.",
     }),
+    restart_required: Type.Array(Type.String(), {
+      description:
+        "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",
+    }),
     s3_available: Type.Boolean({
       description: "Whether S3 support is compiled in.",
     }),

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -6,7 +7,7 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
-use sakka_content::config::{BackendConfig, SiteConfig};
+use sakka_content::config::{BackendConfig, MediaConfig, SiteConfig};
 
 use super::ApiError;
 
@@ -33,6 +34,9 @@ pub struct MediaConfigResponse {
     pub backends: Vec<BackendConfigResponse>,
     /// Whether S3 support is compiled in.
     pub s3_available: bool,
+    /// Backends whose saved definition the running server has not loaded:
+    /// added or changed ones, then removed ones. A restart clears the list.
+    pub restart_required: Vec<String>,
 }
 
 /// Payload to add or update a named backend.
@@ -55,7 +59,43 @@ pub struct DeleteBackendRequest {
     pub name: String,
 }
 
-fn build_response(config: &SiteConfig) -> MediaConfigResponse {
+/// Every media backend definition, keyed by backend name. `AppState` keeps
+/// the definitions the process loaded at startup; a saved definition that
+/// differs is not in use until the next restart.
+#[derive(Debug)]
+pub struct MediaBackendDefinitions(HashMap<String, BackendConfig>);
+
+impl MediaBackendDefinitions {
+    /// Reads the definitions from a loaded `[media]` table, the legacy
+    /// single-backend fields included.
+    pub fn read(media: &MediaConfig) -> Self {
+        Self(media.resolved_backends())
+    }
+
+    /// The backend names whose definition differs from `loaded`: names
+    /// `loaded` lacks or defines differently, sorted, then names only
+    /// `loaded` has, sorted.
+    pub fn differing_from(&self, loaded: &Self) -> Vec<String> {
+        let mut changed: Vec<String> = self
+            .0
+            .iter()
+            .filter(|(name, definition)| loaded.0.get(*name) != Some(*definition))
+            .map(|(name, _)| name.clone())
+            .collect();
+        changed.sort();
+        let mut removed: Vec<String> = loaded
+            .0
+            .keys()
+            .filter(|name| !self.0.contains_key(*name))
+            .cloned()
+            .collect();
+        removed.sort();
+        changed.extend(removed);
+        changed
+    }
+}
+
+fn build_response(config: &SiteConfig, loaded: &MediaBackendDefinitions) -> MediaConfigResponse {
     let resolved = config.media.resolved_backends();
     let default_backend = config.media.default_backend_name().to_string();
     let mut backends: Vec<BackendConfigResponse> = resolved
@@ -78,6 +118,7 @@ fn build_response(config: &SiteConfig) -> MediaConfigResponse {
         default_backend,
         backends,
         s3_available: cfg!(feature = "s3"),
+        restart_required: MediaBackendDefinitions::read(&config.media).differing_from(loaded),
     }
 }
 
@@ -85,7 +126,7 @@ pub async fn get_config(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
-    Ok(Json(build_response(&config)))
+    Ok(Json(build_response(&config, &state.startup_media_backends)))
 }
 
 /// `PUT /api/admin/media/config` — add or update a named backend.
@@ -168,7 +209,7 @@ pub async fn update_config(
             .await?;
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
         operation.finish(writer.commit().await).await?;
-        Ok(Json(build_response(&config)))
+        Ok(Json(build_response(&config, &state.startup_media_backends)))
     })
     .await
 }
@@ -207,7 +248,7 @@ pub async fn delete_backend(
             .await?;
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
         operation.finish(writer.commit().await).await?;
-        Ok(Json(build_response(&config)))
+        Ok(Json(build_response(&config, &state.startup_media_backends)))
     })
     .await
 }
@@ -223,6 +264,9 @@ fn ensure_backends_map(config: &mut SiteConfig) {
 
 #[cfg(test)]
 mod inflight_tests;
+
+#[cfg(test)]
+mod restart_tests;
 
 #[cfg(test)]
 mod tests {
