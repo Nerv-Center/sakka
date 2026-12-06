@@ -116,8 +116,8 @@ steps:
     depends_on: []
 
   # The last step of a push; see check-ci-time in main.yml. On a tag main's
-  # check-ci-time-tag measures the whole pipeline, which waits for this
-  # workflow before sign.
+  # check-ci-time-tag covers this workflow's time too: main waits for it
+  # before sign.
   check-ci-time:
     image: alpine
     when:

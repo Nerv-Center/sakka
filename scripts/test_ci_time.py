@@ -1,4 +1,4 @@
-"""scripts/check-ci-time.sh fails a pipeline that ran past its time budget."""
+"""scripts/check-ci-time.sh fails a workflow that ran past its time budget."""
 from __future__ import annotations
 
 import os
@@ -23,12 +23,12 @@ class TimeCheckTests(unittest.TestCase):
                      CI_PIPELINE_NUMBER='7', CI_WORKFLOW_NAME='main')
         self.assertEqual(0, result.returncode)
         self.assertRegex(result.stdout.strip(),
-                         r'^Pipeline 7, workflow main: 1 min 4[01] s since the pipeline started, budget 2 min\.$')
+                         r'^Pipeline 7, workflow main: 1 min 4[01] s since the workflow started, budget 2 min\.$')
 
     def test_over_the_budget_fails(self):
         result = run(CI_PIPELINE_STARTED=str(int(time.time()) - 7200), TIME_BUDGET_MINUTES='25')
         self.assertEqual(1, result.returncode)
-        self.assertIn('The pipeline ran over its budget of 25 min.', result.stderr)
+        self.assertIn('The workflow ran over its budget of 25 min.', result.stderr)
 
     def test_a_missing_or_garbled_start_time_fails(self):
         for started in (None, '', 'abc', '-5'):

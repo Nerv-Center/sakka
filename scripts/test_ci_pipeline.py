@@ -275,8 +275,9 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual(tag_steps, required_steps(self.steps, 'check-ci-time-tag'))
 
     def test_time_budgets(self):
-        # About 1.3 times the slowest measured run. A change that makes CI
-        # faster lowers its budget; raising one needs the owner's approval.
+        # First estimates until measured, then about 1.3 times the slowest
+        # measured run. A change that makes CI faster lowers its budget;
+        # raising one needs the owner's approval.
         checks = {('main', 'push'): self.steps['check-ci-time'], ('main', 'tag'): self.steps['check-ci-time-tag'],
                   ('postgres', 'push'): self.postgres['steps']['check-ci-time']}
         self.assertEqual({('main', 'push'): '25', ('main', 'tag'): '45', ('postgres', 'push'): '25'},
