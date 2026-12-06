@@ -31,15 +31,16 @@ from dataclasses import dataclass
 import functools
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 from typing import Any, Callable, Iterable
+from urllib.parse import urlsplit
 
 from _ci_pipeline import WORKFLOW_PATHS, workflow_files
 from _woodpecker_secrets import SETTINGS_URL, WOODPECKER, problems, secret_uses
 
-CODEBERG_SAKKA = re.compile(r'codeberg\.org[:/]0xdev/sakka(\.git)?/?$')
+CODEBERG_HOST = 'codeberg.org'
+SAKKA_PATH = '0xdev/sakka'
 EVIDENCE = Path('.superpowers/local-release-checks')
 ROOT = Path(__file__).resolve().parent.parent
 LISTING_TIMEOUT = 60
@@ -67,6 +68,27 @@ def short(oid: str) -> str:
 
 def parse_updates(text: str) -> list[Update]:
     return [Update(*line.split()) for line in text.splitlines() if line.strip()]
+
+
+def is_codeberg_sakka(url: str) -> bool:
+    """Whether `url` names the sakka repository on Codeberg.
+
+    Reads the two forms git takes for a remote host:
+    `scheme://[user@]host[:port]/path` and scp-like `[user@]host:path`.
+    Host and path are compared in any letter case, because Forgejo finds
+    owners and repositories that way. A local path is never Codeberg.
+    """
+    if '://' in url:
+        parts = urlsplit(url)
+        host, path = parts.hostname or '', parts.path
+    else:
+        # git reads a colon before the first slash as scp-like syntax.
+        host, colon, path = url.partition(':')
+        if not colon or '/' in host:
+            return False
+        host = host.rpartition('@')[2]
+    return (host.lower() == CODEBERG_HOST
+            and path.strip('/').lower().removesuffix('.git') == SAKKA_PATH)
 
 
 def is_release_tag(ref: str) -> bool:
@@ -225,7 +247,7 @@ def tag_secret_problems(commit: str) -> list[str]:
 
 
 def main(argv: list[str], stdin_text: str) -> int:
-    if len(argv) < 3 or not CODEBERG_SAKKA.search(argv[2]):
+    if len(argv) < 3 or not is_codeberg_sakka(argv[2]):
         return 0
     refusals = check(parse_updates(stdin_text), tree_of=tree_of,
                      verified_trees=verified_trees(evidence_roots()), tag_secrets=tag_secret_problems)

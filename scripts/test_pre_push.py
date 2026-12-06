@@ -1,7 +1,10 @@
 """Check which pushes to Codeberg the pre-push hook refuses."""
+from contextlib import redirect_stderr
+import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -364,6 +367,38 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual({'p' * 40}, verified_trees([root, root / 'missing']))
 
 
+CODEBERG_SAKKA_URLS = (
+    'git@codeberg.org:0xdev/sakka.git',
+    'git@codeberg.org:0xdev/sakka',
+    'git@codeberg.org:0xdev/sakka.git/',
+    'https://codeberg.org/0xdev/sakka.git',
+    'https://codeberg.org/0xdev/sakka',
+    'https://codeberg.org/0xdev/sakka/',
+    'https://codeberg.org/0xdev/sakka.git/',
+    'ssh://git@codeberg.org/0xdev/sakka.git',
+    'ssh://git@codeberg.org:22/0xdev/sakka.git',
+    'https://user@codeberg.org:443/0xdev/sakka.git',
+    # Forgejo finds owners and repositories whatever the letter case.
+    'git@Codeberg.org:0xDev/Sakka.git',
+    'https://CODEBERG.ORG/0xDEV/SAKKA',
+    'ssh://git@Codeberg.org:22/0xDev/Sakka.git',
+)
+
+OTHER_URLS = (
+    'git@codeberg.org:someone/sakka.git',
+    'https://codeberg.org/someone/sakka.git',
+    'git@codeberg.org:0xdev/sakka-tools.git',
+    'https://codeberg.org/0xdev/sakka-fork.git',
+    'https://codeberg.org/0xdev/sakka.wiki.git',
+    'https://example.org/0xdev/sakka.git',
+    'git@github.com:0xdev/sakka.git',
+    'https://notcodeberg.org/0xdev/sakka.git',
+    'https://codeberg.org.example.com/0xdev/sakka.git',
+    'https://example.org/codeberg.org/0xdev/sakka.git',
+    '/srv/git/codeberg.org/0xdev/sakka.git',
+)
+
+
 class MainTests(unittest.TestCase):
     def test_a_push_of_main_never_asks_codeberg(self):
         line = f'refs/heads/main {LOCAL} refs/heads/main {REMOTE}\n'
@@ -375,19 +410,57 @@ class MainTests(unittest.TestCase):
 
     def test_other_remotes_are_not_checked(self):
         line = f'refs/heads/main {ZERO} refs/heads/main {REMOTE}\n'
-        self.assertEqual(0, main(['pre-push', 'origin', 'https://example.org/0xdev/sakka.git'], line))
-        self.assertEqual(0, main(['pre-push', 'origin', 'https://codeberg.org/0xdev/sakka-fork.git'], line))
+        for url in OTHER_URLS:
+            with self.subTest(url=url):
+                self.assertEqual(0, main(['pre-push', 'origin', url], line))
 
     def test_a_codeberg_remote_deleting_main_is_refused(self):
         line = f'refs/heads/main {ZERO} refs/heads/main {REMOTE}\n'
-        for url in ('https://codeberg.org/0xdev/sakka.git', 'git@codeberg.org:0xdev/sakka.git',
-                    'https://codeberg.org/0xdev/sakka'):
-            self.assertEqual(1, main(['pre-push', 'codeberg', url], line), url)
+        for url in CODEBERG_SAKKA_URLS:
+            with self.subTest(url=url), redirect_stderr(io.StringIO()) as printed:
+                self.assertEqual(1, main(['pre-push', 'codeberg', url], line))
+                self.assertIn('main cannot be deleted on Codeberg.', printed.getvalue())
 
 
 def git(cwd, *args):
     return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
                           text=True).stdout.strip()
+
+
+CODEBERG_SSH_URL = 'git@codeberg.org:0xdev/sakka.git'
+
+# Run by git in place of ssh: runs the git command it is asked for (the last
+# argument) on the repository at that path under the folder in argv[1].
+FAKE_SSH = """\
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+program, path = shlex.split(sys.argv[-1])
+sys.exit(subprocess.call(['git', program.removeprefix('git-'), str(Path(sys.argv[1]) / path.lstrip('/'))]))
+"""
+
+
+def fake_codeberg(root: Path) -> tuple[Path, dict[str, str]]:
+    """A bare repository under `root` that pushes to CODEBERG_SSH_URL reach,
+    and the environment for those pushes.
+
+    The environment has git run FAKE_SSH instead of ssh, and read no global
+    or system config, whose insteadOf rules could send the push elsewhere.
+    """
+    host = root / 'codeberg'
+    remote = host / '0xdev/sakka.git'
+    remote.mkdir(parents=True)
+    git(remote, 'init', '-q', '--bare')
+    fake_ssh = root / 'fake_ssh.py'
+    fake_ssh.write_text(FAKE_SSH)
+    no_config = root / 'empty.gitconfig'
+    no_config.write_text('')
+    command = ' '.join(shlex.quote(Path(part).as_posix()) for part in (sys.executable, fake_ssh, host))
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_SSH_COMMAND': command, 'GIT_SSH_VARIANT': 'ssh',
+           'GIT_CONFIG_GLOBAL': str(no_config), 'GIT_CONFIG_NOSYSTEM': '1'}
+    return remote, env
 
 
 @unittest.skipIf(shutil.which('git') is None or shutil.which('sh') is None, 'needs git and sh')
@@ -397,10 +470,7 @@ class HookTests(unittest.TestCase):
     def test_tag_push_waits_for_a_release_check_of_its_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # A local path the Codeberg URL pattern matches, so no network is used.
-            remote = root / 'codeberg.org/0xdev/sakka.git'
-            remote.mkdir(parents=True)
-            git(remote, 'init', '-q', '--bare')
+            remote, env = fake_codeberg(root)
             work = root / 'work'
             work.mkdir()
             git(work, 'init', '-q')
@@ -411,8 +481,7 @@ class HookTests(unittest.TestCase):
             git(work, 'add', 'file.txt')
             git(work, 'commit', '-qm', 'initial')
             git(work, 'tag', '1.0.0')
-            git(work, 'remote', 'add', 'codeberg', remote.as_posix())
-            env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+            git(work, 'remote', 'add', 'codeberg', CODEBERG_SSH_URL)
 
             refused = subprocess.run(['git', 'push', 'codeberg', '1.0.0'], cwd=work,
                                      capture_output=True, text=True, env=env)
@@ -453,9 +522,7 @@ class HookTests(unittest.TestCase):
     def test_tag_push_fails_closed_when_the_woodpecker_secrets_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            remote = root / 'codeberg.org/0xdev/sakka.git'
-            remote.mkdir(parents=True)
-            git(remote, 'init', '-q', '--bare')
+            remote, env = fake_codeberg(root)
             work = root / 'work'
             work.mkdir()
             git(work, 'init', '-q')
@@ -466,7 +533,7 @@ class HookTests(unittest.TestCase):
             git(work, 'add', '.woodpecker.yml')
             git(work, 'commit', '-qm', 'initial')
             git(work, 'tag', '1.0.0')
-            git(work, 'remote', 'add', 'codeberg', remote.as_posix())
+            git(work, 'remote', 'add', 'codeberg', CODEBERG_SSH_URL)
             evidence = work / '.superpowers/local-release-checks/20261121T000000Z'
             evidence.mkdir(parents=True)
             tree = git(work, 'rev-parse', 'HEAD^{tree}')
@@ -474,8 +541,8 @@ class HookTests(unittest.TestCase):
             # An empty secret store and no token in the environment.
             store = root / 'store'
             store.mkdir()
-            env = {key: value for key, value in os.environ.items() if key != 'WOODPECKER_TOKEN'}
-            env.update(GIT_TERMINAL_PROMPT='0', APPDATA=str(store), XDG_CONFIG_HOME=str(store), HOME=str(store))
+            env.pop('WOODPECKER_TOKEN', None)
+            env.update(APPDATA=str(store), XDG_CONFIG_HOME=str(store), HOME=str(store))
 
             refused = subprocess.run(['git', 'push', 'codeberg', '1.0.0'], cwd=work,
                                      capture_output=True, text=True, env=env)
