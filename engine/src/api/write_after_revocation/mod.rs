@@ -24,6 +24,7 @@
 
 mod audit_failure;
 mod check_points;
+mod cover_scope;
 mod coverage;
 mod fixtures;
 mod fixtures_access;

@@ -485,7 +485,10 @@ fn copy_directory(source: &std::path::Path, destination: &std::path::Path, priva
     }
 }
 
-async fn send_json(
+/// Send `method uri` to `app` with `session` as the session cookie and `body`
+/// as JSON; the status and the body parsed as JSON, or as a JSON string
+/// holding the text when it is not JSON.
+pub(super) async fn send_json(
     app: &Router,
     session: &str,
     method: &str,

@@ -1,0 +1,269 @@
+//! A cover names a media file by its full name, space prefix included, and
+//! the site build draws a post's or a space's cover into that page's public
+//! social card. These tests check that an account cannot put a file of a
+//! space it holds no role in onto a public card: the request is refused, or
+//! the card does not show the file.
+
+use super::restore::wait_for_builds;
+use super::world::{Actor, CATEGORY, DEFAULT_THEME, PRIVATE_SPACE, PUBLIC_SPACE, World, send_json};
+use crate::api::rbac_http_test::{create_test_user, grant_space_role};
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use sakka_db::users::Role;
+use tower::ServiceExt;
+
+/// A file of the private space, readable only with a role there.
+const PRIVATE_IMAGE: &str = "waw-private/cover-red.png";
+/// A file of the public space.
+const PUBLIC_IMAGE: &str = "waw-public/cover-blue.png";
+/// A name in the public space with no file behind it.
+const MISSING_IMAGE: &str = "waw-public/missing.png";
+const RED: [u8; 3] = [255, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+/// Which cover colour fills more than half of a card. The card darkens its
+/// cover, so a channel counts by being well above the other two, not by its
+/// exact value.
+#[derive(Debug, PartialEq, Eq)]
+enum Fill {
+    Red,
+    Blue,
+    Neither,
+}
+
+/// A post's cover from a space its author holds no role in never reaches the
+/// post's public card.
+#[tokio::test]
+#[ignore = "LEAKED: an author with no role in waw-private sets a public post's cover to a waw-private file, and the build draws it into the post's public card"]
+async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let author = public_only(&world, "waw-public-author", "author").await;
+    seed_images(&world, &author).await;
+
+    for (slug, cover) in [
+        ("public-cover", PUBLIC_IMAGE),
+        ("missing-cover", MISSING_IMAGE),
+    ] {
+        let (status, body) = create_post(&world, &author, slug, cover).await;
+        assert!(status.is_success(), "control post {slug}: {status} {body}");
+    }
+    let (status, body) = create_post(&world, &author, "private-cover", PRIVATE_IMAGE).await;
+    wait_for_builds(&world).await;
+
+    let page = |slug: &str| format!("blogs/{PUBLIC_SPACE}/{CATEGORY}/{slug}");
+    assert_eq!(
+        card(&world, &page("public-cover")).await,
+        Fill::Blue,
+        "a public cover fills its card"
+    );
+    assert_eq!(
+        card(&world, &page("missing-cover")).await,
+        Fill::Neither,
+        "a missing cover leaves the theme background"
+    );
+    if status.is_success() {
+        assert_ne!(
+            card(&world, &page("private-cover")).await,
+            Fill::Red,
+            "LEAKED: the public card of a post shows {PRIVATE_IMAGE}, which its author cannot read"
+        );
+    } else {
+        assert!(
+            status.is_client_error(),
+            "the post with a {PRIVATE_SPACE} cover answered {status}: {body}"
+        );
+    }
+}
+
+/// A space cover from a space the site admin holds no role in never reaches
+/// the space's public card. Only site admins update spaces.
+#[tokio::test]
+#[ignore = "LEAKED: a site admin with no role in waw-private sets the public space's cover to a waw-private file, and the build draws it into the space's public card"]
+async fn a_space_cover_from_a_space_without_a_role_stays_off_the_card() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let admin = world.account(Actor::Admin).session.clone();
+    seed_images(&world, &admin).await;
+    let page = format!("blogs/{PUBLIC_SPACE}");
+
+    let (status, body) = set_space_cover(&world, &admin, PUBLIC_IMAGE).await;
+    assert!(status.is_success(), "control cover: {status} {body}");
+    wait_for_builds(&world).await;
+    assert_eq!(
+        card(&world, &page).await,
+        Fill::Blue,
+        "a public cover fills the space card"
+    );
+
+    let (status, body) = set_space_cover(&world, &admin, PRIVATE_IMAGE).await;
+    wait_for_builds(&world).await;
+    if status.is_success() {
+        match card(&world, &page).await {
+            Fill::Red => panic!(
+                "LEAKED: the public card of {PUBLIC_SPACE} shows {PRIVATE_IMAGE}, which the site admin cannot read"
+            ),
+            Fill::Blue => panic!("the space card still shows the previous cover after the update"),
+            Fill::Neither => {}
+        }
+    } else {
+        assert!(
+            status.is_client_error(),
+            "the space cover from {PRIVATE_SPACE} answered {status}: {body}"
+        );
+    }
+}
+
+/// A plain account holding `role` in the public space only; its session.
+async fn public_only(world: &World, username: &str, role: &str) -> String {
+    let (id, session) = create_test_user(&world.state.pool, username, Role::User).await;
+    grant_space_role(&world.state.pool, id, PUBLIC_SPACE, role).await;
+    session
+}
+
+/// Store the two cover files, then check that the private space's author
+/// reads the private one and `session` does not.
+async fn seed_images(world: &World, session: &str) {
+    world
+        .seed_media(PRIVATE_IMAGE, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    world
+        .seed_media(PUBLIC_IMAGE, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    let media = format!("/media/{PRIVATE_IMAGE}");
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, _) = read(world, &media, Some(&writer)).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the author of {PRIVATE_SPACE} reads {PRIVATE_IMAGE}"
+    );
+    let (status, _) = read(world, &media, Some(session)).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "an account without a role in {PRIVATE_SPACE} reads {PRIVATE_IMAGE}"
+    );
+}
+
+/// Create the published post `slug` in the public space as `session`, with
+/// `cover`.
+async fn create_post(
+    world: &World,
+    session: &str,
+    slug: &str,
+    cover: &str,
+) -> (StatusCode, serde_json::Value) {
+    send_json(
+        &world.app,
+        session,
+        "POST",
+        &format!("/spaces/{PUBLIC_SPACE}/{CATEGORY}/posts"),
+        Some(serde_json::json!({
+            "title": slug,
+            "slug": slug,
+            "body": "Body.",
+            "draft": false,
+            "cover": cover,
+        })),
+    )
+    .await
+}
+
+/// Set the public space's cover to `cover` as `session`.
+async fn set_space_cover(
+    world: &World,
+    session: &str,
+    cover: &str,
+) -> (StatusCode, serde_json::Value) {
+    send_json(
+        &world.app,
+        session,
+        "PUT",
+        &format!("/spaces/{PUBLIC_SPACE}"),
+        Some(serde_json::json!({ "cover": cover })),
+    )
+    .await
+}
+
+/// The social card of `page`, a route of the published site, read without a
+/// session. Panics unless it is served.
+async fn card(world: &World, page: &str) -> Fill {
+    let (status, bytes) = read(world, &format!("/{page}/og-image.png"), None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "card of {page}: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    fill(&bytes)
+}
+
+/// GET `uri` from the reader routes (media files and the published site),
+/// with `session` as the cookie when given.
+async fn read(world: &World, uri: &str, session: Option<&str>) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::builder().uri(uri);
+    if let Some(session) = session {
+        request = request.header(header::COOKIE, format!("sakka_session={session}"));
+    }
+    let response = crate::serve::test_public_site(world.state.clone())
+        .oneshot(request.body(Body::empty()).expect("reader request"))
+        .await
+        .expect("reader router");
+    let status = response.status();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("reader body")
+        .to_bytes();
+    (status, body.to_vec())
+}
+
+/// A 64x64 PNG of one colour.
+fn solid_png(colour: [u8; 3]) -> Vec<u8> {
+    const SIDE: u32 = 64;
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, SIDE, SIDE);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("png header");
+    let pixels: Vec<u8> = (0..SIDE * SIDE).flat_map(|_| colour).collect();
+    writer.write_image_data(&pixels).expect("png pixels");
+    writer.finish().expect("png end");
+    bytes
+}
+
+/// The cover colour filling more than half of `card`, a PNG.
+fn fill(card: &[u8]) -> Fill {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(card));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().expect("card header");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("card size")];
+    let info = reader.next_frame(&mut pixels).expect("card pixels");
+    let samples = info.color_type.samples();
+    assert!(
+        samples >= 3,
+        "the card has no colour: {:?}",
+        info.color_type
+    );
+    let (mut red, mut blue, mut total) = (0_usize, 0_usize, 0_usize);
+    for pixel in pixels[..info.buffer_size()].chunks_exact(samples) {
+        let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+        total += 1;
+        if r >= 80 && g <= 30 && b <= 30 {
+            red += 1;
+        }
+        if b >= 80 && r <= 30 && g <= 30 {
+            blue += 1;
+        }
+    }
+    if red * 2 > total {
+        Fill::Red
+    } else if blue * 2 > total {
+        Fill::Blue
+    } else {
+        Fill::Neither
+    }
+}
