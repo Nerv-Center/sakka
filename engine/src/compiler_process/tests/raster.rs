@@ -4,7 +4,7 @@ use crate::compiler_process::{
     CompileError, MAX_RASTER_INPUT_BYTES, MAX_STORED_IMAGE_BYTES, ProcessLimits,
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
-    tests::support::{assert_child_gone, probe_path, test_png},
+    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path, test_png},
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -189,15 +189,13 @@ fn a_spinning_raster_worker_is_stopped() {
             cpu_seconds: 1,
             ..ProcessLimits::RASTER
         },
-        Duration::from_secs(10),
+        CPU_LIMIT_WAIT,
     );
-    let start = Instant::now();
     let result = clean(&service, test_png(64, 48));
     assert!(
         matches!(result, Err(CompileError::ResourceLimit)),
         "{result:?}"
     );
-    assert!(start.elapsed() < Duration::from_secs(5), "{result:?}");
     assert_child_gone(&service);
 }
 

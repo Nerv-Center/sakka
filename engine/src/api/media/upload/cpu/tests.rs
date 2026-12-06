@@ -3,7 +3,7 @@
 use super::*;
 use crate::compiler_process::{
     ProcessLimits,
-    tests::support::{assert_child_gone, probe_path},
+    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path},
 };
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -352,7 +352,7 @@ async fn a_worker_over_its_cpu_limit_means_could_not_be_validated() {
             cpu_seconds: 1,
             ..ProcessLimits::SVG_VALIDATOR
         },
-        Duration::from_secs(30),
+        CPU_LIMIT_WAIT,
     );
     let result = prepare_file(&service, STATIC_SVG, "x.svg").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_VALIDATED);

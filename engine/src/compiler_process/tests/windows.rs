@@ -355,20 +355,28 @@ fn windows_enforces_cpu_limits_and_recovers_after_termination() {
             runtime_reads: vec![],
         })
         .unwrap();
+        // The probe spins until a wall-clock deadline. It must spin longer
+        // than this test waits, or a probe given little CPU exits by itself
+        // before it reaches the limit.
+        let spin_milliseconds = CPU_LIMIT_WAIT.as_secs() * 2000;
+        let input = serde_json::json!({"operation":"cpu", "milliseconds":spin_milliseconds});
         process
             .take_stdin()
             .unwrap()
-            .write_all(br#"{"operation":"cpu","milliseconds":120000}"#)
+            .write_all(input.to_string().as_bytes())
             .unwrap();
-        // CPU seconds exclude time when the host schedules other processes.
-        // Keep the CPU assertions strict while bounding the wall-clock watchdog.
-        let deadline = Instant::now() + Duration::from_secs(seconds * 4 + 15);
+        // Both limits count CPU time: poll() stops the child at the limit
+        // and the job's user-time limit is the kernel backstop. A child
+        // still running past seconds + 3, the bound asserted below, or
+        // when the wall-clock cap ends, was not stopped by either.
+        let escaped = Duration::from_secs(seconds + 3);
+        let cap = Instant::now() + CPU_LIMIT_WAIT;
         let outcome = loop {
             let outcome = process.poll().unwrap();
             if outcome.exited {
                 break outcome;
             }
-            if Instant::now() > deadline {
+            if outcome.cpu_time >= escaped || Instant::now() >= cap {
                 process.terminate_and_reap().unwrap();
                 panic!("CPU limit did not terminate the child: {outcome:?}; limit: {seconds}s");
             }

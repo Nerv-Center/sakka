@@ -15,6 +15,13 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Wall-clock cap for a test that waits for a worker to reach a CPU limit.
+///
+/// Worker CPU limits count CPU time. On a loaded machine a worker can need
+/// many times its limit in wall-clock time to reach it, so tests wait for the
+/// limit itself and use this cap only to stop a worker that never reaches it.
+pub(crate) const CPU_LIMIT_WAIT: Duration = Duration::from_secs(180);
+
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};

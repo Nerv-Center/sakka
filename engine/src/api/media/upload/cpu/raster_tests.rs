@@ -6,7 +6,7 @@ use super::*;
 use crate::api::media::MAX_FILE_SIZE;
 use crate::compiler_process::{
     ProcessLimits,
-    tests::support::{peak_memory_bytes, png_header, probe_path, test_png},
+    tests::support::{CPU_LIMIT_WAIT, peak_memory_bytes, png_header, probe_path, test_png},
 };
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -17,12 +17,12 @@ const NOT_PROCESSED: &str = "Image file 'x.png' could not be processed";
 const BUSY: &str = "Image processing is busy. Try again.";
 const UNAVAILABLE: &str = "Image processing is unavailable.";
 
-fn fault_service(operation: &str, limits: ProcessLimits) -> CompilerService {
+fn fault_service(operation: &str, limits: ProcessLimits, timeout: Duration) -> CompilerService {
     CompilerService::fixture_limited(
         probe_path(),
         vec!["--fault-worker".into(), operation.into()],
         limits,
-        Duration::from_secs(10),
+        timeout,
     )
 }
 
@@ -137,14 +137,14 @@ async fn a_refused_image_keeps_todays_message() {
 
 #[tokio::test]
 async fn a_crashing_worker_means_could_not_be_processed() {
-    let raster = fault_service("crash", ProcessLimits::RASTER);
+    let raster = fault_service("crash", ProcessLimits::RASTER, Duration::from_secs(10));
     let result = prepare_file(&raster, test_png(64, 48), "x.png").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_PROCESSED);
 }
 
 #[tokio::test]
 async fn a_panicking_worker_means_could_not_be_processed() {
-    let raster = fault_service("panic", ProcessLimits::RASTER);
+    let raster = fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10));
     let result = prepare_file(&raster, test_png(64, 48), "x.png").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_PROCESSED);
 }
@@ -157,6 +157,7 @@ async fn a_spinning_worker_means_could_not_be_processed() {
             cpu_seconds: 1,
             ..ProcessLimits::RASTER
         },
+        CPU_LIMIT_WAIT,
     );
     let result = prepare_file(&raster, test_png(64, 48), "x.png").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_PROCESSED);
@@ -220,7 +221,13 @@ async fn a_stopped_pool_answers_503_and_stores_nothing() {
 #[tokio::test]
 async fn a_panicking_worker_leaves_the_route_answering() {
     let project = tempfile::TempDir::new().unwrap();
-    let state = Arc::new(state_with(&project, fault_service("panic", ProcessLimits::RASTER)).await);
+    let state = Arc::new(
+        state_with(
+            &project,
+            fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10)),
+        )
+        .await,
+    );
     let (status, body) = upload(router(state.clone()), "x.png", &test_png(64, 48)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body:?}");
     assert_eq!(error_message(&body), NOT_PROCESSED);
