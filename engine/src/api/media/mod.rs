@@ -447,6 +447,7 @@ pub async fn delete(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
+    state.build_queue.build_background();
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -572,6 +573,9 @@ pub async fn bulk_delete(
         }
     }
 
+    if !deleted.is_empty() {
+        state.build_queue.build_background();
+    }
     Ok(Json(BulkDeleteResponse { deleted, failed }))
 }
 
@@ -814,6 +818,7 @@ pub async fn set_visibility(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
+    state.build_queue.build_background();
 
     Ok(Json(SetVisibilityResponse {
         is_private: payload.is_private,

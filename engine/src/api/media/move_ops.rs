@@ -187,6 +187,7 @@ pub async fn move_file(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
+    state.build_queue.build_background();
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -211,7 +212,6 @@ pub async fn move_file(
         }
         tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
-
     Ok(Json(MoveMediaResponse { entry }))
 }
 
@@ -468,6 +468,9 @@ pub async fn bulk_move(
         }
     }
 
+    if moved.iter().any(|m| m.from != m.to) {
+        state.build_queue.build_background();
+    }
     if !moved.iter().all(|m| m.from == m.to)
         && let Err(error) =
             references::update(state.clone(), auth_user, headers, moved.clone()).await
@@ -901,6 +904,9 @@ pub async fn migrate(
         )
         .await?;
     writer.commit().await?;
+    if migrated > 0 {
+        state.build_queue.build_background();
+    }
 
     Ok(Json(MigrateResponse {
         migrated,

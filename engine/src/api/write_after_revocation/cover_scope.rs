@@ -70,6 +70,76 @@ async fn a_private_file_of_the_public_space_is_refused() {
 }
 
 #[tokio::test]
+async fn a_cover_made_private_after_saving_leaves_the_card() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let name = "waw-public/flip-red.png";
+    world
+        .seed_media(name, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "flip", name).await;
+    assert!(status.is_success(), "create post: {status} {body}");
+    wait_for_builds(&world).await;
+    let page = format!("blogs/{PUBLIC_SPACE}/{CATEGORY}/flip");
+    assert_eq!(card(&world, &page).await, Fill::Red);
+
+    let (status, body) = send_json(
+        &world.app,
+        &writer,
+        "PUT",
+        &format!("/media/visibility/{name}"),
+        Some(serde_json::json!({"is_private": true})),
+    )
+    .await;
+    assert!(status.is_success(), "set private: {status} {body}");
+    let (status, _) = read(&world, &format!("/media/{name}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    wait_for_builds(&world).await;
+    assert_ne!(
+        card(&world, &page).await,
+        Fill::Red,
+        "the card still shows a file anonymous readers now get 404 for"
+    );
+}
+
+#[tokio::test]
+async fn a_cover_moved_into_a_role_only_space_leaves_the_card() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let name = "waw-public/move-red.png";
+    world
+        .seed_media(name, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "moved", name).await;
+    assert!(status.is_success(), "create post: {status} {body}");
+    wait_for_builds(&world).await;
+    let page = format!("blogs/{PUBLIC_SPACE}/{CATEGORY}/moved");
+    assert_eq!(card(&world, &page).await, Fill::Red);
+
+    world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = send_json(
+        &world.app,
+        &admin,
+        "POST",
+        "/admin/media/move",
+        Some(serde_json::json!({"from": name, "to": "waw-private/move-red.png"})),
+    )
+    .await;
+    assert!(status.is_success(), "move media: {status} {body}");
+
+    wait_for_builds(&world).await;
+    assert_ne!(
+        card(&world, &page).await,
+        Fill::Red,
+        "the card still shows a file moved into {PRIVATE_SPACE}"
+    );
+}
+
+#[tokio::test]
 async fn a_private_file_named_by_another_spelling_is_refused() {
     let world = World::build().await;
     world.install_default_theme(DEFAULT_THEME);
@@ -154,6 +224,100 @@ async fn a_space_settings_cover_is_checked_like_the_space_route() {
     )
     .await;
     assert!(status.is_success(), "public cover: {status} {body}");
+}
+
+#[tokio::test]
+async fn media_writes_queue_a_build() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let names = [
+        "waw-public/q-visibility.png",
+        "waw-public/q-delete.png",
+        "waw-public/q-bulk-delete.png",
+        "waw-public/q-move.png",
+        "waw-public/q-bulk-move.png",
+    ];
+    let bytes = solid_png(BLUE);
+    for name in names {
+        world
+            .seed_media(name, &bytes, "image/png", Actor::Writer)
+            .await;
+    }
+    world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+    let writer = world.account(Actor::Writer).session.clone();
+    let admin = world.account(Actor::Admin).session.clone();
+
+    assert_media_write_queues(
+        &world,
+        &writer,
+        "PUT",
+        "/media/visibility/waw-public/q-visibility.png",
+        Some(serde_json::json!({"is_private": true})),
+        "/media/visibility",
+    )
+    .await;
+    assert_media_write_queues(
+        &world,
+        &writer,
+        "DELETE",
+        "/media/waw-public/q-delete.png",
+        None,
+        "/media/{filename}",
+    )
+    .await;
+    assert_media_write_queues(
+        &world,
+        &admin,
+        "POST",
+        "/admin/media/bulk-delete",
+        Some(serde_json::json!({
+            "filenames": ["waw-public/q-bulk-delete.png"]
+        })),
+        "/admin/media/bulk-delete",
+    )
+    .await;
+    assert_media_write_queues(
+        &world,
+        &admin,
+        "POST",
+        "/admin/media/move",
+        Some(serde_json::json!({
+            "from": "waw-public/q-move.png",
+            "to": "waw-private/q-move.png"
+        })),
+        "/admin/media/move",
+    )
+    .await;
+    assert_media_write_queues(
+        &world,
+        &admin,
+        "POST",
+        "/admin/media/bulk-move",
+        Some(serde_json::json!({
+            "filenames": ["waw-public/q-bulk-move.png"],
+            "target_space": PRIVATE_SPACE
+        })),
+        "/admin/media/bulk-move",
+    )
+    .await;
+}
+
+async fn assert_media_write_queues(
+    world: &World,
+    session: &str,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+    route: &str,
+) {
+    // Each write starts with no build running, so it is not held behind the
+    // previous write's build past the request timeout on a busy machine.
+    wait_for_builds(world).await;
+    let before = world.state.build_queue.requests_seen();
+    let (status, response) = send_json(&world.app, session, method, uri, body).await;
+    assert!(status.is_success(), "{route}: {status} {response}");
+    let after = world.state.build_queue.requests_seen();
+    assert_eq!(after, before + 1, "{route} queued no build");
 }
 
 /// Which cover colour fills more than half of a card. The card darkens its
