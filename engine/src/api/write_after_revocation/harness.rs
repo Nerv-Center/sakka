@@ -13,8 +13,9 @@
 //! (shared or exclusive) and the revocation waiting for it exclusively. Any
 //! other wait is OTHER, except at a check point inside the request's own
 //! write transaction (`IN_TRANSACTION_CHECKS`). There a revocation is BLOCKED
-//! when PostgreSQL shows it waiting on a lock the held request's backend
-//! holds, and it then finishes once the request is released.
+//! when PostgreSQL shows it waiting on a lock held by the backend the request
+//! recorded at that check point, and it then finishes once the request is
+//! released.
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
@@ -40,8 +41,10 @@ use tower::ServiceExt;
 
 /// Longest wait for a held request to reach its window.
 const REACH_WINDOW: Duration = Duration::from_secs(10);
-/// Longest wait for a revocation that is not waiting for the project gate.
-const REVOCATION_WAIT: Duration = Duration::from_secs(10);
+/// Longest wait for a revocation that neither the gate counters nor the lock
+/// watch explain. It covers a revocation that first waits for a pool
+/// connection, which sqlx gives up on after 30 seconds.
+const REVOCATION_WAIT: Duration = Duration::from_secs(40);
 /// How often the gate counters are read while a revocation runs.
 const GATE_POLL: Duration = Duration::from_millis(10);
 const RESPONSE_WAIT: Duration = Duration::from_secs(40);
@@ -454,8 +457,8 @@ where
 {
     let deadline = tokio::time::Instant::now() + limit;
     #[cfg(feature = "postgres")]
-    let mut lock_watch = if held.is_some() {
-        super::lock_watch::LockWatch::open(pool).await
+    let mut lock_watch = if let Some(held) = held {
+        Some(super::lock_watch::LockWatch::open(pool, held).await)
     } else {
         None
     };
@@ -957,3 +960,6 @@ fn only_listed_routes_pass_with_an_unchanged_success() {
         Outcome::Refused
     );
 }
+
+#[cfg(feature = "postgres")]
+mod lock_wait_tests;
