@@ -4,7 +4,7 @@ pub mod local_identity;
 pub mod s3;
 pub mod variants;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -48,6 +48,25 @@ pub fn backend_kind_for_name(config: &MediaConfig, name: &str) -> BackendKind {
         .find(|(n, _)| n.as_str() == name)
         .map(|(_, bc)| BackendKind::from_config_type(&bc.backend_type))
         .unwrap_or(BackendKind::Local)
+}
+
+/// Names of the configured backends whose files live in the project's
+/// `media/` folder: every backend of kind `Local`. Only these rows'
+/// bytes may be served or drawn from that folder.
+pub fn local_backend_names(config: &MediaConfig) -> HashSet<String> {
+    config
+        .resolved_backends()
+        .into_iter()
+        .filter(|(_, backend)| {
+            // Exhaustive on purpose: a new backend kind must decide here
+            // whether it keeps files in `media/`.
+            match BackendKind::from_config_type(&backend.backend_type) {
+                BackendKind::Local => true,
+                BackendKind::S3 => false,
+            }
+        })
+        .map(|(name, _)| name)
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -204,7 +223,9 @@ pub fn is_meta_path(name: &str) -> bool {
         .all(|seg| !seg.is_empty() && !seg.starts_with('.'))
 }
 
-pub use sakka_content::media_scope::{is_scoped_path, scoped_prefix};
+pub use sakka_content::media_scope::{
+    canonical_filename_for_variant, is_scoped_path, scoped_prefix,
+};
 
 /// Check if a filename is a variant path produced by the convert pipeline.
 ///
@@ -255,34 +276,6 @@ pub fn is_variant_path(name: &str) -> bool {
         && !rest.contains('\\')
         && !rest.contains('\0')
         && !rest.starts_with('.')
-}
-
-/// Map a media path to the media-row filename candidates the privacy gate must
-/// check, in priority order.
-///
-/// For a `.avif`/`.webp`/`.jxl` path the **literal path comes first**: such a
-/// file can be an uploaded ORIGINAL carrying its own (possibly `is_private`)
-/// media row, not only a variant derived from a `.png`/`.jpg` original. If the
-/// literal path is omitted, the gate looks up only the `.png`/`.jpg` originals,
-/// misses the real row for an uploaded `.webp`/`.avif` original, and falls
-/// through to serve it with no privacy check. The `.png`/`.jpg` candidates
-/// follow for the derived-variant case (the source extension isn't recoverable
-/// from a variant alone). Callers try each in turn and stop at the first row.
-///
-/// For any other path, returns a single-element vec with the path itself.
-pub fn canonical_filename_for_variant(path: &str) -> Vec<String> {
-    let lower = path.to_ascii_lowercase();
-    for variant_ext in &[".avif", ".webp", ".jxl"] {
-        if lower.ends_with(variant_ext) {
-            let stem = &path[..path.len() - variant_ext.len()];
-            return vec![
-                path.to_string(),
-                format!("{}.png", stem),
-                format!("{}.jpg", stem),
-            ];
-        }
-    }
-    vec![path.to_string()]
 }
 
 /// Create a single backend from a named `BackendConfig`.
@@ -368,6 +361,8 @@ mod backend_kind_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sakka_content::config::{BackendConfig, MediaConfig};
+    use std::collections::{HashMap, HashSet};
 
     #[test]
     fn meta_path_valid() {
@@ -450,6 +445,112 @@ mod tests {
         assert_eq!(scoped_prefix("wiki-karryns/map.jpg"), Some("wiki-karryns"));
         assert_eq!(scoped_prefix("photo.png"), None);
         assert_eq!(scoped_prefix("_meta/categories/icon.png"), None);
+    }
+
+    #[test]
+    fn local_backend_names_lists_local_backends_only() {
+        let config = MediaConfig {
+            backends: HashMap::from([
+                (
+                    "a".into(),
+                    BackendConfig {
+                        backend_type: "local".into(),
+                        endpoint: None,
+                        bucket: None,
+                        region: None,
+                        access_key: None,
+                        secret_key: None,
+                        public_url: None,
+                        path_style: false,
+                    },
+                ),
+                (
+                    "b".into(),
+                    BackendConfig {
+                        backend_type: "s3".into(),
+                        endpoint: None,
+                        bucket: None,
+                        region: None,
+                        access_key: None,
+                        secret_key: None,
+                        public_url: None,
+                        path_style: false,
+                    },
+                ),
+            ]),
+            ..MediaConfig::default()
+        };
+
+        assert_eq!(
+            local_backend_names(&config),
+            HashSet::from(["a".to_string()])
+        );
+        assert_eq!(
+            local_backend_names(&MediaConfig::default()),
+            HashSet::from(["local".to_string()])
+        );
+    }
+
+    #[test]
+    fn local_backend_names_are_the_backends_storing_in_the_media_folder() {
+        let project = tempfile::tempdir().unwrap();
+        let config = MediaConfig {
+            backends: HashMap::from([
+                (
+                    "a".into(),
+                    BackendConfig {
+                        backend_type: "local".into(),
+                        endpoint: None,
+                        bucket: None,
+                        region: None,
+                        access_key: None,
+                        secret_key: None,
+                        public_url: None,
+                        path_style: false,
+                    },
+                ),
+                (
+                    "c".into(),
+                    BackendConfig {
+                        backend_type: "local".into(),
+                        endpoint: None,
+                        bucket: None,
+                        region: None,
+                        access_key: None,
+                        secret_key: None,
+                        public_url: None,
+                        path_style: false,
+                    },
+                ),
+            ]),
+            ..MediaConfig::default()
+        };
+        #[cfg(feature = "s3")]
+        let mut config = config;
+        #[cfg(feature = "s3")]
+        config.backends.insert(
+            "b".into(),
+            BackendConfig {
+                backend_type: "s3".into(),
+                endpoint: Some("http://127.0.0.1:9".into()),
+                bucket: Some("test-bucket".into()),
+                region: Some("us-east-1".into()),
+                access_key: Some("test-access".into()),
+                secret_key: Some("test-secret".into()),
+                public_url: Some("http://127.0.0.1:9/media".into()),
+                path_style: true,
+            },
+        );
+
+        let backends = create_backends(&config, project.path()).unwrap();
+        let local_names = local_backend_names(&config);
+        for (name, backend) in backends {
+            assert_eq!(
+                local_names.contains(&name),
+                backend.local_directory() == Some(project.path().join("media").as_path()),
+                "backend {name}"
+            );
+        }
     }
 
     // --- Variant path tests ---
@@ -598,84 +699,5 @@ mod tests {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod canonical_variant_tests {
-    use super::canonical_filename_for_variant;
-
-    #[test]
-    fn original_returned_as_is_for_png() {
-        assert_eq!(
-            canonical_filename_for_variant("notes/cover.png"),
-            vec!["notes/cover.png".to_string()]
-        );
-    }
-
-    #[test]
-    fn original_returned_as_is_for_jpg() {
-        assert_eq!(
-            canonical_filename_for_variant("blog/photo.jpg"),
-            vec!["blog/photo.jpg".to_string()]
-        );
-    }
-
-    #[test]
-    fn avif_variant_returns_literal_then_png_and_jpg_candidates() {
-        // Literal first so an uploaded `.avif` ORIGINAL's own (private) row is
-        // found by the gate; the .png/.jpg originals follow for true variants.
-        assert_eq!(
-            canonical_filename_for_variant("notes/cover.avif"),
-            vec![
-                "notes/cover.avif".to_string(),
-                "notes/cover.png".to_string(),
-                "notes/cover.jpg".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn webp_variant_returns_literal_then_png_and_jpg_candidates() {
-        assert_eq!(
-            canonical_filename_for_variant("blog/photo.webp"),
-            vec![
-                "blog/photo.webp".to_string(),
-                "blog/photo.png".to_string(),
-                "blog/photo.jpg".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn jxl_variant_returns_literal_then_png_and_jpg_candidates() {
-        assert_eq!(
-            canonical_filename_for_variant("notes/cover.jxl"),
-            vec![
-                "notes/cover.jxl".to_string(),
-                "notes/cover.png".to_string(),
-                "notes/cover.jpg".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn unscoped_variant_resolves() {
-        assert_eq!(
-            canonical_filename_for_variant("photo.avif"),
-            vec![
-                "photo.avif".to_string(),
-                "photo.png".to_string(),
-                "photo.jpg".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn unknown_extension_returned_as_is() {
-        assert_eq!(
-            canonical_filename_for_variant("notes/doc.pdf"),
-            vec!["notes/doc.pdf".to_string()]
-        );
     }
 }

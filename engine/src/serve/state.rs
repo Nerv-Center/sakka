@@ -148,6 +148,9 @@ pub struct AppState {
     /// Controls the `Secure` flag on session cookies.
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
+    /// Backends serving from this project's media folder, from the same
+    /// configuration as `media_backends`.
+    pub local_media_backends: std::collections::HashSet<String>,
     pub default_backend: String,
     /// When BOTH are set (env `BAITAI_HUB_URL` + `BAITAI_SUBMIT_KEY`), baitai
     /// jobs are submitted to the standalone hub over HTTP instead of the in-tree
@@ -381,9 +384,10 @@ pub(crate) fn test_app_state_over(
     pool: db::Pool,
     firewall_pool: db::Pool,
 ) -> AppState {
+    let media_config = sakka_content::config::MediaConfig::default();
+    let local_media_backends = media::local_backend_names(&media_config);
     let media_backends =
-        media::create_backends(&sakka_content::config::MediaConfig::default(), project_dir)
-            .expect("test media backends");
+        media::create_backends(&media_config, project_dir).expect("test media backends");
     let output_dir = project_dir.join("public");
     // Bind anything that needs `pool` before the literal moves it.
     let build_queue =
@@ -394,6 +398,7 @@ pub(crate) fn test_app_state_over(
         Duration::from_millis(10),
     );
     build_queue.set_commits(commit_queue.clone());
+    build_queue.set_local_media_backends(local_media_backends.clone());
     // Started with the `sakka.toml` the settings tests write (`admin_state`),
     // the same base URL as `public_base_url` below.
     let startup_settings = {
@@ -423,6 +428,7 @@ pub(crate) fn test_app_state_over(
         share_secret: "test-share-secret".to_string(),
         is_https: false,
         media_backends,
+        local_media_backends,
         default_backend: "local".to_string(),
         baitai_hub_url: None,
         baitai_submit_key: None,

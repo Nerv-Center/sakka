@@ -5,6 +5,7 @@ use crate::builder::BuildReport;
 use crate::builder::{BuildOperation, jobs::Jobs};
 use crate::builder::{pipeline, publications};
 use anyhow::Result;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::oneshot;
@@ -58,6 +59,7 @@ pub struct BuildQueue {
     pool: sakka_db::Pool,
     requests: Mutex<Requests>,
     commits: OnceLock<sakka_git::CommitQueue>,
+    local_media_backends: OnceLock<HashSet<String>>,
     #[cfg(test)]
     attempts: std::sync::atomic::AtomicU32,
 }
@@ -70,6 +72,7 @@ impl BuildQueue {
             pool,
             requests: Mutex::new(Requests::default()),
             commits: OnceLock::new(),
+            local_media_backends: OnceLock::new(),
             #[cfg(test)]
             attempts: std::sync::atomic::AtomicU32::new(0),
         })
@@ -78,6 +81,11 @@ impl BuildQueue {
     /// Attach the source commit queue once; later calls retain the first queue.
     pub fn set_commits(&self, commits: sakka_git::CommitQueue) {
         let _ = self.commits.set(commits);
+    }
+
+    /// Attach the configured backends that store originals in `media/`.
+    pub fn set_local_media_backends(&self, names: HashSet<String>) {
+        let _ = self.local_media_backends.set(names);
     }
 
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
@@ -205,6 +213,7 @@ impl BuildQueue {
                             self.project_dir.clone(),
                             generation,
                             self.pool.clone(),
+                            self.local_media_backends.get().cloned(),
                             &mut succeeded,
                             attempt == BUILD_ATTEMPTS,
                         )

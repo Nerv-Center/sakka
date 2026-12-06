@@ -145,6 +145,7 @@ pub(super) async fn build(
     project: PathBuf,
     generation: BuildGeneration,
     pool: sakka_db::Pool,
+    local_media_backends: Option<std::collections::HashSet<String>>,
     succeeded: &mut Vec<publications::SucceededPost>,
     last_attempt: bool,
 ) -> Result<BuildReport> {
@@ -178,7 +179,15 @@ pub(super) async fn build(
     // The owner survives requester cancellation and a renderer panic. Retain
     // the writer until the database agrees with the activated filesystem.
     let result = tokio::spawn(async move {
-        build_in_generation(project, generation, false, build_pool, input).await
+        build_in_generation(
+            project,
+            generation,
+            false,
+            build_pool,
+            local_media_backends,
+            input,
+        )
+        .await
     })
     .await
     .unwrap_or_else(|error| Err(anyhow::anyhow!("Build worker failed: {error}")));

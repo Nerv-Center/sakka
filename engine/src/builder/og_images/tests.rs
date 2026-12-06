@@ -1,6 +1,8 @@
 use super::*;
 use crate::compiler_process::supervisor::CompilerService;
 use crate::compiler_process::tests::support::{png_header, probe_path, test_png};
+use crate::media_read::{LoadMediaRows, LoadedRows, RowFacts};
+use std::collections::{HashMap, HashSet};
 
 /// `terminal` and vanilla-base as the scaffold ships them, in a new themes folder.
 fn terminal_themes(tmp: &std::path::Path) {
@@ -208,7 +210,9 @@ fn card_site_with(
     }
     std::fs::create_dir_all(project.join("media")).unwrap();
     for (name, data) in media {
-        std::fs::write(project.join("media").join(name), data).unwrap();
+        let path = project.join("media").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
     }
     let themes = project.join("themes");
     terminal_themes(&themes);
@@ -229,7 +233,14 @@ fn card_site_with(
 
 impl CardSite {
     fn build(&self, cards: &CompilerService) -> Result<Option<String>> {
-        self.build_into(cards, &self.output)
+        self.build_with_rows(cards, &crate::media_read::NoMediaRows)
+    }
+    fn build_with_rows(
+        &self,
+        cards: &CompilerService,
+        rows: &dyn LoadMediaRows,
+    ) -> Result<Option<String>> {
+        self.build_into_with_rows(cards, &self.output, rows)
     }
     /// Builds the cards into `output`, a new folder like a build generation.
     fn build_into(
@@ -237,8 +248,23 @@ impl CardSite {
         cards: &CompilerService,
         output: &std::path::Path,
     ) -> Result<Option<String>> {
+        self.build_into_with_rows(cards, output, &crate::media_read::NoMediaRows)
+    }
+    fn build_into_with_rows(
+        &self,
+        cards: &CompilerService,
+        output: &std::path::Path,
+        rows: &dyn LoadMediaRows,
+    ) -> Result<Option<String>> {
         std::fs::create_dir_all(output)?;
-        generate_og_images(&self.graph, &self.themes, &self.project, output, cards)
+        generate_og_images(
+            &self.graph,
+            &self.themes,
+            &self.project,
+            output,
+            cards,
+            rows,
+        )
     }
     /// Loads the content graph again, after its sources changed.
     fn reload(&mut self) {
@@ -251,6 +277,19 @@ impl CardSite {
             .join("blogs/journal/notes")
             .join(slug)
             .join("og-image.png")
+    }
+    fn add_space(&self, slug: &str, visibility: &str) {
+        let space = self.project.join("content").join(slug);
+        std::fs::create_dir_all(space.join("notes")).unwrap();
+        std::fs::write(
+            space.join("_space.toml"),
+            format!("name = \"{slug}\"\nspace_type = \"blog\"\nvisibility = \"{visibility}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(space.join("notes/_category.toml"), "name = \"Notes\"\n").unwrap();
+    }
+    fn space_card(&self) -> std::path::PathBuf {
+        self.output.join("blogs/journal/og-image.png")
     }
     /// Asserts that every post named, the space and the site have a card of
     /// the social card size.
@@ -269,6 +308,35 @@ impl CardSite {
             );
         }
     }
+}
+
+struct FakeRows(LoadedRows);
+
+impl LoadMediaRows for FakeRows {
+    fn load(&self, _names: &[String]) -> anyhow::Result<LoadedRows> {
+        Ok(LoadedRows {
+            rows: self.0.rows.clone(),
+            blocked: self.0.blocked.clone(),
+        })
+    }
+}
+
+fn fake_rows(rows: &[(&str, bool, bool)]) -> FakeRows {
+    FakeRows(LoadedRows {
+        rows: rows
+            .iter()
+            .map(|(name, is_private, on_this_disk)| {
+                (
+                    (*name).to_string(),
+                    RowFacts {
+                        is_private: *is_private,
+                        on_this_disk: *on_this_disk,
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>(),
+        blocked: HashSet::new(),
+    })
 }
 
 #[test]
@@ -346,6 +414,168 @@ fn a_missing_or_empty_space_cover_draws_the_space_card_without_it() {
         site.assert_cards(&[]);
         assert_eq!(space_card(&site), space_card(&uncovered), "{cover}");
     }
+}
+
+#[test]
+fn covers_from_spaces_the_card_readers_cannot_open_are_left_out() {
+    let mut site = card_site(
+        &[
+            ("own", Some("journal/cover.png")),
+            ("gallery", Some("gallery/cover.png")),
+            ("vault", Some("vault/cover.png")),
+            ("traversal", Some("journal/../vault/cover.png")),
+        ],
+        &[
+            ("journal/cover.png", test_png(1600, 900)),
+            ("gallery/cover.png", test_png(1600, 900)),
+            ("vault/cover.png", test_png(1600, 900)),
+        ],
+        None,
+    );
+    site.add_space("gallery", "public");
+    site.add_space("vault", "private");
+    site.reload();
+
+    let cards = CompilerService::standalone_cards();
+    assert_eq!(site.build(&cards).unwrap(), None);
+    site.assert_cards(&["own", "gallery", "vault", "traversal"]);
+    for slug in ["own", "gallery"] {
+        assert_ne!(
+            std::fs::read(site.post_card(slug)).unwrap(),
+            uncovered_card(slug),
+            "{slug}: the cover did not reach the card"
+        );
+    }
+    for slug in ["vault", "traversal"] {
+        assert_eq!(
+            std::fs::read(site.post_card(slug)).unwrap(),
+            uncovered_card(slug),
+            "{slug}: a cover the card's readers cannot open was drawn"
+        );
+    }
+}
+
+#[test]
+fn a_space_cover_from_a_private_space_is_left_out() {
+    let cards = CompilerService::standalone_cards();
+    let mut vault = card_site_with(
+        &[("plain", None)],
+        &[("vault/cover.png", test_png(1600, 900))],
+        None,
+        Some("vault/cover.png"),
+        None,
+    );
+    vault.add_space("vault", "private");
+    vault.reload();
+    vault.build(&cards).unwrap();
+
+    let own = card_site_with(
+        &[("plain", None)],
+        &[("journal/cover.png", test_png(1600, 900))],
+        None,
+        Some("journal/cover.png"),
+        None,
+    );
+    own.build(&cards).unwrap();
+
+    let bare = card_site_with(&[("plain", None)], &[], None, None, None);
+    bare.build(&cards).unwrap();
+
+    assert_eq!(
+        std::fs::read(vault.space_card()).unwrap(),
+        std::fs::read(bare.space_card()).unwrap()
+    );
+    assert_ne!(
+        std::fs::read(own.space_card()).unwrap(),
+        std::fs::read(bare.space_card()).unwrap()
+    );
+}
+
+#[test]
+fn a_plain_name_cover_with_a_private_row_is_left_out() {
+    let site = card_site(
+        &[("plain", Some("cover.png"))],
+        &[("cover.png", test_png(1600, 900))],
+        None,
+    );
+    let rows = fake_rows(&[("cover.png", true, true)]);
+    site.build_with_rows(&CompilerService::standalone_cards(), &rows)
+        .unwrap();
+    assert_eq!(
+        std::fs::read(site.post_card("plain")).unwrap(),
+        uncovered_card("plain")
+    );
+}
+
+#[test]
+fn a_private_file_of_the_cards_space_is_left_out() {
+    let site = card_site(
+        &[("private", Some("journal/cover.png"))],
+        &[("journal/cover.png", test_png(1600, 900))],
+        None,
+    );
+    let rows = fake_rows(&[("journal/cover.png", true, true)]);
+    site.build_with_rows(&CompilerService::standalone_cards(), &rows)
+        .unwrap();
+    assert_eq!(
+        std::fs::read(site.post_card("private")).unwrap(),
+        uncovered_card("private")
+    );
+}
+
+#[test]
+fn a_cover_on_another_backend_is_left_out() {
+    let site = card_site(
+        &[("remote", Some("cover.png"))],
+        &[("cover.png", test_png(1600, 900))],
+        None,
+    );
+    let rows = fake_rows(&[("cover.png", false, false)]);
+    site.build_with_rows(&CompilerService::standalone_cards(), &rows)
+        .unwrap();
+    assert_eq!(
+        std::fs::read(site.post_card("remote")).unwrap(),
+        uncovered_card("remote")
+    );
+}
+
+#[test]
+fn a_public_variant_is_drawn_before_its_private_original() {
+    let site = card_site(
+        &[("variant", Some("cover.webp"))],
+        &[
+            ("cover.webp", test_png(1600, 900)),
+            ("cover.png", test_png(1600, 900)),
+        ],
+        None,
+    );
+    let rows = fake_rows(&[("cover.webp", false, true), ("cover.png", true, true)]);
+    site.build_with_rows(&CompilerService::standalone_cards(), &rows)
+        .unwrap();
+    assert_ne!(
+        std::fs::read(site.post_card("variant")).unwrap(),
+        uncovered_card("variant")
+    );
+}
+
+#[test]
+fn a_private_file_by_another_spelling_is_left_out() {
+    let site = card_site(
+        &[("spelled", Some("SECRET.PNG"))],
+        &[("secret.png", test_png(1600, 900))],
+        None,
+    );
+    if !site.project.join("media/SECRET.PNG").exists() {
+        println!("case-sensitive filesystem: nothing to check");
+        return;
+    }
+    let rows = fake_rows(&[("secret.png", true, true)]);
+    site.build_with_rows(&CompilerService::standalone_cards(), &rows)
+        .unwrap();
+    assert_eq!(
+        std::fs::read(site.post_card("spelled")).unwrap(),
+        uncovered_card("spelled")
+    );
 }
 
 #[test]

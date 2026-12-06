@@ -123,6 +123,7 @@ pub(super) async fn build_in_generation(
     generation: BuildGeneration,
     include_drafts: bool,
     pool: sakka_db::Pool,
+    local_media_backends: Option<std::collections::HashSet<String>>,
     input: Option<sakka_db::publications::Input>,
 ) -> Result<BuildReport> {
     let sources = std::sync::Arc::new(
@@ -216,6 +217,11 @@ pub(super) async fn build_in_generation(
     let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
         serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
     let config = crate::site_config::load(&project_dir).await?;
+    // The server passes the list it computed at boot from the configuration
+    // its media backends were created from; other callers take it from the
+    // configuration this build loads.
+    let local_media_backends =
+        local_media_backends.unwrap_or_else(|| sakka_media::local_backend_names(&config.media));
     let shared_sidebars = std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(
         sidebar_snapshots,
         snippets.clone(),
@@ -419,6 +425,11 @@ pub(super) async fn build_in_generation(
     let out = output_dir.clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let capture = sources.clone();
+    let cover_rows = crate::media_read::DbMediaRows {
+        handle: tokio::runtime::Handle::current(),
+        pool: pool.clone(),
+        local_backends: local_media_backends,
+    };
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
@@ -435,6 +446,7 @@ pub(super) async fn build_in_generation(
                 minify,
                 Some(&preloaded),
                 &video_variants,
+                &cover_rows,
                 shared_sidebars,
                 Some(&portals),
                 &snippets,

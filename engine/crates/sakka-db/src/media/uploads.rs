@@ -934,6 +934,31 @@ pub async fn read_blocked<'e>(
     Ok(row.is_some_and(|row| row.0))
 }
 
+/// Return the filenames whose unfinished upload state blocks reads.
+pub async fn read_blocked_many(pool: &Pool, filenames: &[String]) -> Result<HashSet<String>> {
+    let mut blocked = HashSet::new();
+    for chunk in filenames.chunks(500) {
+        if chunk.is_empty() {
+            continue;
+        }
+        let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "SELECT u.filename FROM media_uploads u
+             WHERE (NOT u.verified OR NOT EXISTS(
+                 SELECT 1 FROM media m WHERE m.filename = u.filename
+             )) AND u.filename IN ({})",
+            placeholders.join(", ")
+        );
+        let sql = crate::q(&raw);
+        let mut query = sqlx::query_as::<_, (String,)>(sqlx::AssertSqlSafe(sql));
+        for filename in chunk {
+            query = query.bind(filename);
+        }
+        blocked.extend(query.fetch_all(pool).await?.into_iter().map(|row| row.0));
+    }
+    Ok(blocked)
+}
+
 /// Persistent uploader identity for recovery of an uncertain, deleted upload.
 pub async fn owner(pool: &Pool, filename: &str) -> Result<Option<i64>> {
     let row: Option<(Option<i64>,)> = sqlx::query_as(crate::sq(

@@ -5,8 +5,12 @@
 //! into the output, and the others are drawn and stored. The drawing, and
 //! with it the decoding of covers and the site icon, happens in the confined
 //! compiler worker. A card that cannot be drawn fails the build, naming the
-//! card. An icon that cannot be read is left out of every card with one
-//! warning, which this module returns rather than logs.
+//! card. A cover is drawn only when it names a file of the card's own space,
+//! of a space the build shows to everyone, or a plain file name, and
+//! `/media` would serve that file to an anonymous reader
+//! (`crate::media_read`); any other cover is left out, as a missing one is,
+//! with a logged warning. An icon that cannot be read is left out of every
+//! card with one warning, which this module returns rather than logs.
 
 mod card_cache;
 
@@ -17,8 +21,10 @@ use anyhow::Result;
 use card_cache::{CardStore, ImageHash, Lookup, card_key};
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
+use sakka_content::content::space_visibility::SpaceVisibility;
+use sakka_content::media_scope::{CoverSource, cover_source};
 use sakka_content::render::og;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,6 +42,13 @@ enum CardKind {
 }
 
 impl CardKind {
+    fn page(&self) -> &str {
+        match self {
+            Self::Post(route) | Self::Space(route) => route,
+            Self::Site => "site",
+        }
+    }
+
     fn failed(&self, reason: String) -> anyhow::Error {
         match self {
             Self::Post(route) => anyhow::anyhow!("social card for post '{route}' failed: {reason}"),
@@ -57,6 +70,12 @@ struct Card {
     key: Option<String>,
 }
 
+enum Spelling {
+    Missing,
+    OnDisk(String),
+    Refused,
+}
+
 /// Writes the post and space cards and the site card into `output_dir`,
 /// copying those the card store in `project_dir` has and drawing the others
 /// through `cards`. Returns the site icon warning of this build, if any.
@@ -66,6 +85,7 @@ pub(super) fn generate_og_images(
     project_dir: &Path,
     output_dir: &Path,
     cards: &CompilerService,
+    cover_rows: &dyn crate::media_read::LoadMediaRows,
 ) -> Result<Option<String>> {
     let config = graph.config();
 
@@ -81,21 +101,92 @@ pub(super) fn generate_og_images(
     });
     let icon_hash = ImageHash::of(&icon);
     let site_title = &config.title;
+
+    let readable_spaces: HashSet<&str> = graph
+        .spaces()
+        .into_iter()
+        .filter(|(_, space)| space.config.visibility.is_readable_without_role())
+        .map(|(_, space)| space.slug.as_str())
+        .collect();
+
+    let mut cover_names = HashSet::new();
+    for (cid, _, _) in graph.all_content() {
+        if let Some(cover) = graph.content(cid).frontmatter.cover.as_deref()
+            && !cover.is_empty()
+        {
+            cover_names.insert(cover.to_owned());
+        }
+    }
+    for (_, space) in graph.spaces() {
+        if let Some(cover) = space.config.cover.as_deref()
+            && !cover.is_empty()
+        {
+            cover_names.insert(cover.to_owned());
+        }
+    }
+
+    let media_root = std::fs::canonicalize(&media_dir).ok();
+    let mut spellings = HashMap::with_capacity(cover_names.len());
+    let mut candidate_names = HashSet::new();
+    for name in cover_names {
+        let spelling = match std::fs::canonicalize(media_dir.join(&name)) {
+            Err(_) => Spelling::Missing,
+            Ok(file) => match media_root.as_deref() {
+                Some(root) => match crate::media_read::name_on_disk(root, &file) {
+                    Ok(name) => {
+                        candidate_names.extend(
+                            sakka_content::media_scope::canonical_filename_for_variant(&name),
+                        );
+                        Spelling::OnDisk(name)
+                    }
+                    Err(_) => Spelling::Refused,
+                },
+                None => Spelling::Refused,
+            },
+        };
+        spellings.insert(name, spelling);
+    }
+    let mut candidate_names: Vec<_> = candidate_names.into_iter().collect();
+    candidate_names.sort();
+    let loaded_rows = cover_rows.load(&candidate_names)?;
+    let facts = CardFacts {
+        spaces: graph
+            .spaces()
+            .into_iter()
+            .map(|(_, space)| (space.slug.clone(), space.config.visibility))
+            .collect(),
+        rows: loaded_rows,
+    };
+
     // Each cover is read and hashed once: several cards can share one file.
     let mut cover_cache: HashMap<String, (CardImage, ImageHash)> = HashMap::new();
-    let mut new_card = |kind, out_file, text, cover: Option<&String>| {
-        let (cover, cover_hash) = cover.map_or((CardImage::Missing, ImageHash::Missing), |name| {
-            cached_card_image(&mut cover_cache, &media_dir, name)
-        });
-        let key = card_key(&text, &icon_hash, &cover_hash);
-        Card {
-            kind,
-            out_file,
-            text,
-            cover,
-            key,
-        }
-    };
+    let mut new_card =
+        |kind: CardKind, out_file, text, page_space: &str, cover: Option<&String>| {
+            let cover = cover.filter(|name| {
+                let spelling = spellings.get(*name).unwrap_or(&Spelling::Missing);
+                let allowed = cover_allowed(name, page_space, &readable_spaces, spelling, &facts);
+                if !allowed && !matches!(spelling, Spelling::Missing) {
+                    tracing::warn!(
+                        page = kind.page(),
+                        cover = name.as_str(),
+                        "cover left out of the social card: anonymous readers cannot open its file"
+                    );
+                }
+                allowed
+            });
+            let (cover, cover_hash) = cover
+                .map_or((CardImage::Missing, ImageHash::Missing), |name| {
+                    cached_card_image(&mut cover_cache, &media_dir, name)
+                });
+            let key = card_key(&text, &icon_hash, &cover_hash);
+            Card {
+                kind,
+                out_file,
+                text,
+                cover,
+                key,
+            }
+        };
 
     let mut all_cards = Vec::new();
     for (cid, _, _) in graph.all_content() {
@@ -133,6 +224,7 @@ pub(super) fn generate_og_images(
             CardKind::Post(route),
             out_file,
             text,
+            &space.slug,
             data.frontmatter.cover.as_ref(),
         ));
     }
@@ -177,6 +269,7 @@ pub(super) fn generate_og_images(
             CardKind::Space(route),
             out_file,
             text,
+            &space.slug,
             space.config.cover.as_ref(),
         ));
     }
@@ -199,6 +292,7 @@ pub(super) fn generate_og_images(
         CardKind::Site,
         output_dir.join("og-image.png"),
         text,
+        "",
         None,
     ));
 
@@ -269,6 +363,49 @@ pub(super) fn generate_og_images(
     );
 
     Ok(icon_warning)
+}
+
+/// A cover is from a permitted source and names a file that the anonymous
+/// card reader can open. A missing file is left out without a warning.
+fn cover_allowed(
+    name: &str,
+    page_space: &str,
+    readable_spaces: &HashSet<&str>,
+    spelling: &Spelling,
+    facts: &CardFacts,
+) -> bool {
+    let source_allowed = match cover_source(name, page_space) {
+        CoverSource::OwnSpace | CoverSource::PlainName => true,
+        CoverSource::OtherSpace(space) => readable_spaces.contains(space),
+        CoverSource::Unusable => false,
+    };
+    if !source_allowed {
+        return false;
+    }
+    match spelling {
+        Spelling::Missing => false,
+        Spelling::OnDisk(spelling) => crate::media_read::media_read(spelling, facts).is_public(),
+        Spelling::Refused => false,
+    }
+}
+
+struct CardFacts {
+    spaces: HashMap<String, SpaceVisibility>,
+    rows: crate::media_read::LoadedRows,
+}
+
+impl crate::media_read::MediaFacts for CardFacts {
+    fn space_visibility(&self, slug: &str) -> Option<SpaceVisibility> {
+        self.spaces.get(slug).copied()
+    }
+
+    fn read_blocked(&self, name: &str) -> bool {
+        self.rows.blocked.contains(name)
+    }
+
+    fn row(&self, name: &str) -> Option<crate::media_read::RowFacts> {
+        self.rows.rows.get(name).copied()
+    }
 }
 
 /// A cover or the site icon as the cards receive it.

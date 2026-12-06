@@ -116,21 +116,17 @@ pub(super) async fn serve_media(
     ) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Ok(relative) = file_path.strip_prefix(&canonical_media) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let Some(relative) = relative.to_str() else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
     // Canonical disk spelling also resolves Windows case and short-name
     // aliases before the case-sensitive ownership lookup.
-    let path = relative.replace('\\', "/");
-    // The local backend stores its checksum manifest and image variants under
-    // hidden names without media rows. Never serve those files directly, even
-    // if the request used a filesystem alias for their canonical spelling.
-    if path.split('/').any(|part| part.starts_with('.')) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
+    let path = match crate::media_read::name_on_disk(&canonical_media, &file_path) {
+        Ok(path) => path,
+        Err(crate::media_read::NameRefused::OutsideMedia) => {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        Err(crate::media_read::NameRefused::Hidden) => {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    };
 
     // Privacy gate: resolve variant paths back to their canonical original,
     // look up the media row, and block unauthorized access to private files.
@@ -138,16 +134,14 @@ pub(super) async fn serve_media(
     // is_private_response is set when the gate passes for a private file so
     // that the response carries Cache-Control: private, no-store.
     let mut is_private_response = false;
-    if let Some(scope) = media::scoped_prefix(&path) {
-        let space = match sakka_db::spaces::get(&state.pool, scope).await {
-            Ok(Some(space)) => space,
-            Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-            Err(error) => {
-                tracing::error!(%error, "could not verify media space privacy");
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
-        };
-        if !space.visibility.is_readable_without_role() {
+    let mut facts = crate::media_read::NameFacts::new(&state.local_media_backends);
+    if let Err(error) = facts.load_space(&state.pool, &path).await {
+        tracing::error!(%error, "could not verify media space privacy");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    match crate::media_read::space_requirement(&path, &facts) {
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        Ok(Some(scope)) => {
             let Some(user) = crate::api::posts::try_extract_auth(
                 &state,
                 crate::api::request_origin(req.extensions()),
@@ -157,7 +151,7 @@ pub(super) async fn serve_media(
             else {
                 return StatusCode::NOT_FOUND.into_response();
             };
-            match sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, scope).await {
+            match sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, &scope).await {
                 Ok(true) => is_private_response = true,
                 Ok(false) => return StatusCode::NOT_FOUND.into_response(),
                 Err(error) => {
@@ -166,6 +160,7 @@ pub(super) async fn serve_media(
                 }
             }
         }
+        Ok(None) => {}
     }
     let candidates = media::canonical_filename_for_variant(&path);
     let mut version_names = candidates.clone();
@@ -182,33 +177,16 @@ pub(super) async fn serve_media(
             }
         }
     }
-    for candidate in &candidates {
-        match sakka_db::media::uploads::read_blocked(&state.pool, candidate).await {
-            Ok(false) => {}
-            Ok(true) => return StatusCode::NOT_FOUND.into_response(),
-            Err(error) => {
-                tracing::error!(%error, "could not verify media operation authority");
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
-        }
-        let row = match sakka_db::media::find(&state.pool, candidate).await {
-            Ok(row) => row,
-            Err(error) => {
-                tracing::error!(%error, "could not verify media privacy");
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
-        };
-        if let Some(row) = row {
-            // Only this backend's actual storage root can authorize local
-            // bytes. A retained replica must not inherit another copy's
-            // current visibility after migration or filename reuse.
-            if state
-                .backend(&row.backend)
-                .and_then(|backend| backend.local_directory())
-                != Some(media_dir.as_path())
-            {
+    if let Err(error) = facts.load_rows(&state.pool, &path).await {
+        tracing::error!(%error, "could not verify media privacy");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    match crate::media_read::row_requirement(&path, &facts) {
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        Ok(Some(candidate)) => {
+            let Some(row) = facts.media_row(&candidate) else {
                 return StatusCode::NOT_FOUND.into_response();
-            }
+            };
             if row.is_private {
                 let auth_user = crate::api::posts::try_extract_auth(
                     &state,
@@ -219,8 +197,8 @@ pub(super) async fn serve_media(
                 if !crate::api::access::can_view_private_media(
                     &state,
                     auth_user.as_ref(),
-                    candidate,
-                    &row,
+                    &candidate,
+                    row,
                 )
                 .await
                 {
@@ -229,8 +207,8 @@ pub(super) async fn serve_media(
                 }
                 is_private_response = true;
             }
-            break; // found the canonical row; gate passed
         }
+        Ok(None) => {}
     }
 
     // Deterministic request-local boundary for mutation/read regression tests.

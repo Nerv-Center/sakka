@@ -10,6 +10,7 @@ use crate::api::rbac_http_test::{create_test_user, grant_space_role};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
+use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_db::users::Role;
 use tower::ServiceExt;
 
@@ -35,7 +36,6 @@ enum Fill {
 /// A post's cover from a space its author holds no role in never reaches the
 /// post's public card.
 #[tokio::test]
-#[ignore = "LEAKED: an author with no role in waw-private sets a public post's cover to a waw-private file, and the build draws it into the post's public card"]
 async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
     let world = World::build().await;
     world.install_default_theme(DEFAULT_THEME);
@@ -49,6 +49,9 @@ async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
         let (status, body) = create_post(&world, &author, slug, cover).await;
         assert!(status.is_success(), "control post {slug}: {status} {body}");
     }
+    // The control posts' builds finish first, so the create below is not
+    // held behind them past the request timeout on a busy machine.
+    wait_for_builds(&world).await;
     let (status, body) = create_post(&world, &author, "private-cover", PRIVATE_IMAGE).await;
     wait_for_builds(&world).await;
 
@@ -80,7 +83,6 @@ async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
 /// A space cover from a space the site admin holds no role in never reaches
 /// the space's public card. Only site admins update spaces.
 #[tokio::test]
-#[ignore = "LEAKED: a site admin with no role in waw-private sets the public space's cover to a waw-private file, and the build draws it into the space's public card"]
 async fn a_space_cover_from_a_space_without_a_role_stays_off_the_card() {
     let world = World::build().await;
     world.install_default_theme(DEFAULT_THEME);
@@ -113,6 +115,32 @@ async fn a_space_cover_from_a_space_without_a_role_stays_off_the_card() {
             "the space cover from {PRIVATE_SPACE} answered {status}: {body}"
         );
     }
+}
+
+/// A managed post's cover from a space its author holds no role in never
+/// reaches the post's public card.
+#[tokio::test]
+async fn a_post_document_cover_from_a_space_without_a_role_stays_off_the_card() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let author = public_only(&world, "waw-public-document-author", "author").await;
+    seed_images(&world, &author).await;
+
+    publish_document(&world, &author, "document-public", PUBLIC_IMAGE).await;
+    publish_document(&world, &author, "document-private", PRIVATE_IMAGE).await;
+    wait_for_builds(&world).await;
+
+    let page = |slug: &str| format!("blogs/{PUBLIC_SPACE}/{CATEGORY}/{slug}");
+    assert_eq!(
+        card(&world, &page("document-public")).await,
+        Fill::Blue,
+        "a document cover of the post's own space fills its card"
+    );
+    assert_eq!(
+        card(&world, &page("document-private")).await,
+        Fill::Neither,
+        "LEAKED: the public card of a document post shows {PRIVATE_IMAGE}, which its author cannot read"
+    );
 }
 
 /// A plain account holding `role` in the public space only; its session.
@@ -185,6 +213,52 @@ async fn set_space_cover(
         Some(serde_json::json!({ "cover": cover })),
     )
     .await
+}
+
+async fn publish_document(world: &World, session: &str, slug: &str, cover: &str) {
+    let source = format!(
+        "---\ntitle = \"{slug}\"\ndate = \"2026-10-27\"\ncover = \"{cover}\"\n---\nBody.\n"
+    );
+    let document = serde_json::to_value(
+        SourceEnvelope::parse(source)
+            .expect("document source")
+            .draft(),
+    )
+    .expect("draft JSON");
+    let (status, body) = send_json(
+        &world.app,
+        session,
+        "POST",
+        "/spaces/waw-public/post-documents",
+        Some(serde_json::json!({
+            "requestId": uuid::Uuid::new_v4().to_string(),
+            "draftSessionId": uuid::Uuid::new_v4().to_string(),
+            "category": CATEGORY,
+            "slug": slug,
+            "document": document,
+        })),
+    )
+    .await;
+    assert!(
+        status.is_success(),
+        "create document {slug}: {status} {body}"
+    );
+    let post_id = body["postId"].as_str().expect("document post id");
+    let (status, body) = send_json(
+        &world.app,
+        session,
+        "POST",
+        &format!("/post-documents/{post_id}/publish"),
+        Some(serde_json::json!({
+            "expectedRevision": "1",
+            "requestId": uuid::Uuid::new_v4().to_string(),
+        })),
+    )
+    .await;
+    assert!(
+        status.is_success(),
+        "publish document {slug}: {status} {body}"
+    );
 }
 
 /// The social card of `page`, a route of the published site, read without a

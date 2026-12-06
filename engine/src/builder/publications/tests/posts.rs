@@ -307,6 +307,7 @@ async fn managed_post_unrelated_build_renders_captured_source_metadata_and_csv_o
             tmp.path().to_owned(),
             generation,
             pool.clone(),
+            None,
             &mut Vec::new(),
             true,
         )
@@ -435,6 +436,7 @@ async fn private_post_or_space_keeps_source_mirror_out_of_public_output() {
             tmp.path().to_owned(),
             BuildGeneration::begin(&output).unwrap(),
             pool.clone(),
+            None,
             &mut Vec::new(),
             true,
         )
@@ -472,6 +474,7 @@ async fn private_post_or_space_keeps_source_mirror_out_of_public_output() {
             tmp.path().to_owned(),
             BuildGeneration::begin(&output).unwrap(),
             pool.clone(),
+            None,
             &mut Vec::new(),
             true,
         )
@@ -511,6 +514,7 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        None,
         &mut Vec::new(),
         true,
     )
@@ -568,6 +572,7 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        None,
         &mut Vec::new(),
         true,
     )
@@ -627,6 +632,7 @@ async fn managed_removal_recovers_activated_export_cleanup_after_restart() {
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        None,
         &mut Vec::new(),
         true,
     )
@@ -698,6 +704,7 @@ async fn managed_and_legacy_case_alias_routes_fail_before_activation() {
         tmp.path().to_owned(),
         generation,
         pool.clone(),
+        None,
         &mut Vec::new(),
         true,
     )

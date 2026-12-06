@@ -38,6 +38,7 @@ pub fn build(
         minify,
         preloaded,
         video_variants,
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )?;
     finish(project_dir, generation, minify)?;

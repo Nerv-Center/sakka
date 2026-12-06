@@ -17,7 +17,7 @@ async fn build_source_capture_waits_for_recovery() {
     );
     let project = tmp.path().to_owned();
     let building = tokio::spawn(crate::builder::enrichment::build_in_generation(
-        project, generation, false, pool, None,
+        project, generation, false, pool, None, None,
     ));
     let premature = tokio::time::timeout(std::time::Duration::from_millis(150), &mut captured)
         .await

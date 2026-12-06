@@ -73,6 +73,7 @@ fn space_page_export_builds_without_database_and_is_not_a_public_asset() {
         false,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap();
@@ -114,6 +115,7 @@ fn generated_category_cannot_silently_overwrite_owned_page() {
         false,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap_err();

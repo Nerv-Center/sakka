@@ -68,6 +68,7 @@ pub(super) fn render_into(
     // has encoded. A normalized H.264 MP4 always exists for any entry. Empty for
     // CLI/watcher builds (no DB); `build_async` fills it from `baitai_jobs`.
     video_variants: &std::collections::HashMap<String, bool>,
+    cover_rows: &dyn crate::media_read::LoadMediaRows,
     shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
 ) -> Result<BuildReport> {
     render_with_portals(
@@ -82,6 +83,7 @@ pub(super) fn render_into(
         minify,
         preloaded,
         video_variants,
+        cover_rows,
         shared_sidebars,
         None,
         &[],
@@ -102,6 +104,7 @@ pub(super) fn render_with_portals(
     minify: bool,
     preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
     video_variants: &std::collections::HashMap<String, bool>,
+    cover_rows: &dyn crate::media_read::LoadMediaRows,
     shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
     portals: Option<&[sakka_content::space_portal::PortalSnapshot]>,
     portal_snippets: &[sakka_content::page_document::ManagedSnippet],
@@ -725,6 +728,7 @@ pub(super) fn render_with_portals(
         project_dir,
         output_dir,
         supervisor::card_renderer(),
+        cover_rows,
     )? {
         tracing::warn!("{warning}");
     }

@@ -22,6 +22,7 @@ mod http2_regression;
 mod layout_cascade;
 #[cfg(feature = "serve")]
 mod maintenance;
+mod media_read;
 #[cfg(feature = "serve")]
 mod mutation_store;
 mod page_controls;
