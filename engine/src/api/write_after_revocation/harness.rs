@@ -420,6 +420,7 @@ enum Hold {
 }
 
 /// How a revocation sent while the request is held ended.
+#[derive(Debug)]
 enum RevocationWait {
     Finished(Result<String, String>),
     /// Waiting for the exclusive gate the held request owns shared.
@@ -433,35 +434,39 @@ enum RevocationWait {
         expect(dead_code, reason = "only the PostgreSQL lock watch returns it")
     )]
     TransactionLock,
-    /// Still running after `REVOCATION_WAIT` with the gate counters at this.
+    /// Still running after the wait's limit with the gate counters at this.
     Stuck(GateCounts),
 }
 
-/// Wait for `revocation` while the request is held. `in_transaction` says
-/// the request is held inside its own write transaction.
+/// Wait for `revocation` while the request is held. `held` is the PostgreSQL
+/// backend of the request's write transaction when the request is held
+/// inside it. `limit` bounds a wait that neither the gate counters nor the
+/// lock watch explain.
 async fn wait_for_revocation<F>(
-    world: &World,
+    project_dir: &std::path::Path,
+    pool: &sakka_db::Pool,
     mut revocation: Pin<&mut F>,
-    in_transaction: bool,
+    held: Option<i32>,
+    limit: Duration,
 ) -> RevocationWait
 where
     F: Future<Output = Result<String, String>>,
 {
-    let deadline = tokio::time::Instant::now() + REVOCATION_WAIT;
+    let deadline = tokio::time::Instant::now() + limit;
     #[cfg(feature = "postgres")]
-    let mut lock_watch = if in_transaction {
-        super::lock_watch::LockWatch::open(&world.state.pool).await
+    let mut lock_watch = if held.is_some() {
+        super::lock_watch::LockWatch::open(pool).await
     } else {
         None
     };
     #[cfg(not(feature = "postgres"))]
-    let _ = in_transaction;
+    let _ = (pool, held);
     loop {
         tokio::select! {
             biased;
             result = &mut revocation => return RevocationWait::Finished(result),
             () = tokio::time::sleep(GATE_POLL) => {
-                let counts = gate_observe::counts(&world.state.project_dir);
+                let counts = gate_observe::counts(project_dir);
                 if counts == GATE_BLOCKED {
                     return RevocationWait::GateBlocked;
                 }
@@ -605,8 +610,22 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
 
     let revocation = revoke(&world, fixture, kind, &uri);
     tokio::pin!(revocation);
-    let in_transaction = IN_TRANSACTION_CHECKS.contains(&line.label.as_str());
-    let revoked = match wait_for_revocation(&world, revocation.as_mut(), in_transaction).await {
+    let held_backend = IN_TRANSACTION_CHECKS
+        .contains(&line.label.as_str())
+        .then(|| {
+            armed
+                .held_backend()
+                .expect("a check point inside a write transaction records its backend")
+        });
+    let revoked = match wait_for_revocation(
+        &world.state.project_dir,
+        &world.state.pool,
+        revocation.as_mut(),
+        held_backend,
+        REVOCATION_WAIT,
+    )
+    .await
+    {
         RevocationWait::Finished(result) => result,
         wait @ (RevocationWait::GateBlocked
         | RevocationWait::GateHeldExclusive
