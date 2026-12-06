@@ -12,6 +12,8 @@ use kiban::{
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, protect},
 };
 use std::{sync::Arc, time::Duration};
+/// How long any route may run before it answers 504 Gateway Timeout.
+pub(super) const ROUTE_TIMEOUT: Duration = Duration::from_secs(30);
 fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
     let body_limit = match (method.as_str(), path) {
         ("POST", "/media") => 55 * 1024 * 1024,
@@ -34,7 +36,7 @@ fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
         pattern: path.into(),
         access,
         body_limit,
-        timeout: Duration::from_secs(30),
+        timeout: ROUTE_TIMEOUT,
     }
 }
 pub(super) fn route_specs() -> Vec<RouteSpec> {

@@ -2,7 +2,7 @@
 //! waits on a row lock, with the transactions opened directly instead of
 //! through a held HTTP request.
 
-use super::{REVOCATION_WAIT, RevocationWait, wait_for_revocation};
+use super::{RevocationWait, revocation_deadline, wait_for_revocation};
 use sakka_db::users::Role;
 use std::time::Duration;
 
@@ -66,7 +66,7 @@ async fn a_lock_wait_is_seen_while_another_transaction_is_idle() {
         &pool,
         revocation.as_mut(),
         Some(held_backend),
-        REVOCATION_WAIT,
+        revocation_deadline(tokio::time::Instant::now()),
     )
     .await;
     assert!(matches!(wait, RevocationWait::TransactionLock), "{wait:?}");
@@ -102,7 +102,7 @@ async fn a_lock_wait_is_seen_after_the_revocation_waits_for_a_pool_connection() 
         &pool,
         revocation.as_mut(),
         Some(held_backend),
-        REVOCATION_WAIT,
+        revocation_deadline(tokio::time::Instant::now()),
     )
     .await;
     assert!(matches!(wait, RevocationWait::TransactionLock), "{wait:?}");
@@ -127,7 +127,7 @@ async fn a_lock_another_backend_holds_stays_unexplained() {
         &pool,
         revocation.as_mut(),
         Some(held_backend),
-        UNEXPLAINED_LIMIT,
+        tokio::time::Instant::now() + UNEXPLAINED_LIMIT,
     )
     .await;
     assert!(matches!(wait, RevocationWait::Stuck(_)), "{wait:?}");

@@ -18,6 +18,7 @@
 //! released.
 
 mod revocation_wait;
+mod route_timeout_tests;
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
@@ -32,7 +33,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
-use revocation_wait::{REVOCATION_WAIT, RevocationWait, wait_for_revocation};
+use revocation_wait::{RevocationWait, revocation_deadline, wait_for_revocation};
 use sakka_content::content::space_visibility::SpaceVisibility;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -478,6 +479,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
             )
         }
     };
+    // The request's route timeout runs from here.
+    let sent = tokio::time::Instant::now();
     let mut held = tokio::spawn({
         let app = world.app.clone();
         async move { app.oneshot(request).await.expect("router") }
@@ -536,7 +539,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         &world.state.pool,
         revocation.as_mut(),
         held_backend,
-        REVOCATION_WAIT,
+        revocation_deadline(sent),
     )
     .await
     {
@@ -584,11 +587,11 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                             .into();
                     finish(line, Outcome::Blocked)
                 }
-                (RevocationWait::Stuck(counts), _) => {
+                (RevocationWait::Stuck(still), _) => {
                     line.changes = format!(
-                        "revocation did not finish and was not waiting for the project gate \
-                         (shared holders {}, exclusive holders {}, exclusive waiters {})",
-                        counts.shared_held, counts.exclusive_held, counts.exclusive_waiting
+                        "revocation did not finish before the held request's route timeout \
+                         and was not waiting for the project gate or the held transaction, \
+                         {still}"
                     );
                     finish(line, Outcome::Other)
                 }

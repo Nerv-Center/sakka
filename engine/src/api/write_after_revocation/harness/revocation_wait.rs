@@ -1,18 +1,32 @@
 //! How a revocation sent while a request is held ends: finished, waiting
 //! for the project gate the held request owns, waiting on a lock of the held
-//! request's write transaction (PostgreSQL), or none of these by its limit.
+//! request's write transaction (PostgreSQL), or none of these by a deadline.
+//!
+//! The deadline comes from the held request's route timeout, which runs from
+//! when the request was sent. After that timeout the request answers 504 and
+//! rolls back, so a revocation that finishes later shows nothing about what
+//! it waited for. A revocation still running at the deadline is reported
+//! with what the gate counters, the pool and, on PostgreSQL, the world's
+//! backends showed at that moment.
 
+use crate::api::web_config::ROUTE_TIMEOUT;
 use crate::mutation_store::gate_observe::{self, GateCounts};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
+use tokio::time::Instant;
 
-/// Longest wait for a revocation that neither the gate counters nor the lock
-/// watch explain. It covers a revocation that first waits for a pool
-/// connection, which sqlx gives up on after 30 seconds.
-pub(super) const REVOCATION_WAIT: Duration = Duration::from_secs(40);
+/// Time kept back from the held request's route timeout to release the
+/// request and read its answer after a wait nothing explains.
+const RELEASE_MARGIN: Duration = Duration::from_secs(5);
 /// How often the gate counters are read while a revocation runs.
 const GATE_POLL: Duration = Duration::from_millis(10);
+
+/// When to stop waiting for a revocation that neither the gate counters nor
+/// the lock watch explain, for a held request sent at `sent`.
+pub(super) fn revocation_deadline(sent: Instant) -> Instant {
+    sent + ROUTE_TIMEOUT - RELEASE_MARGIN
+}
 
 /// The gate state that makes a waiting revocation BLOCKED: the held request
 /// owns the gate shared and the revocation waits for it exclusively.
@@ -45,33 +59,63 @@ pub(super) enum RevocationWait {
         expect(dead_code, reason = "only the PostgreSQL lock watch returns it")
     )]
     TransactionLock,
-    /// Still running after the wait's limit with the gate counters at this.
-    Stuck(GateCounts),
+    /// Still running at the deadline.
+    Stuck(StillRunning),
+}
+
+/// What a revocation still running at the deadline showed.
+#[derive(Debug)]
+pub(super) struct StillRunning {
+    /// Since the wait began.
+    pub(super) waited: Duration,
+    pub(super) counts: GateCounts,
+    pub(super) pool_connections: u32,
+    pub(super) pool_idle: usize,
+    /// PostgreSQL only: every backend of the world's pool.
+    pub(super) backends: Vec<String>,
+}
+
+impl std::fmt::Display for StillRunning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "after {:.1} s: project gate shared holders {}, exclusive holders {}, \
+             exclusive waiters {}; pool connections {}, idle {}",
+            self.waited.as_secs_f64(),
+            self.counts.shared_held,
+            self.counts.exclusive_held,
+            self.counts.exclusive_waiting,
+            self.pool_connections,
+            self.pool_idle,
+        )?;
+        if !self.backends.is_empty() {
+            write!(f, "; backends: {}", self.backends.join("; "))?;
+        }
+        Ok(())
+    }
 }
 
 /// Wait for `revocation` while the request is held. `held` is the PostgreSQL
 /// backend of the request's write transaction when the request is held
-/// inside it. `limit` bounds a wait that neither the gate counters nor the
+/// inside it. `deadline` bounds a wait that neither the gate counters nor the
 /// lock watch explain.
 pub(super) async fn wait_for_revocation<F>(
     project_dir: &std::path::Path,
     pool: &sakka_db::Pool,
     mut revocation: Pin<&mut F>,
     held: Option<i32>,
-    limit: Duration,
+    deadline: Instant,
 ) -> RevocationWait
 where
     F: Future<Output = Result<String, String>>,
 {
-    let deadline = tokio::time::Instant::now() + limit;
+    let started = Instant::now();
     #[cfg(feature = "postgres")]
     let mut lock_watch = if let Some(held) = held {
         Some(crate::api::write_after_revocation::lock_watch::LockWatch::open(pool, held).await)
     } else {
         None
     };
-    #[cfg(not(feature = "postgres"))]
-    let _ = (pool, held);
     loop {
         tokio::select! {
             biased;
@@ -90,11 +134,35 @@ where
                 {
                     return RevocationWait::TransactionLock;
                 }
-                if tokio::time::Instant::now() >= deadline {
-                    return RevocationWait::Stuck(counts);
+                if Instant::now() >= deadline {
+                    return RevocationWait::Stuck(
+                        still_running(pool, held, counts, started.elapsed()).await,
+                    );
                 }
             }
         }
+    }
+}
+
+async fn still_running(
+    pool: &sakka_db::Pool,
+    held: Option<i32>,
+    counts: GateCounts,
+    waited: Duration,
+) -> StillRunning {
+    #[cfg(feature = "postgres")]
+    let backends = crate::api::write_after_revocation::lock_watch::world_backends(pool, held).await;
+    #[cfg(not(feature = "postgres"))]
+    let backends = {
+        let _ = held;
+        Vec::new()
+    };
+    StillRunning {
+        waited,
+        counts,
+        pool_connections: pool.size(),
+        pool_idle: pool.num_idle(),
+        backends,
     }
 }
 
