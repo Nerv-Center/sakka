@@ -55,6 +55,10 @@
         "has_secret_key": {
           "type": "boolean"
         },
+        "loaded": {
+          "description": "Whether the running server loaded a backend with this name at\nstartup. False for a backend added since; a restart loads it.",
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -82,7 +86,8 @@
         "type",
         "path_style",
         "has_access_key",
-        "has_secret_key"
+        "has_secret_key",
+        "loaded"
       ]
     }
   }

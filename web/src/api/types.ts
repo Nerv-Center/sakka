@@ -595,6 +595,9 @@ export interface BackendConfigResponse {
   path_style: boolean
   has_access_key: boolean
   has_secret_key: boolean
+  /** Whether the running server loaded this backend at startup. False for a
+   *  backend added since; a restart loads it. */
+  loaded: boolean
 }
 
 export interface MediaConfigResponse {

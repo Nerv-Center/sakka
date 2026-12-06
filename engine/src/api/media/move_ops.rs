@@ -562,15 +562,10 @@ pub async fn migrate(
             ApiError::bad_request(format!("Source backend '{}' not found", body.source))
         })?
         .clone();
-    let dst = state
-        .backend(&body.destination)
-        .ok_or_else(|| {
-            ApiError::bad_request(format!(
-                "Destination backend '{}' not found",
-                body.destination
-            ))
-        })?
-        .clone();
+    let dst = match state.backend(&body.destination) {
+        Some(backend) => backend.clone(),
+        None => return Err(missing_destination(&state, &body.destination).await),
+    };
 
     // Determine which files to migrate
     let candidates: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
@@ -877,6 +872,21 @@ pub async fn migrate(
     }))
 }
 
+/// The refusal for a migration destination the running server has no
+/// backend for: 409 when `sakka.toml` already defines it, because that
+/// backend exists only after a restart, and the not-found answer otherwise.
+async fn missing_destination(state: &AppState, name: &str) -> ApiError {
+    match crate::site_config::load(&state.project_dir).await {
+        Ok(config) if config.media.resolved_backends().contains_key(name) => ApiError::conflict(
+            format!("Backend '{name}' is saved but not in use until the server restarts."),
+        ),
+        Ok(_) => ApiError::bad_request(format!("Destination backend '{name}' not found")),
+        Err(error) => ApiError::from(error),
+    }
+}
+
+#[cfg(test)]
+mod destination_restart_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]

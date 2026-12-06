@@ -1,0 +1,136 @@
+//! Migrating to a backend that sakka.toml defines but the running server has not loaded answers 409 and moves nothing.
+
+use super::*;
+
+async fn setup() -> (
+    tempfile::TempDir,
+    sakka_db::Pool,
+    Arc<crate::serve::AppState>,
+    i64,
+) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"http://localhost\"\n\n[media.backends.local]\ntype = \"local\"\n\n[media.backends.archive]\ntype = \"local\"\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let admin = sakka_db::users::create(
+        &pool,
+        "restart-migration-admin",
+        "*",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+    assert!(state.backend("archive").is_none());
+
+    let bytes = b"restart canary";
+    state
+        .backend("local")
+        .unwrap()
+        .upload("restart-canary.png", bytes, "image/png")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "restart-canary.png".into(),
+            content_type: "image/png".into(),
+            size: bytes.len() as i64,
+            sha256: Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: Some(admin),
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    (tmp, pool, state, admin)
+}
+
+#[tokio::test]
+async fn a_saved_destination_the_server_has_not_loaded_answers_409() {
+    let (_tmp, pool, state, admin) = setup().await;
+    let Err(error) = migrate(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: admin,
+            username: "restart-migration-admin".into(),
+            role: "admin".into(),
+        }),
+        crate::api::media::test_session_headers(&pool, admin).await,
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "archive".into(),
+            filenames: vec![],
+            delete_source: true,
+            dry_run: false,
+        }),
+    )
+    .await
+    else {
+        panic!("migration to an unloaded saved backend succeeded");
+    };
+
+    assert_eq!(error.0, axum::http::StatusCode::CONFLICT);
+    assert_eq!(
+        error.1,
+        "Backend 'archive' is saved but not in use until the server restarts."
+    );
+    let local = sakka_db::media::list_by_backend(&pool, "local")
+        .await
+        .unwrap();
+    assert_eq!(local.len(), 1);
+    assert_eq!(local[0].filename, "restart-canary.png");
+    assert!(
+        sakka_db::media::list_by_backend(&pool, "archive")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        state
+            .backend("local")
+            .unwrap()
+            .get("restart-canary.png")
+            .await
+            .unwrap(),
+        b"restart canary"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_destination_keeps_the_not_found_answer() {
+    let (_tmp, pool, state, admin) = setup().await;
+    let Err(error) = migrate(
+        State(state),
+        Extension(AuthUser {
+            id: admin,
+            username: "restart-migration-admin".into(),
+            role: "admin".into(),
+        }),
+        crate::api::media::test_session_headers(&pool, admin).await,
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "nowhere".into(),
+            filenames: vec![],
+            delete_source: true,
+            dry_run: false,
+        }),
+    )
+    .await
+    else {
+        panic!("migration to an unknown backend succeeded");
+    };
+
+    assert_eq!(error.0, axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(error.1, "Destination backend 'nowhere' not found");
+}

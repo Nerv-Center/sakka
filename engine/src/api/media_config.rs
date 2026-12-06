@@ -24,6 +24,9 @@ pub struct BackendConfigResponse {
     pub path_style: bool,
     pub has_access_key: bool,
     pub has_secret_key: bool,
+    /// Whether the running server loaded a backend with this name at
+    /// startup. False for a backend added since; a restart loads it.
+    pub loaded: bool,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -72,6 +75,11 @@ impl MediaBackendDefinitions {
         Self(media.resolved_backends())
     }
 
+    /// Whether a definition named `name` exists.
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     /// The backend names whose definition differs from `loaded`: names
     /// `loaded` lacks or defines differently, sorted, then names only
     /// `loaded` has, sorted.
@@ -110,6 +118,7 @@ fn build_response(config: &SiteConfig, loaded: &MediaBackendDefinitions) -> Medi
             path_style: bc.path_style,
             has_access_key: bc.access_key.is_some(),
             has_secret_key: bc.secret_key.is_some(),
+            loaded: loaded.contains(name),
         })
         .collect();
     backends.sort_by(|a, b| a.name.cmp(&b.name));
@@ -266,7 +275,11 @@ fn ensure_backends_map(config: &mut SiteConfig) {
 mod inflight_tests;
 
 #[cfg(test)]
+mod loaded_tests;
+#[cfg(test)]
 mod restart_tests;
+#[cfg(test)]
+mod test_server;
 
 #[cfg(test)]
 mod tests {
@@ -302,6 +315,7 @@ mod tests {
             path_style: false,
             has_access_key: true,
             has_secret_key: true,
+            loaded: true,
         };
         let json = serde_json::to_value(&resp).unwrap();
         assert!(json.get("has_access_key").is_some());
