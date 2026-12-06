@@ -250,6 +250,25 @@ fn refusal(status: StatusCode) -> bool {
     )
 }
 
+/// The changed files of the space `Fixture::referenced_from` names, which
+/// a control run may not touch: the actor holds no role there. `None` when
+/// the fixture names no such space or none of its files changed.
+fn referenced_space_change(fixture: &Fixture, changed_files: &[String]) -> Option<String> {
+    let space = fixture.referenced_from?;
+    let prefix = format!("content/{space}/");
+    let entries: Vec<&str> = changed_files
+        .iter()
+        .filter(|entry| entry.get(1..).is_some_and(|path| path.starts_with(&prefix)))
+        .map(String::as_str)
+        .collect();
+    (!entries.is_empty()).then(|| {
+        format!(
+            "control run changed files of {space}, where the actor holds no role: {}",
+            entries.join(", ")
+        )
+    })
+}
+
 struct Control {
     labels: Vec<&'static str>,
     /// Visibility of the space the request names, read before it ran.
@@ -258,6 +277,8 @@ struct Control {
     request: String,
     line: Line,
     broken: Option<String>,
+    /// The `+path`, `-path` and `~path` entries of the run's changes.
+    changed_files: Vec<String>,
 }
 
 /// Build the world `fixture` runs in under `preparation` and run its setup.
@@ -367,6 +388,7 @@ async fn control(
     drop(armed);
     let after = Snapshot::take(&world).await;
     let changes = before.diff(&after);
+    let changed_files = changes.files.clone();
     let broken = if !status.is_success() {
         Some(format!("control returned {status}: {body}"))
     } else if changes.is_empty() {
@@ -389,6 +411,7 @@ async fn control(
         target_space,
         request: description,
         broken,
+        changed_files,
     }
 }
 
@@ -720,6 +743,7 @@ pub(super) async fn check(fixture: &Fixture) {
             credential,
             &seeded.labels,
             seeded.target_space,
+            fixture.second_space.is_some(),
         );
         let mut seeded = Some(seeded);
         // One control run per preparation the kinds need; each kind is
@@ -755,6 +779,13 @@ pub(super) async fn check(fixture: &Fixture) {
                     preparation.control_name()
                 ));
                 continue;
+            }
+            if let Some(reason) = referenced_space_change(fixture, &control.changed_files) {
+                failed.push(format!(
+                    "{} {}: {reason}",
+                    credential.name(),
+                    preparation.control_name()
+                ));
             }
             for kind in prepared {
                 for k in 0..control.labels.len() {
@@ -875,5 +906,37 @@ fn only_listed_routes_pass_with_an_unchanged_success() {
     assert_eq!(
         released_outcome(&Method::POST, "/build", StatusCode::FORBIDDEN, false),
         Outcome::Refused
+    );
+}
+
+#[test]
+fn a_control_change_in_the_referenced_space_is_reported() {
+    let fixture = super::fixtures::fixture(
+        axum::http::Method::POST,
+        "/admin/media/move",
+        Actor::Admin,
+        None,
+        |_| super::fixtures::empty("/admin/media/move"),
+    )
+    .referenced_from("waw-referencing");
+    let reason = referenced_space_change(
+        &fixture,
+        &[
+            "~content/waw-referencing/general/referencing-post.typ".to_owned(),
+            "+media/waw-destination/moved.png".to_owned(),
+        ],
+    )
+    .expect("a changed file of the referenced space");
+    assert!(
+        reason.contains("content/waw-referencing/general/referencing-post.typ"),
+        "{reason}"
+    );
+    assert!(!reason.contains("moved.png"), "{reason}");
+    assert_eq!(
+        referenced_space_change(
+            &fixture,
+            &["~content/waw-public/general/public-post.typ".to_owned()]
+        ),
+        None
     );
 }

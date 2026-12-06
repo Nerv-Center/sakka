@@ -4,6 +4,8 @@
 //! media routes are sent by the writer, who authors the seeded posts and holds
 //! the `author` role in both spaces. Category routes use the public space;
 //! post and media routes use the private space.
+//! Post move and the category delete that moves a post go from the private
+//! space into the public one and declare both.
 
 use super::support::{MULTIPART, pdf_upload, setup_raw};
 use crate::api::write_after_revocation::fixtures::{
@@ -16,6 +18,7 @@ use axum::http::Method;
 use serde_json::json;
 
 const EXTRA_CATEGORY: &str = "extra";
+const MOVING_CATEGORY: &str = "moving";
 
 fn space_create() -> Fixture {
     fixture(Method::POST, "/spaces", Actor::Admin, None, |_| {
@@ -99,6 +102,33 @@ fn extra_category(world: &World) -> SetupFuture<'_> {
     })
 }
 
+/// A category in the private space holding one post by the writer.
+/// Records the post's slug as `moving_post`.
+fn private_category_with_post(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        world
+            .setup_as(
+                Actor::Writer,
+                "POST",
+                &format!("/spaces/{PRIVATE_SPACE}/categories"),
+                Some(json!({"name": MOVING_CATEGORY})),
+            )
+            .await;
+        let post = world
+            .setup_as(
+                Actor::Writer,
+                "POST",
+                &format!("/spaces/{PRIVATE_SPACE}/{MOVING_CATEGORY}/posts"),
+                Some(json!({"title": "Moving post", "body": "Moving text"})),
+            )
+            .await;
+        let slug = post["slug"]
+            .as_str()
+            .unwrap_or_else(|| panic!("post response has no slug: {post}"));
+        world.set("moving_post", slug);
+    })
+}
+
 fn category_create() -> Fixture {
     fixture(
         Method::POST,
@@ -142,6 +172,28 @@ fn category_delete() -> Fixture {
             )
         },
     )
+}
+
+/// Deleting a category and moving its post into the other space writes
+/// to both spaces.
+fn category_delete_into_space() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/categories/{slug}",
+        Actor::Writer,
+        Some(private_category_with_post),
+        |world| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/categories/{MOVING_CATEGORY}"),
+                json!({
+                    "selected_posts": [world.get("moving_post")],
+                    "target_space": PUBLIC_SPACE,
+                    "target_category": CATEGORY,
+                }),
+            )
+        },
+    )
+    .also_in_space(PUBLIC_SPACE)
 }
 
 fn post_create() -> Fixture {
@@ -204,6 +256,7 @@ fn post_move() -> Fixture {
             )
         },
     )
+    .also_in_space(PUBLIC_SPACE)
 }
 
 /// One PDF uploaded by the writer into the private space. Records its stored
@@ -279,6 +332,7 @@ pub(super) fn all() -> Vec<Fixture> {
         category_create(),
         category_update(),
         category_delete(),
+        category_delete_into_space(),
         post_create(),
         post_update(),
         post_delete(),
@@ -297,6 +351,7 @@ refuses! {
     category_create_refuses_after_revocation => category_create,
     category_update_refuses_after_revocation => category_update,
     category_delete_refuses_after_revocation => category_delete,
+    category_delete_into_space_refuses_after_revocation => category_delete_into_space,
     post_create_refuses_after_revocation => post_create,
     post_update_refuses_after_revocation => post_update,
     post_delete_refuses_after_revocation => post_delete,

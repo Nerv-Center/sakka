@@ -9,6 +9,11 @@
 //! anything changed. A fixture fails on any LANDED or OTHER run, or when its
 //! control run is not a 2xx that writes.
 //!
+//! A fixture whose request acts in two spaces declares the second one; its
+//! actor is then also attacked by removing the role in that space. A fixture
+//! whose request changes something posts in another space reference declares
+//! that space, and its control run may change none of that space's files.
+//!
 //! Check points are `#[cfg(test)]` hooks called after the start-of-request
 //! gate and at the end of the engine helpers that read the database to decide
 //! authority. None sits inside a held write transaction or write queue,

@@ -34,6 +34,9 @@ pub(super) enum Revocation {
     /// `DELETE /admin/spaces/{space}/permissions/{user_id}` for a site admin
     /// who is also space-admin of both spaces and stays site admin.
     SpacePermissionRemovalKeepingAdmin,
+    /// `DELETE /admin/spaces/{space}/permissions/{user_id}` of the fixture's
+    /// second space, by the revoker. The actor keeps every other role.
+    SecondSpacePermissionRemoval,
 }
 
 /// How the world is prepared before the control and attack runs.
@@ -84,6 +87,7 @@ impl Revocation {
             Revocation::SpacePermissionRemovalKeepingAdmin => {
                 "space-permission-removal-keeping-admin"
             }
+            Revocation::SecondSpacePermissionRemoval => "second-space-permission-removal",
         }
     }
 
@@ -140,12 +144,17 @@ const SPACE_CHECKS: [&str; 8] = [
 /// space check point. Losing the space role applies only when the named
 /// space is private: a site admin keeps authority over public and unlisted
 /// spaces without a space role.
+///
+/// A fixture with a second space is also attacked by removing the actor's role
+/// in that space, whatever the actor's site role: a write to a space needs a
+/// role in it.
 pub(super) fn revocations(
     level: AuthLevel,
     actor: Actor,
     credential: Credential,
     hits: &[&str],
     target_space: Option<SpaceVisibility>,
+    second_space: bool,
 ) -> Vec<Revocation> {
     let space_kind = if actor.is_site_admin() {
         Revocation::RoleChange
@@ -182,6 +191,9 @@ pub(super) fn revocations(
         if target_space == Some(SpaceVisibility::Private) {
             kinds.push(Revocation::SpacePermissionRemovalKeepingAdmin);
         }
+    }
+    if second_space {
+        kinds.push(Revocation::SecondSpacePermissionRemoval);
     }
     let mut unique = Vec::with_capacity(kinds.len());
     for kind in kinds {
@@ -288,6 +300,17 @@ pub(super) async fn revoke(
                 None,
             )
         }
+        Revocation::SecondSpacePermissionRemoval => {
+            let space = fixture
+                .second_space
+                .ok_or_else(|| "the fixture names no second space".to_owned())?;
+            json_request(
+                "DELETE",
+                &format!("/admin/spaces/{space}/permissions/{}", actor.id),
+                &revoker.session,
+                None,
+            )
+        }
     };
     let description = format!("{} {}", request.method(), request.uri());
     let (status, body) = send(world, request).await;
@@ -307,7 +330,8 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Admin,
             Credential::Session,
             &[],
-            None
+            None,
+            false
         ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
@@ -317,7 +341,8 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Operator,
             Credential::Token,
             &[],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -333,7 +358,8 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::SpaceAdmin,
             Credential::Session,
             &[],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -351,7 +377,8 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Admin,
             Credential::Session,
             &[],
-            Some(SpaceVisibility::Private)
+            Some(SpaceVisibility::Private),
+            false
         ),
         [
             PasswordChange,
@@ -368,7 +395,8 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Admin,
             Credential::Session,
             &[],
-            Some(SpaceVisibility::Public)
+            Some(SpaceVisibility::Public),
+            false
         ),
         [
             PasswordChange,
@@ -394,7 +422,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Operator,
             Credential::Session,
             &["after-gate", "operator_access::require"],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -412,7 +441,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Session,
             &["operator_access::protect_account"],
-            None
+            None,
+            false
         ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
@@ -422,7 +452,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_space_write"],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -437,7 +468,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["access::can_read_space"],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -452,7 +484,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Token,
             &["request_policy::require_space_admin"],
-            None
+            None,
+            false
         ),
         [
             PasswordChange,
@@ -469,7 +502,8 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_any_space_writer"],
-            None
+            None,
+            false
         ),
         [PasswordChange, Logout, AccountDelete]
     );
@@ -484,7 +518,8 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
             Actor::Admin,
             Credential::Session,
             &[],
-            Some(SpaceVisibility::Public)
+            Some(SpaceVisibility::Public),
+            false
         ),
         [
             PasswordChange,
@@ -502,6 +537,7 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
             Credential::Session,
             &["access::can_customize_space"],
             None,
+            false,
         ),
         [
             PasswordChange,
@@ -518,7 +554,8 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
             Actor::SpaceAdmin,
             Credential::Session,
             &[],
-            Some(SpaceVisibility::Private)
+            Some(SpaceVisibility::Private),
+            false
         ),
         [
             PasswordChange,
@@ -532,4 +569,56 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
         Preparation::SiteAdminAlsoSpaceAdmin
     );
     assert_eq!(RoleChange.preparation(), Preparation::Seeded);
+}
+
+/// The second space's role is removed for site admins and plain users
+/// alike, and only when the fixture declares a second space.
+#[test]
+fn a_second_space_adds_its_removal_for_every_actor() {
+    use Revocation::*;
+    assert_eq!(
+        revocations(
+            AuthLevel::Admin,
+            Actor::Admin,
+            Credential::Session,
+            &[],
+            None,
+            true
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            SecondSpacePermissionRemoval
+        ]
+    );
+    assert_eq!(
+        revocations(
+            AuthLevel::SpaceWrite,
+            Actor::Writer,
+            Credential::Session,
+            &[],
+            None,
+            true
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            SpacePermissionRemoval,
+            SecondSpacePermissionRemoval
+        ]
+    );
+    assert!(
+        !revocations(
+            AuthLevel::SpaceWrite,
+            Actor::Writer,
+            Credential::Session,
+            &[],
+            None,
+            false
+        )
+        .contains(&SecondSpacePermissionRemoval)
+    );
 }
