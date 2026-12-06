@@ -36,6 +36,18 @@ def metadata(packages: list[dict], nodes: list[dict], target: Path | None = None
     return result
 
 
+def unit_folder(repo: Path, package_name: str, unit: str) -> Path:
+    """The folder Cargo 1.100 writes one build unit's files to."""
+    return repo / 'target' / 'debug' / 'build' / package_name / unit / 'out'
+
+
+def artifact(package_id: str, kind: str, filenames: list[Path], executable: Path | None = None,
+             test: bool = False) -> dict:
+    return {'reason': 'compiler-artifact', 'package_id': package_id, 'target': {'kind': [kind]},
+            'profile': {'test': test}, 'filenames': [str(path) for path in filenames],
+            'executable': None if executable is None else str(executable)}
+
+
 def write_fixture(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding='utf-8', newline='\n')
@@ -82,57 +94,66 @@ class DatabaseInputsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             input_packages({'packages': [], 'resolve': {'nodes': []}})
 
-    def test_only_dep_info_of_this_build_counts(self):
+    def test_dep_info_lies_beside_each_artifact_of_this_build(self):
+        # Cargo 1.100 writes each unit's files to target/<profile>/build/<package>/<hash>/out.
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary) / 'repo'
-            deps = repo / 'target' / 'debug' / 'deps'
-            for name in ('sakka_db-1111.d', 'sakka_db-2222.d', 'sakka_db-0000.d'):
-                write_fixture(deps / name, '')
+            lib, test, stale, script = (unit_folder(repo, 'sakka-db', unit) for unit in ('1111', '2222', '0000', '3333'))
+            for dep_info in (lib / 'sakka_db-1111.d', test / 'sakka_db-2222.d', stale / 'sakka_db-0000.d'):
+                write_fixture(dep_info, '')
+            media = unit_folder(repo, 'sakka-media', '4444')
             messages = [
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-db-id',
-                 'filenames': [str(deps / 'libsakka_db-1111.rlib'),
-                               str(deps / 'libsakka_db-1111.rmeta')],
-                 'executable': None},
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-db-id',
-                 'filenames': [str(deps / 'sakka_db-2222'), str(deps / 'sakka_db-2222.pdb')],
-                 'executable': str(deps / 'sakka_db-2222')},
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-media-id',
-                 'filenames': [str(deps / 'libsakka_media-3333.rlib')],
-                 'executable': None},
+                artifact('sakka-db-id', 'lib', [lib / 'libsakka_db-1111.rlib', lib / 'libsakka_db-1111.rmeta']),
+                artifact('sakka-db-id', 'lib', [test / 'sakka_db-2222', test / 'sakka_db-2222.pdb'],
+                         executable=test / 'sakka_db-2222', test=True),
+                # A build script's own sources are in its package folder; what
+                # it reads when it runs, it declares with rerun-if-changed.
+                artifact('sakka-db-id', 'custom-build', [script / 'build_script_build.exe']),
+                artifact('sakka-media-id', 'lib', [media / 'libsakka_media-4444.rlib']),
                 {'reason': 'build-script-executed', 'package_id': 'sakka-db-id'},
             ]
 
-            self.assertEqual([deps / 'sakka_db-1111.d', deps / 'sakka_db-2222.d'],
+            self.assertEqual([lib / 'sakka_db-1111.d', test / 'sakka_db-2222.d'],
                              dep_info_files(messages, {'sakka-db-id'}, 'sakka-db-id'))
 
     def test_the_tests_of_other_packages_are_not_inputs(self):
         # The database step builds sakka-db's tests and only the libraries of
         # the packages it depends on, so their own test files do not count.
         with tempfile.TemporaryDirectory() as temporary:
-            deps = Path(temporary) / 'repo' / 'target' / 'debug' / 'deps'
-            for name in ('sakka_db-1111.d', 'sakka_content-2222.d', 'sakka_content-3333.d'):
-                write_fixture(deps / name, '')
+            repo = Path(temporary) / 'repo'
+            test, lib, other_test = (unit_folder(repo, package, unit) for package, unit in
+                                     (('sakka-db', '1111'), ('sakka-content', '2222'), ('sakka-content', '3333')))
+            for dep_info in (test / 'sakka_db-1111.d', lib / 'sakka_content-2222.d',
+                             other_test / 'sakka_content-3333.d'):
+                write_fixture(dep_info, '')
             messages = [
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-db-id', 'profile': {'test': True},
-                 'filenames': [str(deps / 'sakka_db-1111')], 'executable': str(deps / 'sakka_db-1111')},
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-content-id', 'profile': {'test': False},
-                 'filenames': [str(deps / 'libsakka_content-2222.rlib')], 'executable': None},
-                {'reason': 'compiler-artifact', 'package_id': 'sakka-content-id', 'profile': {'test': True},
-                 'filenames': [str(deps / 'sakka_content-3333')], 'executable': str(deps / 'sakka_content-3333')},
+                artifact('sakka-db-id', 'lib', [test / 'sakka_db-1111'], executable=test / 'sakka_db-1111', test=True),
+                artifact('sakka-content-id', 'lib', [lib / 'libsakka_content-2222.rlib']),
+                artifact('sakka-content-id', 'lib', [other_test / 'sakka_content-3333'],
+                         executable=other_test / 'sakka_content-3333', test=True),
             ]
 
-            self.assertEqual([deps / 'sakka_content-2222.d', deps / 'sakka_db-1111.d'],
+            self.assertEqual([lib / 'sakka_content-2222.d', test / 'sakka_db-1111.d'],
                              dep_info_files(messages, {'sakka-db-id', 'sakka-content-id'}, 'sakka-db-id'))
 
     def test_an_artifact_without_dep_info_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
-            deps = Path(temporary) / 'repo' / 'target' / 'debug' / 'deps'
-            messages = [{'reason': 'compiler-artifact', 'package_id': 'sakka-db-id',
-                         'filenames': [str(deps / 'libsakka_db-4444.rlib')],
-                         'executable': None}]
+            lib = unit_folder(Path(temporary) / 'repo', 'sakka-db', '4444')
+            messages = [artifact('sakka-db-id', 'lib', [lib / 'libsakka_db-4444.rlib'])]
 
             with self.assertRaises(ValueError):
                 dep_info_files(messages, {'sakka-db-id'}, 'sakka-db-id')
+
+    def test_a_build_without_dep_info_of_the_tested_package_is_refused(self):
+        # Finding no dep-info would leave nothing to compare, so the check
+        # would pass whatever the workflow lists.
+        with tempfile.TemporaryDirectory() as temporary:
+            lib = unit_folder(Path(temporary) / 'repo', 'sakka-content', '2222')
+            write_fixture(lib / 'sakka_content-2222.d', '')
+            messages = [artifact('sakka-content-id', 'lib', [lib / 'libsakka_content-2222.rlib'])]
+
+            with self.assertRaisesRegex(ValueError, 'no dep-info file of sakka-db'):
+                dep_info_files(messages, {'sakka-db-id', 'sakka-content-id'}, 'sakka-db-id')
 
     def test_files_outside_the_package_folders_are_listed(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -143,7 +164,7 @@ class DatabaseInputsTests(unittest.TestCase):
             dep_info = target / 'debug' / 'deps' / 'sakka_db-1111.d'
             line = (f'{dep_info}: engine/crates/sakka-db/src/lib.rs '
                     'engine/crates/sakka-db/src/../../../scaffold/base.css '
-                    f'{target}/debug/build/sakka-db-1/out/gen.rs '
+                    f'{target}/debug/build/sakka-db/1111/out/gen.rs '
                     f'{registry}/anyhow-1.0/src/lib.rs')
             write_fixture(dep_info, f'{line}\n\nengine/crates/sakka-db/src/lib.rs:\n\n'
                                    '# env-dep:CARGO_PKG_NAME=sakka-db\n')
@@ -176,12 +197,13 @@ class DatabaseInputsTests(unittest.TestCase):
             root = Path(temporary)
             repo = root / 'repo'
             target = repo / 'target'
-            output = target / 'debug' / 'build' / 'sakka-db-1' / 'output'
-            write_fixture(output, 'cargo:rerun-if-changed=migrations-pg\n'
-                                 'cargo::rerun-if-changed=../../scaffold/schema.sql\n'
-                                 'cargo:rustc-cfg=foo\n')
+            out_dir = unit_folder(repo, 'sakka-db', '1111')
+            write_fixture(out_dir.parent / 'run' / 'stdout',
+                          'cargo:rerun-if-changed=migrations-pg\n'
+                          'cargo::rerun-if-changed=../../scaffold/schema.sql\n'
+                          'cargo:rustc-cfg=foo\n')
             messages = [{'reason': 'build-script-executed', 'package_id': 'sakka-db-id',
-                         'out_dir': str(output.parent / 'out')}]
+                         'out_dir': str(out_dir)}]
             package_dirs = {'sakka-db-id': repo / 'engine' / 'crates' / 'sakka-db'}
 
             self.assertEqual(['engine/scaffold/schema.sql'],
@@ -230,13 +252,16 @@ class DatabaseInputsTests(unittest.TestCase):
                                                'engine/crates/old/**', *ALWAYS]))
         data = metadata([package('sakka-db', db), package('sakka-css', css)],
                         [node('sakka-db', (('sakka-css', None),)), node('sakka-css')], target)
+        lib = unit_folder(repo, 'sakka-db', '1111')
+        write_fixture(lib / 'sakka_db-1111.d', f'{lib / "sakka_db-1111.d"}: engine/crates/sakka-db/src/lib.rs\n')
+        data['build'] = [artifact('sakka-db-id', 'lib', [lib / 'libsakka_db-1111.rlib'])]
         return repo, data
 
     def mocked_cargo(self, data: dict):
         def run(command, **_):
             if command[:2] == ['cargo', 'metadata']:
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(data))
-            return subprocess.CompletedProcess(command, 0, stdout='')
+            return subprocess.CompletedProcess(command, 0, stdout='\n'.join(map(json.dumps, data['build'])))
 
         return run
 

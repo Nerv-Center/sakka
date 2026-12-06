@@ -41,7 +41,7 @@ ALWAYS = ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', 'scrip
 WORKFLOW = '.woodpecker/postgres.yml'
 START = '# sakka-db inputs, written by scripts/_database_inputs.py --write'
 END = '# end of sakka-db inputs'
-# Artifact files that have a dep-info file beside them in deps/.
+# Artifact files that have a dep-info file beside them.
 ARTIFACT_EXTENSIONS = ('.rlib', '.rmeta', '.so', '.dylib', '.dll', '.exe')
 LIB_PREFIXED = ('.rlib', '.rmeta', '.so', '.dylib')
 LONG_PATH_PREFIX = '\\\\?\\'
@@ -84,13 +84,18 @@ def dep_info_files(messages: Iterable[dict], package_ids: set[str], tested: str)
     """Return the dep-info files named by this build's compiler artifacts.
 
     Test builds count only for the tested package: the database step builds
-    the other packages' libraries, not their tests.
+    the other packages' libraries, not their tests. Build scripts do not
+    count: their sources are in their package folder, and what they read
+    when they run they declare with rerun-if-changed.
     """
     result = set()
+    found_tested = False
     for message in messages:
         if message.get('reason') != 'compiler-artifact' or message.get('package_id') not in package_ids:
             continue
         if message.get('profile', {}).get('test') and message.get('package_id') != tested:
+            continue
+        if 'custom-build' in message.get('target', {}).get('kind', []):
             continue
         executable = message.get('executable')
         executable_path = Path(executable) if executable is not None else None
@@ -98,8 +103,6 @@ def dep_info_files(messages: Iterable[dict], package_ids: set[str], tested: str)
         if executable is not None:
             paths.append(executable_path)
         for path in paths:
-            if path.parent.name != 'deps':
-                continue
             suffix = path.suffix
             if path != executable_path and suffix not in ARTIFACT_EXTENSIONS:
                 continue
@@ -113,6 +116,10 @@ def dep_info_files(messages: Iterable[dict], package_ids: set[str], tested: str)
             if not dep_info.is_file():
                 raise ValueError(f'{path}: no dep-info file {dep_info}')
             result.add(dep_info)
+            if message['package_id'] == tested:
+                found_tested = True
+    if not found_tested:
+        raise ValueError(f'the build named no dep-info file of {PACKAGE}')
     return sorted(result)
 
 
@@ -147,7 +154,8 @@ def declared_paths(messages: Iterable[dict], package_dirs: dict[str, Path]) -> l
         package_id = message.get('package_id')
         if message.get('reason') != 'build-script-executed' or package_id not in package_dirs:
             continue
-        output = Path(message['out_dir']).parent / 'output'
+        # Cargo 1.100 keeps what a build script printed in run/stdout beside its out folder.
+        output = Path(message['out_dir']).parent / 'run' / 'stdout'
         if not output.is_file():
             raise ValueError(f'{package_id}: no build script output {output}')
         for line in output.read_text(encoding='utf-8', errors='replace').splitlines():
