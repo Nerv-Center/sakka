@@ -145,6 +145,10 @@ const SPACE_CHECKS: [&str; 8] = [
 /// space is private: a site admin keeps authority over public and unlisted
 /// spaces without a space role.
 ///
+/// A plain user acting in a named space is attacked by losing its role there
+/// whatever check points the control run passed: a route that stops checking
+/// the role would otherwise stop being attacked for it.
+///
 /// A fixture with a second space is also attacked by removing the actor's role
 /// in that space, whatever the actor's site role: a write to a space needs a
 /// role in it.
@@ -181,7 +185,7 @@ pub(super) fn revocations(
         kinds.push(Revocation::OperatorRemoval);
     }
     let space_hit = hits.iter().any(|hit| SPACE_CHECKS.contains(hit));
-    if space_hit {
+    if space_hit || (target_space.is_some() && !actor.is_site_admin()) {
         kinds.push(space_kind);
     }
     if actor.is_site_admin() {
@@ -621,4 +625,30 @@ fn a_second_space_adds_its_removal_for_every_actor() {
         )
         .contains(&SecondSpacePermissionRemoval)
     );
+}
+
+/// A plain user acting in a declared space is attacked by losing its role
+/// there even when the control run passed no space check point: a route
+/// that dropped its space check would otherwise drop the attack with it.
+#[test]
+fn a_declared_space_adds_its_removal_for_a_plain_user() {
+    use Revocation::*;
+    for visibility in [SpaceVisibility::Private, SpaceVisibility::Public] {
+        assert_eq!(
+            revocations(
+                AuthLevel::HandlerGated("owner-or-admin + scoped space-write"),
+                Actor::Writer,
+                Credential::Session,
+                &["after-gate"],
+                Some(visibility),
+                false
+            ),
+            [
+                PasswordChange,
+                Logout,
+                AccountDelete,
+                SpacePermissionRemoval
+            ]
+        );
+    }
 }
