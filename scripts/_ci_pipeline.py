@@ -16,8 +16,13 @@ REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existi
 # Steps that wait for another workflow of the hosted pipeline. Local checks run
 # the steps of every workflow in one sequence, so they leave these out.
 WAITS = {'wait-for-postgres-tests'}
-# The workflows in .woodpecker/, by the name Woodpecker gives them.
-WORKFLOWS = {'main', 'postgres'}
+# Steps that only the local check runs. Woodpecker never reads this file; the
+# local check merges it with the workflows in .woodpecker/, so its steps may
+# depend on theirs.
+RELEASE_CHECK_PATH = 'ci/release-check.yml'
+# The workflows the local check merges, by the name Woodpecker gives a file:
+# the two in .woodpecker/ and RELEASE_CHECK_PATH.
+WORKFLOWS = {'main', 'postgres', 'release-check'}
 # The workflow files Woodpecker looks for when the repository's config path
 # setting is empty, as it is for sakka, in the order it reads them. The
 # trailing slash marks the folder.

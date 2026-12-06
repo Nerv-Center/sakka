@@ -2,14 +2,10 @@
 
 Only reads resource controls; it does not change quotas or bound Cargo builds.
 The memory budget is conservative scheduling guidance, not an OOM guarantee.
-A CPU share lets test steps that run side by side on one CI runner divide its
-CPUs instead of each taking up to MAX_WORKERS.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
-from fractions import Fraction
-import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -130,34 +126,10 @@ def _available_cpus() -> int:
     return max(1, count)
 
 
-def parse_cpu_share(text: str) -> Fraction:
-    """A fraction of the CPUs such as "7/24": above zero and at most one."""
-    if not re.fullmatch(r"[0-9]+(/[0-9]+)?", text):
-        raise ValueError(f"CPU share {text!r} must be a fraction such as 7/24")
-    try:
-        share = Fraction(text)
-    except ZeroDivisionError:
-        raise ValueError(f"CPU share {text!r} divides by zero") from None
-    if not 0 < share <= 1:
-        raise ValueError(f"CPU share {text!r} must be above 0 and at most 1")
-    return share
-
-
-def _shared(cpus: int, cpu_share: Fraction | None, kind: str) -> tuple[int, str]:
-    """The CPUs a step may use for tests, and how they were counted."""
-    if cpu_share is None:
-        return cpus, f"{kind} CPUs {cpus}"
-    return max(1, math.floor(cpus * cpu_share)), f"share {cpu_share} of {cpus} {kind} CPUs"
-
-
 def select_test_workers(
-    environ: Mapping[str, str] | None = None, *, root: Path = Path("/"), cpu_share: Fraction | None = None,
+    environ: Mapping[str, str] | None = None, *, root: Path = Path("/"),
 ) -> tuple[int, str]:
-    """Return the worker count and its diagnostic explanation.
-
-    `cpu_share` limits the workers to that fraction of the CPUs, rounded down
-    but at least one. An explicit RUST_TEST_THREADS overrides it.
-    """
+    """Return the worker count and its diagnostic explanation."""
     env = os.environ if environ is None else environ
     override = env.get("RUST_TEST_THREADS")
     if override is not None:
@@ -174,19 +146,18 @@ def select_test_workers(
     except OSError as error:
         return 1, f"CPU affinity unavailable ({error}); conservative fallback"
     if env.get("CI", "").strip().lower() in ("", "0", "false", "no", "off"):
-        cpus, counted = _shared(cpus, cpu_share, "available")
-        return min(MAX_WORKERS, cpus), f"local cap {MAX_WORKERS}, {counted}"
+        return min(MAX_WORKERS, cpus), f"local cap {MAX_WORKERS}, available CPUs {cpus}"
     try:
         cpu_limits, memory_limits = _linux_limits(root)
         if not memory_limits:
             raise ValueError("available memory unknown")
     except (OSError, ValueError) as error:
         return 1, f"CI limits unavailable ({error}); conservative fallback"
-    cpus, counted = _shared(min([cpus, *cpu_limits]), cpu_share, "effective")
+    cpus = min([cpus, *cpu_limits])
     memory = min(memory_limits)
     memory_workers = max(1, (memory - MEMORY_RESERVE) // MEMORY_PER_WORKER)
     workers = min(MAX_WORKERS, cpus, memory_workers)
     return workers, (
-        f"CI cap {MAX_WORKERS}, {counted}, available memory {memory / GIB:.2f} GiB; "
+        f"CI cap {MAX_WORKERS}, effective CPUs {cpus}, available memory {memory / GIB:.2f} GiB; "
         "memory budget: 1 GiB reserve and 1 GiB per worker"
     )

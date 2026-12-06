@@ -1,6 +1,5 @@
 """Keep local validation in sync with the hosted workflow."""
 from copy import deepcopy
-from fractions import Fraction
 import json
 from pathlib import Path
 import shlex
@@ -8,7 +7,8 @@ import tempfile
 import unittest
 import yaml
 
-from _ci_pipeline import CHECKS, WAITS, local_pipeline, verify_results, assembly_step, workflow_name
+from _ci_pipeline import (CHECKS, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
+                          workflow_name)
 from _test_workers import MAX_WORKERS
 from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
@@ -19,6 +19,11 @@ def load_workflows() -> dict:
     """The repository's workflows by the name Woodpecker gives them."""
     return {workflow_name(path.relative_to(ROOT).as_posix()): yaml.safe_load(path.read_text())
             for path in sorted((ROOT / '.woodpecker').iterdir()) if path.suffix in ('.yml', '.yaml')}
+
+
+def load_release_workflows() -> dict:
+    """The workflows `just check release` merges: Woodpecker's and the local-only file."""
+    return {**load_workflows(), workflow_name(RELEASE_CHECK_PATH): yaml.safe_load((ROOT / RELEASE_CHECK_PATH).read_text())}
 
 
 def runs_on(when, event: str) -> bool:
@@ -93,17 +98,37 @@ class ReleaseOrderTests(unittest.TestCase):
         self.steps = self.config['steps']
         self.postgres = self.workflows['postgres']
         self.all_steps = {name: step for workflow in self.workflows.values() for name, step in workflow['steps'].items()}
+        self.release_check = load_release_workflows()['release-check']
+        self.local_only = self.release_check['steps']
 
     def test_the_workflows_are_the_main_and_postgres_files(self):
         # Woodpecker reads .woodpecker/ and then no .woodpecker.yml or .woodpecker.yaml.
         self.assertEqual({'main', 'postgres'}, set(self.workflows))
         self.assertEqual([], [name for name in ('.woodpecker.yml', '.woodpecker.yaml') if (ROOT / name).exists()])
 
+    def test_codeberg_runs_none_of_the_local_only_steps(self):
+        # The heavy server suites and the browser tests ran past Codeberg's
+        # 60-minute limit with everything else (pipeline 229). They run only in
+        # `just check release`, which reads them from the local-only file.
+        self.assertEqual({'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                          'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
+                          'test-engine-postgres-write-after-revocation', 'test-editor-browser', 'test-browser'},
+                         set(self.local_only))
+        self.assertEqual(set(), set(self.local_only) & set(self.all_steps))
+
+    def test_the_release_check_file_is_outside_woodpecker_and_in_the_rust_paths(self):
+        # Woodpecker reads only .woodpecker/. A change to the local-only file
+        # still runs the scripts tests on Codeberg, which check it.
+        self.assertFalse(RELEASE_CHECK_PATH.startswith('.woodpecker'))
+        self.assertNotIn('when', self.release_check)
+        for rules in (self.steps['test-engine']['when'], self.postgres['when']):
+            push = [rule for rule in rules if rule['event'] == 'push']
+            self.assertIn('ci/**', push[0]['path']['include'])
+
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-web', 'test-browser',
-                      'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins',
-                      'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'wait-for-postgres-tests'):
+        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine',
+                      'test-web', 'build-amd64', 'build-arm64', 'build-sbom', 'build-tinymist', 'wait-for-postgres-tests'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
@@ -123,30 +148,32 @@ class ReleaseOrderTests(unittest.TestCase):
             self.assertNotIn('failure', step)
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
-        # The wait shares the stage of test-browser: in an earlier stage it would
-        # hold back every later step until the PostgreSQL workflow had ended.
+        # The wait comes in the stage after the checks and builds: in an earlier
+        # stage it would hold back every later step until the PostgreSQL
+        # workflow had ended.
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
-                          {'check-format', 'audit-deps', 'test-engine', 'test-web', 'test-editor-browser', 'build-amd64',
+                          {'check-format', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
-                          {'test-browser', 'test-engine-bins', 'test-engine-read-access-walk',
-                           'test-engine-write-after-revocation', 'wait-for-postgres-tests'},
-                          {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
+                          {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
-    def test_the_postgres_workflow_builds_once_then_runs_its_tests_side_by_side(self):
+    def test_the_postgres_workflow_runs_its_two_test_steps_side_by_side(self):
+        # Each step builds in its own target directory: two builds in one
+        # directory wait for each other's lock.
         for event in ('push', 'tag'):
             with self.subTest(event=event):
-                self.assertEqual([{'test-engine-postgres'},
-                                  {'test-database-postgres', 'test-engine-postgres-bins',
-                                   'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'}],
-                                 stages(self.postgres, event))
+                self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}], stages(self.postgres, event))
         self.assertEqual([], stages(self.postgres, 'manual'))
         steps = self.postgres['steps']
-        self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', steps['test-engine-postgres']['commands'])
-        database = steps['test-database-postgres']
+        engine, database = steps['test-engine-postgres'], steps['test-database-postgres']
+        self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', engine['commands'])
         run = runner_arguments(steps)['test-database-postgres']
         self.assertEqual(('postgres', 'database'), (run.scope, run.part))
-        self.assertEqual(steps['test-engine-postgres']['environment'], database['environment'])
+        self.assertEqual('target/postgres-database', database['environment']['CARGO_TARGET_DIR'])
+        self.assertEqual(engine['environment']['SAKKA_TEST_DATABASE_URL'], database['environment']['SAKKA_TEST_DATABASE_URL'])
+        wait = [command for command in engine['commands'] if 'pg_isready' in command]
+        self.assertEqual(1, len(wait))
+        self.assertIn(wait[0], database['commands'])
 
     def test_the_postgres_workflow_runs_when_the_rust_steps_do(self):
         # Same push and tag filters as the main workflow, and on a push the same
@@ -213,17 +240,18 @@ class ReleaseOrderTests(unittest.TestCase):
                               and command not in checks])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-web'},
-                          {'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation'}],
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-web'}],
                          stages(self.config, 'push'))
 
     def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
         # The first part builds every test and runs all but the binaries' unit
-        # tests; steps one stage later run those from the same build, one group
-        # of _tests.py's BIN_TEST_GROUPS per step and every group once.
+        # tests; the local check runs those from the same build, one group of
+        # _tests.py's BIN_TEST_GROUPS per step and every group once.
         groups = sorted((*BIN_TEST_GROUPS, OTHER_BIN_TESTS))
-        for first, scope, steps in (('test-engine', 'engine', self.steps),
-                                    ('test-engine-postgres', 'postgres', self.postgres['steps'])):
+        for first, scope, workflow in (('test-engine', 'engine', self.steps),
+                                       ('test-engine-postgres', 'postgres', self.postgres['steps'])):
+            steps = {**workflow, **{name: step for name, step in self.local_only.items()
+                                    if dependencies(step) == [(first, False)]}}
             parsed = runner_arguments(steps)
             runs = {name: run.bin_group for name, run in parsed.items() if run.part == 'bins'}
             with self.subTest(workflow=scope):
@@ -233,37 +261,23 @@ class ReleaseOrderTests(unittest.TestCase):
                 for second in runs:
                     self.assertEqual(scope, parsed[second].scope)
                     self.assertEqual([(first, False)], dependencies(steps[second]))
-                    self.assertEqual(steps[first].get('when'), steps[second].get('when'))
                     for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
                         self.assertEqual(steps[first].get('environment', {}).get(name),
                                          steps[second].get('environment', {}).get(name))
 
-    def test_test_steps_that_run_side_by_side_share_the_runner_cpus(self):
-        # Pipeline 229 ran eight test workers in each of the seven steps that
-        # run the tests of an earlier build, 56 on a 24-CPU runner, and requests
-        # the tests sent waited past the 30 s route timeout. Each such step
-        # takes a share of the runner's CPUs instead. The PostgreSQL steps run
-        # on after the SQLite groups end, so the two workflows together may ask
-        # for a little more than the whole runner, but neither does on its own.
-        shares = {}
-        for workflow in (self.config, self.postgres):
-            runs = runner_arguments(workflow['steps'])
-            for event in ('push', 'tag'):
-                for stage in stages(workflow, event):
-                    stage_runs = {name: runs[name] for name in stage if name in runs}
-                    with self.subTest(event=event, stage=sorted(stage)):
-                        for name, run in stage_runs.items():
-                            if run.part in ('bins', 'database'):
-                                self.assertIsNotNone(run.cpu_share, name)
-                                shares[name] = run.cpu_share
-                            else:
-                                # --no-bin-tests builds every test, then runs the short part with every CPU.
-                                self.assertIsNone(run.cpu_share, name)
-                        self.assertLessEqual(sum(run.cpu_share or 0 for run in stage_runs.values()), 1)
-        self.assertEqual(7, len(shares))
-        self.assertLessEqual(sum(shares.values()), Fraction(28, 24))
-        # On Codeberg's 24-CPU agent each share is a whole number of workers.
-        self.assertEqual({1}, {(share * 24).denominator for share in shares.values()})
+    def test_at_most_three_test_runs_of_eight_workers_share_the_runner(self):
+        # Pipeline 229 ran eight test workers in each of seven steps, 56 on a
+        # 24-CPU agent, and requests the tests sent waited past the 30 s route
+        # timeout. Each run takes at most MAX_WORKERS, so three runs side by
+        # side fit the agent without a share of the CPUs each.
+        for event in ('push', 'tag'):
+            busiest = 0
+            for workflow in (self.config, self.postgres):
+                runs = runner_arguments(workflow['steps'])
+                busiest += max(len([name for name in stage if name in runs]) for stage in stages(workflow, event))
+            with self.subTest(event=event):
+                self.assertLessEqual(busiest, 3)
+        self.assertLessEqual(3 * MAX_WORKERS, 24)
 
     def test_every_push_lints_the_web_app(self):
         step = self.steps['test-web']
@@ -271,9 +285,10 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertIn('pnpm lint', step['commands'])
 
     def test_frontend_steps_wait_for_both_wasm_modules(self):
+        steps = {**self.steps, **self.local_only}
         for step in ('build-web', 'test-web', 'test-editor-browser'):
             with self.subTest(step=step):
-                self.assertLessEqual({'build-editor-syntax', 'build-post-file'}, required_steps(self.steps, step))
+                self.assertLessEqual({'build-editor-syntax', 'build-post-file'}, required_steps(steps, step))
 
     def test_the_wasm_modules_build_side_by_side_without_sharing_a_directory(self):
         # In one Cargo target directory each step waits for the other's build
@@ -288,13 +303,12 @@ class ReleaseOrderTests(unittest.TestCase):
         # Not the default directory, and not a directory either module's assets are written to.
         self.assertNotIn(directory, {'target', 'target/editor-syntax', 'target/post-file'})
 
-    def test_tags_run_the_editor_browser_specs_on_built_dependencies(self):
-        # The step uses build-web's node_modules; test-web installs into the
-        # same directory in the same stage. Time budgets would measure the
-        # runner's load from the release builds, so the @timing tests stay local.
-        step = self.steps['test-editor-browser']
-        self.assertEqual([{'event': 'tag'}], step['when'])
-        self.assertIn('build-web', required_steps(self.steps, 'test-editor-browser'))
+    def test_the_editor_browser_specs_run_on_built_dependencies(self):
+        # The step uses build-web's node_modules and runs no install of its own.
+        # Time budgets would measure the load of the release builds, so the
+        # @timing tests run only in `just test editor-browser`.
+        step = self.local_only['test-editor-browser']
+        self.assertIn('build-web', required_steps({**self.steps, **self.local_only}, 'test-editor-browser'))
         self.assertEqual(['python3 ../scripts/_tests.py editor-browser --no-timing'],
                          [command for command in step['commands'] if '_tests.py' in command])
         self.assertFalse([command for command in step['commands'] if 'pnpm install' in command])
@@ -319,7 +333,7 @@ class ReleaseOrderTests(unittest.TestCase):
         # build flags for every engine build, the release builds included.
         config = (Path(__file__).resolve().parent.parent / '.cargo/config.toml').read_text()
         self.assertIn('LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"', config)
-        for name, step in self.steps.items():
+        for name, step in {**self.all_steps, **self.local_only}.items():
             with self.subTest(step=name):
                 self.assertFalse([command for command in step.get('commands', []) if '.cargo/config' in command])
         self.assertEqual('aarch64-linux-gnu-gcc',
@@ -355,13 +369,19 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_engine_test_steps_do_not_share_a_cargo_target_directory(self):
         # `just check release` runs both workflows in one workspace. With one
-        # directory the two builds of other features would replace each other's
+        # directory the builds of other features would replace each other's
         # artifacts, the probe build its target/debug/examples/compiler_probe.
-        postgres = self.postgres['steps']['test-engine-postgres']['environment'].get('CARGO_TARGET_DIR')
-        self.assertIsNotNone(postgres)
-        self.assertNotIn(postgres.rstrip('/'), {'target', 'target/debug'})
-        self.assertNotIn(postgres, {self.steps[build]['environment']['CARGO_TARGET_DIR']
-                                    for build in ('build-amd64', 'build-arm64')})
+        # On Codeberg the two PostgreSQL steps build at the same time, and in
+        # one directory each would wait for the other's lock.
+        directories = [self.postgres['steps'][name]['environment'].get('CARGO_TARGET_DIR')
+                       for name in ('test-engine-postgres', 'test-database-postgres')]
+        releases = {self.steps[build]['environment']['CARGO_TARGET_DIR'] for build in ('build-amd64', 'build-arm64')}
+        for directory in directories:
+            with self.subTest(directory=directory):
+                self.assertIsNotNone(directory)
+                self.assertNotIn(directory.rstrip('/'), {'target', 'target/debug'})
+                self.assertNotIn(directory, releases)
+        self.assertEqual(2, len(set(directories)))
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
 
     def test_only_the_postgres_workflow_has_the_test_database(self):
@@ -389,18 +409,19 @@ class ReleaseOrderTests(unittest.TestCase):
         # engine/src/api/write_after_revocation/restore.rs) and the read access
         # walk's shared world up to 8, for the whole run. PostgreSQL's default
         # of 100 failed runs with "sorry, too many clients already". Every test
-        # step of a stage runs at the same time against the one server.
+        # step of a stage runs at the same time against the one server; the
+        # local check runs one step at a time.
         settings = self.database_settings()
         at_once = max(len([name for name in stage
                            if 'SAKKA_TEST_DATABASE_URL' in self.postgres['steps'][name].get('environment', {})])
                       for stage in stages(self.postgres, 'tag'))
-        self.assertEqual(4, at_once)
+        self.assertEqual(2, at_once)
         self.assertGreaterEqual(int(settings.get('max_connections', '100')), at_once * (MAX_WORKERS * 21 + 8))
 
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        self.workflows = load_workflows()
+        self.workflows = load_release_workflows()
         self.config = self.workflows['main']
         self.postgres = self.workflows['postgres']
         self.all_steps = {name: step for workflow in self.workflows.values() for name, step in workflow['steps'].items()}
@@ -437,15 +458,26 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             assembly_step(self.config['steps']['publish-image'])
 
+    def test_each_check_is_defined_in_exactly_one_file(self):
+        for name in CHECKS:
+            if name == 'assemble-image':
+                continue  # Generated from publish-image.
+            with self.subTest(check=name):
+                self.assertEqual(1, len([workflow for workflow in self.workflows.values() if name in workflow['steps']]))
+
+    def test_the_release_check_reads_every_workflow_file(self):
+        self.assertEqual({'main', 'postgres', 'release-check'}, set(self.workflows))
+        self.assertEqual('release-check', workflow_name(RELEASE_CHECK_PATH))
+
     def test_unknown_and_missing_checks_fail(self):
         for change in ('extra', 'missing', 'missing postgres check'):
             workflows = deepcopy(self.workflows)
             if change == 'extra':
                 workflows['main']['steps']['new-check'] = {'image': 'alpine', 'commands': ['true']}
             elif change == 'missing':
-                del workflows['main']['steps']['test-browser']
+                del workflows['release-check']['steps']['test-browser']
             else:
-                del workflows['postgres']['steps']['test-engine-postgres-bins']
+                del workflows['release-check']['steps']['test-engine-postgres-bins']
             with self.subTest(change=change), self.assertRaises(ValueError):
                 local_pipeline(workflows)
 
@@ -466,7 +498,8 @@ class PipelineTests(unittest.TestCase):
                 local_pipeline(workflows)
 
     def test_secrets_in_validation_steps_are_refused(self):
-        for workflow, step in (('main', 'test-web'), ('postgres', 'test-engine-postgres-bins')):
+        for workflow, step in (('main', 'test-web'), ('postgres', 'test-database-postgres'),
+                               ('release-check', 'test-engine-postgres-bins')):
             workflows = deepcopy(self.workflows)
             workflows[workflow]['steps'][step]['environment'] = {'TOKEN': {'from_secret': 'token'}}
             with self.subTest(step=step), self.assertRaises(ValueError):

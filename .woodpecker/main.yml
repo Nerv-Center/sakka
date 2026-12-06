@@ -5,18 +5,20 @@
 # workspace and its own 60-minute limit on Codeberg, and may run on another
 # agent. A workflow cannot read the other's files or depend on its steps.
 #
-# Pipeline strategy (test pyramid):
-#   Every push:         editor WASM build; then web tests and audit, schema checks,
-#                       frontend build
-#   Rust-side changes:  Rust tests and cargo audits (paths under variables), and
-#                       the PostgreSQL workflow
-#   Tags only:          editor WASM and frontend builds; then all checks, the editor
-#                       browser specs and the binary builds side by side; then
-#                       the browser suite beside the three groups of the engine
-#                       binaries' unit tests and the wait for the PostgreSQL
-#                       workflow; then
-#                       sign; then release beside the upload of tools built
-#                       from source
+# Pipeline strategy:
+#   Every push:         editor WASM build; then web lint, tests and audit,
+#                       schema checks, frontend build
+#   Rust-side changes:  Rust format check, cargo audits and the engine tests
+#                       outside the binaries (paths under variables), and the
+#                       PostgreSQL workflow
+#   Tags only:          editor WASM and frontend builds; then all checks and the
+#                       binary builds side by side; then the wait for the
+#                       PostgreSQL workflow; then sign; then release beside the
+#                       upload of tools built from source
+#   Local only:         the binaries' unit tests on both backends and the browser
+#                       tests run in `just check release` from ci/release-check.yml,
+#                       which Woodpecker never reads. Every push of main needs a
+#                       passed local check of its tree.
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -39,9 +41,8 @@ when:
     branch: main
 
 variables:
-  # The Rust steps (check-format, audit-deps, test-engine and the three
-  # binary test steps after it) run on a push only when it changes one of
-  # these paths. The only file under web/ they read is
+  # The Rust steps (check-format, audit-deps and test-engine) run on a push
+  # only when it changes one of these paths. The only file under web/ they read is
   # web/e2e/data/css-standard.json, which a sakka-css test compares with the
   # generated standard. Tags ignore path conditions and run every step.
   # test-web has no path filter, because it reads engine/schema,
@@ -68,6 +69,7 @@ variables:
           - 'scripts/**'
           - 'web/e2e/data/css-standard.json'
           - '.woodpecker/**'
+          - 'ci/**'
         ignore_message: '[ALL]'
 
   # Every step that runs Cargo fetches the kiban crates from Codeberg by git
@@ -196,55 +198,6 @@ steps:
       - test -z "$(git status --porcelain -- engine/schema)"
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
-  # The binaries' unit tests, mostly sakka's own, take most of the engine test
-  # time. test-engine builds them and runs every other test; these three steps
-  # run them from the same target directory one stage later, side by side:
-  # the two modules named in BIN_TEST_GROUPS of scripts/_tests.py, and every
-  # other binary test with the one-worker isolation pass. In one step they
-  # took 22 min of a 60-minute workflow on Codeberg (pipeline 228). On a tag
-  # they share the stage of test-browser, which would otherwise wait for them
-  # too. A failed first part skips the groups.
-  #
-  # Each group runs a share of the runner's CPUs as test workers (--cpu-share,
-  # counted by scripts/_test_workers.py), and so do the PostgreSQL test steps
-  # that run beside them in postgres.yml. With eight workers in each of the
-  # seven steps, Codeberg's 24-CPU agent ran 56 test threads, and requests the
-  # tests sent waited past the 30 s route timeout (pipeline 229). The shares
-  # add up to 28/24: the PostgreSQL steps run about twice as long as these
-  # groups, and with 24/24 they would keep too few workers after the groups end.
-  # On a tag the groups start after the release builds and must end within
-  # test-browser's 15 minutes, which sets their shares. write-after-revocation
-  # needs few workers: its two longest tests wait about 4 minutes each.
-  # `just check release` runs one step at a time with RUST_TEST_THREADS=8,
-  # which overrides the shares.
-
-  test-engine-bins:
-    image: rust:1.100.0-bookworm
-    when: *rust_changes
-    environment: *cargo_network
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests other --cpu-share 4/24
-    depends_on: [test-engine]
-
-  test-engine-read-access-walk:
-    image: rust:1.100.0-bookworm
-    when: *rust_changes
-    environment: *cargo_network
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests read-access-walk --cpu-share 6/24
-    depends_on: [test-engine]
-
-  test-engine-write-after-revocation:
-    image: rust:1.100.0-bookworm
-    when: *rust_changes
-    environment: *cargo_network
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py engine --bin-tests write-after-revocation --cpu-share 2/24
-    depends_on: [test-engine]
-
   test-web:
     image: node:22
     when:
@@ -272,30 +225,13 @@ steps:
       - if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
-  # The editor's browser specs answer every server call from recorded data and
-  # need no binary, so they run beside the binary builds. They read the editor
-  # WASM assets and the node_modules that build-web installed; test-web runs its
-  # install in the same directory at the same time, so this step runs none.
-  # The tests tagged @timing assert typing and parse budgets, which the builds
-  # on the same runner would decide; `just test editor-browser` runs them.
-  test-editor-browser:
-    image: node:22
-    when:
-      - event: tag
-    commands:
-      - corepack enable
-      - cd web
-      - pnpm exec playwright install --with-deps chromium
-      - python3 ../scripts/_tests.py editor-browser --no-timing
-    depends_on: [build-web]
-
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
   # the host's release directory as well as its target's, and the other build
   # would wait for that lock. test-engine uses the default target/ and
   # scripts/_tinymist.py sets its own directory under target/tools/.
-  # `just check release` runs both workflows in one workspace, where
-  # test-engine-postgres uses target/postgres.
+  # `just check release` runs every step in one workspace, where the
+  # PostgreSQL steps use target/postgres and target/postgres-database.
 
   build-amd64:
     image: rust:1.100.0-bookworm
@@ -367,44 +303,21 @@ steps:
       - cp target/arm64/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
     depends_on: [build-web]
 
-  test-browser:
-    image: node:22
-    when:
-      - event: tag
-    environment:
-      SAKKA_E2E_BINARY: ../dist/sakka-linux-x86_64
-      TOKIO_WORKER_THREADS: "2"
-      RAYON_NUM_THREADS: "2"
-      SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist-sakka
-      PLAYWRIGHT_JSON_OUTPUT_FILE: ../.local-ci-results/browser.json
-    commands:
-      - apt-get update -qq && apt-get install -yqq sqlite3 ffmpeg git
-      - install dist/tinymist-sakka-linux-x86_64 /usr/local/bin/tinymist-sakka
-      - |
-        tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
-      - corepack enable
-      - cd web
-      - pnpm install --frozen-lockfile --config.engine-strict=true
-      - pnpm exec playwright install --with-deps chromium
-      - pnpm run test:e2e --workers=2 --reporter=line,json
-    depends_on: [build-amd64, build-tinymist]
-
   # ── Checksums + signing ──────────────────────────────────────────────
 
   # sign cannot depend on the steps of .woodpecker/postgres.yml, which run in
   # another workflow. This step reads this pipeline from Woodpecker's API until
   # that workflow has ended, and fails unless the workflow and each of its
-  # steps succeeded. The dependency on test-engine only puts it in the stage of
-  # test-browser: in an earlier stage it would hold back every later step until
-  # the PostgreSQL tests had finished.
+  # steps succeeded. The dependency on test-engine only puts it in the stage
+  # after the checks and builds: in an earlier stage it would hold back every
+  # later step until the PostgreSQL tests had finished.
   wait-for-postgres-tests:
     image: alpine
     when:
       - event: tag
     commands:
       - apk add --no-cache python3
-      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-database-postgres test-engine-postgres-bins
-        test-engine-postgres-read-access-walk test-engine-postgres-write-after-revocation
+      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-database-postgres
     depends_on: [test-engine]
 
   sign:
@@ -430,9 +343,8 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [check-format, audit-deps, test-engine, test-engine-bins, test-engine-read-access-walk,
-                 test-engine-write-after-revocation, test-web, test-editor-browser, build-amd64, build-arm64, build-sbom,
-                 test-browser, wait-for-postgres-tests]
+    depends_on: [check-format, audit-deps, test-engine, test-web, build-amd64, build-arm64, build-sbom, build-tinymist,
+                 wait-for-postgres-tests]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

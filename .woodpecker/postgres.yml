@@ -1,6 +1,6 @@
-# Sakka CI — the PostgreSQL backend tests: sakka-db and the engine against a
-# PostgreSQL server, with the same isolation passes as test-engine in
-# .woodpecker/main.yml.
+# Sakka CI — the PostgreSQL backend tests: all of sakka-db, and the engine's
+# tests outside its binaries, against a PostgreSQL server. The binaries' unit
+# tests on PostgreSQL run only in `just check release` (ci/release-check.yml).
 #
 # This workflow runs beside main.yml in the same pipeline, with its own
 # workspace, its own build and its own 60-minute limit on Codeberg. On a tag,
@@ -24,6 +24,7 @@ when:
         - 'scripts/**'
         - 'web/e2e/data/css-standard.json'
         - '.woodpecker/**'
+        - 'ci/**'
       ignore_message: '[ALL]'
   - event: tag
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
@@ -41,8 +42,8 @@ when:
 # exceeded the default max_connections of 100 ("sorry, too many clients
 # already"). The read access walk's shared world holds 8 more for the whole
 # run: two pools of FIXTURE_MAX_CONNECTIONS (4) from
-# engine/crates/sakka-db/src/test_support.rs. Four test steps run at once
-# against this server, so it admits 4 * (8 * 21 + 8) = 704.
+# engine/crates/sakka-db/src/test_support.rs. Two test steps run at once
+# against this server, so it admits 2 * (8 * 21 + 8) = 352.
 services:
   postgres:
     image: postgres:16
@@ -51,23 +52,16 @@ services:
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
     entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
-                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=704]
+                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=352]
 
-# test-engine-postgres builds the database tests and every engine test, and
-# runs the engine tests outside the binaries. One stage later four steps run
-# the rest from that build side by side: the database tests, and the
-# binaries' unit tests, mostly sakka's own, split as in main.yml: the two
-# modules named in BIN_TEST_GROUPS of scripts/_tests.py, and every other
-# binary test with the one-worker isolation pass. Run one after another they
-# took more than the workflow's 60 minutes on Codeberg (pipeline 228). A
-# failed first part skips the rest. Each of the four takes a share of the
-# runner's CPUs as test workers, with the SQLite groups of main.yml; the shares
-# are explained there. The binaries' other group has the most test time.
-#
-# `just check release` runs this workflow and main.yml in one workspace. There
-# test-engine builds other features in the default target/, so these steps
-# have their own directory: in a shared one each build would replace the
-# other's artifacts, target/debug/examples/compiler_probe among them.
+# The two steps run side by side: test-engine-postgres builds every engine
+# test and runs those outside the binaries; test-database-postgres builds and
+# runs the sakka-db tests. Each has its own Cargo target directory, because two
+# builds in one directory wait for each other's lock. `just check release` runs
+# this workflow, main.yml and ci/release-check.yml in one workspace, where
+# test-engine builds other features in the default target/; in a shared
+# directory each build would replace the other's artifacts,
+# target/debug/examples/compiler_probe among them.
 steps:
   test-engine-postgres:
     image: rust:1.100.0-bookworm
@@ -87,32 +81,11 @@ steps:
 
   test-database-postgres:
     image: rust:1.100.0-bookworm
-    environment: *postgres_tests
+    environment:
+      <<: *postgres_tests
+      CARGO_TARGET_DIR: target/postgres-database
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --database-tests --cpu-share 3/24
-    depends_on: [test-engine-postgres]
-
-  test-engine-postgres-bins:
-    image: rust:1.100.0-bookworm
-    environment: *postgres_tests
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests other --cpu-share 7/24
-    depends_on: [test-engine-postgres]
-
-  test-engine-postgres-read-access-walk:
-    image: rust:1.100.0-bookworm
-    environment: *postgres_tests
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests read-access-walk --cpu-share 3/24
-    depends_on: [test-engine-postgres]
-
-  test-engine-postgres-write-after-revocation:
-    image: rust:1.100.0-bookworm
-    environment: *postgres_tests
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests write-after-revocation --cpu-share 3/24
-    depends_on: [test-engine-postgres]
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - python3 scripts/_tests.py postgres --database-tests
+    depends_on: []

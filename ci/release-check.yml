@@ -1,0 +1,113 @@
+# Sakka release checks that run only in `just check release`.
+#
+# Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
+# these steps: the binaries' unit tests on both database backends and the
+# browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
+# 229). scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
+# .woodpecker/postgres.yml and runs every step of the three one after another,
+# so a step here may depend on a step there and use the PostgreSQL service of
+# postgres.yml. Every push of main needs a passed local check of its tree
+# (scripts/_pre_push.py).
+
+variables:
+  # Every step that runs Cargo fetches the kiban crates from Codeberg by git
+  # and the rest from crates.io. Cargo's default of three retries gives up
+  # after about 13 s of server errors; twenty wait about three minutes in all.
+  - &cargo_network
+    CARGO_NET_RETRY: "20"
+
+  # The PostgreSQL build of test-engine-postgres in postgres.yml, and its
+  # database.
+  - &postgres_tests
+    CARGO_NET_RETRY: "20"
+    CARGO_TARGET_DIR: target/postgres
+    SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+
+steps:
+  # The binaries' unit tests, mostly sakka's own, take most of the engine test
+  # time. test-engine and test-engine-postgres build them and run every other
+  # test; these steps run them from the same target directory: the two modules
+  # named in BIN_TEST_GROUPS of scripts/_tests.py, and every other binary test
+  # with the one-worker isolation pass.
+
+  test-engine-bins:
+    image: rust:1.100.0-bookworm
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests other
+    depends_on: [test-engine]
+
+  test-engine-read-access-walk:
+    image: rust:1.100.0-bookworm
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests read-access-walk
+    depends_on: [test-engine]
+
+  test-engine-write-after-revocation:
+    image: rust:1.100.0-bookworm
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests write-after-revocation
+    depends_on: [test-engine]
+
+  test-engine-postgres-bins:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests other
+    depends_on: [test-engine-postgres]
+
+  test-engine-postgres-read-access-walk:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests read-access-walk
+    depends_on: [test-engine-postgres]
+
+  test-engine-postgres-write-after-revocation:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
+    depends_on: [test-engine-postgres]
+
+  # The editor's browser specs answer every server call from recorded data and
+  # need no binary. They read the editor WASM assets and the node_modules that
+  # build-web installed, so this step runs no install of its own. The tests
+  # tagged @timing assert typing and parse budgets, which other work on the
+  # same machine would decide; `just test editor-browser` runs them.
+  test-editor-browser:
+    image: node:22
+    commands:
+      - corepack enable
+      - cd web
+      - pnpm exec playwright install --with-deps chromium
+      - python3 ../scripts/_tests.py editor-browser --no-timing
+    depends_on: [build-web]
+
+  test-browser:
+    image: node:22
+    environment:
+      SAKKA_E2E_BINARY: ../dist/sakka-linux-x86_64
+      TOKIO_WORKER_THREADS: "2"
+      RAYON_NUM_THREADS: "2"
+      SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist-sakka
+      PLAYWRIGHT_JSON_OUTPUT_FILE: ../.local-ci-results/browser.json
+    commands:
+      - apt-get update -qq && apt-get install -yqq sqlite3 ffmpeg git
+      - install dist/tinymist-sakka-linux-x86_64 /usr/local/bin/tinymist-sakka
+      - |
+        tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
+      - corepack enable
+      - cd web
+      - pnpm install --frozen-lockfile --config.engine-strict=true
+      - pnpm exec playwright install --with-deps chromium
+      - pnpm run test:e2e --workers=2 --reporter=line,json
+    depends_on: [build-amd64, build-tinymist]
