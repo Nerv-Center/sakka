@@ -18,6 +18,7 @@
 use std::sync::Arc;
 
 use sakka_content::content::post_visibility::PostVisibility;
+use sakka_content::content::space_visibility::SpaceVisibility;
 use serde::Serialize;
 
 use crate::api::ApiError;
@@ -255,6 +256,91 @@ pub(crate) async fn require_media_filename_read(
     #[cfg(test)]
     passed("access::require_media_filename_read", Some(auth_user)).await;
     Ok(())
+}
+
+/// Refuse a cover the page could not show. The build draws a cover into the
+/// page's public social card only from the page's own space, from a space
+/// anyone can read, or by a plain file name; saving applies the same rule, so
+/// a cover is refused when it is saved rather than left off the card later. A
+/// cover the caller cannot read answers 404 exactly like a missing file.
+/// `None` and an empty value (which clears the cover) pass, as does a name with
+/// no file in an allowed space.
+pub(crate) async fn require_cover_allowed(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    page_space: &str,
+    page_visibility: Option<SpaceVisibility>,
+    cover: Option<&str>,
+) -> Result<(), ApiError> {
+    use sakka_content::media_scope::{CoverSource, cover_source};
+
+    let Some(cover) = cover.filter(|cover| !cover.is_empty()) else {
+        return Ok(());
+    };
+    crate::api::validate_media_filename(cover)?;
+    let row = sakka_db::media::find(&state.pool, cover).await?;
+    require_media_filename_read(state, auth_user, cover, row.as_ref()).await?;
+
+    let refused = || {
+        ApiError::bad_request(format!(
+            "cover '{cover}' must be a file of space '{page_space}' or of a space anyone can read"
+        ))
+    };
+    match cover_source(cover, page_space) {
+        CoverSource::OwnSpace | CoverSource::PlainName => {}
+        CoverSource::Unusable => return Err(refused()),
+        CoverSource::OtherSpace(space) => {
+            let readable = sakka_db::spaces::get(&state.pool, space)
+                .await?
+                .is_some_and(|row| row.visibility.is_readable_without_role());
+            if !readable {
+                return Err(refused());
+            }
+        }
+    }
+
+    let page_is_readable = match page_visibility {
+        Some(visibility) => visibility.is_readable_without_role(),
+        None => sakka_db::spaces::get(&state.pool, page_space)
+            .await?
+            .is_some_and(|row| row.visibility.is_readable_without_role()),
+    };
+    if !page_is_readable {
+        return Ok(());
+    }
+
+    let media_dir = state.project_dir.join("media");
+    let file = match tokio::fs::canonicalize(media_dir.join(cover)).await {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(ApiError::internal_fault(format!(
+                "media cover lookup failed: {error}"
+            )));
+        }
+    };
+    let media_root = tokio::fs::canonicalize(&media_dir)
+        .await
+        .map_err(|error| ApiError::internal_fault(format!("media root lookup failed: {error}")))?;
+    let on_disk = crate::media_read::name_on_disk(&media_root, &file).map_err(|_| refused())?;
+
+    let mut facts = crate::media_read::NameFacts::new(&state.local_media_backends);
+    facts.load_space(&state.pool, &on_disk).await?;
+    facts.load_rows(&state.pool, &on_disk).await?;
+    match crate::media_read::media_read(&on_disk, &facts) {
+        crate::media_read::MediaRead::Readable {
+            private_row: None, ..
+        } => Ok(()),
+        crate::media_read::MediaRead::Readable {
+            private_row: Some(_),
+            ..
+        } => Err(ApiError::bad_request(format!(
+            "cover '{cover}' is a private file and space '{page_space}' is readable by anyone"
+        ))),
+        crate::media_read::MediaRead::Refused => Err(ApiError::bad_request(format!(
+            "cover '{cover}' cannot be shown to every reader of space '{page_space}'"
+        ))),
+    }
 }
 
 // ---------------------------------------------------------------------------

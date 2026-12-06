@@ -737,6 +737,19 @@ pub async fn patch_space_settings_authorized(
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
+    let cover = entries
+        .iter()
+        .find(|entry| entry.def.key == "cover")
+        .and_then(|entry| entry.value.as_deref());
+    let visibility = entries
+        .iter()
+        .find(|entry| entry.def.key == "visibility")
+        .and_then(|entry| entry.value.as_deref())
+        .map(str::parse::<sakka_content::content::space_visibility::SpaceVisibility>)
+        .transpose()
+        .map_err(ApiError::bad_request)?;
+    crate::api::access::require_cover_allowed(&state, &auth_user, &space, visibility, cover)
+        .await?;
     let mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     read_scope(&state, ScopeRef::Space(&space), false).await?;

@@ -102,6 +102,14 @@ pub async fn create(
         validate_slug(&space)?;
         validate_slug(&category)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &space,
+            None,
+            payload.cover.as_deref(),
+        )
+        .await?;
 
         let slug = match &payload.slug {
             Some(s) if !s.is_empty() => {
@@ -315,6 +323,14 @@ pub async fn update(
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &space,
+            None,
+            payload.cover.as_deref(),
+        )
+        .await?;
         let record =
             match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug)
                 .await?

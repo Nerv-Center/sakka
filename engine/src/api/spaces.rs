@@ -330,6 +330,14 @@ pub async fn create(
             .transpose()
             .map_err(ApiError::bad_request)?
             .unwrap_or_default();
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &slug,
+            Some(visibility),
+            payload.cover.as_deref(),
+        )
+        .await?;
         let default_visibility = payload
             .default_visibility
             .as_deref()
@@ -489,6 +497,14 @@ pub async fn update_authorized(
     {
         validate_media_filename(filename)?;
     }
+    crate::api::access::require_cover_allowed(
+        &state,
+        &auth_user,
+        &space,
+        visibility,
+        payload.cover.as_deref(),
+    )
+    .await?;
     check_card_identity(
         payload.card_label.as_deref(),
         payload.accent_color.as_deref(),

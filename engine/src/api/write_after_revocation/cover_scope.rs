@@ -23,6 +23,139 @@ const MISSING_IMAGE: &str = "waw-public/missing.png";
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
+#[tokio::test]
+async fn a_plain_name_cover_with_a_private_row_is_refused() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let name = "private-red.png";
+    world
+        .seed_media(name, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, name, true)
+        .await
+        .unwrap();
+
+    let (status, _) = read(&world, &format!("/media/{name}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, _) = read(&world, &format!("/media/{name}"), Some(&writer)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = create_post(&world, &writer, "plain-private", name).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains("is a private file"), "{body}");
+}
+
+#[tokio::test]
+async fn a_private_file_of_the_public_space_is_refused() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let name = "waw-public/hidden-red.png";
+    world
+        .seed_media(name, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, name, true)
+        .await
+        .unwrap();
+
+    let (status, _) = read(&world, &format!("/media/{name}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, _) = read(&world, &format!("/media/{name}"), Some(&writer)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = create_post(&world, &writer, "public-private", name).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains("is a private file"), "{body}");
+}
+
+#[tokio::test]
+async fn a_private_file_named_by_another_spelling_is_refused() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let stored = "waw-public/spelled-red.png";
+    let requested = "waw-public/SPELLED-RED.PNG";
+    world
+        .seed_media(stored, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, stored, true)
+        .await
+        .unwrap();
+    if !world
+        .state
+        .project_dir
+        .join("media/waw-public/SPELLED-RED.PNG")
+        .exists()
+    {
+        println!("case-sensitive filesystem: nothing to check");
+        return;
+    }
+
+    let (status, _) = read(&world, &format!("/media/{requested}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "spelled", requested).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains("is a private file"), "{body}");
+}
+
+#[tokio::test]
+async fn a_space_settings_cover_is_checked_like_the_space_route() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    let author = public_only(&world, "waw-public-settings-author", "author").await;
+    seed_images(&world, &author).await;
+    let admin = world.account(Actor::Admin).session.clone();
+
+    let (status, body) = set_space_cover(&world, &admin, PUBLIC_IMAGE).await;
+    assert!(status.is_success(), "control cover: {status} {body}");
+    wait_for_builds(&world).await;
+    assert_eq!(
+        card(&world, &format!("blogs/{PUBLIC_SPACE}")).await,
+        Fill::Blue
+    );
+
+    let (status, body) = send_json(
+        &world.app,
+        &admin,
+        "PATCH",
+        &format!("/settings/space/{PUBLIC_SPACE}"),
+        Some(serde_json::json!({"cover": PRIVATE_IMAGE})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{status}: {body}");
+    wait_for_builds(&world).await;
+    assert_eq!(
+        card(&world, &format!("blogs/{PUBLIC_SPACE}")).await,
+        Fill::Blue
+    );
+
+    world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+    let (status, body) = send_json(
+        &world.app,
+        &admin,
+        "PATCH",
+        &format!("/settings/space/{PUBLIC_SPACE}"),
+        Some(serde_json::json!({"cover": PRIVATE_IMAGE})),
+    )
+    .await;
+    let expected = format!(
+        "cover '{PRIVATE_IMAGE}' must be a file of space '{PUBLIC_SPACE}' or of a space anyone can read"
+    );
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains(&expected), "{body}");
+
+    let (status, body) = send_json(
+        &world.app,
+        &admin,
+        "PATCH",
+        &format!("/settings/space/{PUBLIC_SPACE}"),
+        Some(serde_json::json!({"cover": PUBLIC_IMAGE})),
+    )
+    .await;
+    assert!(status.is_success(), "public cover: {status} {body}");
+}
+
 /// Which cover colour fills more than half of a card. The card darkens its
 /// cover, so a channel counts by being well above the other two, not by its
 /// exact value.
@@ -141,6 +274,43 @@ async fn a_post_document_cover_from_a_space_without_a_role_stays_off_the_card() 
         Fill::Neither,
         "LEAKED: the public card of a document post shows {PRIVATE_IMAGE}, which its author cannot read"
     );
+}
+
+#[tokio::test]
+async fn a_readable_cover_from_another_private_space_is_refused() {
+    let world = World::build().await;
+    world.install_default_theme(DEFAULT_THEME);
+    world
+        .seed_media(PRIVATE_IMAGE, &solid_png(RED), "image/png", Actor::Writer)
+        .await;
+    world
+        .seed_media(PUBLIC_IMAGE, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "readable-private", PRIVATE_IMAGE).await;
+    let expected = format!(
+        "cover '{PRIVATE_IMAGE}' must be a file of space '{PUBLIC_SPACE}' or of a space anyone can read"
+    );
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains(&expected), "{body}");
+
+    world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = set_space_cover(&world, &admin, PRIVATE_IMAGE).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
+    assert!(body.to_string().contains(&expected), "{body}");
+
+    let (status, body) = create_post(&world, &writer, "own-cover", PUBLIC_IMAGE).await;
+    assert!(status.is_success(), "control post: {status} {body}");
+}
+
+#[tokio::test]
+async fn a_post_cover_must_be_a_media_file_name() {
+    let world = World::build().await;
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "bad-name", "../outside.png").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{status}: {body}");
 }
 
 /// A plain account holding `role` in the public space only; its session.
