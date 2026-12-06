@@ -432,6 +432,35 @@ steps:
         from_secret: codeberg_token
     depends_on: [release]
 
+  # The last step of a push: fails when more time has passed since the
+  # pipeline started than TIME_BUDGET_MINUTES. Each budget is about 1.3 times
+  # the slowest measured run. A change that makes CI faster lowers it in the
+  # same change; raising one needs the owner's approval.
+  check-ci-time:
+    image: alpine
+    when:
+      - event: push
+    environment:
+      TIME_BUDGET_MINUTES: "25"
+    commands:
+      - sh scripts/check-ci-time.sh
+    depends_on: [build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},
+                 {name: check-clippy, optional: true}, {name: audit-deps, optional: true},
+                 {name: test-engine, optional: true}]
+
+  # The same check on a tag runs after publication, so a failure marks only
+  # this step: the release is already out and is not built again over time.
+  check-ci-time-tag:
+    image: alpine
+    when:
+      - event: tag
+    failure: ignore
+    environment:
+      TIME_BUDGET_MINUTES: "45"
+    commands:
+      - sh scripts/check-ci-time.sh
+    depends_on: [publish-image, publish-prebuilt]
+
   # Complete an existing version's image without changing its tag or binaries.
   prepare-existing-release:
     image: rust:1.100.0-bookworm

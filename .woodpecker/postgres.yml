@@ -114,3 +114,16 @@ steps:
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
       - python3 scripts/_tests.py postgres --database-tests
     depends_on: []
+
+  # The last step of a push; see check-ci-time in main.yml. On a tag main's
+  # check-ci-time-tag measures the whole pipeline, which waits for this
+  # workflow before sign.
+  check-ci-time:
+    image: alpine
+    when:
+      - event: push
+    environment:
+      TIME_BUDGET_MINUTES: "25"
+    commands:
+      - sh scripts/check-ci-time.sh
+    depends_on: [test-engine-postgres, {name: test-database-postgres, optional: true}]

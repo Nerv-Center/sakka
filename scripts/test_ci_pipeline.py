@@ -8,7 +8,7 @@ import unittest
 import yaml
 
 import _clippy
-from _ci_pipeline import (CHECKS, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
+from _ci_pipeline import (CHECKS, HOSTED, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
                           workflow_name)
 from _database_inputs import ALWAYS, WORKFLOW as DATABASE_WORKFLOW, listed_inputs
 from _test_workers import MAX_WORKERS
@@ -145,7 +145,7 @@ class ReleaseOrderTests(unittest.TestCase):
         commands = [command.split() for command in wait['commands'] if '_ci_workflow.py' in command]
         self.assertEqual(1, len(commands))
         self.assertEqual(['python3', 'scripts/_ci_workflow.py', 'postgres'], commands[0][:3])
-        self.assertEqual(set(self.postgres['steps']), set(commands[0][3:]))
+        self.assertEqual(set(self.postgres['steps']) - HOSTED, set(commands[0][3:]))
         for step in self.postgres['steps'].values():
             self.assertNotIn('failure', step)
 
@@ -156,15 +156,16 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
                           {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
-                          {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
+                          {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'},
+                          {'check-ci-time-tag'}],
                          stages(self.config, 'tag'))
 
     def test_the_postgres_workflow_runs_its_two_test_steps_side_by_side(self):
         # Each step builds in its own target directory: two builds in one
         # directory wait for each other's lock.
-        for event in ('push', 'tag'):
-            with self.subTest(event=event):
-                self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}], stages(self.postgres, event))
+        self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}, {'check-ci-time'}],
+                         stages(self.postgres, 'push'))
+        self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}], stages(self.postgres, 'tag'))
         self.assertEqual([], stages(self.postgres, 'manual'))
         steps = self.postgres['steps']
         engine, database = steps['test-engine-postgres'], steps['test-database-postgres']
@@ -253,8 +254,39 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_push_starts_its_checks_together(self):
         self.assertEqual([{'build-editor-syntax', 'build-post-file'},
-                          {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'}],
+                          {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'},
+                          {'check-ci-time'}],
                          stages(self.config, 'push'))
+
+    def test_each_workflow_ends_with_its_time_check(self):
+        self.assertEqual({'check-ci-time'}, stages(self.config, 'push')[-1])
+        self.assertEqual({'check-ci-time-tag'}, stages(self.config, 'tag')[-1])
+        self.assertEqual({'check-ci-time'}, stages(self.postgres, 'push')[-1])
+        self.assertNotIn('check-ci-time-tag', self.postgres['steps'])
+        for workflow in (self.config, self.postgres):
+            steps = workflow['steps']
+            others = {name for stage in stages(workflow, 'push') for name in stage} - {'check-ci-time'}
+            self.assertEqual(others, {name for name, _ in dependencies(steps['check-ci-time'])})
+            # A dependency is optional exactly when a push may skip that step.
+            for name, optional in dependencies(steps['check-ci-time']):
+                with self.subTest(step=name):
+                    self.assertEqual(any('path' in rule for rule in steps[name].get('when', [])), optional)
+        tag_steps = {name for stage in stages(self.config, 'tag') for name in stage} - {'check-ci-time-tag'}
+        self.assertEqual(tag_steps, required_steps(self.steps, 'check-ci-time-tag'))
+
+    def test_time_budgets(self):
+        # About 1.3 times the slowest measured run. A change that makes CI
+        # faster lowers its budget; raising one needs the owner's approval.
+        checks = {('main', 'push'): self.steps['check-ci-time'], ('main', 'tag'): self.steps['check-ci-time-tag'],
+                  ('postgres', 'push'): self.postgres['steps']['check-ci-time']}
+        self.assertEqual({('main', 'push'): '25', ('main', 'tag'): '45', ('postgres', 'push'): '25'},
+                         {key: step['environment']['TIME_BUDGET_MINUTES'] for key, step in checks.items()})
+        for (workflow, event), step in checks.items():
+            with self.subTest(workflow=workflow, event=event):
+                self.assertEqual([{'event': event}], step['when'])
+                self.assertEqual('alpine', step['image'])
+                self.assertEqual(['sh scripts/check-ci-time.sh'], step['commands'])
+                self.assertEqual('ignore' if event == 'tag' else None, step.get('failure'))
 
     def test_clippy_lints_every_feature_set_on_codeberg(self):
         step, format_step = self.steps['check-clippy'], self.steps['check-format']
@@ -527,6 +559,13 @@ class PipelineTests(unittest.TestCase):
             target.setdefault(section, {})[name] = deepcopy(source)
             with self.subTest(section=section), self.assertRaises(ValueError):
                 local_pipeline(workflows)
+
+    def test_the_local_check_leaves_out_the_time_checks(self):
+        # Both workflows name their push check check-ci-time; the local check
+        # merges them and runs neither.
+        self.assertIn('check-ci-time', self.workflows['main']['steps'])
+        self.assertIn('check-ci-time', self.workflows['postgres']['steps'])
+        self.assertEqual(set(), HOSTED & set(local_pipeline(self.workflows)['steps']))
 
     def test_secrets_in_validation_steps_are_refused(self):
         for workflow, step in (('main', 'test-web'), ('postgres', 'test-database-postgres'),
