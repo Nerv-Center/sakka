@@ -138,10 +138,10 @@ steps:
 
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
   # Only test-web reads the editor WASM modules, and it reads both.
-  # check-format, audit-deps and test-engine read neither; they wait for both
-  # as well so that they all share a stage: a check in an earlier stage would
-  # delay everything after it until the check had finished. On a tag the same
-  # applies to build-web and the binary builds.
+  # check-format, check-clippy, audit-deps and test-engine read neither; they
+  # wait for both as well so that they all share a stage: a check in an
+  # earlier stage would delay everything after it until the check had
+  # finished. On a tag the same applies to build-web and the binary builds.
   # build-web does not exist on a push, so that dependency is optional and
   # drops away there.
 

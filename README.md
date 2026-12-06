@@ -137,8 +137,11 @@ Requires: the Rust toolchain in `rust-toolchain.toml`, Python 3.11+, Node.js ^22
 
 ### Local release checks
 
-`just check release` runs the current Woodpecker validation steps, both Linux
-binary builds, offline Tinymist, the full Chromium suite and container assembly.
+`just check release` runs the validation steps of the Woodpecker workflows and
+the steps that run only locally (`ci/release-check.yml`: the server test groups
+on SQLite and PostgreSQL, the editor browser specs and the full Chromium suite),
+both Linux binary builds, offline Tinymist and container assembly. The pre-push
+hook refuses a push of main unless this check passed for the pushed tree.
 Cocogitto requires
 this check after updating version metadata and before creating its commit/tag.
 Signing and publication run only in hosted CI. Build and test warnings fail;

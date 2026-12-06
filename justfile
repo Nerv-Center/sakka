@@ -59,7 +59,8 @@ web *args:
     {{python}} scripts/_web_cli.py {{args}}
 
 # `just check release` (default) runs the complete local Woodpecker release
-# checks before creating a tag. `just check clippy` runs clippy with each
+# checks; the pre-push hook needs a passed run for the tree of every push of
+# main and every release tag. `just check clippy` runs clippy with each
 # feature set CI builds; it lints only code that compiles on this OS.
 
 # Run local checks: release or clippy.
