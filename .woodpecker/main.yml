@@ -255,6 +255,7 @@ steps:
       - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm audit --audit-level moderate
       - node scripts/test-warning-policy.mjs
+      - pnpm lint
       - pnpm test
       # API-contract staleness gate (TS half): regenerate the TypeBox contracts
       # from the committed JSON Schemas and fail if they drifted (the generated

@@ -265,6 +265,11 @@ class ReleaseOrderTests(unittest.TestCase):
         # On Codeberg's 24-CPU agent each share is a whole number of workers.
         self.assertEqual({1}, {(share * 24).denominator for share in shares.values()})
 
+    def test_every_push_lints_the_web_app(self):
+        step = self.steps['test-web']
+        self.assertEqual([{'event': ['push', 'tag']}], step['when'])
+        self.assertIn('pnpm lint', step['commands'])
+
     def test_frontend_steps_wait_for_both_wasm_modules(self):
         for step in ('build-web', 'test-web', 'test-editor-browser'):
             with self.subTest(step=step):
