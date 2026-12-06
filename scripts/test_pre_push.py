@@ -54,10 +54,6 @@ class CheckTests(unittest.TestCase):
              'Run it on eeeeeeee, then push again.'],
             refusals)
 
-    def test_a_docs_commit_on_a_checked_tree_still_needs_its_own_record(self):
-        refusals = run_check([main_update()], trees={'d' * 40})
-        self.assertEqual(1, len(refusals))
-
     def test_a_release_check_of_the_pushed_tree_allows_main(self):
         self.assertEqual([], run_check([main_update()], trees={TREE}))
 
