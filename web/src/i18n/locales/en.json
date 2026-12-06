@@ -1603,7 +1603,7 @@
         "cancel": "Cancel",
         "removeConfirmTitle": "Remove backend",
         "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
-        "restartNote": "Changes to storage backends require a server restart to take effect."
+        "removedLabel": "removed"
       },
       "migration": {
         "title": "Migrate files",

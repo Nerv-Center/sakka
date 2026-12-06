@@ -601,6 +601,9 @@ export interface MediaConfigResponse {
   default_backend: string
   backends: BackendConfigResponse[]
   s3_available: boolean
+  /** Backends saved since the server started: added or changed ones, then
+   *  removed ones the server still uses. Empty after a restart. */
+  restart_required: string[]
 }
 
 export interface UpsertBackendConfig {

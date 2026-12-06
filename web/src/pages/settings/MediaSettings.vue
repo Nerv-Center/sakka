@@ -9,6 +9,7 @@ import { useConfirmAction } from '@/composables/useConfirmAction'
 import { INSTANCE_SCOPE } from '@/settings/scope'
 import { toErrorMessage } from '@/utils/error'
 import SettingRow from '@/components/settings/SettingRow.vue'
+import Badge from '@/components/ui/Badge.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -115,6 +116,12 @@ async function loadConfig() {
 }
 
 const { loading } = usePageLoad(loadConfig, error)
+
+/** Backends whose saved definition waits for a server restart. */
+const restartPending = computed(() => new Set(config.value?.restart_required ?? []))
+/** Removed backends the running server still uses until it restarts. */
+const removedBackends = computed(() => (config.value?.restart_required ?? [])
+  .filter(name => !config.value?.backends.some(b => b.name === name)))
 
 const backendTypeOptions = computed(() => [
   { name: t('settings.mediaSettings.backends.typeLocal'), slug: 'local' },
@@ -325,7 +332,11 @@ async function runMigration() {
         v-for="b in config.backends"
         :key="b.name"
         :title="b.name"
+        :data-backend="b.name"
       >
+        <template v-if="restartPending.has(b.name)" #titleSuffix>
+          <Badge variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
+        </template>
         <template #actions>
           <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted uppercase tracking-wide">
             {{ b.type }}
@@ -441,6 +452,18 @@ async function runMigration() {
             </button>
           </div>
         </div>
+      </SectionCard>
+
+      <SectionCard v-for="name in removedBackends" :key="`removed-${name}`" :data-backend-removed="name">
+        <template #header>
+          <h2 class="text-sm font-medium text-admin-muted break-words">
+            {{ name }}
+            <span class="ml-1.5 inline-flex align-middle gap-1.5">
+              <Badge variant="gray" size="xs">{{ t('settings.mediaSettings.backends.removedLabel') }}</Badge>
+              <Badge variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
+            </span>
+          </h2>
+        </template>
       </SectionCard>
 
       <!-- Add Backend -->
@@ -576,10 +599,6 @@ async function runMigration() {
           </div>
         </div>
       </SectionCard>
-
-      <p class="text-[10px] text-admin-muted">
-        {{ t('settings.mediaSettings.backends.restartNote') }}
-      </p>
     </div>
 
     <ConfirmModal

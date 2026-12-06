@@ -12,9 +12,12 @@ defineProps<{
     <template v-if="$slots.header">
       <slot name="header" />
     </template>
-    <div v-else-if="title" class="flex items-start justify-between mb-4">
-      <div>
-        <h2 class="text-sm font-semibold text-admin-fg">{{ title }}</h2>
+    <div v-else-if="title" class="flex items-start justify-between gap-3 mb-4">
+      <div class="min-w-0">
+        <h2 class="text-sm font-semibold text-admin-fg break-words">
+          {{ title }}
+          <span v-if="$slots.titleSuffix" class="ml-1.5 inline-flex align-middle gap-1.5"><slot name="titleSuffix" /></span>
+        </h2>
         <p v-if="subtitle" class="text-xs text-admin-muted mt-0.5">{{ subtitle }}</p>
       </div>
       <slot name="actions" />
