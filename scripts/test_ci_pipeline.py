@@ -10,6 +10,7 @@ import yaml
 import _clippy
 from _ci_pipeline import (CHECKS, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
                           workflow_name)
+from _database_inputs import ALWAYS, WORKFLOW as DATABASE_WORKFLOW, listed_inputs
 from _test_workers import MAX_WORKERS
 from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
@@ -190,6 +191,16 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual('[ALL]', rules['push']['path']['ignore_message'])
         self.assertIn('.woodpecker/**', rules['push']['path']['include'])
         self.assertNotIn('.woodpecker.yml', rules['push']['path']['include'])
+
+    def test_the_database_step_runs_on_its_inputs_or_on_all(self):
+        step = self.postgres['steps']['test-database-postgres']
+        include = listed_inputs((ROOT / DATABASE_WORKFLOW).read_text(encoding='utf-8'))
+        self.assertEqual([{'event': 'tag'}, {'event': 'push', 'path': {'include': include, 'ignore_message': '[ALL]'}}],
+                         step['when'])
+        self.assertEqual(list(ALWAYS), include[-len(ALWAYS):])
+        commands = self.steps['test-engine']['commands']
+        self.assertLess(commands.index('python3 scripts/_tests.py engine --no-bin-tests'),
+                        commands.index('python3 scripts/_database_inputs.py --check'))
 
     def test_only_the_upload_step_gets_the_package_token(self):
         # The upload runs after every check and the token reaches no other step.

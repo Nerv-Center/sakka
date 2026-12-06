@@ -81,6 +81,31 @@ steps:
 
   test-database-postgres:
     image: rust:1.100.0-bookworm
+    # On a push it runs only when the push changes a path sakka-db's tests are
+    # compiled from, which scripts/_database_inputs.py works out from Cargo;
+    # test-engine fails when this list falls behind its build. Tags and [ALL]
+    # run it always.
+    when:
+      - event: tag
+      - event: push
+        path:
+          include:
+            # sakka-db inputs, written by scripts/_database_inputs.py --write
+            - 'engine/crates/sakka-auth/**'
+            - 'engine/crates/sakka-content/**'
+            - 'engine/crates/sakka-css/**'
+            - 'engine/crates/sakka-db/**'
+            - 'engine/crates/sakka-git/**'
+            - 'engine/crates/sakka-source/**'
+            - 'engine/vendor/lightningcss/**'
+            - 'Cargo.toml'
+            - 'Cargo.lock'
+            - 'rust-toolchain.toml'
+            - '.cargo/**'
+            - 'scripts/**'
+            - '.woodpecker/**'
+            # end of sakka-db inputs
+          ignore_message: '[ALL]'
     environment:
       <<: *postgres_tests
       CARGO_TARGET_DIR: target/postgres-database
