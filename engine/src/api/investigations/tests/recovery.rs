@@ -45,8 +45,9 @@ async fn investigation_creation_waits_for_failed_commit_restoration() {
         .await
         .unwrap()
         .unwrap();
+    let expires_at = prepared["expires_at"].as_i64().unwrap() - DEADLINE_MARGIN;
     let body = serde_json::json!({"url":prepared["canonical_reference"],
-        "reason":"Report 817: inspect the restored private post", "expires_at":prepared["expires_at"]});
+        "reason":"Report 817: inspect the restored private post", "expires_at":expires_at});
     let request = Request::builder()
         .method("POST")
         .uri("/admin/investigations")
@@ -66,8 +67,14 @@ async fn investigation_creation_waits_for_failed_commit_restoration() {
         !overtook,
         "investigation creation captured uncommitted post bytes"
     );
-    assert_eq!(response.status(), StatusCode::CREATED);
+    let status = response.status();
     let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
     let grant: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let (status, _, body) = f
         .send(
