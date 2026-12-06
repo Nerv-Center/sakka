@@ -2,10 +2,16 @@
 //! process-and-pipe lifetime, including termination and reaping on failure.
 
 use crate::compiler_process::{
-    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
+    CARD_PERMITS, CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
     os::{self, LaunchSpec},
     process::OwnedProcess,
     protocol,
+    raster::{self, CardOutcome, CardRequest},
+};
+#[cfg(any(feature = "serve", test))]
+use crate::compiler_process::{
+    RASTER_UPLOAD_PERMITS,
+    raster::{CleanOutcome, WebpOutcome},
 };
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -22,6 +28,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(any(feature = "serve", test))]
 const SVG_TIMEOUT: Duration = Duration::from_secs(10);
+const RASTER_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a card waits for a free permit before it fails with
+/// [`CompileError::Busy`].
+const CARD_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub(crate) struct CancelSignal(Arc<AtomicBool>);
@@ -55,6 +65,8 @@ struct Shared {
     timeout: Duration,
     #[cfg(test)]
     last_pid: std::sync::atomic::AtomicU32,
+    #[cfg(test)]
+    launches: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Clone)]
@@ -85,6 +97,21 @@ pub(crate) fn shared() -> &'static CompilerService {
 pub(crate) fn svg_validator() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
     SERVICE.get_or_init(|| CompilerService::svg_pool(worker_image()))
+}
+
+/// The process-wide pool that cleans uploaded images and makes their WebP
+/// variants. A full pool answers [`CompileError::Busy`] at once.
+#[cfg(any(feature = "serve", test))]
+pub(crate) fn raster_uploads() -> &'static CompilerService {
+    static SERVICE: OnceLock<CompilerService> = OnceLock::new();
+    SERVICE.get_or_init(|| CompilerService::raster_pool(worker_image(), RASTER_UPLOAD_PERMITS))
+}
+
+/// The process-wide social card pool, apart from uploads so a build's cards
+/// never take an upload's permit. Cards wait for a free permit.
+pub(crate) fn card_renderer() -> &'static CompilerService {
+    static SERVICE: OnceLock<CompilerService> = OnceLock::new();
+    SERVICE.get_or_init(|| CompilerService::raster_pool(worker_image(), CARD_PERMITS))
 }
 
 fn worker_image() -> PathBuf {
@@ -120,6 +147,32 @@ impl CompilerService {
     pub(crate) fn standalone_svg() -> Self {
         Self::svg_pool(crate::compiler_process::tests::support::probe_location())
     }
+    /// A pool with the settings of [`raster_uploads`] that only its owner uses.
+    #[cfg(test)]
+    pub(crate) fn standalone_raster_uploads() -> Self {
+        Self::raster_pool(
+            crate::compiler_process::tests::support::probe_location(),
+            RASTER_UPLOAD_PERMITS,
+        )
+    }
+    /// A pool with the settings of [`card_renderer`] that only its owner uses.
+    #[cfg(test)]
+    pub(crate) fn standalone_cards() -> Self {
+        Self::raster_pool(
+            crate::compiler_process::tests::support::probe_location(),
+            CARD_PERMITS,
+        )
+    }
+    fn raster_pool(image: PathBuf, capacity: usize) -> Self {
+        Self::new(
+            image,
+            vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+            ProcessPolicy::Compiler,
+            ProcessLimits::RASTER,
+            capacity,
+            RASTER_TIMEOUT,
+        )
+    }
     #[cfg(any(feature = "serve", test))]
     fn svg_pool(image: PathBuf) -> Self {
         Self::new(
@@ -151,6 +204,8 @@ impl CompilerService {
             timeout,
             #[cfg(test)]
             last_pid: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(test)]
+            launches: std::sync::atomic::AtomicU32::new(0),
         }))
     }
     #[cfg(test)]
@@ -169,6 +224,11 @@ impl CompilerService {
     #[cfg(test)]
     pub(crate) fn last_pid(&self) -> u32 {
         self.0.last_pid.load(Ordering::Acquire)
+    }
+    /// The number of workers this pool has started.
+    #[cfg(test)]
+    pub(crate) fn launches(&self) -> u32 {
+        self.0.launches.load(Ordering::Acquire)
     }
     pub fn try_reserve(&self) -> Result<CompilePermit, CompileError> {
         if self.0.shutdown.load(Ordering::Acquire) {
@@ -191,13 +251,22 @@ impl CompilerService {
         cancel: CancelSignal,
     ) -> Result<String, CompileError> {
         protocol::validate_request(&request)?;
-        let deadline = Instant::now() + COMPILE_TIMEOUT;
-        let permit = loop {
+        let permit = self.reserve_waiting(Instant::now() + COMPILE_TIMEOUT, &cancel)?;
+        self.compile_reserved(permit, request, cancel)
+    }
+    /// Waits for a free permit until `deadline`, then answers
+    /// [`CompileError::Busy`]. Cancellation and shutdown end the wait.
+    fn reserve_waiting(
+        &self,
+        deadline: Instant,
+        cancel: &CancelSignal,
+    ) -> Result<CompilePermit, CompileError> {
+        loop {
             if cancel.is_cancelled() {
                 return Err(CompileError::Cancelled);
             }
             match self.try_reserve() {
-                Ok(permit) => break permit,
+                Ok(permit) => return Ok(permit),
                 Err(CompileError::Busy) => {
                     if Instant::now() >= deadline {
                         return Err(CompileError::Busy);
@@ -215,8 +284,7 @@ impl CompilerService {
                 }
                 Err(error) => return Err(error),
             }
-        };
-        self.compile_reserved(permit, request, cancel)
+        }
     }
     #[cfg(any(feature = "serve", test))]
     pub fn shutdown(&self) {
@@ -300,7 +368,10 @@ impl CompilerService {
             threads: Vec::new(),
         };
         #[cfg(test)]
-        self.0.last_pid.store(running.child.id(), Ordering::Release);
+        {
+            self.0.last_pid.store(running.child.id(), Ordering::Release);
+            self.0.launches.fetch_add(1, Ordering::AcqRel);
+        }
         self.check_budget(cancel, deadline)?;
         let (events, received) = mpsc::sync_channel(3);
         let mut stdin = running.child.take_stdin()?;
@@ -397,6 +468,76 @@ impl CompilerService {
             move |mut stdin| protocol::write_svg_request(&mut stdin, data.as_ref()),
             |mut stdout| protocol::read_svg_verdict(&mut stdout),
         )
+    }
+    /// Cleans an uploaded image in a confined worker. A full pool answers
+    /// [`CompileError::Busy`] at once.
+    #[cfg(any(feature = "serve", test))]
+    pub fn clean_image(
+        &self,
+        data: impl AsRef<[u8]> + Send + 'static,
+        filename: &str,
+        cancel: CancelSignal,
+    ) -> Result<CleanOutcome, CompileError> {
+        raster::check_clean_request(filename, data.as_ref())?;
+        let permit = self.try_reserve()?;
+        let deadline = Instant::now() + self.0.timeout;
+        let filename = filename.to_owned();
+        self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_clean_request(&mut stdin, &filename, data.as_ref()),
+            |mut stdout| raster::read_clean_outcome(&mut stdout),
+        )
+    }
+    /// A WebP variant of `source` at `quality`, made in a confined worker, or
+    /// the reason the worker made none. A variant that does not start like a
+    /// WebP file is a [`CompileError::Protocol`]. A full pool answers
+    /// [`CompileError::Busy`] at once.
+    #[cfg(any(feature = "serve", test))]
+    pub fn webp_variant(
+        &self,
+        source: impl AsRef<[u8]> + Send + 'static,
+        quality: f32,
+        cancel: CancelSignal,
+    ) -> Result<WebpOutcome, CompileError> {
+        raster::check_webp_request(quality, source.as_ref())?;
+        let permit = self.try_reserve()?;
+        let deadline = Instant::now() + self.0.timeout;
+        let outcome = self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_webp_request(&mut stdin, quality, source.as_ref()),
+            |mut stdout| raster::read_webp_outcome(&mut stdout),
+        )?;
+        if let WebpOutcome::Variant(webp) = &outcome {
+            raster::check_webp_variant(webp)?;
+        }
+        Ok(outcome)
+    }
+    /// Draws a social card in a confined worker, waiting up to
+    /// [`CARD_ADMISSION_TIMEOUT`] for a free permit. A card that is not a PNG
+    /// of the social card size is a [`CompileError::Protocol`].
+    pub fn render_card(
+        &self,
+        request: CardRequest,
+        cancel: CancelSignal,
+    ) -> Result<CardOutcome, CompileError> {
+        raster::check_card_request(&request)?;
+        let permit = self.reserve_waiting(Instant::now() + CARD_ADMISSION_TIMEOUT, &cancel)?;
+        let deadline = Instant::now() + self.0.timeout;
+        let outcome = self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| raster::write_card_request(&mut stdin, &request),
+            |mut stdout| raster::read_card_outcome(&mut stdout),
+        )?;
+        if let CardOutcome::Drawn { png, .. } = &outcome {
+            raster::check_card_png(png)?;
+        }
+        Ok(outcome)
     }
     fn check_budget(&self, cancel: &CancelSignal, deadline: Instant) -> Result<(), CompileError> {
         if cancel.is_cancelled() || self.0.shutdown.load(Ordering::Acquire) {

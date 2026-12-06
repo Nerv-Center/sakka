@@ -4,6 +4,7 @@
 pub(crate) mod os;
 pub(crate) mod process;
 pub(crate) mod protocol;
+pub(crate) mod raster;
 pub(crate) mod sources;
 pub(crate) mod supervisor;
 #[cfg(test)]
@@ -19,6 +20,21 @@ pub(crate) const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_HTML_BYTES: usize = 10 * 1024 * 1024;
 pub(crate) const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_SVG_BYTES: usize = 50 * 1024 * 1024;
+/// An uploaded image or a WebP variant, equal to the upload size limit.
+#[cfg(any(feature = "serve", test))]
+pub(crate) const MAX_RASTER_INPUT_BYTES: usize = 50 * 1024 * 1024;
+/// The decoder's 512 MiB allocation limit plus 1 MiB: a cleaned image, and a
+/// card's icon and cover.
+pub(crate) const MAX_STORED_IMAGE_BYTES: usize = 513 * 1024 * 1024;
+pub(crate) const MAX_CARD_TEXT_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_CARD_PNG_BYTES: usize = 4 * 1024 * 1024;
+/// Refusal and warning text in UTF-8.
+pub(crate) const MAX_REFUSAL_BYTES: usize = 1024;
+/// Concurrent upload cleanings and WebP variants, equal to the media
+/// conversion task limit.
+#[cfg(any(feature = "serve", test))]
+pub(crate) const RASTER_UPLOAD_PERMITS: usize = 4;
+pub(crate) const CARD_PERMITS: usize = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ProcessLimits {
@@ -39,6 +55,24 @@ impl ProcessLimits {
     pub const SVG_VALIDATOR: Self = Self {
         memory_bytes: 512 * 1024 * 1024,
         cpu_seconds: 5,
+    };
+    /// Image cleaning, WebP variants and social cards. Cards are drawn in
+    /// builds without the server, so this is not gated. Both raster pools
+    /// use it, 4 upload workers and 2 card workers, so together they can
+    /// commit up to 12 GiB.
+    ///
+    /// Measured on the release probe with the largest image the decoder
+    /// accepts, 11,585 x 11,585: cleaning peaks at 1,151 MiB of commit on
+    /// Windows and 1,060 MiB of address space on Linux, a card with an
+    /// 8,192 x 8,192 cover at 746 MiB and 785 MiB, and a WebP variant of a
+    /// flat image at 1,298 MiB and 1,333 MiB, all within 5.5 s of CPU. The
+    /// memory limit is 54% above the largest of these. A WebP variant of the
+    /// largest images with detailed content needs up to 3.4 GiB and 74 s of
+    /// CPU; it exceeds this limit, the variant is skipped and the upload is
+    /// stored without one.
+    pub const RASTER: Self = Self {
+        memory_bytes: 2 * 1024 * 1024 * 1024,
+        cpu_seconds: 20,
     };
     #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
     pub const LANGUAGE_SERVER: Self = Self {

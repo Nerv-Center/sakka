@@ -81,17 +81,25 @@ AppContainer and a Job Object; Linux requires Landlock ABI 6 or newer, seccomp
 and resource limits. Unsupported hosts fail compilation explicitly. There is no
 in-process fallback. Linux containers must allow these confinement mechanisms.
 
-Workers receive article source and bounded helper modules over pipes. They
-cannot read the live site's files or credentials, write files, use the network,
-or launch child processes. The parent validates and sanitizes returned HTML.
-Failed compilation does not populate the cache or replace the published site.
+Image uploads, WebP variants and social cards are decoded in worker processes
+too. Image uploads and site builds therefore require Linux 6.12 or newer
+(Landlock ABI 6) or Windows. On an older kernel or an unsupported platform, an
+image upload answers 503 "Image processing is unavailable." and a site build
+fails because its social cards cannot be drawn.
 
-| Budget | Article compiler | Language server |
-| --- | --- | --- |
-| Concurrent processes | 2 shared by previews and builds | 2 sessions |
-| Memory per process | 1 GiB | 1 GiB |
-| Total CPU time | 20 seconds | 300 seconds |
-| Additional deadline | 30 seconds including startup and IPC | 10 seconds to initialize; 20 CPU seconds per rolling 30 seconds |
+Workers receive article source and bounded helper modules, or one image or one
+social card's text and images, over pipes. They cannot read the live site's
+files or credentials, write files, use the network, or launch child processes.
+The parent validates and sanitizes returned HTML and checks the file type of
+returned WebP variants and social cards. Failed compilation does not populate
+the cache or replace the published site.
+
+| Budget | Article compiler | Language server | Images and social cards |
+| --- | --- | --- | --- |
+| Concurrent processes | 2 shared by previews and builds | 2 sessions | 4 for uploads and WebP variants, 2 for social cards |
+| Memory per process | 1 GiB | 1 GiB | 2 GiB |
+| Total CPU time | 20 seconds | 300 seconds | 20 seconds |
+| Additional deadline | 30 seconds including startup and IPC | 10 seconds to initialize; 20 CPU seconds per rolling 30 seconds | 30 seconds including startup and IPC |
 
 Windows limits committed memory; Linux limits virtual address space. These are
 not RSS measurements. Documents are limited to 4 MiB, with at most 256 helpers
@@ -100,6 +108,9 @@ Language-server frames are limited to 4 MiB, with at most eight queued messages
 and 8 MiB of queued bytes in each direction. Edit batches allow at most 256
 changes and a conservative 32 MiB processing budget in the parent. A failure releases capacity only
 after the process exits and its pipes are closed.
+
+An image sent to an upload worker is limited to 50 MiB, and a cleaned image to
+513 MiB. A social card's cover and the site icon are limited to 513 MiB each.
 
 Editor completion uses an offline build of Tinymist 0.14.10. Build and install it
 with `just tinymist`; verify an installation with `just tinymist --check`. This
@@ -281,6 +292,10 @@ just check clippy
 ```
 
 ## Container
+
+The host kernel must be Linux 6.12 or newer, because image uploads and site
+builds need the worker processes described under Compiler isolation. The
+container does not carry its own kernel.
 
 Place the pre-built Linux binary in `dist/sakka-linux-x86_64` (amd64) or
 `dist/sakka-linux-aarch64` (arm64), together with the matching pinned offline

@@ -7,9 +7,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct BuildCache {
     pub posts: HashMap<String, CachedPost>,
-    /// OG image input hashes — skip regeneration when inputs haven't changed.
-    #[serde(default)]
-    pub og_hashes: HashMap<String, u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

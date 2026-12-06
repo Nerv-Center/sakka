@@ -1,9 +1,13 @@
 //! Pause a derivative write to exercise filename mutation and uncertain outcomes.
 
 use super::*;
+use crate::compiler_process::supervisor::CompilerService;
+use crate::compiler_process::tests::support::test_png;
+use crate::compiler_process::{MAX_RASTER_INPUT_BYTES, ProcessLimits};
 use sakka_db::media::{MediaRow, uploads};
 use sakka_media::MediaEntry;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 struct PausedBackend {
     started: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
@@ -193,5 +197,195 @@ async fn uncertain_derivative_write_retains_private_original_authority() {
         .unwrap()
         .is_none(),
         "uncertain derivative authority must prevent ordinary visibility changes"
+    );
+}
+
+struct RecordingBackend {
+    written: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl MediaBackend for RecordingBackend {
+    async fn upload(&self, _: &str, _: &[u8], _: &str) -> anyhow::Result<MediaEntry> {
+        unreachable!()
+    }
+    async fn upload_new(
+        &self,
+        filename: &str,
+        data: &[u8],
+        _: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        self.written.lock().unwrap().push(filename.into());
+        Ok(MediaEntry {
+            name: filename.into(),
+            url: format!("/media/{filename}"),
+            size: data.len() as u64,
+        })
+    }
+    async fn get(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        unreachable!()
+    }
+    async fn delete(&self, _: &str) -> anyhow::Result<()> {
+        unreachable!()
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        unreachable!()
+    }
+    async fn rename(&self, _: &str, _: &str) -> anyhow::Result<MediaEntry> {
+        unreachable!()
+    }
+}
+
+fn webp_options() -> Options {
+    Options {
+        webp: Some(baitai_media::ConvertConfig {
+            webp_enabled: true,
+            webp_quality: 80.0,
+            avif_enabled: false,
+            avif_quality: 80,
+            jxl_enabled: false,
+            generate_video_thumbnails: false,
+        }),
+        ..Options::default()
+    }
+}
+
+/// Schedules a follow-up for `source` and returns the names written once the
+/// claim has finished, which a delete can acquire only after that.
+async fn run_followup(source: Vec<u8>, raster: CompilerService) -> Vec<String> {
+    let (pool, row, claim) = original().await;
+    let backend = Arc::new(RecordingBackend {
+        written: std::sync::Mutex::new(Vec::new()),
+    });
+    let permit = Arc::new(tokio::sync::Semaphore::new(1))
+        .acquire_owned()
+        .await
+        .unwrap();
+    schedule(
+        permit,
+        Bytes::from(source),
+        backend.clone(),
+        row.filename.clone(),
+        webp_options(),
+        claim,
+        raster,
+    )
+    .await
+    .unwrap();
+    for _ in 0..600 {
+        let acquired = uploads::acquire(
+            &pool,
+            std::slice::from_ref(&row.filename),
+            row.uploaded_by,
+            false,
+            true,
+            false,
+        )
+        .await
+        .unwrap();
+        if let Some(claim) = acquired {
+            claim.finish().await.unwrap();
+            return backend.written.lock().unwrap().clone();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the follow-up never finished its claim");
+}
+
+#[tokio::test]
+async fn a_webp_variant_comes_from_the_worker() {
+    let raster = CompilerService::standalone_raster_uploads();
+    let written = run_followup(test_png(256, 256), raster.clone()).await;
+    assert_eq!(
+        written,
+        vec![sakka_media::variants::image_variant_paths("private.png").webp]
+    );
+    assert_ne!(raster.last_pid(), 0, "no worker made the variant");
+}
+
+#[tokio::test]
+async fn a_failed_webp_worker_keeps_the_original_without_a_variant() {
+    let raster = CompilerService::fixture_limited(
+        crate::compiler_process::tests::support::probe_path(),
+        vec!["--fault-worker".into(), "crash".into()],
+        ProcessLimits::RASTER,
+        Duration::from_secs(30),
+    );
+    let written = run_followup(test_png(64, 48), raster.clone()).await;
+    assert!(written.is_empty(), "a variant was written: {written:?}");
+    assert_ne!(raster.last_pid(), 0, "no worker was asked for the variant");
+}
+
+#[tokio::test]
+async fn an_image_the_worker_cannot_decode_keeps_the_original_without_a_variant() {
+    let raster = CompilerService::standalone_raster_uploads();
+    let written = run_followup(test_png(30_001, 1), raster.clone()).await;
+    assert!(written.is_empty(), "a variant was written: {written:?}");
+    assert_ne!(raster.last_pid(), 0, "no worker was asked for the variant");
+}
+
+/// Log lines written while `work` runs on this thread.
+fn logged(work: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Logs {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .map_err(|_| std::io::Error::other("log buffer poisoned"))?
+                .extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, work);
+    String::from_utf8(logs.0.lock().unwrap().clone()).unwrap()
+}
+
+#[test]
+fn webp_failures_are_logged_and_a_variant_not_smaller_is_not() {
+    let logs = logged(|| {
+        let refused = WebpOutcome::Refused("WebP encoder init failed".into());
+        assert_eq!(webp_variant(Ok(refused), "a.png"), None);
+    });
+    assert!(logs.contains("WARN"), "{logs}");
+    assert!(logs.contains("WebP encoder init failed"), "{logs}");
+    assert!(logs.contains("a.png"), "{logs}");
+
+    let logs = logged(|| {
+        assert_eq!(
+            webp_variant(Err(CompileError::ResourceLimit), "b.png"),
+            None
+        );
+    });
+    assert!(logs.contains("WARN") && logs.contains("b.png"), "{logs}");
+
+    let logs = logged(|| {
+        assert_eq!(webp_variant(Ok(WebpOutcome::NotSmaller), "c.png"), None);
+        assert_eq!(
+            webp_variant(Ok(WebpOutcome::Variant(vec![1])), "d.png"),
+            Some(vec![1])
+        );
+    });
+    assert_eq!(logs, "");
+}
+
+#[tokio::test]
+async fn a_source_over_the_worker_limit_gets_no_variant_and_starts_no_worker() {
+    let raster = CompilerService::standalone_raster_uploads();
+    let written = run_followup(vec![0; MAX_RASTER_INPUT_BYTES + 1], raster.clone()).await;
+    assert!(written.is_empty(), "a variant was written: {written:?}");
+    assert_eq!(
+        raster.last_pid(),
+        0,
+        "a worker started for an oversized source"
     );
 }

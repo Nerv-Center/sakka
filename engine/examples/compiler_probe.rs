@@ -17,6 +17,8 @@ mod compiler_probe_lsp;
     reason = "the probe compiles the whole compiler_process module but uses only part of it"
 )]
 mod compiler_process;
+#[path = "compiler_probe/measure.rs"]
+mod measure;
 #[cfg(target_os = "linux")]
 #[path = "../src/sandbox.rs"]
 mod sandbox;
@@ -70,6 +72,18 @@ fn main() {
         probe();
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("--measure") {
+        measure::measure();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--write-request") {
+        measure::write_request(&std::env::args().nth(2).unwrap(), &raster_path());
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--confined") {
+        measure::confined(&std::env::args().nth(2).unwrap(), &raster_path());
+        return;
+    }
     if let Some(result) =
         compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
     {
@@ -81,6 +95,10 @@ fn main() {
     }
     eprintln!("Select an explicitly implemented compiler probe operation.");
     std::process::exit(2);
+}
+
+fn raster_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::args_os().nth(3).unwrap())
 }
 
 fn broker() {
@@ -147,6 +165,26 @@ fn fault_worker(operation: &str) {
             let html = "&".repeat(compiler_process::MAX_HTML_BYTES / 4);
             compiler_process::protocol::write_response(&mut std::io::stdout().lock(), &Ok(html))
                 .unwrap();
+        }
+        "card-not-png" => {
+            compiler_process::protocol::read_worker_request(&mut std::io::stdin().lock()).unwrap();
+            compiler_process::raster::write_card_outcome(
+                &mut std::io::stdout().lock(),
+                &compiler_process::raster::CardOutcome::Drawn {
+                    png: b"<svg></svg>".to_vec(),
+                    warning: None,
+                },
+            )
+            .unwrap();
+        }
+        #[cfg(feature = "serve")]
+        "webp-not-webp" => {
+            compiler_process::protocol::read_worker_request(&mut std::io::stdin().lock()).unwrap();
+            compiler_process::raster::write_webp_outcome(
+                &mut std::io::stdout().lock(),
+                &compiler_process::raster::WebpOutcome::Variant(b"<html></html>".to_vec()),
+            )
+            .unwrap();
         }
         "spin" => loop {
             std::hint::black_box(0u64);

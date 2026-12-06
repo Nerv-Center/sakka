@@ -90,7 +90,7 @@ fn broken_theme_project(tmp: &TempDir) {
     .unwrap();
 }
 
-fn minimal_config() -> SiteConfig {
+pub(in crate::builder) fn minimal_config() -> SiteConfig {
     SiteConfig {
         title: "Test".into(),
         base_url: "https://example.com".into(),

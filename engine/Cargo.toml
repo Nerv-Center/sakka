@@ -102,6 +102,8 @@ bytes            = "1"
 h2               = "0.4.20"
 event-listener   = "5.4"
 static_assertions = "1.1"
+# Writes the PNG fixtures for the raster worker tests.
+png              = "0.18.1"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 # sqlite-deserialize: the write-after-revocation harness reloads a captured
 # in-memory database image before each run.
@@ -109,6 +111,10 @@ sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Reads the test process's peak memory.
+windows-sys = { version = "0.61.2", features = ["Win32_System_ProcessStatus"] }
 
 [features]
 default = ["serve", "sqlite"]

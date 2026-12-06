@@ -8,6 +8,9 @@ use tokio::sync::OwnedSemaphorePermit;
 
 use super::cpu;
 use crate::api::ApiError;
+use crate::compiler_process::CompileError;
+use crate::compiler_process::raster::WebpOutcome;
+use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
 use sakka_db::media::uploads::Claim;
 
 #[cfg(test)]
@@ -27,6 +30,7 @@ pub(super) async fn schedule(
     name: String,
     options: Options,
     mut claim: Claim,
+    raster: CompilerService,
 ) -> Result<(), ApiError> {
     if options.webp.is_none() && !options.thumbnail && !options.probe {
         claim.finish().await?;
@@ -35,10 +39,16 @@ pub(super) async fn schedule(
     tokio::spawn(async move {
         let source_name = name.clone();
         let result = cpu::run(permit, move || {
-            let webp = options
-                .webp
-                .as_ref()
-                .and_then(|config| baitai_media::generate_image_variants(&source, config).webp);
+            let webp = options.webp.as_ref().and_then(|config| {
+                webp_variant(
+                    raster.webp_variant(
+                        source.clone(),
+                        config.webp_quality,
+                        CancelSignal::default(),
+                    ),
+                    &source_name,
+                )
+            });
             let thumbnail = options
                 .thumbnail
                 .then(|| {
@@ -88,6 +98,23 @@ pub(super) async fn schedule(
         }
     });
     Ok(())
+}
+
+/// The WebP variant to store, if any. Every failure is logged; a variant not
+/// smaller than its source is the common case and is not.
+fn webp_variant(result: Result<WebpOutcome, CompileError>, name: &str) -> Option<Vec<u8>> {
+    match result {
+        Ok(WebpOutcome::Variant(webp)) => Some(webp),
+        Ok(WebpOutcome::NotSmaller) => None,
+        Ok(WebpOutcome::Refused(reason)) => {
+            tracing::warn!(reason, name, "WebP variant failed");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(reason = %error, name, "WebP variant failed");
+            None
+        }
+    }
 }
 
 async fn write_outputs(
