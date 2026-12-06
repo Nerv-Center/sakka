@@ -177,6 +177,7 @@ fn lsp_ticket() -> Fixture {
         None,
         |_| body("/auth/lsp-ticket", json!({"space": PUBLIC_SPACE})),
     )
+    .in_space(PUBLIC_SPACE)
 }
 
 pub(super) fn all() -> Vec<Fixture> {

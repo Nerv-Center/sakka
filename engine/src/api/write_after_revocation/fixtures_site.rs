@@ -289,6 +289,7 @@ fn git_restore() -> Fixture {
             )
         },
     )
+    .in_space(PUBLIC_SPACE)
 }
 
 pub(super) fn all() -> Vec<Fixture> {

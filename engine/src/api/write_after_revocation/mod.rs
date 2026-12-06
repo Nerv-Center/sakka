@@ -45,6 +45,7 @@ mod opener_check_points;
 mod restore;
 mod revocation;
 mod snapshot;
+mod space_fields;
 mod world;
 
 pub(crate) use check_points::check_point;
