@@ -137,22 +137,7 @@ pub(super) async fn claim_current(
     let mut source_backend = state.default_backend.clone();
     for (index, name) in names.iter().enumerate() {
         let row = sakka_db::media::find(&state.pool, name).await?;
-        if let Some(space) = sakka_media::scoped_prefix(name) {
-            let private_space = sakka_db::spaces::get(&state.pool, space)
-                .await?
-                .is_some_and(|space| !space.visibility.is_readable_without_role());
-            if user.role != "admin"
-                || private_space
-                || row.as_ref().is_some_and(|row| row.is_private)
-            {
-                crate::api::require_space_write(&state.pool, user, space).await?;
-            }
-        } else if let Some(row) = &row
-            && row.is_private
-            && row.uploaded_by != Some(user.id)
-        {
-            return Err(ApiError::not_found("Media file not found"));
-        }
+        require_claim_policy(state, user, name, row.as_ref()).await?;
         if index == 0
             && let Some(row) = &row
         {
@@ -196,4 +181,30 @@ pub(super) async fn claim_current(
         }
     };
     claim.ok_or_else(|| ApiError::conflict("file has an active operation or another owner"))
+}
+
+/// The space and private-row policy a claim applies to one name: a space
+/// write role unless the caller is a site admin acting on a public file of
+/// a space that needs no role, and for a private file without a space, its
+/// uploader.
+pub(super) async fn require_claim_policy(
+    state: &AppState,
+    user: &AuthUser,
+    name: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(name) {
+        let private_space = sakka_db::spaces::get(&state.pool, space)
+            .await?
+            .is_some_and(|space| !space.visibility.is_readable_without_role());
+        if user.role != "admin" || private_space || row.is_some_and(|row| row.is_private) {
+            crate::api::require_space_write(&state.pool, user, space).await?;
+        }
+    } else if let Some(row) = row
+        && row.is_private
+        && row.uploaded_by != Some(user.id)
+    {
+        return Err(ApiError::not_found("Media file not found"));
+    }
+    Ok(())
 }

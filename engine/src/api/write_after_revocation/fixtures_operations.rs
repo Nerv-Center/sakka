@@ -701,7 +701,6 @@ refuses! {
     media_bulk_delete_refuses_after_revocation => media_bulk_delete,
     media_bulk_move_refuses_after_revocation => media_bulk_move,
     media_move_refuses_after_revocation => media_move,
-    #[ignore = "LANDED: with its waw-private role removed, migrate skips the named file, answers 200 and adds an audit_log row; OTHER: after account deletion it answers 500"]
     media_migrate_refuses_after_revocation => media_migrate,
     honeypot_unblock_refuses_after_revocation => honeypot_unblock,
     firewall_allowlist_add_refuses_after_revocation => firewall_allowlist_add,

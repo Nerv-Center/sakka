@@ -572,43 +572,73 @@ pub async fn migrate(
         })?
         .clone();
 
-    // Determine which files to migrate
-    let candidates: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
-        sakka_db::media::list_by_backend(&state.pool, &body.source)
+    // Named files are each checked before anything is written, in a dry
+    // run as in a real one: a missing file, a file on another backend and
+    // a file the caller cannot read all answer the same 404, so the reply
+    // does not reveal which private names exist. An all-files migration
+    // and its dry run skip the files the caller cannot read, so they do
+    // not reveal private names or sizes either.
+    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+        let rows = sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
-            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
+            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?;
+        let mut files = Vec::with_capacity(rows.len());
+        for row in rows {
+            match crate::api::access::require_media_filename_read(
+                &state,
+                &auth_user,
+                &row.filename,
+                Some(&row),
+            )
+            .await
+            {
+                Ok(()) => files.push(row),
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
+                Err(error) => return Err(error),
+            }
+        }
+        files
     } else {
         // One query for all requested filenames instead of a `find` per name.
         let found = sakka_db::media::find_many(&state.pool, &body.filenames)
             .await
             .map_err(|e| ApiError::internal_fault(format!("DB lookup failed: {e}")))?;
-        // Preserve request order; keep only rows actually on the source backend.
-        // Files missing or on a different backend are silently skipped.
-        body.filenames
-            .iter()
-            .filter_map(|name| found.get(name))
-            .filter(|row| row.backend == body.source)
-            .cloned()
-            .collect()
-    };
-
-    // An all-files migration and its dry run must not reveal private media
-    // names or sizes to an admin who lacks read access to their spaces.
-    let mut files = Vec::with_capacity(candidates.len());
-    for row in candidates {
-        match crate::api::access::require_media_filename_read(
-            &state,
-            &auth_user,
-            &row.filename,
-            Some(&row),
-        )
-        .await
-        {
-            Ok(()) => files.push(row),
-            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
-            Err(error) => return Err(error),
+        let mut files = Vec::with_capacity(body.filenames.len());
+        for name in &body.filenames {
+            let missing = || {
+                ApiError::not_found(format!(
+                    "media file '{name}' not found on backend '{}'",
+                    body.source
+                ))
+            };
+            let Some(row) = found.get(name).filter(|row| row.backend == body.source) else {
+                return Err(missing());
+            };
+            match crate::api::access::require_media_filename_read(
+                &state,
+                &auth_user,
+                name,
+                Some(row),
+            )
+            .await
+            {
+                Ok(()) => {}
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
+                    return Err(missing());
+                }
+                Err(error) => return Err(error),
+            }
+            match super::operations::require_claim_policy(&state, &auth_user, name, Some(row)).await
+            {
+                Ok(()) => files.push(row.clone()),
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
+                    return Err(missing());
+                }
+                Err(error) => return Err(error),
+            }
         }
-    }
+        files
+    };
 
     // Dry-run: just report what would be migrated
     if body.dry_run {
@@ -856,18 +886,21 @@ pub async fn migrate(
         },
     );
     // One row describes the whole batch, whose files commit one by one, so
-    // it cannot share their transactions. It is written before the response,
-    // and a failed insert answers 500.
-    sakka_db::audit::log(
-        &state.pool,
-        auth_user.account_id(),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("media"),
-        None,
-        Some(&detail),
-        None,
-    )
-    .await?;
+    // it cannot share their transactions. It is written in a transaction
+    // that rechecks the caller's credential and admin role, so a revoked
+    // caller gets 401 and no row.
+    let mut writer =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
+            .await?;
+    writer
+        .audit(
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("media"),
+            None,
+            Some(&detail),
+        )
+        .await?;
+    writer.commit().await?;
 
     Ok(Json(MigrateResponse {
         migrated,
