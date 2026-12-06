@@ -7,8 +7,8 @@ works that list out from Cargo: the folders of sakka-db and of every local
 package it depends on, of any dependency kind and transitively; the files
 outside those folders that sakka-db's test targets and the other packages'
 libraries read, from the dep-info files of the current build; the paths
-their build scripts declared with rerun-if-changed; and ALWAYS, the files
-every Rust step lists.
+their build scripts declared with rerun-if-changed; and ALWAYS, the
+build-wide files of the Rust path list.
 
 --check fails when the workflow's list differs; test-engine runs it after
 its build. --write rewrites the list.
@@ -36,7 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = 'sakka-db'
-# The files every Rust step's push filter lists.
+# The build-wide files of the Rust path list (rust_changes in main.yml).
 ALWAYS = ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', 'scripts/**', '.woodpecker/**')
 WORKFLOW = '.woodpecker/postgres.yml'
 START = '# sakka-db inputs, written by scripts/_database_inputs.py --write'
@@ -194,8 +194,8 @@ def expected_inputs(folders: list[str], files: list[str]) -> list[str]:
     return result
 
 
-def listed_inputs(text: str) -> list[str]:
-    """Return the quoted workflow patterns between the input markers."""
+def marked_lines(text: str) -> tuple[list[str], int, int]:
+    """Return the workflow's lines and the indexes of the START and END markers."""
     lines = text.split('\n')
     start = next((index for index, line in enumerate(lines) if line.strip() == START), None)
     if start is None:
@@ -203,6 +203,12 @@ def listed_inputs(text: str) -> list[str]:
     end = next((index for index in range(start + 1, len(lines)) if lines[index].strip() == END), None)
     if end is None:
         raise ValueError(f'{WORKFLOW} has no line {END!r}')
+    return lines, start, end
+
+
+def listed_inputs(text: str) -> list[str]:
+    """Return the quoted workflow patterns between the input markers."""
+    lines, start, end = marked_lines(text)
     result = []
     for line in lines[start + 1:end]:
         match = REQUIREMENT.match(line.strip())
@@ -214,13 +220,7 @@ def listed_inputs(text: str) -> list[str]:
 
 def replace_inputs(text: str, inputs: list[str]) -> str:
     """Return the workflow text with the marked input lines replaced."""
-    lines = text.split('\n')
-    start = next((index for index, line in enumerate(lines) if line.strip() == START), None)
-    if start is None:
-        raise ValueError(f'{WORKFLOW} has no line {START!r}')
-    end = next((index for index in range(start + 1, len(lines)) if lines[index].strip() == END), None)
-    if end is None:
-        raise ValueError(f'{WORKFLOW} has no line {END!r}')
+    lines, start, end = marked_lines(text)
     indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
     replacement = [f"{indent}- '{pattern}'" for pattern in inputs]
     return '\n'.join(lines[:start + 1] + replacement + lines[end:])
@@ -242,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
         folders = package_folders(metadata, ROOT)
         package_dirs = {package['id']: Path(package['manifest_path']).parent for package in packages}
         build = subprocess.run(
-            ['cargo', 'test', '--workspace', '--locked', '--no-run', '--message-format=json'],
+            # Cargo prints compile errors to stderr and only the build messages to stdout.
+            ['cargo', 'test', '--workspace', '--locked', '--no-run', '--message-format=json-render-diagnostics'],
             cwd=ROOT, stdout=subprocess.PIPE, encoding='utf-8')
         if build.returncode != 0:
             print('cargo test --workspace --no-run failed; the inputs cannot be read', file=sys.stderr)

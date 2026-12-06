@@ -161,7 +161,7 @@ class DatabaseInputsTests(unittest.TestCase):
             repo = root / 'repo'
             target = repo / 'target'
             registry = root / 'registry'
-            dep_info = target / 'debug' / 'deps' / 'sakka_db-1111.d'
+            dep_info = unit_folder(repo, 'sakka-db', '1111') / 'sakka_db-1111.d'
             line = (f'{dep_info}: engine/crates/sakka-db/src/lib.rs '
                     'engine/crates/sakka-db/src/../../../scaffold/base.css '
                     f'{target}/debug/build/sakka-db/1111/out/gen.rs '
@@ -285,6 +285,19 @@ class DatabaseInputsTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as stdout:
                 self.assertEqual(0, _database_inputs.main(['--check']))
             self.assertIn('match this build', stdout.getvalue())
+
+    def test_the_build_shows_compile_errors(self):
+        # With plain json, rustc's errors would stay inside the captured messages.
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, data = self.main_fixture(Path(temporary))
+            with mock.patch.object(_database_inputs, 'ROOT', repo), \
+                    mock.patch.object(_database_inputs.subprocess, 'run',
+                                      side_effect=self.mocked_cargo(data)) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                _database_inputs.main(['--write'])
+
+            build = next(call.args[0] for call in run.call_args_list if call.args[0][:2] == ['cargo', 'test'])
+            self.assertIn('--message-format=json-render-diagnostics', build)
 
     def test_write_puts_the_expected_list_in_the_workflow(self):
         with tempfile.TemporaryDirectory() as temporary:

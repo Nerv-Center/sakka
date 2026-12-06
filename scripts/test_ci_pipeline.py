@@ -199,6 +199,9 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([{'event': 'tag'}, {'event': 'push', 'path': {'include': include, 'ignore_message': '[ALL]'}}],
                          step['when'])
         self.assertEqual(list(ALWAYS), include[-len(ALWAYS):])
+        # ALWAYS holds the build-wide files of the Rust path list.
+        rust_rules = {rule['event']: rule for rule in self.steps['test-engine']['when']}
+        self.assertLessEqual(set(ALWAYS), set(rust_rules['push']['path']['include']))
         commands = self.steps['test-engine']['commands']
         self.assertLess(commands.index('python3 scripts/_tests.py engine --no-bin-tests'),
                         commands.index('python3 scripts/_database_inputs.py --check'))
