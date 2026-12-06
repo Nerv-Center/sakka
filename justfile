@@ -59,7 +59,8 @@ web *args:
     {{python}} scripts/_web_cli.py {{args}}
 
 # `just check release` (default) runs the complete local Woodpecker release
-# checks before creating a tag. `just check clippy` runs clippy with each
+# checks; the pre-push hook needs a passed run for the tree of every push of
+# main and every release tag. `just check clippy` runs clippy with each
 # feature set CI builds; it lints only code that compiles on this OS.
 
 # Run local checks: release or clippy.
@@ -150,10 +151,11 @@ push:
     git push codeberg main --tags
 
 # `just install hooks` points git at .githooks: pre-commit refuses private
-# signing keys, pre-push refuses Codeberg pushes of main while its CI is red
-# and release tags without a passed `just check release` or with a Woodpecker
-# secret their tag pipeline uses but Woodpecker lacks (needs WOODPECKER_TOKEN
-# in the monodev secret store: `just -g secret set WOODPECKER_TOKEN`).
+# signing keys, pre-push refuses Codeberg pushes of main and release tags
+# without a passed `just check release` for their tree, and release tags with a
+# Woodpecker secret their tag pipeline uses but Woodpecker lacks (needs
+# WOODPECKER_TOKEN in the monodev secret store:
+# `just -g secret set WOODPECKER_TOKEN`).
 
 # Install repository tooling (hooks).
 install subject="hooks":

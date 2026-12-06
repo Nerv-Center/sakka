@@ -21,7 +21,8 @@ import tempfile
 import time
 import tomllib
 
-from _ci_pipeline import CHECKS, WORKFLOW_PATHS, local_pipeline, verify_results, workflow_files, workflow_name
+from _ci_pipeline import (CHECKS, RELEASE_CHECK_PATH, WORKFLOW_PATHS, local_pipeline, verify_results, workflow_files,
+                          workflow_name)
 from _ci_snapshot import git, snapshot, stage_snapshot
 from _wsl import linux_path, local_ci_config, wsl_prefix
 
@@ -88,12 +89,15 @@ def run_pipeline(command: list[str], cwd: Path, log: Path, timeout: float, env=N
 
 
 def tree_workflows(repo: Path, tree: str) -> dict[str, dict]:
-    """The workflows Woodpecker would read from a source tree, by workflow name."""
+    """The workflows of a source tree by workflow name: those Woodpecker would
+    read, and RELEASE_CHECK_PATH when the tree has it."""
     import yaml
     listing = git(repo, 'ls-tree', '-z', '--full-tree', tree, '--', *WORKFLOW_PATHS).decode()
     paths = workflow_files(listing)
     if not paths:
         raise RuntimeError('The candidate has no Woodpecker workflow')
+    if git(repo, 'ls-tree', '--full-tree', '--name-only', tree, '--', RELEASE_CHECK_PATH).strip():
+        paths.append(RELEASE_CHECK_PATH)
     return {workflow_name(path): yaml.safe_load(git(repo, 'show', f'{tree}:{path}')) for path in paths}
 
 

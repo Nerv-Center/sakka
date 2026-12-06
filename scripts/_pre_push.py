@@ -3,8 +3,8 @@
 Git runs this through .githooks/pre-push (`just install hooks`).
 For the Codeberg sakka remote it allows:
 
-- an update of main when the CI pipeline of the commit main is on now
-  passed, or when `just check release` passed for the exact tree pushed;
+- an update of main only when `just check release` passed for the exact
+  tree pushed;
 - a release tag (a name starting with a digit) only when
   `just check release` passed for the tagged tree, and Woodpecker holds
   every secret the tag pipeline of the tagged commit's workflows uses, each
@@ -22,14 +22,8 @@ Woodpecker reads when the repository's config path setting is empty, as it
 is for sakka: every .yml and .yaml file directly in .woodpecker/, or when
 there is none, .woodpecker.yaml or else .woodpecker.yml.
 
-The status of a CI pipeline counts every workflow in it: Woodpecker reports
-success only when each workflow succeeded.
-
 Deleting main is refused. Other remotes and other branches are not
-checked. CI skips pushes whose head commit is a `docs:` or
-`chore(version):` commit; such a commit is judged by the nearest
-first-parent ancestor with a pipeline, as long as every commit between
-them is also one CI skips.
+checked.
 """
 from __future__ import annotations
 
@@ -41,17 +35,12 @@ import re
 import subprocess
 import sys
 from typing import Any, Callable, Iterable
-import urllib.request
 
 from _ci_pipeline import WORKFLOW_PATHS, workflow_files
-from _woodpecker_secrets import REPO_ID, SETTINGS_URL, WOODPECKER, problems, secret_uses
+from _woodpecker_secrets import SETTINGS_URL, WOODPECKER, problems, secret_uses
 
-CI_PIPELINES = f'{WOODPECKER}/api/repos/{REPO_ID}/pipelines?page=1&perPage=50'
 CODEBERG_SAKKA = re.compile(r'codeberg\.org[:/]0xdev/sakka(\.git)?/?$')
-# Same pattern as the push filter of the Woodpecker workflows.
-CI_SKIPPED_SUBJECT = re.compile(r'^(docs:|chore[(]version[)]:)')
 EVIDENCE = Path('.superpowers/local-release-checks')
-HISTORY_LIMIT = 30
 ROOT = Path(__file__).resolve().parent.parent
 LISTING_TIMEOUT = 60
 
@@ -62,12 +51,6 @@ class Update:
     local_oid: str
     remote_ref: str
     remote_oid: str
-
-
-@dataclass(frozen=True)
-class CiResult:
-    status: str
-    detail: str
 
 
 class SecretsUnreadable(Exception):
@@ -90,32 +73,8 @@ def is_release_tag(ref: str) -> bool:
     return ref.startswith('refs/tags/') and ref.removeprefix('refs/tags/')[:1].isdigit()
 
 
-def ci_result(history: list[tuple[str, str]], pipelines: list[dict]) -> CiResult:
-    """CI verdict for history[0], given its first-parent history as (sha, subject) pairs.
-
-    The newest pipeline of the commit decides. A commit CI skips is judged
-    by the next ancestor; any other commit without a pipeline is unknown.
-    """
-    newest: dict[str, dict] = {}
-    for pipeline in pipelines:
-        sha = pipeline.get('commit')
-        if isinstance(sha, str) and pipeline.get('number', 0) > newest.get(sha, {}).get('number', -1):
-            newest[sha] = pipeline
-    head = history[0][0] if history else ''
-    for sha, subject in history:
-        pipeline = newest.get(sha)
-        if pipeline is not None:
-            status = str(pipeline.get('status', 'unknown'))
-            via = '' if sha == head else f', judged by {short(sha)} because CI skips the commits after it'
-            return CiResult(status, f"CI pipeline #{pipeline.get('number')} is {status}{via}")
-        if not CI_SKIPPED_SUBJECT.match(subject):
-            return CiResult('unknown', f'{short(sha)} has no CI pipeline')
-    return CiResult('unknown', f'no CI pipeline in the last {len(history)} commits')
-
-
 def check(updates: Iterable[Update], *, tree_of: Callable[[str], str | None],
-          ci_status: Callable[[str], CiResult], verified_trees: set[str],
-          tag_secrets: Callable[[str], list[str]]) -> list[str]:
+          verified_trees: set[str], tag_secrets: Callable[[str], list[str]]) -> list[str]:
     """One refusal message per update that may not be pushed."""
     refusals = []
     for update in updates:
@@ -123,18 +82,13 @@ def check(updates: Iterable[Update], *, tree_of: Callable[[str], str | None],
             if is_zero(update.local_oid):
                 refusals.append('main cannot be deleted on Codeberg.')
                 continue
-            if tree_of(update.local_oid) in verified_trees:
-                continue
-            if is_zero(update.remote_oid):
-                result = CiResult('unknown', 'main does not exist on Codeberg')
-            else:
-                result = ci_status(update.remote_oid)
-            if result.status == 'success':
+            tree = tree_of(update.local_oid)
+            if tree in verified_trees:
                 continue
             refusals.append(
-                f'main on Codeberg is {short(update.remote_oid)}: {result.detail}. '
-                f'Push main once that pipeline passes, or after `just check release` '
-                f'passes on {short(update.local_oid)}.')
+                f'main at {short(update.local_oid)} (tree {short(tree) if tree else "unknown"}): '
+                f'no `just check release` passed for this tree. Run it on {short(update.local_oid)}, '
+                f'then push again.')
         elif is_release_tag(update.remote_ref) and not is_zero(update.local_oid):
             tag = update.remote_ref.removeprefix('refs/tags/')
             if tree_of(update.local_oid) not in verified_trees:
@@ -195,13 +149,6 @@ def git(*args: str) -> str | None:
 
 def tree_of(oid: str) -> str | None:
     return git('rev-parse', '--verify', '--quiet', f'{oid}^{{tree}}')
-
-
-def history(commit: str) -> list[tuple[str, str]] | None:
-    listed = git('log', '--first-parent', f'--max-count={HISTORY_LIMIT}', '--format=%H %s', commit)
-    if listed is None:
-        return None
-    return [(line[:40], line[41:]) for line in listed.splitlines()]
 
 
 def evidence_roots() -> list[Path]:
@@ -277,33 +224,10 @@ def tag_secret_problems(commit: str) -> list[str]:
     return workflow_secret_problems(files, woodpecker_secrets)
 
 
-def fetch_pipelines() -> list[dict]:
-    request = urllib.request.Request(CI_PIPELINES, headers={'User-Agent': 'sakka-pre-push'})
-    with urllib.request.urlopen(request, timeout=15) as response:
-        data = json.load(response)
-    if not isinstance(data, list):
-        raise ValueError('unexpected CI response')
-    return data
-
-
-def remote_ci_status(commit: str) -> CiResult:
-    try:
-        pipelines = fetch_pipelines()
-    except (OSError, ValueError) as error:
-        return CiResult('unknown', f'CI status could not be read ({error})')
-    commits = history(commit)
-    if commits is None:
-        result = ci_result([(commit, '')], pipelines)
-        if result.status == 'unknown':
-            return CiResult('unknown', f'{result.detail}, and it is not in this clone; run `git fetch codeberg`')
-        return result
-    return ci_result(commits, pipelines)
-
-
 def main(argv: list[str], stdin_text: str) -> int:
     if len(argv) < 3 or not CODEBERG_SAKKA.search(argv[2]):
         return 0
-    refusals = check(parse_updates(stdin_text), tree_of=tree_of, ci_status=remote_ci_status,
+    refusals = check(parse_updates(stdin_text), tree_of=tree_of,
                      verified_trees=verified_trees(evidence_roots()), tag_secrets=tag_secret_problems)
     for refusal in refusals:
         print(f'pre-push: {refusal}', file=sys.stderr)

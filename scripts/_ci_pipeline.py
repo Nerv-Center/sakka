@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-bins',
+CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
+          'check-clippy', 'audit-deps', 'test-engine', 'test-engine-bins',
           'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'test-engine-postgres',
           'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
           'test-engine-postgres-write-after-revocation', 'test-web', 'test-editor-browser', 'build-amd64', 'build-sbom',
@@ -16,8 +17,16 @@ REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existi
 # Steps that wait for another workflow of the hosted pipeline. Local checks run
 # the steps of every workflow in one sequence, so they leave these out.
 WAITS = {'wait-for-postgres-tests'}
-# The workflows in .woodpecker/, by the name Woodpecker gives them.
-WORKFLOWS = {'main', 'postgres'}
+# Steps that read the hosted pipeline's start time. Each workflow may have
+# its own; local checks leave them out.
+HOSTED = {'check-ci-time', 'check-ci-time-tag'}
+# Steps that only the local check runs. Woodpecker never reads this file; the
+# local check merges it with the workflows in .woodpecker/, so its steps may
+# depend on theirs.
+RELEASE_CHECK_PATH = 'ci/release-check.yml'
+# The workflows the local check merges, by the name Woodpecker gives a file:
+# the two in .woodpecker/ and RELEASE_CHECK_PATH.
+WORKFLOWS = {'main', 'postgres', 'release-check'}
 # The workflow files Woodpecker looks for when the repository's config path
 # setting is empty, as it is for sakka, in the order it reads them. The
 # trailing slash marks the folder.
@@ -90,7 +99,7 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
 
     `workflows` maps each workflow name to its configuration. The checks keep
     their images, commands and environment; services of all workflows run
-    for the whole pipeline.
+    for the whole pipeline. Steps in HOSTED are left out.
     """
     if set(workflows) != WORKFLOWS:
         raise ValueError(f'Unclassified or missing CI workflows: {sorted(workflows)}')
@@ -98,7 +107,8 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
     for workflow, config in workflows.items():
         if set(config) - {'steps', 'when', 'variables', 'services'}:
             raise ValueError('Unclassified top-level configuration in workflow ' + workflow)
-        for merged, section in ((steps, config['steps']), (services, config.get('services') or {})):
+        local_steps = {name: step for name, step in config['steps'].items() if name not in HOSTED}
+        for merged, section in ((steps, local_steps), (services, config.get('services') or {})):
             for name, item in section.items():
                 if name in merged:
                     raise ValueError(f'{name} is defined in more than one workflow')
