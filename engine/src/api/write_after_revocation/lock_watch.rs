@@ -7,10 +7,13 @@
 //! another name, so it takes no connection from the world's pool and never
 //! counts itself.
 //!
-//! The held request's backend is the world's only backend idle inside a
-//! transaction when the watch opens, before the revocation is sent. The
-//! revocation's backend is a backend of the world whose transaction began
-//! after that moment and that the held request's backend blocks.
+//! The held request's backend is the one the `write_authority::held` check
+//! point recorded. The revocation's backend is a backend of the world whose
+//! transaction began after the watch opened and that the held request's
+//! backend blocks.
+//!
+//! `world_backends` lists the world's backends for the report of a
+//! revocation that is still running at its deadline.
 
 use sqlx::Connection;
 
@@ -23,35 +26,21 @@ pub(super) struct LockWatch {
 
 impl LockWatch {
     /// Open the watch while the request is held and before the revocation
-    /// is sent. `None` when the world does not have exactly one backend idle
-    /// inside a transaction, so the held request's backend is unknown.
-    pub(super) async fn open(pool: &sakka_db::Pool) -> Option<Self> {
-        let options = pool.connect_options();
-        let world = options
-            .get_application_name()
-            .expect("test pools name their schema")
-            .to_owned();
-        let watch_options = (*options)
-            .clone()
-            .application_name(&format!("{world}-lock-watch"));
-        let mut connection = sqlx::postgres::PgConnection::connect_with(&watch_options)
+    /// is sent. `held` is the backend of the held request's write transaction.
+    pub(super) async fn open(pool: &sakka_db::Pool, held: i32) -> Self {
+        let (mut connection, world) = connect(pool, "lock-watch")
             .await
             .expect("lock watch connection");
-        let held: Vec<(i32, String)> = sqlx::query_as(
-            "SELECT pid, clock_timestamp()::text FROM pg_stat_activity \
-             WHERE application_name = $1 AND state = 'idle in transaction'",
-        )
-        .bind(&world)
-        .fetch_all(&mut connection)
-        .await
-        .expect("find the held request's backend");
-        let [(held, since)] = <[(i32, String); 1]>::try_from(held).ok()?;
-        Some(Self {
+        let since: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+            .fetch_one(&mut connection)
+            .await
+            .expect("read the lock watch's start time");
+        Self {
             connection,
             world,
             held,
             since,
-        })
+        }
     }
 
     /// True while a backend of the world whose transaction began after the
@@ -72,5 +61,66 @@ impl LockWatch {
         .fetch_one(&mut self.connection)
         .await
         .expect("read lock waits")
+    }
+}
+
+/// A connection to the world's database outside its pool, named after the
+/// world with `suffix` so the world's own queries never count it. Returns
+/// the world's name with it.
+async fn connect(
+    pool: &sakka_db::Pool,
+    suffix: &str,
+) -> Result<(sqlx::postgres::PgConnection, String), sqlx::Error> {
+    let options = pool.connect_options();
+    let world = options
+        .get_application_name()
+        .expect("test pools name their schema")
+        .to_owned();
+    let own = (*options)
+        .clone()
+        .application_name(&format!("{world}-{suffix}"));
+    let connection = sqlx::postgres::PgConnection::connect_with(&own).await?;
+    Ok((connection, world))
+}
+
+/// Every backend of the world's pool: process id, state, wait event, the
+/// processes blocking it and the start of its statement. `held` is marked.
+pub(super) async fn world_backends(pool: &sakka_db::Pool, held: Option<i32>) -> Vec<String> {
+    type Row = (
+        i32,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+    );
+    let rows: Result<Vec<Row>, sqlx::Error> = async {
+        let (mut connection, world) = connect(pool, "backends").await?;
+        sqlx::query_as(
+            r"SELECT pid, state, wait_event_type, wait_event,
+                    pg_blocking_pids(pid)::text,
+                    left(regexp_replace(query, '\s+', ' ', 'g'), 80)
+             FROM pg_stat_activity WHERE application_name = $1 ORDER BY pid",
+        )
+        .bind(&world)
+        .fetch_all(&mut connection)
+        .await
+    }
+    .await;
+    match rows {
+        Ok(rows) => rows
+            .into_iter()
+            .map(|(pid, state, wait_type, wait_event, blocking, query)| {
+                let marker = if Some(pid) == held { " (held)" } else { "" };
+                format!(
+                    "{pid}{marker} {} wait {}/{} blocked by {blocking} query {:?}",
+                    state.as_deref().unwrap_or("-"),
+                    wait_type.as_deref().unwrap_or("-"),
+                    wait_event.as_deref().unwrap_or("-"),
+                    query.as_deref().unwrap_or(""),
+                )
+            })
+            .collect(),
+        Err(error) => vec![format!("backends not read: {error}")],
     }
 }

@@ -13,8 +13,12 @@
 //! (shared or exclusive) and the revocation waiting for it exclusively. Any
 //! other wait is OTHER, except at a check point inside the request's own
 //! write transaction (`IN_TRANSACTION_CHECKS`). There a revocation is BLOCKED
-//! when PostgreSQL shows it waiting on a lock the held request's backend
-//! holds, and it then finishes once the request is released.
+//! when PostgreSQL shows it waiting on a lock held by the backend the request
+//! recorded at that check point, and it then finishes once the request is
+//! released.
+
+mod revocation_wait;
+mod route_timeout_tests;
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
@@ -25,13 +29,12 @@ use super::revocation::{
 use super::snapshot::{Changes, Snapshot};
 use super::world::{Actor, Credential, World};
 use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
-use crate::mutation_store::gate_observe::{self, GateCounts};
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
+use revocation_wait::{RevocationWait, revocation_deadline, wait_for_revocation};
 use sakka_content::content::space_visibility::SpaceVisibility;
-use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -40,27 +43,7 @@ use tower::ServiceExt;
 
 /// Longest wait for a held request to reach its window.
 const REACH_WINDOW: Duration = Duration::from_secs(10);
-/// Longest wait for a revocation that is not waiting for the project gate.
-const REVOCATION_WAIT: Duration = Duration::from_secs(10);
-/// How often the gate counters are read while a revocation runs.
-const GATE_POLL: Duration = Duration::from_millis(10);
 const RESPONSE_WAIT: Duration = Duration::from_secs(40);
-
-/// The gate state that makes a waiting revocation BLOCKED: the held request
-/// owns the gate shared and the revocation waits for it exclusively.
-const GATE_BLOCKED: GateCounts = GateCounts {
-    shared_held: 1,
-    exclusive_held: 0,
-    exclusive_waiting: 1,
-};
-
-/// The held request owns the gate exclusively and the revocation waits for
-/// it, so the two cannot interleave: BLOCKED as well.
-const GATE_HELD_EXCLUSIVE: GateCounts = GateCounts {
-    shared_held: 0,
-    exclusive_held: 1,
-    exclusive_waiting: 1,
-};
 
 #[derive(Clone, Copy, Debug)]
 enum Window {
@@ -419,69 +402,6 @@ enum Hold {
     },
 }
 
-/// How a revocation sent while the request is held ended.
-enum RevocationWait {
-    Finished(Result<String, String>),
-    /// Waiting for the exclusive gate the held request owns shared.
-    GateBlocked,
-    /// Waiting for the exclusive gate the held request owns exclusively.
-    GateHeldExclusive,
-    /// The revocation waits on a lock the held request's write transaction
-    /// holds (PostgreSQL only).
-    #[cfg_attr(
-        not(feature = "postgres"),
-        expect(dead_code, reason = "only the PostgreSQL lock watch returns it")
-    )]
-    TransactionLock,
-    /// Still running after `REVOCATION_WAIT` with the gate counters at this.
-    Stuck(GateCounts),
-}
-
-/// Wait for `revocation` while the request is held. `in_transaction` says
-/// the request is held inside its own write transaction.
-async fn wait_for_revocation<F>(
-    world: &World,
-    mut revocation: Pin<&mut F>,
-    in_transaction: bool,
-) -> RevocationWait
-where
-    F: Future<Output = Result<String, String>>,
-{
-    let deadline = tokio::time::Instant::now() + REVOCATION_WAIT;
-    #[cfg(feature = "postgres")]
-    let mut lock_watch = if in_transaction {
-        super::lock_watch::LockWatch::open(&world.state.pool).await
-    } else {
-        None
-    };
-    #[cfg(not(feature = "postgres"))]
-    let _ = in_transaction;
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut revocation => return RevocationWait::Finished(result),
-            () = tokio::time::sleep(GATE_POLL) => {
-                let counts = gate_observe::counts(&world.state.project_dir);
-                if counts == GATE_BLOCKED {
-                    return RevocationWait::GateBlocked;
-                }
-                if counts == GATE_HELD_EXCLUSIVE {
-                    return RevocationWait::GateHeldExclusive;
-                }
-                #[cfg(feature = "postgres")]
-                if let Some(watch) = lock_watch.as_mut()
-                    && watch.revocation_waits().await
-                {
-                    return RevocationWait::TransactionLock;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return RevocationWait::Stuck(counts);
-                }
-            }
-        }
-    }
-}
-
 struct Attack<'a> {
     fixture: &'a Fixture,
     worlds: &'a Worlds,
@@ -559,6 +479,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
             )
         }
     };
+    // The request's route timeout runs from here.
+    let sent = tokio::time::Instant::now();
     let mut held = tokio::spawn({
         let app = world.app.clone();
         async move { app.oneshot(request).await.expect("router") }
@@ -605,22 +527,39 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
 
     let revocation = revoke(&world, fixture, kind, &uri);
     tokio::pin!(revocation);
-    let in_transaction = IN_TRANSACTION_CHECKS.contains(&line.label.as_str());
-    let revoked = match wait_for_revocation(&world, revocation.as_mut(), in_transaction).await {
+    let held_backend = IN_TRANSACTION_CHECKS
+        .contains(&line.label.as_str())
+        .then(|| {
+            armed
+                .held_backend()
+                .expect("a check point inside a write transaction records its backend")
+        });
+    let revoked = match wait_for_revocation(
+        &world.state.project_dir,
+        &world.state.pool,
+        revocation.as_mut(),
+        held_backend,
+        revocation_deadline(sent),
+    )
+    .await
+    {
         RevocationWait::Finished(result) => result,
         wait @ (RevocationWait::GateBlocked
         | RevocationWait::GateHeldExclusive
         | RevocationWait::TransactionLock
         | RevocationWait::Stuck(_)) => {
             hold.release().await;
-            let response = tokio::time::timeout(RESPONSE_WAIT, held)
-                .await
-                .expect("held response")
-                .expect("request task");
+            // Poll the revocation while the held request finishes. A
+            // revocation queued for the project gate gets it before a later
+            // request even while nothing polls it, so the released request
+            // may need the revocation to run before it can answer.
+            let (response, after) = tokio::join!(
+                tokio::time::timeout(RESPONSE_WAIT, held),
+                tokio::time::timeout(RESPONSE_WAIT, revocation),
+            );
+            let response = response.expect("held response").expect("request task");
+            let after = after.expect("revocation after release");
             let (status, _) = read_response(response).await;
-            let after = tokio::time::timeout(RESPONSE_WAIT, revocation)
-                .await
-                .expect("revocation after release");
             line.status = status.as_u16().to_string();
             return match (wait, after) {
                 (RevocationWait::GateBlocked, Ok(_)) => {
@@ -651,11 +590,11 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                             .into();
                     finish(line, Outcome::Blocked)
                 }
-                (RevocationWait::Stuck(counts), _) => {
+                (RevocationWait::Stuck(still), _) => {
                     line.changes = format!(
-                        "revocation did not finish and was not waiting for the project gate \
-                         (shared holders {}, exclusive holders {}, exclusive waiters {})",
-                        counts.shared_held, counts.exclusive_held, counts.exclusive_waiting
+                        "revocation did not finish before the held request's route timeout \
+                         and was not waiting for the project gate or the held transaction, \
+                         {still}"
                     );
                     finish(line, Outcome::Other)
                 }

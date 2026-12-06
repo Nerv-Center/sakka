@@ -45,6 +45,8 @@ const MAX_LSP_CONNECTIONS: usize = 2;
 /// thumbnails). Each is CPU-heavy in `spawn_blocking`, so capping
 /// prevents exhausting tokio's blocking thread pool under upload bursts.
 const MAX_CONVERSION_TASKS: usize = 4;
+// Each admitted conversion can hold one raster upload worker.
+const _: () = assert!(crate::compiler_process::RASTER_UPLOAD_PERMITS == MAX_CONVERSION_TASKS);
 
 /// Bound section-preview rendering separately from the shared native compiler.
 const MAX_CONCURRENT_PREVIEWS: usize = 4;

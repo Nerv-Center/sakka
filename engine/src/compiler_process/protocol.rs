@@ -2,7 +2,7 @@
 
 use super::{
     CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, MAX_DOCUMENT_BYTES, MAX_HTML_BYTES,
-    MAX_MANIFEST_BYTES, MAX_MODULES, MAX_SOURCE_BYTES, MAX_SVG_BYTES,
+    MAX_MANIFEST_BYTES, MAX_MODULES, MAX_SOURCE_BYTES, MAX_SVG_BYTES, raster,
 };
 use sakka_content::compiler::virtual_inputs::{
     MAX_DATA_BYTES, MAX_DATA_FILES, VirtualDataFile, valid_virtual_data_path, validate_virtual_data,
@@ -17,7 +17,7 @@ const SVG_REQUEST_MAGIC: &[u8; 8] = b"SAKKAS01";
 const SVG_VERDICT_MAGIC: &[u8; 8] = b"SAKKAV01";
 // Coalesce short headers and helper modules without copying a complete frame.
 // Large payloads pass straight through. This is not a protocol size limit.
-const IO_BUFFER_BYTES: usize = 8 * 1024;
+pub(super) const IO_BUFFER_BYTES: usize = 8 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,11 +43,11 @@ struct Manifest {
     media: String,
 }
 
-fn invalid(message: &str) -> CompileError {
+pub(super) fn invalid(message: &str) -> CompileError {
     CompileError::InvalidInput(message.to_owned())
 }
 
-fn io_error(error: std::io::Error) -> CompileError {
+pub(super) fn io_error(error: std::io::Error) -> CompileError {
     CompileError::Protocol(format!("Worker transport failed: {error}"))
 }
 
@@ -187,7 +187,11 @@ pub(crate) fn write_request(
     output.flush().map_err(io_error)
 }
 
-fn read_utf8(input: &mut impl Read, length: u64, limit: usize) -> Result<String, CompileError> {
+pub(super) fn read_utf8(
+    input: &mut impl Read,
+    length: u64,
+    limit: usize,
+) -> Result<String, CompileError> {
     let length = usize::try_from(length).map_err(|_| invalid("Frame length overflow"))?;
     if length > limit {
         return Err(invalid("Frame exceeds its size limit"));
@@ -200,6 +204,11 @@ fn read_utf8(input: &mut impl Read, length: u64, limit: usize) -> Result<String,
 pub(crate) enum WorkerRequest {
     Compile(CompileRequest),
     Svg(Vec<u8>),
+    #[cfg(any(feature = "serve", test))]
+    Clean(raster::CleanRequest),
+    #[cfg(any(feature = "serve", test))]
+    Webp(raster::WebpRequest),
+    Card(raster::CardInput),
 }
 
 pub(crate) fn read_worker_request(input: &mut impl Read) -> Result<WorkerRequest, CompileError> {
@@ -209,6 +218,13 @@ pub(crate) fn read_worker_request(input: &mut impl Read) -> Result<WorkerRequest
     match &magic {
         REQUEST_MAGIC => read_compile_frame(&mut input).map(WorkerRequest::Compile),
         SVG_REQUEST_MAGIC => read_svg_frame(&mut input).map(WorkerRequest::Svg),
+        #[cfg(any(feature = "serve", test))]
+        raster::CLEAN_REQUEST_MAGIC => {
+            raster::read_clean_frame(&mut input).map(WorkerRequest::Clean)
+        }
+        #[cfg(any(feature = "serve", test))]
+        raster::WEBP_REQUEST_MAGIC => raster::read_webp_frame(&mut input).map(WorkerRequest::Webp),
+        raster::CARD_REQUEST_MAGIC => raster::read_card_frame(&mut input).map(WorkerRequest::Card),
         _ => Err(invalid("Unsupported worker protocol")),
     }
 }
@@ -222,7 +238,7 @@ pub(crate) fn read_worker_request(input: &mut impl Read) -> Result<WorkerRequest
 pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, CompileError> {
     match read_worker_request(input)? {
         WorkerRequest::Compile(request) => Ok(request),
-        WorkerRequest::Svg(_) => Err(invalid("Unsupported compiler protocol")),
+        _ => Err(invalid("Unsupported compiler protocol")),
     }
 }
 

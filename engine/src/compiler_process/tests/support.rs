@@ -15,6 +15,13 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Wall-clock cap for a test that waits for a worker to reach a CPU limit.
+///
+/// Worker CPU limits count CPU time. On a loaded machine a worker can need
+/// many times its limit in wall-clock time to reach it, so tests wait for the
+/// limit itself and use this cap only to stop a worker that never reaches it.
+pub(crate) const CPU_LIMIT_WAIT: Duration = Duration::from_secs(180);
+
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};
@@ -57,6 +64,34 @@ pub(crate) fn handle_count() -> usize {
 #[cfg(target_os = "linux")]
 pub(crate) fn handle_count() -> usize {
     std::fs::read_dir("/proc/self/fd").unwrap().count()
+}
+
+/// This process's peak memory in bytes: the high-water resident set on Linux,
+/// the peak committed private memory on Windows.
+#[cfg(windows)]
+pub(crate) fn peak_memory_bytes() -> u64 {
+    use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    assert_ne!(
+        // SAFETY: the current-process pseudo handle needs no closing, and
+        // counters is a live out-parameter whose size is passed with it.
+        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) },
+        0
+    );
+    counters.PeakPagefileUsage as u64
+}
+#[cfg(target_os = "linux")]
+pub(crate) fn peak_memory_bytes() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .expect("VmHWM in /proc/self/status");
+    let kib: u64 = line.trim().trim_end_matches("kB").trim().parse().unwrap();
+    kib * 1024
 }
 
 pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
@@ -247,4 +282,76 @@ pub(crate) fn finish_probe(
         errors.join().unwrap()
     );
     serde_json::from_str(&output).unwrap()
+}
+
+/// An opaque RGBA PNG of the given size: a gradient with fine noise, which
+/// PNG stores poorly and lossy WebP well, so a WebP variant comes out smaller.
+pub(crate) fn test_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let mut state = 0x9e37_79b9_u32;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            for base in [
+                x * 192 / width,
+                y * 192 / height,
+                (x + y) * 96 / (width + height),
+            ] {
+                // xorshift32: deterministic noise without a random number crate.
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                pixels.push((base + (state & 0x3f)) as u8);
+            }
+            pixels.push(255);
+        }
+    }
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+/// An opaque black RGBA PNG of the given size, quick to write and read at
+/// sizes where [`test_png`] would be slow.
+pub(crate) fn blank_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fastest);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels = [0, 0, 0, 255].repeat(width as usize * height as usize);
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+/// A PNG signature, an RGBA IHDR declaring the given size, one IDAT chunk of
+/// eight bytes that are not valid compressed data, and the IEND the writer
+/// adds when dropped. The decoder reads the header and reserves the whole
+/// image buffer before it inflates any data, so this reaches the allocation
+/// limit without carrying the pixels.
+pub(crate) fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
+    drop(writer);
+    bytes
+}
+
+/// The width and height a PNG's IHDR declares.
+pub(crate) fn png_size(png: &[u8]) -> (u32, u32) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
+    assert_eq!(&png[12..16], b"IHDR");
+    (
+        u32::from_be_bytes(png[16..20].try_into().unwrap()),
+        u32::from_be_bytes(png[20..24].try_into().unwrap()),
+    )
 }

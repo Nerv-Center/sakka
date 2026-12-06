@@ -19,6 +19,7 @@ minisign.key
 /test-build
 /dist
 .sakka-cache
+.sakka-cards/
 .sakka-maintenance.lock
 
 # Runtime DB + LSP stub (created in project root by `sakka serve`)

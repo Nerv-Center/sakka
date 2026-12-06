@@ -200,6 +200,9 @@ pub struct AppState {
     /// Worker pool that decides whether an uploaded SVG is static. The server
     /// holds the process-wide pool here; each test state gets a pool of its own.
     pub(crate) svg_validator: crate::compiler_process::supervisor::CompilerService,
+    /// Worker pool that cleans uploaded raster images. The server holds the
+    /// process-wide pool here; each test state gets a pool of its own.
+    pub(crate) raster_uploads: crate::compiler_process::supervisor::CompilerService,
     /// Per-API-key rate limit for the baitai worker plane, keyed by the token id.
     /// Baitai limits by API key, blind to which user/space holds it (see
     /// `api::baitai_handler` for the tuning) — keeps baitai a standalone service,
@@ -442,6 +445,8 @@ pub(crate) fn test_app_state_over(
         preview_rate_limiter: TokenBucket::new(64, 8.0),
         compiler: crate::compiler_process::supervisor::CompilerService::standalone(),
         svg_validator: crate::compiler_process::supervisor::CompilerService::standalone_svg(),
+        raster_uploads:
+            crate::compiler_process::supervisor::CompilerService::standalone_raster_uploads(),
         baitai_api_limiter: TokenBucket::new(
             crate::api::baitai_handler::BAITAI_API_BURST,
             crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,

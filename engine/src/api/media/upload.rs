@@ -132,8 +132,14 @@ pub async fn upload(
             require_space_write(&state.pool, &auth_user, space).await?;
         }
 
-        let (data, sha256, permit) =
-            cpu::prepare(permit, data, file_name.clone(), state.svg_validator.clone()).await?;
+        let (data, sha256, permit) = cpu::prepare(
+            permit,
+            data,
+            file_name.clone(),
+            state.svg_validator.clone(),
+            state.raster_uploads.clone(),
+        )
+        .await?;
 
         // Apply space prefix if provided
         let scoped_name = match &space_prefix {
@@ -304,6 +310,7 @@ pub async fn upload(
             scoped_name,
             followup,
             claim,
+            state.raster_uploads.clone(),
         )
         .await?;
         uploaded.push(entry);

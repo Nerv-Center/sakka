@@ -1,5 +1,6 @@
 public/
 .sakka-cache
+.sakka-cards/
 target/
 web/node_modules/
 web/dist/

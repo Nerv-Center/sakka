@@ -1,194 +1,146 @@
-//! Generates social preview images using the existing build cache and themes.
+//! Generates social preview images from the themes, keeping drawn cards in
+//! the project's card store.
+//!
+//! The build works out each card's input; a card the store has is copied
+//! into the output, and the others are drawn and stored. The drawing, and
+//! with it the decoding of covers and the site icon, happens in the confined
+//! compiler worker. A card that cannot be drawn fails the build, naming the
+//! card. An icon that cannot be read is left out of every card with one
+//! warning, which this module returns rather than logs.
 
-use crate::cache::BuildCache;
-use crate::cache::multi_hash;
+mod card_cache;
+
+use crate::compiler_process::raster::{CardOutcome, CardRequest, CardText};
+use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
+use crate::compiler_process::{CARD_PERMITS, CompileError, MAX_STORED_IMAGE_BYTES};
 use anyhow::Result;
-use rayon::prelude::*;
+use card_cache::{CardStore, ImageHash, Lookup, card_key};
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::render::og;
 use std::collections::HashMap;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// The tags a post card shows at most; the rest are not sent to the worker.
+const CARD_TAGS: usize = 4;
+
+/// Which card a [`Card`] is, as a failure names it.
+enum CardKind {
+    /// A post, by its route.
+    Post(String),
+    /// A space, by its route.
+    Space(String),
+    Site,
+}
+
+impl CardKind {
+    fn failed(&self, reason: String) -> anyhow::Error {
+        match self {
+            Self::Post(route) => anyhow::anyhow!("social card for post '{route}' failed: {reason}"),
+            Self::Space(route) => {
+                anyhow::anyhow!("social card for space '{route}' failed: {reason}")
+            }
+            Self::Site => anyhow::anyhow!("site social card failed: {reason}"),
+        }
+    }
+}
+
+/// One card of the build: what it shows, where it goes and its store key.
+struct Card {
+    kind: CardKind,
+    out_file: PathBuf,
+    text: CardText,
+    cover: CardImage,
+    /// `None` when an image is over the limit: the card is drawn and fails.
+    key: Option<String>,
+}
+
+/// Writes the post and space cards and the site card into `output_dir`,
+/// copying those the card store in `project_dir` has and drawing the others
+/// through `cards`. Returns the site icon warning of this build, if any.
 pub(super) fn generate_og_images(
     graph: &ContentGraph,
     themes_dir: &Path,
     project_dir: &Path,
     output_dir: &Path,
-    cache: &mut BuildCache,
-) -> Result<()> {
+    cards: &CompilerService,
+) -> Result<Option<String>> {
     let config = graph.config();
 
     // Extract theme colors from the active theme's style.css
     let theme_name = config.theme();
     let colors = theme_colors(themes_dir, theme_name);
 
-    // Load site icon if configured
+    // Load site icon if configured; every card shares the one copy, hashed
+    // once.
     let media_dir = project_dir.join("media");
-    let icon_data = config
-        .icon
-        .as_ref()
-        .and_then(|name| std::fs::read(media_dir.join(name)).ok());
-    let icon_ref = icon_data.as_deref();
-
-    // Global inputs that affect all OG images
-    let colors_hash_input = format!(
-        "{}\0{}\0{}\0{}",
-        colors.bg,
-        colors.fg,
-        colors.accent,
-        config.icon.as_deref().unwrap_or(""),
-    );
-
-    // Collect post data for parallel generation
-    struct PostOgData {
-        title: String,
-        summary: String,
-        space_type_prefix: String,
-        space_slug: String,
-        space_name: String,
-        category_slug: String,
-        category_name: String,
-        slug: String,
-        date: String,
-        tags: Vec<String>,
-        cover_bytes: Option<Arc<Vec<u8>>>,
-        og_hash: u64,
-    }
-
+    let icon = config.icon.as_ref().map_or(CardImage::Missing, |name| {
+        read_card_image(&media_dir.join(name), MAX_STORED_IMAGE_BYTES)
+    });
+    let icon_hash = ImageHash::of(&icon);
     let site_title = &config.title;
-    // Cache cover image reads: multiple posts can share the same cover file
-    let mut cover_cache: HashMap<String, Arc<Vec<u8>>> = HashMap::new();
-    let posts: Vec<PostOgData> = graph
-        .all_content()
-        .into_iter()
-        .map(|(cid, _, _)| {
-            let data = graph.content(cid);
-            let (cat_id, cat) = graph.parent_category(cid);
-            let (_, space) = graph.parent_space_of_category(cat_id);
+    // Each cover is read and hashed once: several cards can share one file.
+    let mut cover_cache: HashMap<String, (CardImage, ImageHash)> = HashMap::new();
+    let mut new_card = |kind, out_file, text, cover: Option<&String>| {
+        let (cover, cover_hash) = cover.map_or((CardImage::Missing, ImageHash::Missing), |name| {
+            cached_card_image(&mut cover_cache, &media_dir, name)
+        });
+        let key = card_key(&text, &icon_hash, &cover_hash);
+        Card {
+            kind,
+            out_file,
+            text,
+            cover,
+            key,
+        }
+    };
 
-            // Hash all inputs that affect this post's OG image
-            let tags_joined = data.frontmatter.tags.join(",");
-            let cover_debug = format!("{:?}", data.frontmatter.cover);
-            let og_hash = multi_hash(&[
-                &data.frontmatter.title,
-                data.frontmatter.summary.as_deref().unwrap_or(""),
-                &space.config.name,
-                &cat.config.name,
-                &data.frontmatter.date,
-                &tags_joined,
-                &cover_debug,
-                &colors_hash_input,
-                site_title,
-            ]);
-
-            let cover_bytes = data
-                .frontmatter
-                .cover
-                .as_ref()
-                .map(|name| {
-                    Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                        Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                    }))
-                })
-                .filter(|b| !b.is_empty());
-
-            PostOgData {
-                title: data.frontmatter.title.clone(),
-                summary: data.frontmatter.summary.clone().unwrap_or_default(),
-                space_type_prefix: type_prefix(&space.config.space_type).to_string(),
-                space_slug: space.slug.clone(),
-                space_name: space.config.name.clone(),
-                category_slug: cat.slug.clone(),
-                category_name: cat.config.name.clone(),
-                slug: data.slug.clone(),
-                date: data.frontmatter.date.clone(),
-                tags: data.frontmatter.tags.clone(),
-                cover_bytes,
-                og_hash,
-            }
-        })
-        .collect();
-
-    // Partition into cache hits (skip) and misses (generate)
-    let mut to_generate: Vec<&PostOgData> = Vec::new();
-    let mut skipped = 0usize;
-
-    for post in &posts {
-        let cache_key = format!(
+    let mut all_cards = Vec::new();
+    for (cid, _, _) in graph.all_content() {
+        let data = graph.content(cid);
+        let (cat_id, cat) = graph.parent_category(cid);
+        let (_, space) = graph.parent_space_of_category(cat_id);
+        let route = format!(
             "{}/{}/{}/{}",
-            post.space_type_prefix, post.space_slug, post.category_slug, post.slug,
+            type_prefix(&space.config.space_type),
+            space.slug,
+            cat.slug,
+            data.slug,
         );
-        let out_file = output_dir
-            .join(&post.space_type_prefix)
-            .join(&post.space_slug)
-            .join(&post.category_slug)
-            .join(&post.slug)
-            .join("og-image.png");
-
-        if cache.og_hashes.get(&cache_key) == Some(&post.og_hash) && out_file.exists() {
-            skipped += 1;
-        } else {
-            to_generate.push(post);
-        }
-    }
-
-    if !to_generate.is_empty() || skipped > 0 {
-        println!(
-            "  {} to generate, {} cached",
-            to_generate.len() + 1, // +1 for site card
-            skipped,
-        );
-    }
-
-    let results: Vec<_> = to_generate
-        .par_iter()
-        .map(|post| {
-            let params = og::OgParams {
-                site_title,
-                title: &post.title,
-                summary: &post.summary,
-                space_name: &post.space_name,
-                category_name: &post.category_name,
-                date: &post.date,
-                tags: &post.tags,
-                colors: &colors,
-                icon_png: icon_ref,
-                cover_bytes: post.cover_bytes.as_ref().map(|b| b.as_slice()),
-            };
-            let png = og::generate_og_image(&params);
-            let cache_key = format!(
-                "{}/{}/{}/{}",
-                post.space_type_prefix, post.space_slug, post.category_slug, post.slug,
-            );
-            let out_path = output_dir
-                .join(&post.space_type_prefix)
-                .join(&post.space_slug)
-                .join(&post.category_slug)
-                .join(&post.slug);
-            (cache_key, post.og_hash, out_path, png)
-        })
-        .collect();
-
-    for (cache_key, og_hash, post_dir, png_result) in results {
-        match png_result {
-            Ok(png) => {
-                std::fs::create_dir_all(&post_dir)?;
-                std::fs::write(post_dir.join("og-image.png"), png)?;
-                cache.og_hashes.insert(cache_key, og_hash);
-            }
-            Err(e) => {
-                return Err(e);
-            }
-        }
+        let text = CardText {
+            site_card: false,
+            site_title: site_title.clone(),
+            title: data.frontmatter.title.clone(),
+            summary: data.frontmatter.summary.clone().unwrap_or_default(),
+            space_name: space.config.name.clone(),
+            category_name: cat.config.name.clone(),
+            date: data.frontmatter.date.clone(),
+            tags: data
+                .frontmatter
+                .tags
+                .iter()
+                .take(CARD_TAGS)
+                .cloned()
+                .collect(),
+            bg: colors.bg.clone(),
+            fg: colors.fg.clone(),
+            accent: colors.accent.clone(),
+        };
+        let out_file = output_dir.join(&route).join("og-image.png");
+        all_cards.push(new_card(
+            CardKind::Post(route),
+            out_file,
+            text,
+            data.frontmatter.cover.as_ref(),
+        ));
     }
 
     // ── Per-space identity cards ───────────────────────────────────────────
     // One og:card per space — colors come from the space's effective theme
     // (cached per theme slug); cover (if any) composites under the title-card.
     let mut space_theme_colors: HashMap<String, og::ThemeColors> = HashMap::new();
-    let mut spaces_generated = 0usize;
     for (_space_id, space) in graph.spaces() {
         let theme_name = space
             .config
@@ -206,78 +158,213 @@ pub(super) fn generate_og_images(
             .entry(theme_name.to_string())
             .or_insert_with(|| theme_colors(themes_dir, theme_name));
 
-        let prefix = type_prefix(&space.config.space_type);
-        let cover_bytes = space
-            .config
-            .cover
-            .as_ref()
-            .map(|name| {
-                Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
-                    Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                }))
-            })
-            .filter(|b| !b.is_empty());
-
-        let cover_debug = format!("{:?}", space.config.cover);
-        let og_hash = multi_hash(&[
-            space.config.name.as_str(),
-            space.config.description.as_deref().unwrap_or(""),
-            &cover_debug,
-            &colors_for_space.bg,
-            &colors_for_space.fg,
-            &colors_for_space.accent,
-            // The icon is composited into the card, so it must invalidate the
-            // hash too — mirrors the per-post loop (which folds it into
-            // colors_hash_input). Without this, changing the site icon would
-            // serve stale per-space cards.
-            config.icon.as_deref().unwrap_or(""),
-            site_title,
-        ]);
-        let cache_key = format!("{}/{}", prefix, space.slug);
-        let out_dir = output_dir.join(prefix).join(&space.slug);
-        let out_file = out_dir.join("og-image.png");
-        if cache.og_hashes.get(&cache_key) == Some(&og_hash) && out_file.exists() {
-            continue;
-        }
-
-        let params = og::OgParams {
-            site_title,
-            title: &space.config.name,
-            summary: space.config.description.as_deref().unwrap_or(""),
-            space_name: "",
-            category_name: "",
-            date: "",
-            tags: &[],
-            colors: colors_for_space,
-            icon_png: icon_ref,
-            cover_bytes: cover_bytes.as_ref().map(|b| b.as_slice()),
+        let route = format!("{}/{}", type_prefix(&space.config.space_type), space.slug);
+        let text = CardText {
+            site_card: false,
+            site_title: site_title.clone(),
+            title: space.config.name.clone(),
+            summary: space.config.description.clone().unwrap_or_default(),
+            space_name: String::new(),
+            category_name: String::new(),
+            date: String::new(),
+            tags: Vec::new(),
+            bg: colors_for_space.bg.clone(),
+            fg: colors_for_space.fg.clone(),
+            accent: colors_for_space.accent.clone(),
         };
-        let png = og::generate_og_image(&params)?;
-        std::fs::create_dir_all(&out_dir)?;
-        std::fs::write(&out_file, png)?;
-        cache.og_hashes.insert(cache_key, og_hash);
-        spaces_generated += 1;
+        let out_file = output_dir.join(&route).join("og-image.png");
+        all_cards.push(new_card(
+            CardKind::Space(route),
+            out_file,
+            text,
+            space.config.cover.as_ref(),
+        ));
     }
 
-    // Site-level default card (always regenerated — cheap, no cover image)
-    let site_desc = config.description.as_deref().unwrap_or("");
-    match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
-        Ok(png) => {
-            std::fs::write(output_dir.join("og-image.png"), png)?;
-        }
-        Err(e) => {
-            return Err(e);
+    // The site card has no cover.
+    let text = CardText {
+        site_card: true,
+        site_title: site_title.clone(),
+        title: String::new(),
+        summary: config.description.clone().unwrap_or_default(),
+        space_name: String::new(),
+        category_name: String::new(),
+        date: String::new(),
+        tags: Vec::new(),
+        bg: colors.bg.clone(),
+        fg: colors.fg.clone(),
+        accent: colors.accent.clone(),
+    };
+    all_cards.push(new_card(
+        CardKind::Site,
+        output_dir.join("og-image.png"),
+        text,
+        None,
+    ));
+
+    // Held from the first lookup until pruning; without it every card is
+    // drawn.
+    let mut store = CardStore::open(project_dir);
+    let mut icon_warning: Option<String> = None;
+    let mut to_draw: Vec<&Card> = Vec::new();
+    let mut copied = 0usize;
+    for card in &all_cards {
+        let hit = match (&mut store, &card.key) {
+            (Some(store), Some(key)) => store.copy(key, &card.out_file),
+            _ => Lookup::Miss,
+        };
+        match hit {
+            Lookup::Hit { warning } => {
+                icon_warning = icon_warning.or(warning);
+                copied += 1;
+            }
+            Lookup::Miss => to_draw.push(card),
         }
     }
 
-    let generated = (posts.len() + 1).saturating_sub(skipped) + spaces_generated;
+    // At most CARD_PERMITS cards are in flight; a failed card stops the build
+    // once the other card of its batch is back.
+    for batch in to_draw.chunks(CARD_PERMITS) {
+        let drawn = std::thread::scope(|scope| -> Result<Vec<_>> {
+            let mut jobs = Vec::with_capacity(batch.len());
+            let icon = &icon;
+            for card in batch {
+                jobs.push(
+                    std::thread::Builder::new()
+                        .name("build-card".into())
+                        .spawn_scoped(scope, move || {
+                            draw_card(cards, card.text.clone(), icon, &card.cover)
+                        })?,
+                );
+            }
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .map_err(|_| anyhow::anyhow!("Social card supervisor panicked"))
+                })
+                .collect()
+        })?;
+        for (card, result) in batch.iter().zip(drawn) {
+            let (png, warning) = result.map_err(|reason| card.kind.failed(reason))?;
+            if let Some(dir) = card.out_file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&card.out_file, &png)?;
+            if let (Some(store), Some(key)) = (&mut store, &card.key) {
+                store.store(key, &png, warning.as_deref());
+            }
+            icon_warning = icon_warning.or(warning);
+        }
+    }
+    if let Some(store) = store {
+        store.prune();
+    }
+
+    let generated = to_draw.len();
     println!(
-        "  Generated {} social card{}",
+        "  Generated {} social card{}, {} from the cache",
         generated,
-        if generated == 1 { "" } else { "s" }
+        if generated == 1 { "" } else { "s" },
+        copied,
     );
 
-    Ok(())
+    Ok(icon_warning)
+}
+
+/// A cover or the site icon as the cards receive it.
+#[derive(Clone)]
+enum CardImage {
+    /// No file, a file that cannot be read, or an empty one: cards are drawn
+    /// without it.
+    Missing,
+    Read(Arc<Vec<u8>>),
+    /// Over the card frame limit: a card that needs it fails as an input over
+    /// the limit.
+    TooLarge,
+}
+
+impl CardImage {
+    fn bytes(&self) -> std::result::Result<Option<Arc<Vec<u8>>>, CompileError> {
+        match self {
+            Self::Missing => Ok(None),
+            Self::Read(bytes) => Ok(Some(Arc::clone(bytes))),
+            Self::TooLarge => Err(CompileError::InputLimit),
+        }
+    }
+}
+
+/// Reads the image at `path`, never more than `limit` bytes of it: a file
+/// whose length is over `limit`, or that grows past it while it is read, is
+/// [`CardImage::TooLarge`].
+fn read_card_image(path: &Path, limit: usize) -> CardImage {
+    let Ok(file) = std::fs::File::open(path) else {
+        return CardImage::Missing;
+    };
+    let length = file.metadata().ok().map(|metadata| metadata.len());
+    read_card_bytes(file, length, limit)
+}
+
+/// Reads a card image of `length` bytes, as its file metadata gives it, from
+/// `input`. A length over `limit` is refused without reading.
+fn read_card_bytes(input: impl Read, length: Option<u64>, limit: usize) -> CardImage {
+    if length.is_some_and(|length| length > limit as u64) {
+        return CardImage::TooLarge;
+    }
+    // At most `limit` here. A file that changed since its length was read is
+    // still bounded by `take`; one that grew costs a regrowth.
+    let mut bytes = Vec::with_capacity(length.unwrap_or(0) as usize);
+    if input
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return CardImage::Missing;
+    }
+    if bytes.len() > limit {
+        CardImage::TooLarge
+    } else if bytes.is_empty() {
+        CardImage::Missing
+    } else {
+        CardImage::Read(Arc::new(bytes))
+    }
+}
+
+/// The cover `name` from `media_dir` and its hash, read and hashed once per
+/// build.
+fn cached_card_image(
+    cache: &mut HashMap<String, (CardImage, ImageHash)>,
+    media_dir: &Path,
+    name: &str,
+) -> (CardImage, ImageHash) {
+    cache
+        .entry(name.to_owned())
+        .or_insert_with(|| {
+            let image = read_card_image(&media_dir.join(name), MAX_STORED_IMAGE_BYTES);
+            let hash = ImageHash::of(&image);
+            (image, hash)
+        })
+        .clone()
+}
+
+/// One card from the worker: the PNG and its icon warning, or the reason it
+/// was not drawn (an image over the limit, the worker's refusal or the
+/// supervisor's error).
+fn draw_card(
+    cards: &CompilerService,
+    text: CardText,
+    icon: &CardImage,
+    cover: &CardImage,
+) -> std::result::Result<(Vec<u8>, Option<String>), String> {
+    let request = CardRequest {
+        text,
+        icon: icon.bytes().map_err(|error| error.to_string())?,
+        cover: cover.bytes().map_err(|error| error.to_string())?,
+    };
+    match cards.render_card(request, CancelSignal::default()) {
+        Ok(CardOutcome::Drawn { png, warning }) => Ok((png, warning)),
+        Ok(CardOutcome::Refused(reason)) => Err(reason),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// The OG image colours of `theme`: each from its tokens, as the build emits
