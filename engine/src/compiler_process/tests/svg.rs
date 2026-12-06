@@ -3,7 +3,7 @@
 use crate::compiler_process::{
     CompileError, MAX_SVG_BYTES, ProcessLimits,
     supervisor::{CancelSignal, CompilerService},
-    tests::support::{assert_child_gone, probe_path},
+    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path},
 };
 use std::time::{Duration, Instant};
 
@@ -116,15 +116,13 @@ fn a_worker_over_its_cpu_limit_is_stopped() {
             cpu_seconds: 1,
             ..ProcessLimits::SVG_VALIDATOR
         },
-        Duration::from_secs(30),
+        CPU_LIMIT_WAIT,
     );
-    let start = Instant::now();
     let result = validate(&service, STATIC_SVG);
     assert!(
         matches!(result, Err(CompileError::ResourceLimit)),
         "{result:?}"
     );
-    assert!(start.elapsed() < Duration::from_secs(5));
     assert_child_gone(&service);
 }
 

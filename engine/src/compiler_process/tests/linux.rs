@@ -86,34 +86,49 @@ fn linux_sets_the_kernel_cpu_limit_one_second_past_the_pool_limit() {
 #[test]
 fn linux_enforces_the_production_cpu_limit_and_recovers() {
     let workspace = tempfile::tempdir().unwrap();
+    let limits = ProcessLimits::COMPILER;
     let mut child = spawn(LaunchSpec {
         executable: probe_path(),
         args: vec!["--probe".into()],
         policy: ProcessPolicy::Probe,
-        limits: ProcessLimits::COMPILER,
+        limits,
         workspace: workspace.path().to_owned(),
         runtime_reads: vec![],
     })
     .unwrap();
-    let input = serde_json::json!({"operation":"cpu", "milliseconds":60000});
+    // The probe spins until a wall-clock deadline. It must spin longer
+    // than this test waits, or a probe given little CPU exits by itself
+    // before it reaches the limit.
+    let spin_milliseconds = CPU_LIMIT_WAIT.as_secs() * 2000;
+    let input = serde_json::json!({"operation":"cpu", "milliseconds":spin_milliseconds});
     let mut stdin = child.take_stdin().unwrap();
     stdin.write_all(input.to_string().as_bytes()).unwrap();
     drop(stdin);
-    let deadline = Instant::now() + Duration::from_secs(35);
+    // Both limits count CPU time: poll() stops the worker at cpu_seconds
+    // and the kernel one second later. A worker still running past both,
+    // or when the wall-clock cap ends, was not stopped by either.
+    let escaped = Duration::from_secs(limits.cpu_seconds + 2);
+    let cap = Instant::now() + CPU_LIMIT_WAIT;
     let observation = loop {
         let observation = child.poll().unwrap();
         if observation.exited {
             break observation;
         }
-        if Instant::now() >= deadline {
+        if observation.cpu_time >= escaped || Instant::now() >= cap {
             child.terminate_and_reap().unwrap();
-            panic!("CPU limit did not terminate worker");
+            panic!("CPU limit did not terminate worker: {observation:?}");
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     assert_ne!(observation.exit_code, Some(0));
-    assert!(observation.cpu_time >= Duration::from_secs(19));
-    assert!(observation.cpu_time < Duration::from_secs(22));
+    assert!(
+        observation.cpu_time >= Duration::from_secs(19),
+        "{observation:?}"
+    );
+    assert!(
+        observation.cpu_time < Duration::from_secs(22),
+        "{observation:?}"
+    );
     drop(child);
     assert_eq!(confined(&input_probe())["hello"], true);
 }
