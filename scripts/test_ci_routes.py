@@ -47,11 +47,11 @@ class RoutingTests(unittest.TestCase):
                      if path.suffix in ('.yml', '.yaml')}
         self.assertEqual({'main.yml', 'postgres.yml'}, set(originals))
         postgres = {'test-engine-postgres', 'test-database-postgres'}
-        normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine',
+        normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'check-clippy', 'audit-deps', 'test-engine',
                   'test-web', 'build-amd64', 'build-tinymist', 'build-arm64', 'build-sbom',
                   'wait-for-postgres-tests', 'sign', 'release', 'publish-prebuilt', 'publish-image'} | postgres
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
-        rust = {'check-format', 'audit-deps', 'test-engine'} | postgres
+        rust = {'check-format', 'check-clippy', 'audit-deps', 'test-engine'} | postgres
         web = {'build-editor-syntax', 'build-post-file', 'test-web'}
         # (event, branch, tag, changed file, message, steps that run, success)
         cases = [('tag', 'main', '', '.woodpecker/main.yml', 'fix: probe', normal, True),

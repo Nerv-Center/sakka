@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import yaml
 
+import _clippy
 from _ci_pipeline import (CHECKS, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
                           workflow_name)
 from _test_workers import MAX_WORKERS
@@ -127,7 +128,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine',
+        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'check-clippy', 'audit-deps', 'test-engine',
                       'test-web', 'build-amd64', 'build-arm64', 'build-sbom', 'build-tinymist', 'wait-for-postgres-tests'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
@@ -152,7 +153,7 @@ class ReleaseOrderTests(unittest.TestCase):
         # stage it would hold back every later step until the PostgreSQL
         # workflow had ended.
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
-                          {'check-format', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
+                          {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
@@ -240,8 +241,23 @@ class ReleaseOrderTests(unittest.TestCase):
                               and command not in checks])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-web'}],
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'},
+                          {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'}],
                          stages(self.config, 'push'))
+
+    def test_clippy_lints_every_feature_set_on_codeberg(self):
+        step, format_step = self.steps['check-clippy'], self.steps['check-format']
+        self.assertEqual('rust:1.100.0-bookworm', step['image'])
+        self.assertEqual(format_step['when'], step['when'])
+        self.assertEqual(format_step['depends_on'], step['depends_on'])
+        self.assertEqual('target/clippy', step['environment']['CARGO_TARGET_DIR'])
+        self.assertIn('rustup component add clippy', step['commands'])
+        self.assertIn('python3 scripts/_clippy.py', step['commands'])
+
+    def test_engine_tests_leave_the_featureless_build_to_clippy(self):
+        self.assertEqual([], [command for command in self.steps['test-engine']['commands']
+                              if command.startswith('cargo check')])
+        self.assertIn('no features', [label for label, _ in _clippy.RUNS])
 
     def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
         # The first part builds every test and runs all but the binaries' unit
@@ -383,6 +399,9 @@ class ReleaseOrderTests(unittest.TestCase):
                 self.assertNotIn(directory, releases)
         self.assertEqual(2, len(set(directories)))
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+        # check-clippy builds beside test-engine and, on a tag, the release builds.
+        clippy = self.steps['check-clippy']['environment']['CARGO_TARGET_DIR']
+        self.assertNotIn(clippy.rstrip('/'), {'target', 'target/debug', *directories, *releases})
 
     def test_only_the_postgres_workflow_has_the_test_database(self):
         self.assertNotIn('services', self.config)
@@ -435,6 +454,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_checks_and_original_commands(self):
         generated = local_pipeline(self.workflows)
         self.assertEqual(list(CHECKS), list(generated['steps']))
+        self.assertEqual(23, len(CHECKS))
         previous = None
         for name, step in generated['steps'].items():
             original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.all_steps[name]
@@ -517,7 +537,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.workflows)['steps']
-        cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
+        cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
                        'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
                        'test-engine-postgres-write-after-revocation',
