@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from _pre_push import (LISTING_TIMEOUT, CiResult, SecretsUnreadable, Update, check, ci_result, main, parse_updates,
+from _pre_push import (LISTING_TIMEOUT, SecretsUnreadable, Update, check, main, parse_updates,
                        read_woodpecker_secrets, tag_secret_problems, verified_trees, woodpecker_secrets,
                        workflow_secret_problems)
 from _woodpecker_secrets import TOTAL_TIMEOUT
@@ -29,71 +29,50 @@ def tag_update(name='1.0.0-rc.27', local=LOCAL):
     return Update(f'refs/tags/{name}', local, f'refs/tags/{name}', ZERO)
 
 
-def run_check(updates, ci=CiResult('success', 'CI pipeline #9 is success'), trees=frozenset(), secrets=(),
-              secrets_asked=None):
-    asked = []
-
-    def ci_status(commit):
-        asked.append(commit)
-        return ci
-
+def run_check(updates, trees=frozenset(), secrets=(), secrets_asked=None) -> list[str]:
     def tag_secrets(commit):
         if secrets_asked is not None:
             secrets_asked.append(commit)
         return list(secrets)
 
-    refusals = check(updates, tree_of=lambda oid: TREE if oid == LOCAL else None,
-                     ci_status=ci_status, verified_trees=set(trees), tag_secrets=tag_secrets)
-    return refusals, asked
+    return check(updates, tree_of=lambda oid: TREE if oid == LOCAL else None,
+                 verified_trees=set(trees), tag_secrets=tag_secrets)
 
 
 class CheckTests(unittest.TestCase):
-    def test_main_is_pushed_when_the_remote_tip_passed_ci(self):
-        refusals, asked = run_check([main_update()])
-        self.assertEqual([], refusals)
-        self.assertEqual([REMOTE], asked)
+    def test_main_without_a_release_check_of_its_tree_is_refused(self):
+        refusals = run_check([main_update()])
+        self.assertEqual(
+            ['main at aaaaaaaa (tree cccccccc): no `just check release` passed for this tree. '
+             'Run it on aaaaaaaa, then push again.'],
+            refusals)
 
-    def test_main_is_refused_while_the_remote_tip_failed_ci(self):
-        refusals, _ = run_check([main_update()], ci=CiResult('failure', 'CI pipeline #209 is failure'))
-        self.assertEqual(1, len(refusals))
-        self.assertIn('bbbbbbbb', refusals[0])
-        self.assertIn('#209 is failure', refusals[0])
-        self.assertIn('just check release', refusals[0])
+    def test_a_commit_missing_from_this_clone_is_refused_with_an_unknown_tree(self):
+        refusals = run_check([main_update(local='e' * 40)])
+        self.assertEqual(
+            ['main at eeeeeeee (tree unknown): no `just check release` passed for this tree. '
+             'Run it on eeeeeeee, then push again.'],
+            refusals)
 
-    def test_running_or_unreadable_ci_is_not_a_pass(self):
-        for status in ('running', 'pending', 'unknown', 'killed'):
-            refusals, _ = run_check([main_update()], ci=CiResult(status, status))
-            self.assertEqual(1, len(refusals), status)
-
-    def test_a_release_check_of_the_pushed_tree_allows_main_without_asking_ci(self):
-        refusals, asked = run_check([main_update()], ci=CiResult('failure', 'red'), trees={TREE})
-        self.assertEqual([], refusals)
-        self.assertEqual([], asked)
+    def test_a_release_check_of_the_pushed_tree_allows_main(self):
+        self.assertEqual([], run_check([main_update()], trees={TREE}))
 
     def test_a_release_check_of_another_tree_does_not_count(self):
-        refusals, _ = run_check([main_update()], ci=CiResult('failure', 'red'), trees={'d' * 40})
-        self.assertEqual(1, len(refusals))
+        self.assertEqual(1, len(run_check([main_update()], trees={'d' * 40})))
 
     def test_creating_main_needs_a_release_check(self):
-        refusals, asked = run_check([main_update(remote=ZERO)])
-        self.assertEqual(1, len(refusals))
-        self.assertEqual([], asked)
-        self.assertEqual([], run_check([main_update(remote=ZERO)], trees={TREE})[0])
+        self.assertEqual(1, len(run_check([main_update(remote=ZERO)])))
+        self.assertEqual([], run_check([main_update(remote=ZERO)], trees={TREE}))
 
     def test_deleting_main_is_refused_even_with_a_release_check(self):
-        refusals, _ = run_check([main_update(local=ZERO)], trees={TREE})
-        self.assertEqual(['main cannot be deleted on Codeberg.'], refusals)
+        self.assertEqual(['main cannot be deleted on Codeberg.'],
+                         run_check([main_update(local=ZERO)], trees={TREE}))
 
     def test_a_release_tag_needs_a_release_check_of_its_tree(self):
-        refusals, asked = run_check([tag_update()])
+        refusals = run_check([tag_update()])
         self.assertEqual(1, len(refusals))
         self.assertIn('1.0.0-rc.27', refusals[0])
-        self.assertEqual([], asked)
-        self.assertEqual([], run_check([tag_update()], trees={TREE})[0])
-
-    def test_green_ci_does_not_stand_in_for_a_release_check_on_tags(self):
-        refusals, _ = run_check([tag_update()], ci=CiResult('success', 'green'))
-        self.assertEqual(1, len(refusals))
+        self.assertEqual([], run_check([tag_update()], trees={TREE}))
 
     def test_other_branches_and_tags_and_tag_deletion_are_not_checked(self):
         updates = [
@@ -101,21 +80,20 @@ class CheckTests(unittest.TestCase):
             tag_update(name='backup-before-merge'),
             tag_update(local=ZERO),
         ]
-        self.assertEqual(([], []), run_check(updates, ci=CiResult('failure', 'red')))
+        self.assertEqual([], run_check(updates))
 
     def test_each_refused_ref_gets_its_own_message(self):
-        refusals, _ = run_check([main_update(), tag_update()], ci=CiResult('failure', 'red'))
-        self.assertEqual(2, len(refusals))
+        self.assertEqual(2, len(run_check([main_update(), tag_update()])))
 
     def test_a_release_tag_is_refused_while_woodpecker_lacks_a_secret_its_pipeline_uses(self):
         asked = []
-        refusals, _ = run_check([tag_update()], trees={TREE}, secrets=['Woodpecker has no secret x.'],
-                                secrets_asked=asked)
+        refusals = run_check([tag_update()], trees={TREE}, secrets=['Woodpecker has no secret x.'],
+                             secrets_asked=asked)
         self.assertEqual(['tag 1.0.0-rc.27: Woodpecker has no secret x.'], refusals)
         self.assertEqual([LOCAL], asked)
 
     def test_a_tag_without_a_release_check_also_reports_its_secret_problems(self):
-        refusals, _ = run_check([tag_update()], secrets=['Woodpecker has no secret x.'])
+        refusals = run_check([tag_update()], secrets=['Woodpecker has no secret x.'])
         self.assertEqual(2, len(refusals))
         self.assertIn('no `just check release` passed', refusals[0])
         self.assertEqual('tag 1.0.0-rc.27: Woodpecker has no secret x.', refusals[1])
@@ -124,42 +102,13 @@ class CheckTests(unittest.TestCase):
         asked = []
         updates = [main_update(), Update('refs/heads/work', LOCAL, 'refs/heads/work', REMOTE),
                    tag_update(name='backup-before-merge'), tag_update(local=ZERO)]
-        refusals, _ = run_check(updates, trees={TREE}, secrets=['problem'], secrets_asked=asked)
+        refusals = run_check(updates, trees={TREE}, secrets=['problem'], secrets_asked=asked)
         self.assertEqual([], refusals)
         self.assertEqual([], asked)
 
     def test_hook_input_lines_are_parsed(self):
         text = f'refs/heads/main {LOCAL} refs/heads/main {REMOTE}\n\n'
         self.assertEqual([main_update()], parse_updates(text))
-
-
-class CiResultTests(unittest.TestCase):
-    def test_the_newest_pipeline_of_the_commit_decides(self):
-        pipelines = [
-            {'number': 208, 'commit': 'x' * 40, 'status': 'failure'},
-            {'number': 211, 'commit': 'x' * 40, 'status': 'success'},
-            {'number': 210, 'commit': 'x' * 40, 'status': 'failure'},
-        ]
-        result = ci_result([('x' * 40, 'fix: a')], pipelines)
-        self.assertEqual('success', result.status)
-        self.assertIn('#211', result.detail)
-
-    def test_a_commit_ci_skips_is_judged_by_its_parent(self):
-        history = [('d' * 40, 'docs: notes'), ('v' * 40, 'chore(version): 1.0.0-rc.26'), ('x' * 40, 'fix: a')]
-        result = ci_result(history, [{'number': 7, 'commit': 'x' * 40, 'status': 'failure'}])
-        self.assertEqual('failure', result.status)
-        self.assertIn('judged by xxxxxxxx', result.detail)
-
-    def test_an_untested_code_commit_below_a_skipped_one_is_unknown(self):
-        history = [('d' * 40, 'docs: notes'), ('f' * 40, 'feat: untested'), ('x' * 40, 'fix: a')]
-        result = ci_result(history, [{'number': 7, 'commit': 'x' * 40, 'status': 'success'}])
-        self.assertEqual('unknown', result.status)
-        self.assertIn('ffffffff has no CI pipeline', result.detail)
-
-    def test_a_tested_commit_is_not_judged_by_its_parent(self):
-        history = [('x' * 40, 'fix: b'), ('y' * 40, 'fix: a')]
-        result = ci_result(history, [{'number': 7, 'commit': 'y' * 40, 'status': 'success'}])
-        self.assertEqual('unknown', result.status)
 
 
 WORKFLOW = """
@@ -416,6 +365,14 @@ class EvidenceTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_a_push_of_main_never_asks_codeberg(self):
+        line = f'refs/heads/main {LOCAL} refs/heads/main {REMOTE}\n'
+        with mock.patch('_pre_push.tree_of', return_value=TREE), \
+             mock.patch('_pre_push.verified_trees', return_value=set()), \
+             mock.patch('urllib.request.urlopen', side_effect=AssertionError('Codeberg was asked')) as urlopen:
+            self.assertEqual(1, main(['pre-push', 'codeberg', 'https://codeberg.org/0xdev/sakka.git'], line))
+            self.assertFalse(urlopen.called)
+
     def test_other_remotes_are_not_checked(self):
         line = f'refs/heads/main {ZERO} refs/heads/main {REMOTE}\n'
         self.assertEqual(0, main(['pre-push', 'origin', 'https://example.org/0xdev/sakka.git'], line))

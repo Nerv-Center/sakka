@@ -63,6 +63,13 @@ class RunnerTests(unittest.TestCase):
             tree = snapshot(repo, root/'candidate.tar')
             self.assertEqual({'main': {'steps': {'a': {'image': 'alpine'}}}, 'postgres': {'steps': {'b': {'image': 'alpine'}}}},
                              tree_workflows(repo, tree))
+            # The steps only the local check runs come from a file Woodpecker never reads.
+            (repo/'ci').mkdir()
+            (repo/'ci/release-check.yml').write_text('steps: {c: {image: alpine}}\n')
+            git(repo, 'add', 'ci')
+            self.assertEqual({'steps': {'c': {'image': 'alpine'}}},
+                             tree_workflows(repo, snapshot(repo, root/'candidate.tar'))['release-check'])
+            git(repo, 'rm', '-q', '-r', '-f', 'ci')
             git(repo, 'rm', '-q', '-r', '-f', '.woodpecker')
             self.assertEqual({'woodpecker': {'steps': {'stale': {'image': 'alpine'}}}},
                              tree_workflows(repo, snapshot(repo, root/'candidate.tar')))

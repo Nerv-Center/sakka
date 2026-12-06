@@ -67,14 +67,14 @@ class TestPostgresScope(unittest.TestCase):
         for env in self.environments[2:]:
             self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
 
-    def test_first_part_builds_the_database_tests_without_running_them(self):
-        # The database tests run in a part of their own, beside the binary tests.
+    def test_first_part_leaves_the_database_tests_to_their_own_part(self):
+        # CI runs the database part as a step of its own, at the same time and
+        # in its own target directory, so the first part does not build them.
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--no-bin-tests",))
         self.assertEqual(code, 0)
         skipped = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
         listing = ["--no-run", "--message-format=json-render-diagnostics"]
         self.assertEqual(commands, [
-            ["cargo", "test", *DATABASE, "--locked", "--no-run"],
             PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--locked", *listing],
             ["cargo", "test", *ENGINE, "--locked", "--test", "*", *listing],
@@ -82,19 +82,13 @@ class TestPostgresScope(unittest.TestCase):
             ["cargo", "test", *ENGINE, "--test", "*", "--locked", "--", "--test-threads=3", *skipped],
             ["cargo", "test", *ENGINE, "--test", "*", "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
         ])
-        for env in self.environments[5:]:
+        for env in self.environments[4:]:
             self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
 
     def test_the_database_part_runs_only_the_database_tests(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--database-tests",))
         self.assertEqual(code, 0)
         self.assertEqual(commands, [["cargo", "test", *DATABASE, "--locked", "--", "--test-threads=3"]])
-
-    def test_a_failed_database_build_stops_the_first_part(self):
-        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, failing=1,
-                                           part=("--no-bin-tests",))
-        self.assertEqual(code, 1)
-        self.assertEqual(len(commands), 1)
 
     def test_the_database_part_applies_only_to_the_postgres_scope(self):
         with mock.patch.object(sys, "argv", ["_tests.py", "engine", "--database-tests"]), \
