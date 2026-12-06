@@ -12,9 +12,10 @@
 //! Check points are `#[cfg(test)]` hooks called after the start-of-request
 //! gate and at the end of the engine helpers that read the database to decide
 //! authority. None sits inside a held write transaction or write queue,
-//! except `write_authority::held` on PostgreSQL builds, which pauses right
-//! after the authorized write transaction is granted so the harness can show
-//! that a revocation waits for it.
+//! except `write_authority::held` on PostgreSQL builds, which records the
+//! authorized write transaction's backend and pauses right after the
+//! transaction is granted, so the harness can show that a revocation waits for
+//! it.
 
 mod audit_failure;
 mod check_points;
@@ -41,3 +42,5 @@ mod snapshot;
 mod world;
 
 pub(crate) use check_points::check_point;
+#[cfg(feature = "postgres")]
+pub(crate) use check_points::check_point_in_transaction;

@@ -283,6 +283,14 @@ impl Authorized {
         self.user_id
     }
 
+    /// The PostgreSQL backend process running this transaction.
+    #[cfg(all(feature = "postgres", feature = "test-support"))]
+    pub async fn backend_pid(&mut self) -> Result<i32> {
+        Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut **self.tx)
+            .await?)
+    }
+
     /// Record an audit row in this transaction, so it commits with the write
     /// it describes or not at all.
     pub async fn audit(

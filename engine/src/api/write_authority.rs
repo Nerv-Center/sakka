@@ -159,11 +159,7 @@ impl WriteAuthority {
                 // PostgreSQL only: on SQLite the paused request would hold the
                 // single write queue the harness's revocation waits in.
                 #[cfg(all(test, feature = "postgres"))]
-                crate::api::write_after_revocation::check_point(
-                    "write_authority::held",
-                    &self.user.username,
-                )
-                .await;
+                let write = held_check_point(write, &self.user.username).await?;
                 Ok(write)
             }
             Begin::CredentialRevoked => Err(ApiError(
@@ -174,6 +170,20 @@ impl WriteAuthority {
             Begin::Hidden => Err(ApiError::not_found("Space not found")),
         }
     }
+}
+
+/// Record the write transaction's backend and pass the
+/// `write_authority::held` check point inside the transaction.
+#[cfg(all(test, feature = "postgres"))]
+async fn held_check_point(mut write: Authorized, username: &str) -> Result<Authorized, ApiError> {
+    let backend = write.backend_pid().await?;
+    crate::api::write_after_revocation::check_point_in_transaction(
+        "write_authority::held",
+        username,
+        backend,
+    )
+    .await;
+    Ok(write)
 }
 
 #[derive(Clone, Copy)]

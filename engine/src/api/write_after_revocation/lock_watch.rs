@@ -7,10 +7,10 @@
 //! another name, so it takes no connection from the world's pool and never
 //! counts itself.
 //!
-//! The held request's backend is the world's only backend idle inside a
-//! transaction when the watch opens, before the revocation is sent. The
-//! revocation's backend is a backend of the world whose transaction began
-//! after that moment and that the held request's backend blocks.
+//! The held request's backend is the one the `write_authority::held` check
+//! point recorded. The revocation's backend is a backend of the world whose
+//! transaction began after the watch opened and that the held request's
+//! backend blocks.
 
 use sqlx::Connection;
 
@@ -23,9 +23,8 @@ pub(super) struct LockWatch {
 
 impl LockWatch {
     /// Open the watch while the request is held and before the revocation
-    /// is sent. `None` when the world does not have exactly one backend idle
-    /// inside a transaction, so the held request's backend is unknown.
-    pub(super) async fn open(pool: &sakka_db::Pool) -> Option<Self> {
+    /// is sent. `held` is the backend of the held request's write transaction.
+    pub(super) async fn open(pool: &sakka_db::Pool, held: i32) -> Self {
         let options = pool.connect_options();
         let world = options
             .get_application_name()
@@ -37,21 +36,16 @@ impl LockWatch {
         let mut connection = sqlx::postgres::PgConnection::connect_with(&watch_options)
             .await
             .expect("lock watch connection");
-        let held: Vec<(i32, String)> = sqlx::query_as(
-            "SELECT pid, clock_timestamp()::text FROM pg_stat_activity \
-             WHERE application_name = $1 AND state = 'idle in transaction'",
-        )
-        .bind(&world)
-        .fetch_all(&mut connection)
-        .await
-        .expect("find the held request's backend");
-        let [(held, since)] = <[(i32, String); 1]>::try_from(held).ok()?;
-        Some(Self {
+        let since: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+            .fetch_one(&mut connection)
+            .await
+            .expect("read the lock watch's start time");
+        Self {
             connection,
             world,
             held,
             since,
-        })
+        }
     }
 
     /// True while a backend of the world whose transaction began after the
