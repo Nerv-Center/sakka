@@ -65,6 +65,7 @@ variables:
           - 'Cargo.lock'
           - 'rust-toolchain.toml'
           - '.cargo/**'
+          - 'clippy.toml'
           - 'deny.toml'
           - 'supply-chain/**'
           - 'scripts/**'

@@ -58,6 +58,7 @@ class RoutingTests(unittest.TestCase):
                  ('push', 'main', '', '.woodpecker/main.yml', 'fix: probe', web | rust, True),
                  ('push', 'main', '', 'engine/src/lib.rs', 'fix: probe', web | rust - {'test-database-postgres'}, True),
                  ('push', 'main', '', 'engine/crates/sakka-db/src/lib.rs', 'fix: probe', web | rust, True),
+                 ('push', 'main', '', 'clippy.toml', 'fix: probe', web | rust - {'test-database-postgres'}, True),
                  ('push', 'main', '', 'web/src/main.ts', 'fix: probe', web, True),
                  ('push', 'main', '', 'web/src/main.ts', 'fix: probe [ALL]', web | rust, True),
                  ('push', 'main', '', 'engine/src/lib.rs', 'docs: probe', set(), False),
