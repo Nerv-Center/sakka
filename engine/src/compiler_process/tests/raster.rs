@@ -5,10 +5,11 @@ use crate::compiler_process::{
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{
-        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path, test_png,
+        BUSY_ANSWER_WAIT, CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path,
+        test_png,
     },
 };
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 fn fault_service(operation: &str, limits: ProcessLimits, timeout: Duration) -> CompilerService {
@@ -206,17 +207,26 @@ fn a_worker_writing_garbage_gives_an_error_without_hanging() {
 }
 
 #[test]
-fn a_full_upload_pool_answers_busy_at_once() {
+fn a_full_upload_pool_answers_busy_without_waiting() {
     let service = CompilerService::standalone_raster_uploads();
     let permits: Vec<_> = (0..crate::compiler_process::RASTER_UPLOAD_PERMITS)
         .map(|_| service.try_reserve().unwrap())
         .collect();
-    let start = Instant::now();
-    let result = clean(&service, test_png(64, 48));
-    assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
-    assert!(start.elapsed() < Duration::from_millis(100));
-    assert_eq!(service.last_pid(), 0);
+    let png = test_png(64, 48);
+    let caller = service.clone();
+    let (sender, answer) = mpsc::channel();
+    let call = std::thread::spawn(move || {
+        let _ = sender.send(clean(&caller, png));
+    });
+    // Every permit is held until the answer arrives or the cap runs out, so a
+    // call that waits for a permit gives no answer.
+    let result = answer.recv_timeout(BUSY_ANSWER_WAIT);
     drop(permits);
+    let result =
+        result.unwrap_or_else(|_| panic!("no answer within {BUSY_ANSWER_WAIT:?} from a full pool"));
+    call.join().unwrap();
+    assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
+    assert_eq!(service.launches(), 0);
 }
 
 #[test]

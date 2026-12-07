@@ -30,6 +30,16 @@ pub(crate) const CPU_LIMIT_WAIT: Duration = Duration::from_secs(180);
 /// fails.
 pub(crate) const WORKER_FAILURE_WAIT: Duration = Duration::from_secs(60);
 
+/// Wall-clock cap for a test that expects a full pool to answer Busy without
+/// waiting for a permit.
+///
+/// That answer only takes the admission lock. The supervisor's own permit
+/// waits (`COMPILE_TIMEOUT`, `CARD_ADMISSION_TIMEOUT`) are longer than this
+/// cap, so a call that waits for a permit is still waiting when it runs out.
+/// The cap only stops such a call; it does not measure how fast Busy comes
+/// back.
+pub(crate) const BUSY_ANSWER_WAIT: Duration = Duration::from_secs(10);
+
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};
