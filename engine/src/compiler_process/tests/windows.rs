@@ -122,36 +122,95 @@ fn windows_denies_profile_writes_with_a_real_positive_control() {
     assert!(!profile.exists(), "Temporary profile must be removed");
 }
 
-#[test]
-fn windows_denies_loopback_tcp_udp_and_children() {
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    // TCP and UDP have independent port allocations and reservations.
-    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    tcp.set_nonblocking(true).unwrap();
-    let input = serde_json::json!({
-        "operation": "network",
-        "tcp_address": tcp.local_addr().unwrap().to_string(),
-        "udp_address": udp.local_addr().unwrap().to_string(),
-    });
-    let positive = unconfined(&input);
-    assert_eq!(positive["appcontainer"], false, "{positive}");
-    assert_eq!(positive["tcp"], true, "{positive}");
-    assert_eq!(positive["udp"], true, "{positive}");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        match tcp.accept() {
-            Ok(_) => break,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-            {
-                std::thread::sleep(Duration::from_millis(10));
+/// A loopback TCP listener and UDP socket, and the probe input naming them.
+struct LoopbackTarget {
+    tcp: std::net::TcpListener,
+    udp: std::net::UdpSocket,
+    input: serde_json::Value,
+}
+
+impl LoopbackTarget {
+    fn bind() -> Self {
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // TCP and UDP have independent port allocations and reservations.
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        tcp.set_nonblocking(true).unwrap();
+        let input = serde_json::json!({
+            "operation": "network",
+            "tcp_address": tcp.local_addr().unwrap().to_string(),
+            "udp_address": udp.local_addr().unwrap().to_string(),
+        });
+        Self { tcp, udp, input }
+    }
+
+    /// Runs the unconfined probe against this target. The error says what
+    /// did not arrive.
+    fn reached_by_unconfined_probe(&self) -> Result<(), String> {
+        let positive = try_unconfined(&self.input)
+            .ok_or_else(|| format!("probe did not exit within {UNCONFINED_LIMIT:?}"))?;
+        assert_eq!(positive["appcontainer"], false, "{positive}");
+        if positive["tcp"] != true || positive["udp"] != true {
+            return Err(positive.to_string());
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let accepted = loop {
+            match self.tcp.accept() {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => break result,
             }
-            Err(error) => panic!("Positive TCP control did not reach listener: {error}"),
+        };
+        if let Err(error) = accepted {
+            return Err(format!("{positive}; listener accepted nothing: {error}"));
+        }
+        match self.udp.recv(&mut [0; 32]) {
+            Ok(_) => Ok(()),
+            Err(error) => Err(format!("{positive}; no datagram arrived: {error}")),
         }
     }
-    udp.recv(&mut [0; 32]).unwrap();
-    tcp.set_nonblocking(true).unwrap();
+}
+
+#[test]
+fn windows_denies_loopback_tcp_udp_and_children() {
+    // The unconfined control shows that loopback works on this host, so the
+    // confined denial below comes from the sandbox. A firewall on the host can
+    // refuse an unconfined process for a while: when Portmaster's profile
+    // lookup for a process times out under load, it blocks or drops that
+    // process's loopback traffic, seen as WSAEACCES on connect, a connect
+    // timeout, or a datagram that never arrives. While it stalls, it holds new
+    // connections and the probe does not exit. On a developer machine under a
+    // loaded test loop it gave no verdicts for 52 s and then for 81 s, so the
+    // control is repeated on new sockets for up to 120 s. The confined probe
+    // runs once, against the sockets the control reached.
+    const RETRY_FOR: Duration = Duration::from_secs(120);
+    const PAUSE: Duration = Duration::from_secs(2);
+    let retry_until = Instant::now() + RETRY_FOR;
+    let mut failures = Vec::new();
+    // The sockets of failed attempts stay bound until the test ends, so no
+    // later socket gets a port that a held packet of theirs can still reach.
+    let mut failed_targets = Vec::new();
+    let LoopbackTarget { tcp, udp, input } = loop {
+        let target = LoopbackTarget::bind();
+        match target.reached_by_unconfined_probe() {
+            Ok(()) => break target,
+            Err(failure) => {
+                eprintln!("Unconfined loopback control failed: {failure}");
+                failures.push(failure);
+                failed_targets.push(target);
+                assert!(
+                    Instant::now() < retry_until,
+                    "Unconfined loopback control failed {} times in {RETRY_FOR:?}: {failures:#?}",
+                    failures.len()
+                );
+                std::thread::sleep(PAUSE);
+            }
+        }
+    };
     udp.set_nonblocking(true).unwrap();
     let negative = confined(&input);
     assert_eq!(negative["appcontainer"], true, "{negative}");
