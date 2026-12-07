@@ -428,6 +428,23 @@ describe('MediaSettings', () => {
       expect(cards).toEqual(['local', 'archive', 'old-minio'])
     })
 
+    it('marks a backend the server has not loaded as unavailable in the migration pickers', async () => {
+      const added = { ...ARCHIVE, loaded: false }
+      vi.mocked(getMediaConfig).mockResolvedValue(config(['archive', 'local'], [MEDIA.backends[0], added]))
+      const w = mount(MediaSettings); await flushPromises()
+      for (const label of ['From', 'To']) {
+        const field = w.findAllComponents(FormField).find(f => f.props('label') === label)!
+        await field.get('.select-trigger').trigger('click')
+        const option = (name: string) => field.findAll('[role="option"]').find(o => o.text().startsWith(name))!
+        expect(option('archive').attributes('aria-disabled')).toBe('true')
+        expect(option('archive').get('[data-badge="restart"]').text()).toBe('restart')
+        expect(option('local').attributes('aria-disabled')).toBeUndefined()
+        expect(option('local').find('[data-badge]').exists()).toBe(false)
+        await option('archive').trigger('click')
+        expect(field.findComponent(SearchSelect).emitted('update:modelValue')).toBeUndefined()
+      }
+    })
+
     it('shows a backend this page removes as a removed card', async () => {
       vi.mocked(getMediaConfig).mockResolvedValue(config([]))
       vi.mocked(deleteBackendConfig).mockResolvedValue(config(['archive'], [MEDIA.backends[0]]))

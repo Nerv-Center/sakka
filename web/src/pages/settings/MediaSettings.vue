@@ -226,8 +226,10 @@ const dryRunResult = ref<{ migrated: number; total_bytes?: number | null } | nul
 
 const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) >= 2)
 
+// A backend added since startup has no running backend to move files to or
+// from until the server restarts.
 const migrateBackendOptions = computed(() =>
-  (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name }))
+  (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name, notLoaded: !b.loaded }))
 )
 
 function formatBytes(bytes: number): string {
@@ -472,7 +474,11 @@ async function runMigration() {
           <div class="flex gap-4">
             <div class="flex-1">
               <FormField :label="t('settings.mediaSettings.migration.fromLabel')">
-                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" :placeholder="t('settings.mediaSettings.migration.sourcePlaceholder')" />
+                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.sourcePlaceholder')">
+                  <template #optionSuffix="{ option }">
+                    <Badge v-if="option.notLoaded" variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
+                  </template>
+                </SearchSelect>
               </FormField>
             </div>
             <div class="flex items-center pt-5 text-admin-muted">
@@ -480,7 +486,11 @@ async function runMigration() {
             </div>
             <div class="flex-1">
               <FormField :label="t('settings.mediaSettings.migration.toLabel')">
-                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" :placeholder="t('settings.mediaSettings.migration.destPlaceholder')" />
+                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.destPlaceholder')">
+                  <template #optionSuffix="{ option }">
+                    <Badge v-if="option.notLoaded" variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
+                  </template>
+                </SearchSelect>
               </FormField>
             </div>
           </div>

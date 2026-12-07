@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   creatable?: boolean
   secondaryKey?: string
   iconKey?: string
+  /** Options whose value under this key is truthy show as unavailable and cannot be picked. */
+  disabledKey?: string
   size?: 'sm' | 'md' | 'lg'
   /** Form fields: size the trigger and menu to the containing field. */
   fullWidth?: boolean
@@ -44,6 +46,7 @@ const props = withDefaults(defineProps<{
   creatable: false,
   secondaryKey: '',
   iconKey: '',
+  disabledKey: '',
   size: 'md',
   fullWidth: false,
   icon: '',
@@ -218,7 +221,12 @@ function isSelected(opt: OptionRecord): boolean {
   return opt[props.valueKey] === props.modelValue
 }
 
+function isOptionDisabled(opt: OptionRecord): boolean {
+  return Boolean(props.disabledKey && opt[props.disabledKey])
+}
+
 function selectOption(opt: OptionRecord) {
+  if (isOptionDisabled(opt)) return
   if (isDropdownMulti.value) {
     toggleMultiOption(opt)
   } else if (props.multiple) {
@@ -418,14 +426,17 @@ const sz = computed(() => {
               v-for="(opt, i) in filtered"
               :key="String(opt[valueKey])"
               :id="optionId(i)" role="option" :aria-selected="isSelected(opt)"
-              class="rounded-md cursor-pointer transition-colors"
+              :aria-disabled="isOptionDisabled(opt) || undefined"
+              class="rounded-md transition-colors"
               :class="[
                 secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
-                i === highlightIndex
-                  ? 'bg-admin-accent-soft text-admin-accent'
-                  : isSelected(opt)
-                    ? 'bg-admin-accent-soft text-admin-fg'
-                    : 'text-admin-fg hover:bg-admin-accent-soft',
+                isOptionDisabled(opt)
+                  ? 'cursor-not-allowed text-admin-muted'
+                  : i === highlightIndex
+                    ? 'cursor-pointer bg-admin-accent-soft text-admin-accent'
+                    : isSelected(opt)
+                      ? 'cursor-pointer bg-admin-accent-soft text-admin-fg'
+                      : 'cursor-pointer text-admin-fg hover:bg-admin-accent-soft',
                 isSelected(opt) ? 'font-medium' : '',
               ]"
               @mousedown.prevent
@@ -436,6 +447,7 @@ const sz = computed(() => {
                 <span class="flex items-center gap-1.5">
                   <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-admin-muted shrink-0" />
                   {{ opt[labelKey] }}
+                  <slot name="optionSuffix" :option="opt" />
                 </span>
                 <div v-if="isSelected(opt)" class="i-carbon-checkmark text-[10px] text-admin-accent" />
               </div>
@@ -502,10 +514,13 @@ const sz = computed(() => {
                 v-for="(opt, i) in filtered"
                 :key="String(opt[valueKey])"
                 :id="optionId(i)" role="option" :aria-selected="isSelected(opt)"
-                class="rounded-md cursor-pointer transition-colors"
+                :aria-disabled="isOptionDisabled(opt) || undefined"
+                class="rounded-md transition-colors"
                 :class="[
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
-                  i === highlightIndex ? 'bg-admin-accent-soft text-admin-accent' : 'text-admin-fg hover:bg-admin-accent-soft',
+                  isOptionDisabled(opt)
+                    ? 'cursor-not-allowed text-admin-muted'
+                    : i === highlightIndex ? 'cursor-pointer bg-admin-accent-soft text-admin-accent' : 'cursor-pointer text-admin-fg hover:bg-admin-accent-soft',
                 ]"
                 @mousedown.prevent
                 @click="selectOption(opt)"
@@ -515,6 +530,7 @@ const sz = computed(() => {
                   <span class="flex items-center gap-1.5">
                     <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-admin-muted shrink-0" />
                     {{ opt[labelKey] }}
+                    <slot name="optionSuffix" :option="opt" />
                   </span>
                 </div>
                 <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
