@@ -24,6 +24,10 @@ SKIPPED_TESTS = [
     "test_project_bad_certify_human", "test_project_bad_certify_json",
     "test_project_diff_output", "test_project_diff_output_git",
 ]
+# The CLI tests at the pinned revision, as `cargo test --test test-cli -- --list`
+# names them.
+CLI_TESTS = ["test_version", "test_long_help", "test_short_help", "test_markdown_help",
+             "test_project_dump_graph_full", "test_project_dump_graph_full_json", *SKIPPED_TESTS]
 
 
 def ignored_ids(path: Path) -> list[str]:
@@ -41,7 +45,8 @@ class CargoVetPolicyTests(unittest.TestCase):
 class CargoVetInstallTests(unittest.TestCase):
     def run_installer(self, failure: str = "", revision: str = PIN,
                       script: str = "install.sh", args: tuple[str, ...] = (),
-                      argv: list[list[str]] | None = None) -> tuple[int, list[str], list[Path]]:
+                      argv: list[list[str]] | None = None, listed: list[str] = CLI_TESTS,
+                      stderr: list[str] | None = None) -> tuple[int, list[str], list[Path]]:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             config = root / "config"
@@ -63,10 +68,15 @@ elif "rev-parse" in args:
             cargo = binaries / "cargo"
             cargo.write_text(f"#!{sys.executable}\n" + '''
 import json, os, pathlib, sys, tomllib
+call = sys.argv[1] + ("-list" if "--list" in sys.argv else "")
 with pathlib.Path(os.environ["TEST_CALLS"]).open("a") as log:
-    log.write(sys.argv[1] + "\\n")
+    log.write(call + "\\n")
 with pathlib.Path(os.environ["TEST_CALLS"] + ".argv").open("a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
+if call == "test-list":
+    names = json.loads(os.environ["TEST_LIST"])
+    print("".join(f"{name}: test\\n" for name in names))
+    print(f"{len(names)} tests, 0 benchmarks")
 if sys.argv[1] == "audit":
     # cargo-audit discovers this file in its working directory, before any
     # user config. The build tool must never inherit application exceptions.
@@ -74,7 +84,7 @@ if sys.argv[1] == "audit":
         policy = tomllib.load(config)["advisories"]
     assert policy["ignore"] == json.loads(os.environ["TEST_IGNORE"])
     assert set(policy["informational_warnings"]) == {"unmaintained", "unsound", "notice"}
-if sys.argv[1] == os.environ["TEST_FAILURE"]:
+if call == os.environ["TEST_FAILURE"]:
     sys.exit(17)
 ''')
             git.chmod(0o755)
@@ -82,9 +92,12 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
             calls = root / "calls"
             env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                        TMPDIR=str(work), TEST_CALLS=str(calls), TEST_FAILURE=failure,
-                       TEST_REVISION=revision, TEST_IGNORE=json.dumps(ignored_ids(TOOL_POLICY)))
+                       TEST_REVISION=revision, TEST_IGNORE=json.dumps(ignored_ids(TOOL_POLICY)),
+                       TEST_LIST=json.dumps(listed))
             result = subprocess.run(["sh", str(config / script), *args], env=env,
                                     capture_output=True, text=True, timeout=30)
+            if stderr is not None:
+                stderr.append(result.stderr)
             argv_log = Path(str(calls) + ".argv")
             if argv is not None and argv_log.exists():
                 argv.extend(json.loads(line) for line in argv_log.read_text().splitlines())
@@ -98,10 +111,31 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
         self.assertEqual(leftovers, [])
 
     def test_failed_upstream_tests_prevent_installation_and_clean_source(self) -> None:
-        code, calls, leftovers = self.run_installer("test")
-        self.assertEqual(code, 17)
-        self.assertEqual(calls, ["audit", "test"])
-        self.assertEqual(leftovers, [])
+        for failure, expected in [("test-list", ["audit", "test-list"]),
+                                  ("test", ["audit", "test-list", "test"])]:
+            with self.subTest(failure=failure):
+                code, calls, leftovers = self.run_installer(failure)
+                self.assertEqual(code, 17)
+                self.assertEqual(calls, expected)
+                self.assertEqual(leftovers, [])
+
+    def test_stale_test_lists_stop_before_the_upstream_tests_run(self) -> None:
+        # A skip that names no test does nothing, so a renamed API test would
+        # run again; a new test_project* test must be put in one of the lists.
+        cases = [
+            ("test_project_suggest", [name for name in CLI_TESTS if name != "test_project_suggest"]),
+            ("test_project_dump_graph_full",
+             [name for name in CLI_TESTS if name != "test_project_dump_graph_full"]),
+            ("test_project_vendored", [*CLI_TESTS, "test_project_vendored"]),
+        ]
+        for name, listed in cases:
+            with self.subTest(name=name):
+                stderr: list[str] = []
+                code, calls, leftovers = self.run_installer(listed=listed, stderr=stderr)
+                self.assertEqual(code, 1)
+                self.assertEqual(calls, ["audit", "test-list"])
+                self.assertIn(name, stderr[0])
+                self.assertEqual(leftovers, [])
 
     def test_wrong_revision_prevents_any_cargo_execution_and_cleans_source(self) -> None:
         code, calls, leftovers = self.run_installer(revision="0" * 40)
@@ -131,7 +165,8 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
         argv: list[list[str]] = []
         code, _, _ = self.run_installer(argv=argv)
         self.assertEqual(code, 0)
-        [test] = [args for args in argv if args[0] == "test"]
+        [listing, test] = [args for args in argv if args[0] == "test"]
+        self.assertEqual(listing, ["test", "--release", "--locked", "--test", "test-cli", "--", "--list"])
         expected = ["test", "--release", "--locked", "--all-targets", "--", "--exact"]
         for name in SKIPPED_TESTS:
             expected += ["--skip", name]
@@ -140,7 +175,7 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
     def test_success_installs_only_after_verification_and_cleans_source(self) -> None:
         code, calls, leftovers = self.run_installer()
         self.assertEqual(code, 0)
-        self.assertEqual(calls, ["audit", "test", "install"])
+        self.assertEqual(calls, ["audit", "test-list", "test", "install"])
         self.assertEqual(leftovers, [])
 
 

@@ -26,18 +26,49 @@ printf 'cargo-vet source: %s\n' "$revision"
 # Keep this standalone tool's artifacts out of the application's build cache.
 export CARGO_TARGET_DIR="$work/target"
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Dwarnings"
-# The skipped CLI tests run cargo-vet on tests/test-project without --locked,
+
+# Upstream CLI tests that run cargo-vet on tests/test-project without --locked,
 # so each one looks up crate publishers in the crates.io API. They fail when
-# the API is unreachable or rate-limits the requests. Two of them,
-# test_project and test_project_json, are upstream's only end-to-end tests of
-# `cargo vet` checking a project, the command CI runs as `cargo vet --locked`;
-# that path is not tested end to end before installation. The dump-graph CLI
-# tests make no API requests and still run, as do the help and version CLI
-# tests and the unit tests, which use a mocked network.
-# --exact makes each --skip match one full test name, not a substring.
-cargo test --release --locked --all-targets -- --exact \
-  --skip test_project --skip test_project_json \
-  --skip test_project_suggest --skip test_project_suggest_json \
-  --skip test_project_bad_certify_human --skip test_project_bad_certify_json \
-  --skip test_project_diff_output --skip test_project_diff_output_git
+# the API is unreachable or rate-limits the requests, so they are skipped. Two
+# of them, test_project and test_project_json, are upstream's only end-to-end
+# tests of `cargo vet` checking a project, the command CI runs as
+# `cargo vet --locked`; that path is not tested end to end before installation.
+skipped_tests='
+test_project test_project_json
+test_project_suggest test_project_suggest_json
+test_project_bad_certify_human test_project_bad_certify_json
+test_project_diff_output test_project_diff_output_git'
+# test_project* tests that make no API requests. Like the build, they download
+# from crates.io and GitHub. The help and version CLI tests and the unit tests,
+# which use a mocked network, also run.
+kept_tests='test_project_dump_graph_full test_project_dump_graph_full_json'
+
+# A skip that names no test does nothing, so check both lists against the
+# tests of this revision before running them.
+cargo test --release --locked --test test-cli -- --list >"$work/cli-tests"
+listed=$(sed -n 's/: test$//p' "$work/cli-tests")
+for name in $skipped_tests $kept_tests; do
+  if ! printf '%s\n' "$listed" | grep -qx -- "$name"; then
+    printf 'cargo-vet tests/test-cli.rs has no test %s. Update skipped_tests or kept_tests in %s.\n' \
+      "$name" "$0" >&2
+    exit 1
+  fi
+done
+for name in $(printf '%s\n' "$listed" | grep '^test_project'); do
+  if ! printf '%s\n' $skipped_tests $kept_tests | grep -qx -- "$name"; then
+    printf 'cargo-vet test %s is in neither skipped_tests nor kept_tests in %s. Add it to one.\n' \
+      "$name" "$0" >&2
+    exit 1
+  fi
+done
+
+run_tests() {
+  # --exact makes each --skip match one full test name, not a substring.
+  set -- --exact
+  for name in $skipped_tests; do
+    set -- "$@" --skip "$name"
+  done
+  cargo test --release --locked --all-targets -- "$@"
+}
+run_tests
 cargo install --locked --path . --force "$@"

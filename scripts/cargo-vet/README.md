@@ -37,8 +37,11 @@ that path is not tested end to end before installation. The two
 `test_project_dump_graph_full*` tests make no API requests and still run; like
 the build, they download crates from crates.io and clone from GitHub. The unit
 tests use a mocked network and still run, as do the help and version CLI
-tests. When the pinned revision changes, check the new revision's CLI tests
-against the skip list in `install.sh`.
+tests. Before running the tests, the installer stops if a test named in
+`skipped_tests` or `kept_tests` in `install.sh` is missing from the pinned
+revision, or if a `test_project*` test is in neither list. To place a new test,
+run it with crate downloads allowed and the crates.io API unreachable: skip it
+if it fails.
 
 This does not change Sakka's advisory policy or its YAML exception. The tool's
 `cargo audit --deny warnings` is also a regression gate against reintroducing
