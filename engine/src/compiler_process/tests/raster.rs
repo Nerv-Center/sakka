@@ -5,11 +5,11 @@ use crate::compiler_process::{
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{
-        BUSY_ANSWER_WAIT, CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path,
+        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool, assert_child_gone, probe_path,
         test_png,
     },
 };
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn fault_service(operation: &str, limits: ProcessLimits, timeout: Duration) -> CompilerService {
@@ -214,17 +214,7 @@ fn a_full_upload_pool_answers_busy_without_waiting() {
         .collect();
     let png = test_png(64, 48);
     let caller = service.clone();
-    let (sender, answer) = mpsc::channel();
-    let call = std::thread::spawn(move || {
-        let _ = sender.send(clean(&caller, png));
-    });
-    // Every permit is held until the answer arrives or the cap runs out, so a
-    // call that waits for a permit gives no answer.
-    let result = answer.recv_timeout(BUSY_ANSWER_WAIT);
-    drop(permits);
-    let result =
-        result.unwrap_or_else(|_| panic!("no answer within {BUSY_ANSWER_WAIT:?} from a full pool"));
-    call.join().unwrap();
+    let result = answer_from_full_pool(permits, move || clean(&caller, png));
     assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
     assert_eq!(service.launches(), 0);
 }
