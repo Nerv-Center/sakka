@@ -6,7 +6,9 @@ use super::*;
 use crate::api::media::MAX_FILE_SIZE;
 use crate::compiler_process::{
     ProcessLimits,
-    tests::support::{CPU_LIMIT_WAIT, peak_memory_bytes, png_header, probe_path, test_png},
+    tests::support::{
+        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, peak_memory_bytes, png_header, probe_path, test_png,
+    },
 };
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -137,14 +139,14 @@ async fn a_refused_image_keeps_todays_message() {
 
 #[tokio::test]
 async fn a_crashing_worker_means_could_not_be_processed() {
-    let raster = fault_service("crash", ProcessLimits::RASTER, Duration::from_secs(10));
+    let raster = fault_service("crash", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = prepare_file(&raster, test_png(64, 48), "x.png").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_PROCESSED);
 }
 
 #[tokio::test]
 async fn a_panicking_worker_means_could_not_be_processed() {
-    let raster = fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10));
+    let raster = fault_service("panic", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = prepare_file(&raster, test_png(64, 48), "x.png").await;
     assert_refused(result, StatusCode::BAD_REQUEST, NOT_PROCESSED);
 }
@@ -224,7 +226,7 @@ async fn a_panicking_worker_leaves_the_route_answering() {
     let state = Arc::new(
         state_with(
             &project,
-            fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10)),
+            fault_service("panic", ProcessLimits::RASTER, WORKER_FAILURE_WAIT),
         )
         .await,
     );

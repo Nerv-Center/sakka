@@ -8,9 +8,16 @@
 //! counts itself.
 //!
 //! The held request's backend is the one the `write_authority::held` check
-//! point recorded. The revocation's backend is a backend of the world whose
-//! transaction began after the watch opened and that the held request's
-//! backend blocks.
+//! point recorded. The revocation's backend is a backend of the world that
+//! the held request's backend blocks, in a transaction that was not open
+//! when the watch opened.
+//!
+//! The watch records the world's open transactions when it opens, each as
+//! its backend's process id and its start time, and later compares a
+//! waiting transaction with them for equality only. It never orders start
+//! times: the server's clock can be set back between two readings (a virtual
+//! machine's time sync does), and a transaction that began after the watch
+//! opened would then carry an earlier start time than the watch's own.
 //!
 //! `world_backends` lists the world's backends for the report of a
 //! revocation that is still running at its deadline.
@@ -21,7 +28,19 @@ pub(super) struct LockWatch {
     connection: sqlx::postgres::PgConnection,
     world: String,
     held: i32,
-    since: String,
+    /// The world's transactions that were open when the watch opened.
+    open_before: Vec<Transaction>,
+}
+
+/// An open transaction of one of the world's backends: the backend's process
+/// id and the transaction's start time as the watch's connection prints it.
+/// A later transaction on the same backend has another start time. Only one
+/// that a clock set back makes start at the very same microsecond would be
+/// taken for the earlier one, and that run reports OTHER, not BLOCKED.
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct Transaction {
+    pid: i32,
+    began: String,
 }
 
 impl LockWatch {
@@ -31,37 +50,48 @@ impl LockWatch {
         let (mut connection, world) = connect(pool, "lock-watch")
             .await
             .expect("lock watch connection");
-        let since: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
-            .fetch_one(&mut connection)
-            .await
-            .expect("read the lock watch's start time");
+        let open_before = sqlx::query_as(
+            "SELECT pid, xact_start::text AS began FROM pg_stat_activity \
+             WHERE application_name = $1 AND xact_start IS NOT NULL",
+        )
+        .bind(&world)
+        .fetch_all(&mut connection)
+        .await
+        .expect("read the world's open transactions");
         Self {
             connection,
             world,
             held,
-            since,
+            open_before,
         }
     }
 
-    /// True while a backend of the world whose transaction began after the
-    /// watch opened waits on a lock the held request's backend holds.
+    /// True while a backend of the world waits on a lock the held request's
+    /// backend holds, in a transaction that was not open when the watch
+    /// opened.
     pub(super) async fn revocation_waits(&mut self) -> bool {
-        sqlx::query_scalar(
-            "SELECT EXISTS (\
-                 SELECT 1 FROM pg_stat_activity \
-                 WHERE application_name = $1 \
-                   AND pid <> $2 \
-                   AND wait_event_type = 'Lock' \
-                   AND xact_start >= $3::timestamptz \
-                   AND $2 = ANY (pg_blocking_pids(pid)))",
+        let waiting: Vec<Transaction> = sqlx::query_as(
+            "SELECT pid, xact_start::text AS began FROM pg_stat_activity \
+             WHERE application_name = $1 \
+               AND pid <> $2 \
+               AND wait_event_type = 'Lock' \
+               AND xact_start IS NOT NULL \
+               AND $2 = ANY (pg_blocking_pids(pid))",
         )
         .bind(&self.world)
         .bind(self.held)
-        .bind(&self.since)
-        .fetch_one(&mut self.connection)
+        .fetch_all(&mut self.connection)
         .await
-        .expect("read lock waits")
+        .expect("read lock waits");
+        any_opened_since(&self.open_before, &waiting)
     }
+}
+
+/// Whether one of `waiting` is not among the transactions `open_before`.
+fn any_opened_since(open_before: &[Transaction], waiting: &[Transaction]) -> bool {
+    waiting
+        .iter()
+        .any(|transaction| !open_before.contains(transaction))
 }
 
 /// A connection to the world's database outside its pool, named after the
@@ -123,4 +153,42 @@ pub(super) async fn world_backends(pool: &sakka_db::Pool, held: Option<i32>) -> 
             .collect(),
         Err(error) => vec![format!("backends not read: {error}")],
     }
+}
+
+fn transaction(pid: i32, began: &str) -> Transaction {
+    Transaction {
+        pid,
+        began: began.to_owned(),
+    }
+}
+
+/// The clock was set back after the watch opened: the revocation's
+/// transaction began later than the held one but carries an earlier start
+/// time. It was not open when the watch opened, so it counts.
+#[test]
+fn a_transaction_with_an_earlier_start_time_counts_when_it_opened_later() {
+    let held = transaction(19347, "2026-12-06 19:27:20.950000+01");
+    let revocation = transaction(19334, "2026-12-06 19:27:20.900000+01");
+    assert!(any_opened_since(&[held], &[revocation]));
+}
+
+#[test]
+fn a_transaction_open_when_the_watch_opened_does_not_count() {
+    let earlier = || transaction(19359, "2026-12-06 19:27:20.100000+01");
+    assert!(!any_opened_since(&[earlier()], &[earlier()]));
+}
+
+/// The backend ended the transaction it had open when the watch opened and
+/// began another.
+#[test]
+fn a_later_transaction_on_a_backend_that_had_one_open_counts() {
+    let earlier = transaction(19359, "2026-12-06 19:27:20.100000+01");
+    let later = transaction(19359, "2026-12-06 19:27:21.400000+01");
+    assert!(any_opened_since(&[earlier], &[later]));
+}
+
+#[test]
+fn no_waiting_transaction_does_not_count() {
+    let earlier = transaction(19359, "2026-12-06 19:27:20.100000+01");
+    assert!(!any_opened_since(&[earlier], &[]));
 }

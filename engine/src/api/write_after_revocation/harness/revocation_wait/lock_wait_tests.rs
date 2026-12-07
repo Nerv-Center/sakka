@@ -136,3 +136,42 @@ async fn a_lock_another_backend_holds_stays_unexplained() {
     held.rollback().await.unwrap();
     assert_eq!(revocation.await, Ok("role changed".to_owned()));
 }
+
+/// A transaction that was already open when the watch opened and only later
+/// waits on the held request's lock, such as one a background task opened,
+/// is not the revocation's.
+#[tokio::test]
+async fn a_lock_wait_in_a_transaction_open_before_the_watch_stays_unexplained() {
+    let (pool, user) = pool_with_user("lock-wait-earlier").await;
+    let project = tempfile::tempdir().unwrap();
+    let mut held = pool.begin().await.unwrap();
+    lock_user_row(&mut held, user).await;
+    let held_backend = backend_pid(&mut held).await;
+    let mut earlier = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1")
+        .execute(&mut *earlier)
+        .await
+        .unwrap();
+
+    let revocation = async move {
+        lock_user_row(&mut earlier, user).await;
+        earlier
+            .rollback()
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok("row locked".to_owned())
+    };
+    tokio::pin!(revocation);
+    let wait = wait_for_revocation(
+        project.path(),
+        &pool,
+        revocation.as_mut(),
+        Some(held_backend),
+        tokio::time::Instant::now() + UNEXPLAINED_LIMIT,
+    )
+    .await;
+    assert!(matches!(wait, RevocationWait::Stuck(_)), "{wait:?}");
+
+    held.rollback().await.unwrap();
+    assert_eq!(revocation.await, Ok("row locked".to_owned()));
+}

@@ -1,6 +1,7 @@
 //! Exact-item administrative investigations. Temporary grants never widen the
 //! ordinary content APIs or issue public media capabilities.
 
+mod clock;
 mod content;
 mod delivery;
 mod model;
@@ -105,7 +106,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<Response, ApiError> {
-    let now = sakka_content::dates::now_seconds();
+    let now = clock::now_seconds();
     if !(20..=1000).contains(&body.reason.trim().chars().count()) {
         return Err(ApiError::bad_request(
             "Reason must contain 20 to 1000 characters",
@@ -155,7 +156,11 @@ pub async fn create(
             (snapshot.identity, snapshot.owner_key)
         }
     };
-    let issued = sakka_content::dates::now_seconds();
+    // The deadline was checked against `now`. The wall clock can step back
+    // while the request waits for the source gate; an earlier issue time
+    // would put the deadline more than an hour away, and create_in would
+    // refuse a deadline this request already accepted.
+    let issued = clock::now_seconds().max(now);
     if body.expires_at <= issued {
         return Err(ApiError::bad_request(
             "The access deadline elapsed. Confirm access again.",
