@@ -196,7 +196,7 @@ fn a_spinning_raster_worker_is_stopped() {
 
 #[test]
 fn a_worker_writing_garbage_gives_an_error_without_hanging() {
-    let timeout = Duration::from_secs(10);
+    let timeout = WORKER_FAILURE_WAIT;
     let service = fault_service("stdout-flood", ProcessLimits::RASTER, timeout);
     let start = Instant::now();
     let result = clean(&service, test_png(64, 48));
