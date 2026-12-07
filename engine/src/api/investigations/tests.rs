@@ -8,8 +8,14 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+/// Seconds below the one-hour maximum that test deadlines ask for. The wall
+/// clock can step back between the reading a deadline is computed from and
+/// the server's check, and a deadline at the maximum would then exceed it.
+const DEADLINE_MARGIN: i64 = 60;
+
 mod activity;
 mod concurrency;
+mod deadline;
 mod media;
 mod recovery;
 
@@ -92,8 +98,9 @@ impl Fixture {
             .await;
         assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
         let prepared: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let expires_at = prepared["expires_at"].as_i64().unwrap() - DEADLINE_MARGIN;
         let (status, headers, body) = self.send(Some(&self.token), "POST", "/admin/investigations", serde_json::json!({
-            "url":prepared["canonical_reference"], "reason":"Report 817: review the exact reported item", "expires_at":prepared["expires_at"]
+            "url":prepared["canonical_reference"], "reason":"Report 817: review the exact reported item", "expires_at":expires_at
         })).await;
         assert_eq!(
             status,
@@ -392,7 +399,7 @@ async fn failed_request_audit_creates_no_grant_and_global_tokens_are_not_people(
     )
     .await;
     let (status, _, bytes) = f.send(Some(&f.token), "POST", "/admin/investigations", serde_json::json!({
-        "url":"/blogs/vault/general/secret/", "reason":"Report 817: exact private item review", "expires_at":sakka_content::dates::now_seconds()+3600
+        "url":"/blogs/vault/general/secret/", "reason":"Report 817: exact private item review", "expires_at":sakka_content::dates::now_seconds()+3600-DEADLINE_MARGIN
     })).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(!String::from_utf8_lossy(&bytes).contains("Test content."));

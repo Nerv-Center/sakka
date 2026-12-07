@@ -1,5 +1,5 @@
 use super::*;
-use crate::compiler_process::tests::support::{assert_child_gone, probe_path};
+use crate::compiler_process::tests::support::{WORKER_FAILURE_WAIT, assert_child_gone, probe_path};
 use std::time::Instant;
 
 fn request() -> CompileRequest {
@@ -61,16 +61,15 @@ fn malformed_crashing_and_flooding_workers_are_reaped() {
         "stderr-flood",
         "truncated",
     ] {
-        let service = fault_service(operation, Duration::from_secs(5));
-        let start = Instant::now();
+        let service = fault_service(operation, WORKER_FAILURE_WAIT);
         let result = service.compile_reserved(
             service.try_reserve().unwrap(),
             request(),
             CancelSignal::default(),
         );
-        assert!(result.is_err(), "{operation}");
+        // The worker's own failure ended the request, not the deadline.
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            matches!(&result, Err(error) if !matches!(error, CompileError::Deadline)),
             "{operation}: {result:?}"
         );
         assert_child_gone(&service);
@@ -103,7 +102,7 @@ fn one_hundred_failure_recovery_cycles_leave_no_workers_or_handle_growth() {
     for index in 0..100 {
         let failed = fault_service(
             ["crash", "truncated", "stdout-flood", "stderr-flood"][index % 4],
-            Duration::from_secs(5),
+            WORKER_FAILURE_WAIT,
         );
         assert!(
             failed
@@ -191,7 +190,7 @@ fn supervisor_returns_real_compilation_and_sanitizes_worker_html() {
         )
         .unwrap();
     assert!(result.contains("Recovered"));
-    let service = fault_service("unsafe-html", Duration::from_secs(5));
+    let service = fault_service("unsafe-html", WORKER_FAILURE_WAIT);
     let result = service
         .compile_reserved(
             service.try_reserve().unwrap(),

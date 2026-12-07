@@ -4,7 +4,9 @@ use crate::compiler_process::{
     CompileError, MAX_RASTER_INPUT_BYTES, MAX_STORED_IMAGE_BYTES, ProcessLimits,
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
-    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path, test_png},
+    tests::support::{
+        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path, test_png,
+    },
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -121,7 +123,7 @@ fn an_input_over_the_limit_starts_no_worker() {
 
 #[test]
 fn a_crashing_raster_worker_fails_the_request() {
-    let service = fault_service("crash", ProcessLimits::RASTER, Duration::from_secs(10));
+    let service = fault_service("crash", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = clean(&service, test_png(64, 48));
     // A worker that dies before it answers is reported as the first pipe
     // error, or as a failed worker when every pipe closed cleanly.
@@ -137,7 +139,7 @@ fn a_crashing_raster_worker_fails_the_request() {
 
 #[test]
 fn a_panicking_raster_worker_fails_the_request() {
-    let service = fault_service("panic", ProcessLimits::RASTER, Duration::from_secs(10));
+    let service = fault_service("panic", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = clean(&service, test_png(64, 48));
     // A worker that dies before it answers is reported as the first pipe
     // error, or as a failed worker when every pipe closed cleanly.
@@ -153,11 +155,7 @@ fn a_panicking_raster_worker_fails_the_request() {
 
 #[test]
 fn a_webp_variant_that_is_not_a_webp_file_is_not_returned() {
-    let service = fault_service(
-        "webp-not-webp",
-        ProcessLimits::RASTER,
-        Duration::from_secs(10),
-    );
+    let service = fault_service("webp-not-webp", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = service.webp_variant(test_png(64, 48), 80.0, CancelSignal::default());
     assert!(
         matches!(result, Err(CompileError::Protocol(_))),
@@ -168,11 +166,7 @@ fn a_webp_variant_that_is_not_a_webp_file_is_not_returned() {
 
 #[test]
 fn a_card_that_is_not_a_social_card_png_is_not_returned() {
-    let service = fault_service(
-        "card-not-png",
-        ProcessLimits::RASTER,
-        Duration::from_secs(10),
-    );
+    let service = fault_service("card-not-png", ProcessLimits::RASTER, WORKER_FAILURE_WAIT);
     let result = service.render_card(card_request(None), CancelSignal::default());
     assert!(
         matches!(result, Err(CompileError::Protocol(_))),

@@ -309,7 +309,7 @@ async fn a_failed_webp_worker_keeps_the_original_without_a_variant() {
         crate::compiler_process::tests::support::probe_path(),
         vec!["--fault-worker".into(), "crash".into()],
         ProcessLimits::RASTER,
-        Duration::from_secs(30),
+        crate::compiler_process::tests::support::WORKER_FAILURE_WAIT,
     );
     let written = run_followup(test_png(64, 48), raster.clone()).await;
     assert!(written.is_empty(), "a variant was written: {written:?}");
