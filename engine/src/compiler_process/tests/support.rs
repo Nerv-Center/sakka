@@ -131,11 +131,15 @@ pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
     (directory, file, handle)
 }
 
-pub(crate) fn kill_broker() -> serde_json::Value {
+/// Starts compiler_probe's broker, which launches a confined worker and
+/// prints its pid, then kills the broker abruptly and checks that the worker
+/// dies with it. `arguments` follow the broker's workspace argument.
+pub(crate) fn kill_broker(arguments: &[&std::ffi::OsStr]) -> serde_json::Value {
     let workspace = tempfile::tempdir().unwrap();
     let mut broker = Command::new(probe_path())
         .arg("--broker")
         .arg(workspace.path())
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

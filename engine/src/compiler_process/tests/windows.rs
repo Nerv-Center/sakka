@@ -67,14 +67,46 @@ fn windows_closes_unlisted_inheritable_handles_and_denies_parent_access() {
 
 #[test]
 fn abrupt_parent_death_kills_the_job_and_recovers_profile_grants() {
-    let result = crate::compiler_process::tests::support::kill_broker();
+    // A launch reclaims every abandoned record in its journal folder, and
+    // launches elsewhere on this machine use the shared default folder. The
+    // broker keeps its record in a folder only this test launches with.
+    let journal = TestJournal(tempfile::tempdir().unwrap());
+    let result = kill_broker(&[journal.0.path().as_os_str()]);
     let profile = std::path::PathBuf::from(result["profile"].as_str().unwrap());
-    assert!(profile.exists(), "crashed owner leaves a recovery record");
+    // A launch with the shared default folder, as other tests and Sakka
+    // processes make, must leave this test's record alone.
     assert_eq!(confined(&input_probe())["hello"], true);
+    assert!(profile.exists(), "crashed owner leaves a recovery record");
+    let workspace = tempfile::tempdir().unwrap();
+    let mut process = windows::spawn_with_journal(
+        LaunchSpec {
+            executable: probe_path(),
+            args: vec!["--probe".into()],
+            policy: ProcessPolicy::Probe,
+            limits: ProcessLimits::COMPILER,
+            workspace: workspace.path().to_owned(),
+            runtime_reads: vec![],
+        },
+        journal.0.path(),
+    )
+    .unwrap();
+    assert_eq!(finish_probe(&mut process, &input_probe())["hello"], true);
+    drop(process);
     assert!(
         !profile.exists(),
         "next launch must reclaim exactly the abandoned profile"
     );
+}
+
+/// A journal folder of a test's own. Dropping it reclaims the records a
+/// failed test left there, which no launch with the default folder would.
+struct TestJournal(tempfile::TempDir);
+impl Drop for TestJournal {
+    fn drop(&mut self) {
+        if let Err(error) = windows_journal::Journal::recover(self.0.path()) {
+            eprintln!("Cannot reclaim the test's worker records: {error}");
+        }
+    }
 }
 use crate::compiler_process::tests::support::*;
 use std::io::{Read, Write};

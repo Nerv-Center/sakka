@@ -104,15 +104,23 @@ fn raster_path() -> std::path::PathBuf {
 fn broker() {
     use std::io::Write;
     let workspace = std::path::PathBuf::from(std::env::args_os().nth(2).unwrap());
-    let process = compiler_process::os::spawn(compiler_process::os::LaunchSpec {
+    let spec = compiler_process::os::LaunchSpec {
         executable: std::env::current_exe().unwrap(),
         args: vec![compiler_process::worker::WORKER_ARGUMENT.into()],
         policy: compiler_process::ProcessPolicy::Compiler,
         limits: compiler_process::ProcessLimits::COMPILER,
         workspace,
         runtime_reads: vec![],
-    })
+    };
+    // On Windows the third argument names the folder for the recovery record.
+    #[cfg(windows)]
+    let process = compiler_process::os::windows::spawn_with_journal(
+        spec,
+        std::path::Path::new(&std::env::args_os().nth(3).unwrap()),
+    )
     .unwrap();
+    #[cfg(not(windows))]
+    let process = compiler_process::os::spawn(spec).unwrap();
     #[cfg(windows)]
     let profile = process.workspace();
     #[cfg(not(windows))]

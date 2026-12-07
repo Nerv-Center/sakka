@@ -54,7 +54,7 @@ fn linux_closes_inherited_descriptors_and_denies_unix_sockets() {
 
 #[test]
 fn linux_parent_death_kills_the_worker() {
-    crate::compiler_process::tests::support::kill_broker();
+    crate::compiler_process::tests::support::kill_broker(&[]);
 }
 
 #[test]
