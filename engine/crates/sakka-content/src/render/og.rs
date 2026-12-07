@@ -113,18 +113,32 @@ pub struct OgParams<'a> {
     pub cover_bytes: Option<&'a [u8]>,
 }
 
+/// The black layer drawn over a cover, as alpha out of 255 (55%).
+const COVER_SCRIM_ALPHA: u8 = 140;
+
+/// Text over a cover. The black layer leaves no cover pixel lighter
+/// than `#737373`, and white on `#737373` is 4.74:1, above the 4.5:1
+/// WCAG AA minimum for normal text, whatever the cover shows.
+const TEXT_ON_COVER: &str = "#ffffff";
+
+/// The options every card SVG is parsed with: the embedded Inter
+/// Variable font and a 16 px default font size.
+fn svg_options() -> resvg::usvg::Options<'static> {
+    let mut fontdb = fontdb::Database::new();
+    fontdb.load_font_data(INTER_VARIABLE.to_vec());
+
+    resvg::usvg::Options {
+        font_size: 16.0,
+        fontdb: std::sync::Arc::new(fontdb),
+        ..Default::default()
+    }
+}
+
 /// Generate a 1200x630 PNG social card.
 pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     let svg = build_svg(params);
 
-    let mut fontdb = fontdb::Database::new();
-    fontdb.load_font_data(INTER_VARIABLE.to_vec());
-
-    let opt = resvg::usvg::Options {
-        font_size: 16.0,
-        fontdb: std::sync::Arc::new(fontdb),
-        ..Default::default()
-    };
+    let opt = svg_options();
 
     let tree = resvg::usvg::Tree::from_str(&svg, &opt).context("failed to parse og:image SVG")?;
 
@@ -148,9 +162,47 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     pixmap.encode_png().context("failed to encode og:image PNG")
 }
 
+/// The fill and opacities of a card's text.
+struct TextPaint {
+    /// Fill of every text element, the tags included, escaped for
+    /// an attribute value.
+    fill: String,
+    site_title_opacity: f32,
+    breadcrumb_opacity: f32,
+    summary_opacity: f32,
+    date_opacity: f32,
+}
+
+impl TextPaint {
+    /// White at full opacity over a cover. Without one, the theme's
+    /// `--fg`, with the site title at 80% and the breadcrumb, summary
+    /// and date at 70%: on the default theme (`#222222` on `#fafafa`)
+    /// each is at least 5.7:1.
+    fn for_card(params: &OgParams) -> Self {
+        if params.cover_bytes.is_some() {
+            Self {
+                fill: TEXT_ON_COVER.to_string(),
+                site_title_opacity: 1.0,
+                breadcrumb_opacity: 1.0,
+                summary_opacity: 1.0,
+                date_opacity: 1.0,
+            }
+        } else {
+            Self {
+                fill: xml_escape(&params.colors.fg),
+                site_title_opacity: 0.8,
+                breadcrumb_opacity: 0.7,
+                summary_opacity: 0.7,
+                date_opacity: 0.7,
+            }
+        }
+    }
+}
+
 /// Build the SVG template string with text content.
 fn build_svg(params: &OgParams) -> String {
-    let fg = xml_escape(&params.colors.fg);
+    let paint = TextPaint::for_card(params);
+    let fg = &paint.fill;
     let accent = xml_escape(&params.colors.accent);
 
     // Determine if we have a cover (use transparent bg so cover shows through)
@@ -216,10 +268,22 @@ fn build_svg(params: &OgParams) -> String {
         for tag in &visible_tags {
             let tag_text = xml_escape(tag);
             let text_width = tag.len() as i32 * 10 + 24;
+            let tag_pill = if params.cover_bytes.is_some() {
+                format!(
+                    r#"<rect x="{}" y="{}" rx="12" ry="12" width="{}" height="26.5" fill="none" stroke="{TEXT_ON_COVER}" stroke-opacity="0.7" stroke-width="1.5" />"#,
+                    f64::from(x) + 0.75,
+                    f64::from(tags_y - 22) + 0.75,
+                    f64::from(text_width) - 1.5,
+                )
+            } else {
+                format!(
+                    r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />"#,
+                    tags_y - 22,
+                )
+            };
             els.push(format!(
-                r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />
-    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{accent}">{tag_text}</text>"#,
-                tags_y - 22,
+                r#"{tag_pill}
+    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{fg}">{tag_text}</text>"#,
                 x + 12,
             ));
             x += text_width + 8;
@@ -232,7 +296,8 @@ fn build_svg(params: &OgParams) -> String {
     // Date (bottom right)
     let date_element = if !params.date.is_empty() {
         format!(
-            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.6" text-anchor="end">{}</text>"#,
+            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="{}" text-anchor="end">{}</text>"#,
+            paint.date_opacity,
             xml_escape(params.date)
         )
     } else {
@@ -246,7 +311,8 @@ fn build_svg(params: &OgParams) -> String {
         params.space_name.to_string()
     };
     let breadcrumb_element = format!(
-        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.5" text-anchor="end">{}</text>"#,
+        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="{}" text-anchor="end">{}</text>"#,
+        paint.breadcrumb_opacity,
         xml_escape(&breadcrumb)
     );
 
@@ -254,17 +320,19 @@ fn build_svg(params: &OgParams) -> String {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}">
   <rect width="{WIDTH}" height="{HEIGHT}" fill="{bg_fill}" />
   {icon_element}
-  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{fg}" opacity="0.8">{site_title}</text>
+  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{fg}" opacity="{site_title_opacity}">{site_title}</text>
   {breadcrumb_element}
   <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{fg}">
     {title_tspans}
   </text>
-  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{fg}" opacity="0.7">
+  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{fg}" opacity="{summary_opacity}">
     {summary_tspans}
   </text>
   {tag_elements}
   {date_element}
 </svg>"#,
+        site_title_opacity = paint.site_title_opacity,
+        summary_opacity = paint.summary_opacity,
         site_title = xml_escape(params.site_title),
     )
 }
@@ -335,7 +403,7 @@ fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
         .to_rgba8()
 }
 
-/// Build a pixmap from cover image bytes with a dark overlay.
+/// Build a pixmap from cover image bytes with the black layer over it.
 fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
     let img = decode_limited(cover_bytes, "cover image")?;
     let rgba = fill_card(&img);
@@ -362,17 +430,14 @@ fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
         dst[i + 3] = a;
     }
 
-    // Dark overlay (rgba 0,0,0, 0.55) — blend over each pixel
-    let overlay_a = (0.55 * 255.0) as u8;
-    let data = pixmap.data_mut();
-    for i in (0..data.len()).step_by(4) {
-        // src_over blend: overlay (0,0,0,overlay_a) over existing pixel
-        let da = data[i + 3];
-        let inv = 255 - overlay_a;
-        data[i] = (u16::from(data[i]) * u16::from(inv) / 255) as u8;
-        data[i + 1] = (u16::from(data[i + 1]) * u16::from(inv) / 255) as u8;
-        data[i + 2] = (u16::from(data[i + 2]) * u16::from(inv) / 255) as u8;
-        data[i + 3] = overlay_a + (u16::from(da) * u16::from(inv) / 255) as u8;
+    // The black layer, drawn source-over each pixel. RGBA data has no
+    // remainder after whole pixels.
+    let (pixels, _) = pixmap.data_mut().as_chunks_mut::<4>();
+    for pixel in pixels {
+        pixel[0] = scrim(pixel[0]);
+        pixel[1] = scrim(pixel[1]);
+        pixel[2] = scrim(pixel[2]);
+        pixel[3] = COVER_SCRIM_ALPHA + scrim(pixel[3]);
     }
 
     Ok(pixmap)
@@ -380,6 +445,12 @@ fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
 
 fn premultiply(c: u8, a: u8) -> u8 {
     ((u16::from(c) * u16::from(a) + 127) / 255) as u8
+}
+
+/// `channel` of a premultiplied cover pixel with the black layer
+/// drawn over it.
+fn scrim(channel: u8) -> u8 {
+    (u16::from(channel) * u16::from(255 - COVER_SCRIM_ALPHA) / 255) as u8
 }
 
 /// Word-wrap text to `max_chars` per line, up to `max_lines` lines.

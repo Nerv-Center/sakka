@@ -308,6 +308,164 @@ fn test_base64_encode() {
     assert_eq!(base64_encode(b"Hey"), "SGV5");
 }
 
+/// vanilla-base, the default theme.
+fn default_theme() -> ThemeColors {
+    ThemeColors {
+        bg: "#fafafa".to_string(),
+        fg: "#222222".to_string(),
+        accent: "#2563eb".to_string(),
+    }
+}
+
+/// A 120 x 63 PNG of one opaque colour.
+fn solid_png(rgb: [u8; 3]) -> Vec<u8> {
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(120, 63, image::Rgb(rgb)))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+/// The post card the contrast tests draw.
+fn contrast_card<'a>(
+    colors: &'a ThemeColors,
+    tags: &'a [String],
+    cover: Option<&'a [u8]>,
+) -> OgParams<'a> {
+    OgParams {
+        site_title: "Field Notes",
+        title: "Hello World",
+        summary: "Your first Sakka blog post",
+        space_name: "Example",
+        category_name: "General",
+        date: "2026-02-19",
+        tags,
+        colors,
+        icon_png: None,
+        cover_bytes: cover,
+    }
+}
+
+fn contrast_tags() -> Vec<String> {
+    vec!["intro".to_string(), "sakka".to_string()]
+}
+
+/// WCAG AA minimum contrast for normal text.
+const MIN_CONTRAST: f64 = 4.5;
+
+/// Each text element of [`contrast_card`] and a box at card scale,
+/// `[x0, y0, x1, y1)`, that holds its glyphs and the backdrop right
+/// behind them and nothing else drawn. The first tag's box lies inside
+/// its pill, clear of the pill's outline.
+const TEXT_BOXES: [(&str, [u32; 4]); 6] = [
+    ("site title", [48, 46, 400, 76]),
+    ("breadcrumb", [900, 46, 1152, 70]),
+    ("title", [48, 184, 700, 232]),
+    ("summary", [48, 276, 700, 304]),
+    ("first tag", [58, 566, 104, 584]),
+    ("date", [1000, 562, 1152, 584]),
+];
+
+/// WCAG 2 relative luminance of an sRGB pixel.
+fn luminance(pixel: &image::Rgba<u8>) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(pixel[0]) + 0.7152 * channel(pixel[1]) + 0.0722 * channel(pixel[2])
+}
+
+/// Contrast between the lightest and the darkest pixel of `area` in
+/// `card`, which is drawn at `scale` times the card size: the contrast
+/// of the text in that box against what is right behind it.
+fn box_contrast(card: &image::RgbaImage, [x0, y0, x1, y1]: [u32; 4], scale: u32) -> f64 {
+    let mut lightest = 0.0_f64;
+    let mut darkest = 1.0_f64;
+    for y in y0 * scale..y1 * scale {
+        for x in x0 * scale..x1 * scale {
+            let l = luminance(card.get_pixel(x, y));
+            lightest = lightest.max(l);
+            darkest = darkest.min(l);
+        }
+    }
+    (lightest + 0.05) / (darkest + 0.05)
+}
+
+/// Each text element of `card` under [`MIN_CONTRAST`], with its contrast.
+fn low_contrast_text(card: &image::RgbaImage, scale: u32) -> Vec<(&'static str, f64)> {
+    TEXT_BOXES
+        .iter()
+        .map(|(name, area)| (*name, box_contrast(card, *area, scale)))
+        .filter(|(_, contrast)| *contrast < MIN_CONTRAST)
+        .collect()
+}
+
+/// `svg` drawn at four times the card size over `backdrop`. At this
+/// scale the strokes of 14 and 16 px text cover whole pixels, so a box's
+/// contrast is the contrast of the text colour itself.
+fn draw_at_4x(svg: &str, backdrop: [u8; 3]) -> image::RgbaImage {
+    let tree = resvg::usvg::Tree::from_str(svg, &svg_options()).unwrap();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(WIDTH * 4, HEIGHT * 4).unwrap();
+    pixmap.fill(resvg::tiny_skia::Color::from_rgba8(
+        backdrop[0],
+        backdrop[1],
+        backdrop[2],
+        255,
+    ));
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(4.0, 4.0),
+        &mut pixmap.as_mut(),
+    );
+    image::RgbaImage::from_raw(WIDTH * 4, HEIGHT * 4, pixmap.take()).unwrap()
+}
+
+#[test]
+fn text_on_a_dark_cover_meets_wcag_aa() {
+    let colors = default_theme();
+    let tags = contrast_tags();
+    let cover = solid_png([32, 32, 32]);
+    let png = generate_og_image(&contrast_card(&colors, &tags, Some(&cover))).unwrap();
+    let card = image::load_from_memory(&png).unwrap().to_rgba8();
+    let low = low_contrast_text(&card, 1);
+    assert!(
+        low.is_empty(),
+        "text under {MIN_CONTRAST}:1 on a dark cover: {low:?}"
+    );
+}
+
+#[test]
+fn text_on_the_lightest_cover_meets_wcag_aa() {
+    let colors = default_theme();
+    let tags = contrast_tags();
+    let cover = solid_png([255, 255, 255]);
+    let svg = build_svg(&contrast_card(&colors, &tags, Some(&cover)));
+    // A white pixel under the black layer: the lightest a cover can be.
+    let card = draw_at_4x(&svg, [scrim(255); 3]);
+    let low = low_contrast_text(&card, 4);
+    assert!(
+        low.is_empty(),
+        "text under {MIN_CONTRAST}:1 on the lightest cover: {low:?}"
+    );
+}
+
+#[test]
+fn text_without_a_cover_meets_wcag_aa_on_the_default_theme() {
+    let colors = default_theme();
+    let tags = contrast_tags();
+    let svg = build_svg(&contrast_card(&colors, &tags, None));
+    let card = draw_at_4x(&svg, [0xfa, 0xfa, 0xfa]);
+    let low = low_contrast_text(&card, 4);
+    assert!(
+        low.is_empty(),
+        "text under {MIN_CONTRAST}:1 without a cover: {low:?}"
+    );
+}
+
 mod proptests {
     use super::*;
     use proptest::prelude::*;

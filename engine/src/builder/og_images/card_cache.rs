@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 /// drawn for the same input changes: the drawing code in
 /// `sakka_content::render::og` or the worker's card path, the fonts, or the
 /// card size.
-const CARD_CACHE_VERSION: u32 = 1;
+const CARD_CACHE_VERSION: u32 = 2;
 
 /// The store folder in the project folder.
 const STORE_DIR: &str = ".sakka-cards";
