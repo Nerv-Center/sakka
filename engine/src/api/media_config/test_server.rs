@@ -12,7 +12,7 @@ pub(super) const BASE: &str = "title = \"Test\"\nbase_url = \"http://localhost\"
 pub(super) struct Server {
     pub(super) state: Arc<crate::serve::AppState>,
     pub(super) token: String,
-    _tmp: tempfile::TempDir,
+    pub(super) tmp: tempfile::TempDir,
 }
 
 /// Writes `toml` as `sakka.toml`, then starts a test server that loaded it.
@@ -46,11 +46,7 @@ pub(super) async fn server(toml: &str) -> Server {
         startup_media_backends: super::MediaBackendDefinitions::read(&loaded.media),
         ..crate::serve::test_app_state(tmp.path(), pool).await
     });
-    Server {
-        state,
-        token,
-        _tmp: tmp,
-    }
+    Server { state, token, tmp }
 }
 
 /// Sends `method` to the media config endpoint and returns the status and the JSON body.

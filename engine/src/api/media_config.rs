@@ -175,6 +175,7 @@ pub async fn update_config(
         ensure_backends_map(&mut config);
 
         // Merge into existing backend or create new one
+        let name = payload.name.clone();
         let bc = config
             .media
             .backends
@@ -211,6 +212,23 @@ pub async fn update_config(
         }
         if let Some(v) = payload.path_style {
             bc.path_style = v;
+        }
+
+        if bc.backend_type == "s3" {
+            let missing = [
+                (bc.endpoint.is_none(), "an endpoint"),
+                (bc.bucket.is_none(), "a bucket"),
+                (bc.access_key.is_none(), "an access key"),
+                (bc.secret_key.is_none(), "a secret key"),
+                (bc.public_url.is_none(), "a public URL"),
+            ]
+            .into_iter()
+            .find_map(|(absent, field)| absent.then_some(field));
+            if let Some(field) = missing {
+                return Err(ApiError::bad_request(format!(
+                    "S3 backend '{name}' needs {field}."
+                )));
+            }
         }
 
         operation
@@ -274,6 +292,8 @@ fn ensure_backends_map(config: &mut SiteConfig) {
 #[cfg(test)]
 mod inflight_tests;
 
+#[cfg(test)]
+mod field_tests;
 #[cfg(test)]
 mod loaded_tests;
 #[cfg(test)]
