@@ -22,6 +22,14 @@ use std::time::{Duration, Instant};
 /// limit itself and use this cap only to stop a worker that never reaches it.
 pub(crate) const CPU_LIMIT_WAIT: Duration = Duration::from_secs(180);
 
+/// Wall-clock cap for a test that expects a fault worker's own failure.
+///
+/// A fault worker fails on its own, normally within milliseconds. On a loaded
+/// machine starting a confined worker can take seconds, so tests that expect
+/// the worker's own failure use this cap, which only stops a worker that never
+/// fails.
+pub(crate) const WORKER_FAILURE_WAIT: Duration = Duration::from_secs(60);
+
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};

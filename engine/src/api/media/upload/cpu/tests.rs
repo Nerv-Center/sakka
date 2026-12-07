@@ -3,7 +3,7 @@
 use super::*;
 use crate::compiler_process::{
     ProcessLimits,
-    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path},
+    tests::support::{CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path},
 };
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -315,11 +315,7 @@ async fn a_failed_worker_means_could_not_be_validated() {
         "stderr-flood",
         "stack-overflow",
     ] {
-        let service = fault_service(
-            operation,
-            ProcessLimits::SVG_VALIDATOR,
-            Duration::from_secs(5),
-        );
+        let service = fault_service(operation, ProcessLimits::SVG_VALIDATOR, WORKER_FAILURE_WAIT);
         let result = prepare_file(&service, STATIC_SVG, "x.svg").await;
         assert_refused(result, StatusCode::BAD_REQUEST, NOT_VALIDATED);
         assert_child_gone(&service);
@@ -333,7 +329,7 @@ async fn a_malformed_verdict_means_could_not_be_validated() {
     let service = fault_service(
         "stdout-flood",
         ProcessLimits::SVG_VALIDATOR,
-        Duration::from_secs(5),
+        WORKER_FAILURE_WAIT,
     );
     let verdict = service.validate_svg(STATIC_SVG, CancelSignal::default());
     assert!(
@@ -496,11 +492,7 @@ async fn upload_svg(
 #[tokio::test]
 async fn an_upload_with_a_failed_validator_stores_nothing() {
     let project = tempfile::TempDir::new().unwrap();
-    let validator = fault_service(
-        "crash",
-        ProcessLimits::SVG_VALIDATOR,
-        Duration::from_secs(5),
-    );
+    let validator = fault_service("crash", ProcessLimits::SVG_VALIDATOR, WORKER_FAILURE_WAIT);
     let (state, status, body) = upload_svg(&project, validator).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
