@@ -228,6 +228,8 @@ pub fn run(
 
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
+        let startup_media_backends =
+            crate::api::media_config::MediaBackendDefinitions::read(&config.media);
         // Global ceiling (bytes) on the regenerable variant cache. 0 = unlimited.
         // Enforced by the hourly cleanup loop below (local backend only).
         let variant_cache_max_bytes = config.media.variant_cache_max_bytes;
@@ -548,6 +550,7 @@ pub fn run(
             is_https: config.base_url.starts_with("https://"),
             media_backends,
             default_backend,
+            startup_media_backends,
             // Opt-in: when both are set, baitai jobs go to the standalone hub.
             baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
             baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),

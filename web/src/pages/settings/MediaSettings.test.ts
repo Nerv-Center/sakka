@@ -3,13 +3,16 @@ import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
-import { getMediaConfig, getUploadUsage, upsertBackendConfig } from '@/api/media'
+import { deleteBackendConfig, getMediaConfig, getUploadUsage, upsertBackendConfig } from '@/api/media'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
 import FormField from '@/components/ui/FormField.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaSettings from './MediaSettings.vue'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 config.global.stubs.RouterLink = RouterLinkStub
@@ -21,7 +24,7 @@ vi.mock('@/api/media', () => ({
   getMediaConfig: vi.fn(), getUploadUsage: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
-const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false }], default_backend: 'local', s3_available: false }
+const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false, loaded: true }], default_backend: 'local', s3_available: false, restart_required: [] as string[] }
 const GB = 1073741824
 const UPLOAD_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes']
 const USAGE = { used_bytes: 0, allowance_bytes: null, site_used_bytes: 19756849562, site_cap_bytes: null, free_space_floor_bytes: null }
@@ -260,9 +263,9 @@ describe('MediaSettings', () => {
   })
 
   describe('backend edit form', () => {
-    const S3 = { name: 'archive', type: 's3', endpoint: 'https://s3.example.com', bucket: 'media', region: 'eu-1', public_url: 'https://cdn.example.com', path_style: false, has_access_key: true, has_secret_key: true }
+    const S3 = { name: 'archive', type: 's3', endpoint: 'https://s3.example.com', bucket: 'media', region: 'eu-1', public_url: 'https://cdn.example.com', path_style: false, has_access_key: true, has_secret_key: true, loaded: true }
     async function mountS3() {
-      vi.mocked(getMediaConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true } as never)
+      vi.mocked(getMediaConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true, restart_required: [] } as never)
       const w = mount(MediaSettings); await flushPromises()
       return w
     }
@@ -275,7 +278,7 @@ describe('MediaSettings', () => {
     })
 
     it('Save sends the whole form once', async () => {
-      vi.mocked(upsertBackendConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true } as never)
+      vi.mocked(upsertBackendConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true, restart_required: [] } as never)
       const w = await mountS3()
       const card = w.findAll('section, div').find(d => d.text().startsWith('archive') && d.find('button.btn-primary'))!
       const inputs = card.findAll('input[type="text"]')
@@ -288,6 +291,85 @@ describe('MediaSettings', () => {
       }))
     })
 
+    const field = (root: ReturnType<typeof mount>, label: string) =>
+      root.findAllComponents(FormField).find(f => f.props('label') === label)!
+    const S3_SAVED = { backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true, restart_required: [] }
+
+    it('sends a cleared region as an empty string, so the server clears it', async () => {
+      vi.mocked(upsertBackendConfig).mockResolvedValue(S3_SAVED as never)
+      const w = await mountS3()
+      const card = w.get('[data-backend="archive"]')
+      await field(w, 'Region').get('input').setValue('')
+      await card.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).toHaveBeenCalledWith(expect.objectContaining({ region: '' }))
+    })
+
+    it('Save marks a blank required field and sends nothing', async () => {
+      const w = await mountS3()
+      await field(w, 'Bucket').get('input').setValue('')
+      await w.get('[data-backend="archive"] button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).not.toHaveBeenCalled()
+      expect(field(w, 'Bucket').props('invalid')).toBe(true)
+      expect(field(w, 'Bucket').text()).toContain('Required')
+      expect(field(w, 'Endpoint').props('invalid')).toBeFalsy()
+    })
+
+    async function openNewS3Form(w: ReturnType<typeof mount>) {
+      await w.findAll('button').find(b => b.text().includes('Add backend'))!.trigger('click')
+      const form = w.findAllComponents(SectionCard).find(c => c.props('title') === 'New backend')!
+      await field(form, 'Name').get('input').setValue('wasabi')
+      return form
+    }
+    const NEW_S3 = { Endpoint: 'https://s3.wasabisys.com', Bucket: 'site-media', Region: 'eu-central-1', 'Public URL': 'https://media.example.com', 'Access key': 'AKIANEW', 'Secret key': 'new-secret' }
+
+    it('Add with type S3 sends every field in one request', async () => {
+      vi.mocked(upsertBackendConfig).mockResolvedValue(S3_SAVED as never)
+      const w = await mountS3()
+      const form = await openNewS3Form(w)
+      for (const [label, value] of Object.entries(NEW_S3)) await field(form, label).get('input').setValue(value)
+      await form.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).toHaveBeenCalledTimes(1)
+      expect(upsertBackendConfig).toHaveBeenCalledWith({
+        name: 'wasabi', type: 's3', endpoint: 'https://s3.wasabisys.com', bucket: 'site-media', region: 'eu-central-1',
+        public_url: 'https://media.example.com', access_key: 'AKIANEW', secret_key: 'new-secret', path_style: false,
+      })
+    })
+
+    it('Add with a required S3 field blank shows the error and adds nothing', async () => {
+      const w = await mountS3()
+      const form = await openNewS3Form(w)
+      for (const [label, value] of Object.entries(NEW_S3)) if (label !== 'Bucket') await field(form, label).get('input').setValue(value)
+      await form.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).not.toHaveBeenCalled()
+      expect(field(form, 'Bucket').props('invalid')).toBe(true)
+      expect(field(form, 'Bucket').text()).toContain('Required')
+      expect(w.find('[data-backend="wasabi"]').exists()).toBe(false)
+    })
+
+    it('Add with type local sends only the name and the type', async () => {
+      vi.mocked(upsertBackendConfig).mockResolvedValue(S3_SAVED as never)
+      const w = await mountS3()
+      const form = await openNewS3Form(w)
+      await field(form, 'Type').findComponent(SearchSelect).vm.$emit('update:modelValue', 'local'); await flushPromises()
+      expect(field(form, 'Bucket')).toBeUndefined()
+      await form.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).toHaveBeenCalledWith({ name: 'wasabi', type: 'local' })
+    })
+
+    it('leaves blank keys out of the request, so the stored keys stay', async () => {
+      vi.mocked(upsertBackendConfig).mockResolvedValue({ backends: [MEDIA.backends[0], S3], default_backend: 'local', s3_available: true, restart_required: [] } as never)
+      const w = await mountS3()
+      const card = w.get('[data-backend="archive"]')
+      const sent = () => JSON.parse(JSON.stringify(vi.mocked(upsertBackendConfig).mock.lastCall![0]))
+      await card.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(sent()).not.toHaveProperty('access_key')
+      expect(sent()).not.toHaveProperty('secret_key')
+      const [accessKey, secretKey] = card.findAll('input[type="password"]')
+      await accessKey!.setValue('AKIANEW'); await secretKey!.setValue('new-secret')
+      await card.get('button.btn-primary').trigger('click'); await flushPromises()
+      expect(sent()).toMatchObject({ access_key: 'AKIANEW', secret_key: 'new-secret' })
+    })
+
     it('lays the new backend form out as rows', async () => {
       const w = await mountS3()
       await w.findAll('button').find(b => b.text().includes('Add backend'))!.trigger('click')
@@ -297,6 +379,81 @@ describe('MediaSettings', () => {
       expect(all[name]!.props('layout')).toBe('row')
       expect(all[name + 1]!.props('label')).toBe('Type')
       expect(all[name + 1]!.props('layout')).toBe('row')
+    })
+  })
+
+  describe('backends waiting for a restart', () => {
+    const ARCHIVE = { name: 'archive', type: 'local', path_style: false, has_access_key: false, has_secret_key: false, loaded: true }
+    const config = (restart_required: string[], backends = [MEDIA.backends[0], ARCHIVE]) =>
+      ({ backends, default_backend: 'local', s3_available: false, restart_required }) as never
+    const badge = (w: ReturnType<typeof mount>, name: string) => w.find(`[data-backend="${name}"] [data-badge="restart"]`)
+
+    it('shows no badge and no restart line when nothing waits', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(config([]))
+      const w = mount(MediaSettings); await flushPromises()
+      expect(w.find('[data-badge="restart"]').exists()).toBe(false)
+      expect(w.text()).not.toContain('require a server restart')
+    })
+
+    it('marks the backends the loaded config lists, after the name', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(config(['archive']))
+      const w = mount(MediaSettings); await flushPromises()
+      expect(badge(w, 'archive').text()).toBe('restart')
+      expect(badge(w, 'archive').element.closest('h2')?.textContent?.trim()).toMatch(/^archive\s*restart$/)
+      expect(badge(w, 'local').exists()).toBe(false)
+    })
+
+    it('marks a backend once its save lists it, and clears it when a save no longer does', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(config([]))
+      const w = mount(MediaSettings); await flushPromises()
+      const save = () => w.get('[data-backend="archive"] button.btn-primary').trigger('click')
+      vi.mocked(upsertBackendConfig).mockResolvedValueOnce(config(['archive']))
+      await save(); await flushPromises()
+      expect(badge(w, 'archive').exists()).toBe(true)
+      vi.mocked(upsertBackendConfig).mockResolvedValueOnce(config([]))
+      await save(); await flushPromises()
+      expect(badge(w, 'archive').exists()).toBe(false)
+    })
+
+    it('keeps a removed backend the server still uses as a card with only its name and badges', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(config(['archive', 'old-minio']))
+      const w = mount(MediaSettings); await flushPromises()
+      const removed = w.get('[data-backend-removed="old-minio"]')
+      expect(removed.get('h2').text()).toMatch(/^old-minio\s*removed\s*restart$/)
+      expect(removed.find('[data-badge="restart"]').exists()).toBe(true)
+      expect(removed.findAll('input, button')).toHaveLength(0)
+      expect(w.find('[data-backend="old-minio"]').exists()).toBe(false)
+      expect(w.find('[data-backend-removed="archive"]').exists()).toBe(false)
+      const cards = w.findAll('[data-backend], [data-backend-removed]').map(c => c.attributes('data-backend') ?? c.attributes('data-backend-removed'))
+      expect(cards).toEqual(['local', 'archive', 'old-minio'])
+    })
+
+    it('marks a backend the server has not loaded as unavailable in the migration pickers', async () => {
+      const added = { ...ARCHIVE, loaded: false }
+      vi.mocked(getMediaConfig).mockResolvedValue(config(['archive', 'local'], [MEDIA.backends[0], added]))
+      const w = mount(MediaSettings); await flushPromises()
+      for (const label of ['From', 'To']) {
+        const field = w.findAllComponents(FormField).find(f => f.props('label') === label)!
+        await field.get('.select-trigger').trigger('click')
+        const option = (name: string) => field.findAll('[role="option"]').find(o => o.text().startsWith(name))!
+        expect(option('archive').attributes('aria-disabled')).toBe('true')
+        expect(option('archive').get('[data-badge="restart"]').text()).toBe('restart')
+        expect(option('local').attributes('aria-disabled')).toBeUndefined()
+        expect(option('local').find('[data-badge]').exists()).toBe(false)
+        await option('archive').trigger('click')
+        expect(field.findComponent(SearchSelect).emitted('update:modelValue')).toBeUndefined()
+      }
+    })
+
+    it('shows a backend this page removes as a removed card', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(config([]))
+      vi.mocked(deleteBackendConfig).mockResolvedValue(config(['archive'], [MEDIA.backends[0]]))
+      const w = mount(MediaSettings); await flushPromises()
+      await w.get('[data-backend="archive"] button.btn-danger').trigger('click')
+      w.findComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(deleteBackendConfig).toHaveBeenCalledWith({ name: 'archive' })
+      expect(w.find('[data-backend="archive"]').exists()).toBe(false)
+      expect(w.find('[data-backend-removed="archive"] [data-badge="restart"]').exists()).toBe(true)
     })
   })
 })

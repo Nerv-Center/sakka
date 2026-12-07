@@ -14,6 +14,13 @@
       "description": "The name of the default backend.",
       "type": "string"
     },
+    "restart_required": {
+      "description": "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "s3_available": {
       "description": "Whether S3 support is compiled in.",
       "type": "boolean"
@@ -22,7 +29,8 @@
   "required": [
     "default_backend",
     "backends",
-    "s3_available"
+    "s3_available",
+    "restart_required"
   ],
   "$defs": {
     "BackendConfigResponse": {
@@ -45,6 +53,10 @@
           "type": "boolean"
         },
         "has_secret_key": {
+          "type": "boolean"
+        },
+        "loaded": {
+          "description": "Whether the running server loaded a backend with this name at\nstartup. False for a backend added since; a restart loads it.",
           "type": "boolean"
         },
         "name": {
@@ -74,7 +86,8 @@
         "type",
         "path_style",
         "has_access_key",
-        "has_secret_key"
+        "has_secret_key",
+        "loaded"
       ]
     }
   }

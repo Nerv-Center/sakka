@@ -64,11 +64,19 @@ describe('AdminMediaEntry (listAdminMedia)', () => {
 describe('MediaConfigResponse (getMediaConfig, upsertBackendConfig, deleteBackendConfig)', () => {
   const backend = {
     name: 'local', type: 'local', endpoint: null, bucket: null, region: null,
-    public_url: null, path_style: false, has_access_key: false, has_secret_key: false,
+    public_url: null, path_style: false, has_access_key: false, has_secret_key: false, loaded: true,
   }
-  const valid = { default_backend: 'local', backends: [backend], s3_available: false }
+  const valid = { default_backend: 'local', backends: [backend], s3_available: false, restart_required: ['local'] }
   it('accepts a complete payload', () => {
     expect(Value.Check(MediaConfigResponse, valid)).toBe(true)
+  })
+  it('rejects a response without the restart list', () => {
+    const { restart_required: _r, ...drifted } = valid
+    expect(Value.Check(MediaConfigResponse, drifted)).toBe(false)
+  })
+  it('rejects a backend row without the loaded flag', () => {
+    const { loaded: _l, ...drifted } = backend
+    expect(Value.Check(MediaConfigResponse, { ...valid, backends: [drifted] })).toBe(false)
   })
   it('accepts a minimal backend row (nullable fields omitted)', () => {
     const { endpoint: _e, bucket: _b, region: _r, public_url: _p, ...minimalBackend } = backend

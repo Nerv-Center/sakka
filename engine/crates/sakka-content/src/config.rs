@@ -218,7 +218,7 @@ pub struct HeadersConfig {
 }
 
 /// Configuration for a single named media storage backend.
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 pub struct BackendConfig {
     /// Backend type: `"local"` or `"s3"`.
     #[serde(rename = "type")]

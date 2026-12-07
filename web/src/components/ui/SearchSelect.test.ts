@@ -46,3 +46,41 @@ describe('SearchSelect accessibility', () => {
     expect(input.attributes('aria-invalid')).toBe('true')
   })
 })
+
+describe('SearchSelect unavailable options', () => {
+  const options = [
+    { name: 'Local', slug: 'local' },
+    { name: 'Archive', slug: 'archive', unavailable: true },
+  ]
+  async function openList(slots: Record<string, string> = {}) {
+    const w = mount(SearchSelect, { props: { modelValue: '', options, disabledKey: 'unavailable' }, slots })
+    await w.get('.select-trigger').trigger('click')
+    return w
+  }
+  const option = (w: Awaited<ReturnType<typeof openList>>, label: string) =>
+    w.findAll('[role="option"]').find(o => o.text().startsWith(label))!
+
+  it('marks an option the disabledKey names as unavailable and ignores a click on it', async () => {
+    const w = await openList()
+    expect(option(w, 'Archive').attributes('aria-disabled')).toBe('true')
+    expect(option(w, 'Local').attributes('aria-disabled')).toBeUndefined()
+    await option(w, 'Archive').trigger('click')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await option(w, 'Local').trigger('click')
+    expect(w.emitted('update:modelValue')).toEqual([['local']])
+  })
+
+  it('does not pick an unavailable option with Enter', async () => {
+    const w = await openList()
+    await option(w, 'Archive').trigger('mousemove')
+    await w.get('input').trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('renders the optionSuffix slot after each option label', async () => {
+    const w = await openList({ optionSuffix: '<template #optionSuffix="{ option }"><b data-suffix>{{ option.slug }}</b></template>' })
+    expect(option(w, 'Archive').get('[data-suffix]').text()).toBe('archive')
+    expect(option(w, 'Archive').text()).toMatch(/^Archive\s*archive$/)
+    expect(option(w, 'Local').get('[data-suffix]').text()).toBe('local')
+  })
+})

@@ -149,6 +149,10 @@ pub struct AppState {
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
+    /// The media backend definitions this process loaded at startup. The
+    /// media config API reports a saved definition that differs as waiting
+    /// for a restart.
+    pub startup_media_backends: crate::api::media_config::MediaBackendDefinitions,
     /// When BOTH are set (env `BAITAI_HUB_URL` + `BAITAI_SUBMIT_KEY`), baitai
     /// jobs are submitted to the standalone hub over HTTP instead of the in-tree
     /// queue, and caps are minted ABSOLUTE against `public_base_url`. Unset (the
@@ -381,9 +385,9 @@ pub(crate) fn test_app_state_over(
     pool: db::Pool,
     firewall_pool: db::Pool,
 ) -> AppState {
+    let media_config = sakka_content::config::MediaConfig::default();
     let media_backends =
-        media::create_backends(&sakka_content::config::MediaConfig::default(), project_dir)
-            .expect("test media backends");
+        media::create_backends(&media_config, project_dir).expect("test media backends");
     let output_dir = project_dir.join("public");
     // Bind anything that needs `pool` before the literal moves it.
     let build_queue =
@@ -424,6 +428,9 @@ pub(crate) fn test_app_state_over(
         is_https: false,
         media_backends,
         default_backend: "local".to_string(),
+        startup_media_backends: crate::api::media_config::MediaBackendDefinitions::read(
+            &media_config,
+        ),
         baitai_hub_url: None,
         baitai_submit_key: None,
         baitai_admin_key: None,

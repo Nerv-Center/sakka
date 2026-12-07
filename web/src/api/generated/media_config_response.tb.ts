@@ -27,6 +27,10 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           endpoint: Type.Optional(Type.Union([Type.String(), Type.Null()])),
           has_access_key: Type.Boolean(),
           has_secret_key: Type.Boolean(),
+          loaded: Type.Boolean({
+            description:
+              "Whether the running server loaded a backend with this name at\nstartup. False for a backend added since; a restart loads it.",
+          }),
           name: Type.String(),
           path_style: Type.Boolean(),
           public_url: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -39,6 +43,10 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
     ),
     default_backend: Type.String({
       description: "The name of the default backend.",
+    }),
+    restart_required: Type.Array(Type.String(), {
+      description:
+        "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",
     }),
     s3_available: Type.Boolean({
       description: "Whether S3 support is compiled in.",
@@ -55,6 +63,11 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           endpoint: { type: ["string", "null"] },
           has_access_key: { type: "boolean" },
           has_secret_key: { type: "boolean" },
+          loaded: {
+            description:
+              "Whether the running server loaded a backend with this name at\nstartup. False for a backend added since; a restart loads it.",
+            type: "boolean",
+          },
           name: { type: "string" },
           path_style: { type: "boolean" },
           public_url: { type: ["string", "null"] },
@@ -67,6 +80,7 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           "path_style",
           "has_access_key",
           "has_secret_key",
+          "loaded",
         ],
       },
     },
