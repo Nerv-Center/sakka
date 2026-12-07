@@ -16,12 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = "b90d622bd8df1609e37ee4d48a3050e3f690d492"
 TOOL_POLICY = ROOT / "scripts/cargo-vet/audit.toml"
 SAKKA_POLICY = ROOT / ".cargo/audit.toml"
-# cargo-vet's CLI tests that run the binary on its tests/test-project, which
-# downloads from crates.io and GitHub. Every other upstream test runs.
-NETWORK_TESTS = [
+# cargo-vet's CLI tests that look up crate publishers in the crates.io API.
+# Every other upstream test runs.
+SKIPPED_TESTS = [
     "test_project", "test_project_json",
     "test_project_suggest", "test_project_suggest_json",
-    "test_project_dump_graph_full", "test_project_dump_graph_full_json",
     "test_project_bad_certify_human", "test_project_bad_certify_json",
     "test_project_diff_output", "test_project_diff_output_git",
 ]
@@ -127,14 +126,14 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
                                  "--db", "/advisory-db", "--no-fetch"]])
         self.assertEqual(leftovers, [])
 
-    def test_upstream_tests_skip_only_the_network_tests_by_exact_name(self) -> None:
+    def test_upstream_tests_skip_only_the_api_tests_by_exact_name(self) -> None:
         # Without --exact, a --skip drops every test whose name contains it.
         argv: list[list[str]] = []
         code, _, _ = self.run_installer(argv=argv)
         self.assertEqual(code, 0)
         [test] = [args for args in argv if args[0] == "test"]
         expected = ["test", "--release", "--locked", "--all-targets", "--", "--exact"]
-        for name in NETWORK_TESTS:
+        for name in SKIPPED_TESTS:
             expected += ["--skip", name]
         self.assertEqual(test, expected)
 

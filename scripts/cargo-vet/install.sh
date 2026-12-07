@@ -26,17 +26,18 @@ printf 'cargo-vet source: %s\n' "$revision"
 # Keep this standalone tool's artifacts out of the application's build cache.
 export CARGO_TARGET_DIR="$work/target"
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Dwarnings"
-# The skipped CLI tests run cargo-vet on tests/test-project: cargo downloads
-# that project's dependencies from crates.io and GitHub, and cargo-vet looks up
-# crate publishers in the crates.io API. They fail when those services are
-# unreachable or rate-limit the requests. The unit tests use a mocked network
-# and the help and version CLI tests make no requests; both still run.
-# CI runs only `cargo vet --locked`, which makes no requests of its own.
+# The skipped CLI tests run cargo-vet on tests/test-project without --locked,
+# so each one looks up crate publishers in the crates.io API. They fail when
+# the API is unreachable or rate-limits the requests. Two of them,
+# test_project and test_project_json, are upstream's only end-to-end tests of
+# `cargo vet` checking a project, the command CI runs as `cargo vet --locked`;
+# that path is not tested end to end before installation. The dump-graph CLI
+# tests make no API requests and still run, as do the help and version CLI
+# tests and the unit tests, which use a mocked network.
 # --exact makes each --skip match one full test name, not a substring.
 cargo test --release --locked --all-targets -- --exact \
   --skip test_project --skip test_project_json \
   --skip test_project_suggest --skip test_project_suggest_json \
-  --skip test_project_dump_graph_full --skip test_project_dump_graph_full_json \
   --skip test_project_bad_certify_human --skip test_project_bad_certify_json \
   --skip test_project_diff_output --skip test_project_diff_output_git
 cargo install --locked --path . --force "$@"

@@ -27,15 +27,18 @@ patch that no longer applies, audits the tool with only the exceptions in
 installation. Tests and installation use the same release build cache and
 locked dependencies.
 
-The installer skips the ten `test_project*` CLI tests in upstream
-`tests/test-cli.rs`. They run cargo-vet on `tests/test-project`, which
-downloads that project's dependencies from crates.io and GitHub and looks up
-crate publishers in the crates.io API, so they fail when those services are
-unreachable or rate-limit the requests. The unit tests use a mocked network and
-still run, as do the help and version CLI tests. CI runs only
-`cargo vet --locked`, which makes no requests of its own. When the pinned
-revision changes, check the new revision's CLI tests against the skip list in
-`install.sh`.
+The installer skips eight `test_project*` CLI tests in upstream
+`tests/test-cli.rs`. They run cargo-vet on `tests/test-project` without
+`--locked`, so each one looks up crate publishers in the crates.io API, and
+they fail when the API is unreachable or rate-limits the requests. Two of them,
+`test_project` and `test_project_json`, are upstream's only end-to-end tests of
+`cargo vet` checking a project, the command CI runs as `cargo vet --locked`;
+that path is not tested end to end before installation. The two
+`test_project_dump_graph_full*` tests make no API requests and still run; like
+the build, they download crates from crates.io and clone from GitHub. The unit
+tests use a mocked network and still run, as do the help and version CLI
+tests. When the pinned revision changes, check the new revision's CLI tests
+against the skip list in `install.sh`.
 
 This does not change Sakka's advisory policy or its YAML exception. The tool's
 `cargo audit --deny warnings` is also a regression gate against reintroducing
