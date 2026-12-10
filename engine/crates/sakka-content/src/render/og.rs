@@ -15,12 +15,20 @@ pub struct ThemeColors {
     pub accent: String,
 }
 
+/// The colour of a theme that sets no `--bg`, or sets one that is not a
+/// colour.
+const DEFAULT_BG: Rgb = [0x1a, 0x1a, 0x2e];
+/// The same for `--fg`.
+const DEFAULT_FG: Rgb = [0xff, 0xff, 0xff];
+/// The same for `--accent`.
+const DEFAULT_ACCENT: Rgb = [0xe9, 0x45, 0x60];
+
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
-            bg: "#1a1a2e".to_string(),
-            fg: "#ffffff".to_string(),
-            accent: "#e94560".to_string(),
+            bg: hex(DEFAULT_BG),
+            fg: hex(DEFAULT_FG),
+            accent: hex(DEFAULT_ACCENT),
         }
     }
 }
@@ -113,13 +121,31 @@ pub struct OgParams<'a> {
     pub cover_bytes: Option<&'a [u8]>,
 }
 
+/// An opaque sRGB colour.
+type Rgb = [u8; 3];
+
+const BLACK: Rgb = [0, 0, 0];
+const WHITE: Rgb = [0xff, 0xff, 0xff];
+
+/// WCAG AA minimum contrast for normal text.
+const MIN_TEXT_CONTRAST: f64 = 4.5;
+
 /// The black layer drawn over a cover, as alpha out of 255 (55%).
 const COVER_SCRIM_ALPHA: u8 = 140;
 
 /// Text over a cover. The black layer leaves no cover pixel lighter
-/// than `#737373`, and white on `#737373` is 4.74:1, above the 4.5:1
-/// WCAG AA minimum for normal text, whatever the cover shows.
+/// than `#737373`, and white on `#737373` is 4.74:1, above
+/// [`MIN_TEXT_CONTRAST`], whatever the cover shows.
 const TEXT_ON_COVER: &str = "#ffffff";
+
+/// The opacity of the site title on a card without a cover, out of 255
+/// (80%). [`readable_text`] raises it on a theme where that is too faint.
+const SITE_TITLE_ALPHA: u8 = 204;
+/// The same for the breadcrumb, summary and date (70%).
+const SECONDARY_TEXT_ALPHA: u8 = 179;
+/// Opacity of the accent in a tag's pill on a card without a cover, out
+/// of 255 (25%).
+const TAG_PILL_ALPHA: u8 = 64;
 
 /// The options every card SVG is parsed with: the embedded Inter
 /// Variable font and a 16 px default font size.
@@ -147,9 +173,8 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     } else {
         let mut pm =
             resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create pixmap")?;
-        // Fill with background color
-        let bg = parse_hex_color(&params.colors.bg);
-        pm.fill(resvg::tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
+        let [red, green, blue] = CardColors::of(params.colors).bg;
+        pm.fill(resvg::tiny_skia::Color::from_rgba8(red, green, blue, 255));
         pm
     };
 
@@ -162,55 +187,145 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     pixmap.encode_png().context("failed to encode og:image PNG")
 }
 
-/// The fill and opacities of a card's text.
+/// A theme's colours as opaque sRGB.
+struct CardColors {
+    bg: Rgb,
+    fg: Rgb,
+    accent: Rgb,
+}
+
+impl CardColors {
+    /// Each of `theme`'s colours read as an SVG and CSS 3 colour, the
+    /// forms the card renderer reads; a value in any other form takes
+    /// the default. `fg` and `accent` with alpha are drawn over `bg`.
+    /// The alpha of `bg` is dropped, as nothing is drawn under it.
+    fn of(theme: &ThemeColors) -> Self {
+        let rgb = |color: svgtypes::Color| [color.red, color.green, color.blue];
+        let bg = css_color(&theme.bg).map_or(DEFAULT_BG, rgb);
+        let over_bg = |value: &str, default: Rgb| {
+            css_color(value).map_or(default, |color| blend(rgb(color), bg, color.alpha))
+        };
+        Self {
+            bg,
+            fg: over_bg(&theme.fg, DEFAULT_FG),
+            accent: over_bg(&theme.accent, DEFAULT_ACCENT),
+        }
+    }
+}
+
+fn css_color(value: &str) -> Option<svgtypes::Color> {
+    value.trim().parse().ok()
+}
+
+/// The colour of each text element of a card and of its tag pills, as
+/// `#rrggbb`.
 struct TextPaint {
-    /// Fill of every text element, the tags included, escaped for
-    /// an attribute value.
-    fill: String,
-    site_title_opacity: f32,
-    breadcrumb_opacity: f32,
-    summary_opacity: f32,
-    date_opacity: f32,
+    site_title: String,
+    breadcrumb: String,
+    title: String,
+    summary: String,
+    date: String,
+    tag: String,
+    /// The fill of each tag's pill. `None` draws an outline instead.
+    pill_fill: Option<String>,
 }
 
 impl TextPaint {
-    /// White at full opacity over a cover. Without one, the theme's
-    /// `--fg`, with the site title at 80% and the breadcrumb, summary
-    /// and date at 70%: on the default theme (`#222222` on `#fafafa`)
-    /// each is at least 5.7:1.
+    /// White, with outlined tag pills, over a cover. Without one, the
+    /// theme's `--fg` over `--bg` at the opacity each element is
+    /// designed with (100% for the title, [`SITE_TITLE_ALPHA`] and
+    /// [`SECONDARY_TEXT_ALPHA`] for the rest), with each raised as
+    /// [`readable_text`] needs it to reach [`MIN_TEXT_CONTRAST`]. The
+    /// tag text is drawn the same way over its pill, which is `--accent`
+    /// at [`TAG_PILL_ALPHA`] over `--bg`.
     fn for_card(params: &OgParams) -> Self {
         if params.cover_bytes.is_some() {
-            Self {
-                fill: TEXT_ON_COVER.to_string(),
-                site_title_opacity: 1.0,
-                breadcrumb_opacity: 1.0,
-                summary_opacity: 1.0,
-                date_opacity: 1.0,
-            }
-        } else {
-            Self {
-                fill: xml_escape(&params.colors.fg),
-                site_title_opacity: 0.8,
-                breadcrumb_opacity: 0.7,
-                summary_opacity: 0.7,
-                date_opacity: 0.7,
-            }
+            let white = || TEXT_ON_COVER.to_string();
+            return Self {
+                site_title: white(),
+                breadcrumb: white(),
+                title: white(),
+                summary: white(),
+                date: white(),
+                tag: white(),
+                pill_fill: None,
+            };
+        }
+        let colors = CardColors::of(params.colors);
+        let text = |alpha| hex(readable_text(colors.fg, colors.bg, alpha));
+        let pill = blend(colors.accent, colors.bg, TAG_PILL_ALPHA);
+        Self {
+            site_title: text(SITE_TITLE_ALPHA),
+            breadcrumb: text(SECONDARY_TEXT_ALPHA),
+            title: text(u8::MAX),
+            summary: text(SECONDARY_TEXT_ALPHA),
+            date: text(SECONDARY_TEXT_ALPHA),
+            tag: hex(readable_text(colors.fg, pill, u8::MAX)),
+            pill_fill: Some(hex(pill)),
         }
     }
+}
+
+/// The opaque colour of `fg` drawn at `alpha` over `backdrop`, with
+/// `alpha` raised as far as it takes to reach [`MIN_TEXT_CONTRAST`]
+/// against `backdrop`. If `fg` does not reach it even at full opacity,
+/// black or white instead, whichever contrasts more with `backdrop`;
+/// one of them always reaches it.
+fn readable_text(fg: Rgb, backdrop: Rgb, alpha: u8) -> Rgb {
+    if contrast(fg, backdrop) < MIN_TEXT_CONTRAST {
+        return if contrast(BLACK, backdrop) >= contrast(WHITE, backdrop) {
+            BLACK
+        } else {
+            WHITE
+        };
+    }
+    // Contrast grows with alpha, and at full alpha the colour is `fg`,
+    // which reaches the minimum.
+    (alpha..=u8::MAX)
+        .map(|alpha| blend(fg, backdrop, alpha))
+        .find(|color| contrast(*color, backdrop) >= MIN_TEXT_CONTRAST)
+        .unwrap_or(fg)
+}
+
+/// `top` drawn at `alpha` out of 255 over `bottom`.
+fn blend(top: Rgb, bottom: Rgb, alpha: u8) -> Rgb {
+    [0, 1, 2].map(|i| blend_channel(top[i], bottom[i], alpha))
+}
+
+fn blend_channel(top: u8, bottom: u8, alpha: u8) -> u8 {
+    let (top, bottom, alpha) = (u16::from(top), u16::from(bottom), u16::from(alpha));
+    // At most 255 * 255 + 127, which fits in u16; the quotient is at
+    // most 255.
+    ((top * alpha + bottom * (255 - alpha) + 127) / 255) as u8
+}
+
+/// WCAG 2 contrast ratio of two colours, from 1 to 21.
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// WCAG 2 relative luminance of an sRGB colour.
+fn relative_luminance(color: Rgb) -> f64 {
+    let linear = |channel: u8| {
+        let c = f64::from(channel) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
+}
+
+/// `color` as `#rrggbb`.
+fn hex([red, green, blue]: Rgb) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
 /// Build the SVG template string with text content.
 fn build_svg(params: &OgParams) -> String {
     let paint = TextPaint::for_card(params);
-    let fg = &paint.fill;
-    let accent = xml_escape(&params.colors.accent);
-
-    // Determine if we have a cover (use transparent bg so cover shows through)
-    let bg_fill = if params.cover_bytes.is_some() {
-        "transparent".to_string()
-    } else {
-        xml_escape(&params.colors.bg)
-    };
 
     let title_lines = wrap_text(params.title, 32, 3);
     let summary_lines = wrap_text(params.summary, 52, 2);
@@ -268,23 +383,23 @@ fn build_svg(params: &OgParams) -> String {
         for tag in &visible_tags {
             let tag_text = xml_escape(tag);
             let text_width = tag.len() as i32 * 10 + 24;
-            let tag_pill = if params.cover_bytes.is_some() {
-                format!(
+            let tag_pill = match &paint.pill_fill {
+                Some(fill) => format!(
+                    r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{fill}" />"#,
+                    tags_y - 22,
+                ),
+                None => format!(
                     r#"<rect x="{}" y="{}" rx="12" ry="12" width="{}" height="26.5" fill="none" stroke="{TEXT_ON_COVER}" stroke-opacity="0.7" stroke-width="1.5" />"#,
                     f64::from(x) + 0.75,
                     f64::from(tags_y - 22) + 0.75,
                     f64::from(text_width) - 1.5,
-                )
-            } else {
-                format!(
-                    r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />"#,
-                    tags_y - 22,
-                )
+                ),
             };
             els.push(format!(
                 r#"{tag_pill}
-    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{fg}">{tag_text}</text>"#,
+    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{}">{tag_text}</text>"#,
                 x + 12,
+                paint.tag,
             ));
             x += text_width + 8;
         }
@@ -296,8 +411,8 @@ fn build_svg(params: &OgParams) -> String {
     // Date (bottom right)
     let date_element = if !params.date.is_empty() {
         format!(
-            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="{}" text-anchor="end">{}</text>"#,
-            paint.date_opacity,
+            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{}" text-anchor="end">{}</text>"#,
+            paint.date,
             xml_escape(params.date)
         )
     } else {
@@ -311,28 +426,29 @@ fn build_svg(params: &OgParams) -> String {
         params.space_name.to_string()
     };
     let breadcrumb_element = format!(
-        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="{}" text-anchor="end">{}</text>"#,
-        paint.breadcrumb_opacity,
+        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{}" text-anchor="end">{}</text>"#,
+        paint.breadcrumb,
         xml_escape(&breadcrumb)
     );
 
+    // The background is in the pixmap the SVG is drawn over.
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}">
-  <rect width="{WIDTH}" height="{HEIGHT}" fill="{bg_fill}" />
   {icon_element}
-  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{fg}" opacity="{site_title_opacity}">{site_title}</text>
+  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{site_title_fill}">{site_title}</text>
   {breadcrumb_element}
-  <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{fg}">
+  <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{title_fill}">
     {title_tspans}
   </text>
-  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{fg}" opacity="{summary_opacity}">
+  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{summary_fill}">
     {summary_tspans}
   </text>
   {tag_elements}
   {date_element}
 </svg>"#,
-        site_title_opacity = paint.site_title_opacity,
-        summary_opacity = paint.summary_opacity,
+        site_title_fill = paint.site_title,
+        title_fill = paint.title,
+        summary_fill = paint.summary,
         site_title = xml_escape(params.site_title),
     )
 }
@@ -506,19 +622,6 @@ fn xml_escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
-}
-
-fn parse_hex_color(hex: &str) -> (u8, u8, u8) {
-    let hex = hex.trim_start_matches('#');
-    // Only attempt parsing if the string is pure ASCII hex chars
-    if hex.len() >= 6 && hex.is_ascii() {
-        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(26);
-        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(26);
-        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(46);
-        (r, g, b)
-    } else {
-        (26, 26, 46) // dark default
-    }
 }
 
 fn base64_encode(data: &[u8]) -> String {

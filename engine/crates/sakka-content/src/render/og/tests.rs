@@ -74,13 +74,6 @@ fn test_xml_escape() {
 }
 
 #[test]
-fn test_parse_hex_color() {
-    assert_eq!(parse_hex_color("#ff0000"), (255, 0, 0));
-    assert_eq!(parse_hex_color("#1a1a2e"), (26, 26, 46));
-    assert_eq!(parse_hex_color("ffffff"), (255, 255, 255));
-}
-
-#[test]
 fn test_theme_color_stays_inside_its_attribute() {
     let value = "#000\"/><circle r=\"9\"/><rect a=\"";
     let colors = ThemeColors {
@@ -310,20 +303,39 @@ fn test_base64_encode() {
 
 /// vanilla-base, the default theme.
 fn default_theme() -> ThemeColors {
+    theme("#fafafa", "#222222", "#2563eb")
+}
+
+fn theme(bg: &str, fg: &str, accent: &str) -> ThemeColors {
     ThemeColors {
-        bg: "#fafafa".to_string(),
-        fg: "#222222".to_string(),
-        accent: "#2563eb".to_string(),
+        bg: bg.to_string(),
+        fg: fg.to_string(),
+        accent: accent.to_string(),
     }
 }
 
-/// A 120 x 63 PNG of one opaque colour.
-fn solid_png(rgb: [u8; 3]) -> Vec<u8> {
+fn png_of(image: image::DynamicImage) -> Vec<u8> {
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(120, 63, image::Rgb(rgb)))
+    image
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
     png
+}
+
+fn white_image(width: u32, height: u32) -> image::DynamicImage {
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        width,
+        height,
+        image::Rgb([255, 255, 255]),
+    ))
+}
+
+/// Black and white one-pixel squares: the largest change from one pixel
+/// to the next, where scaling the cover overshoots most.
+fn checkerboard(width: u32, height: u32) -> image::DynamicImage {
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([if (x + y) % 2 == 0 { 255 } else { 0 }; 3])
+    }))
 }
 
 /// The post card the contrast tests draw.
@@ -350,21 +362,74 @@ fn contrast_tags() -> Vec<String> {
     vec!["intro".to_string(), "sakka".to_string()]
 }
 
+/// Titles and summaries for [`contrast_card`]: a one-line title, no
+/// title, and a three-line title over a two-line summary.
+const LAYOUTS: [(&str, &str); 3] = [
+    ("Hello World", "Your first Sakka blog post"),
+    ("", "Your first Sakka blog post"),
+    (
+        "Field notes from a long walk along the northern coast in early spring weather",
+        "What the tide pools, the cliffs and the weather looked like over three days of walking, with notes",
+    ),
+];
+
+/// `params` with every text element and tag left out: the cover or
+/// background alone.
+fn without_text<'a>(params: &OgParams<'a>) -> OgParams<'a> {
+    OgParams {
+        site_title: "",
+        title: "",
+        summary: "",
+        space_name: "",
+        category_name: "",
+        date: "",
+        tags: &[],
+        ..*params
+    }
+}
+
+/// The card [`generate_og_image`] draws for `params`, decoded.
+fn draw(params: &OgParams) -> image::RgbaImage {
+    let png = generate_og_image(params).unwrap();
+    image::load_from_memory(&png).unwrap().to_rgba8()
+}
+
 /// WCAG AA minimum contrast for normal text.
 const MIN_CONTRAST: f64 = 4.5;
 
-/// Each text element of [`contrast_card`] and a box at card scale,
-/// `[x0, y0, x1, y1)`, that holds its glyphs and the backdrop right
-/// behind them and nothing else drawn. The first tag's box lies inside
-/// its pill, clear of the pill's outline.
-const TEXT_BOXES: [(&str, [u32; 4]); 6] = [
-    ("site title", [48, 46, 400, 76]),
-    ("breadcrumb", [900, 46, 1152, 70]),
-    ("title", [48, 184, 700, 232]),
-    ("summary", [48, 276, 700, 304]),
-    ("first tag", [58, 566, 104, 584]),
-    ("date", [1000, 562, 1152, 584]),
-];
+/// The lightest any channel of a cover can be under the black layer:
+/// 255 x (255 - 140) / 255.
+const LIGHTEST_UNDER_LAYER: u8 = 0x73;
+
+/// Each text line of `params` as [`build_svg`] lays it out, and a box at
+/// card scale, `[x0, y0, x1, y1)`, that holds part of its glyphs and the
+/// backdrop right behind them and nothing else drawn. The first tag's
+/// box lies inside its pill, clear of the pill's outline.
+fn text_boxes(params: &OgParams) -> Vec<(String, [u32; 4])> {
+    let mut boxes = vec![
+        ("site title".to_string(), [48, 46, 400, 76]),
+        ("breadcrumb".to_string(), [900, 46, 1152, 70]),
+    ];
+    let title_lines = wrap_text(params.title, 32, 3).len() as u32;
+    for line in 0..title_lines {
+        let baseline = 220 + 52 * line;
+        boxes.push((
+            format!("title line {}", line + 1),
+            [48, baseline - 36, 700, baseline + 12],
+        ));
+    }
+    let summary_start = 220 + 52 * title_lines + 24;
+    for line in 0..wrap_text(params.summary, 52, 2).len() as u32 {
+        let baseline = summary_start + 32 * line;
+        boxes.push((
+            format!("summary line {}", line + 1),
+            [48, baseline - 20, 700, baseline + 8],
+        ));
+    }
+    boxes.push(("first tag".to_string(), [58, 566, 104, 584]));
+    boxes.push(("date".to_string(), [1000, 562, 1152, 584]));
+    boxes
+}
 
 /// WCAG 2 relative luminance of an sRGB pixel.
 fn luminance(pixel: &image::Rgba<u8>) -> f64 {
@@ -395,27 +460,22 @@ fn box_contrast(card: &image::RgbaImage, [x0, y0, x1, y1]: [u32; 4], scale: u32)
     (lightest + 0.05) / (darkest + 0.05)
 }
 
-/// Each text element of `card` under [`MIN_CONTRAST`], with its contrast.
-fn low_contrast_text(card: &image::RgbaImage, scale: u32) -> Vec<(&'static str, f64)> {
-    TEXT_BOXES
-        .iter()
-        .map(|(name, area)| (*name, box_contrast(card, *area, scale)))
-        .filter(|(_, contrast)| *contrast < MIN_CONTRAST)
-        .collect()
-}
-
-/// `svg` drawn at four times the card size over `backdrop`. At this
-/// scale the strokes of 14 and 16 px text cover whole pixels, so a box's
+/// `params` drawn as [`generate_og_image`] draws it, at four times the
+/// card size: the card `generate_og_image` draws without text, scaled
+/// up, with the card's SVG drawn over it at that scale. At this scale
+/// the strokes of 14 and 16 px text cover whole pixels, so a box's
 /// contrast is the contrast of the text colour itself.
-fn draw_at_4x(svg: &str, backdrop: [u8; 3]) -> image::RgbaImage {
-    let tree = resvg::usvg::Tree::from_str(svg, &svg_options()).unwrap();
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(WIDTH * 4, HEIGHT * 4).unwrap();
-    pixmap.fill(resvg::tiny_skia::Color::from_rgba8(
-        backdrop[0],
-        backdrop[1],
-        backdrop[2],
-        255,
-    ));
+fn draw_at_4x(params: &OgParams) -> image::RgbaImage {
+    let background = image::imageops::resize(
+        &draw(&without_text(params)),
+        WIDTH * 4,
+        HEIGHT * 4,
+        image::imageops::FilterType::Nearest,
+    );
+    let size = resvg::tiny_skia::IntSize::from_wh(WIDTH * 4, HEIGHT * 4).unwrap();
+    // The card is opaque, so its RGBA is the same premultiplied.
+    let mut pixmap = resvg::tiny_skia::Pixmap::from_vec(background.into_raw(), size).unwrap();
+    let tree = resvg::usvg::Tree::from_str(&build_svg(params), &svg_options()).unwrap();
     resvg::render(
         &tree,
         resvg::tiny_skia::Transform::from_scale(4.0, 4.0),
@@ -424,46 +484,143 @@ fn draw_at_4x(svg: &str, backdrop: [u8; 3]) -> image::RgbaImage {
     image::RgbaImage::from_raw(WIDTH * 4, HEIGHT * 4, pixmap.take()).unwrap()
 }
 
-#[test]
-fn text_on_a_dark_cover_meets_wcag_aa() {
-    let colors = default_theme();
-    let tags = contrast_tags();
-    let cover = solid_png([32, 32, 32]);
-    let png = generate_og_image(&contrast_card(&colors, &tags, Some(&cover))).unwrap();
-    let card = image::load_from_memory(&png).unwrap().to_rgba8();
-    let low = low_contrast_text(&card, 1);
-    assert!(
-        low.is_empty(),
-        "text under {MIN_CONTRAST}:1 on a dark cover: {low:?}"
-    );
+/// Each text line of `params` under [`MIN_CONTRAST`], with its contrast.
+/// A box with no text in it measures 1:1, so a layout the boxes miss
+/// shows up here too.
+fn low_contrast_text(params: &OgParams) -> Vec<(String, f64)> {
+    let card = draw_at_4x(params);
+    text_boxes(params)
+        .into_iter()
+        .map(|(name, area)| (name, box_contrast(&card, area, 4)))
+        .filter(|(_, contrast)| *contrast < MIN_CONTRAST)
+        .collect()
 }
 
 #[test]
-fn text_on_the_lightest_cover_meets_wcag_aa() {
+fn no_cover_pixel_is_lighter_than_the_black_layer_allows() {
     let colors = default_theme();
-    let tags = contrast_tags();
-    let cover = solid_png([255, 255, 255]);
-    let svg = build_svg(&contrast_card(&colors, &tags, Some(&cover)));
-    // A white pixel under the black layer: the lightest a cover can be.
-    let card = draw_at_4x(&svg, [scrim(255); 3]);
-    let low = low_contrast_text(&card, 4);
-    assert!(
-        low.is_empty(),
-        "text under {MIN_CONTRAST}:1 on the lightest cover: {low:?}"
-    );
+    let covers = [
+        ("white", white_image(1200, 630)),
+        ("1 x 1 white", white_image(1, 1)),
+        ("20000 x 1 white", white_image(20_000, 1)),
+        ("1 x 20000 white", white_image(1, 20_000)),
+        ("black and white checkerboard", checkerboard(1600, 900)),
+    ];
+    for (name, cover) in covers {
+        let cover = png_of(cover);
+        let card = draw(&without_text(&contrast_card(&colors, &[], Some(&cover))));
+        let over: Vec<_> = card
+            .enumerate_pixels()
+            .filter(|(_, _, pixel)| {
+                pixel.0[..3].iter().any(|c| *c > LIGHTEST_UNDER_LAYER) || pixel[3] != u8::MAX
+            })
+            .take(3)
+            .collect();
+        assert!(
+            over.is_empty(),
+            "{name} cover: pixels lighter than #737373 or not opaque, first {over:?}"
+        );
+    }
 }
 
 #[test]
-fn text_without_a_cover_meets_wcag_aa_on_the_default_theme() {
+fn text_on_a_white_cover_meets_wcag_aa() {
     let colors = default_theme();
     let tags = contrast_tags();
-    let svg = build_svg(&contrast_card(&colors, &tags, None));
-    let card = draw_at_4x(&svg, [0xfa, 0xfa, 0xfa]);
-    let low = low_contrast_text(&card, 4);
-    assert!(
-        low.is_empty(),
-        "text under {MIN_CONTRAST}:1 without a cover: {low:?}"
+    let cover = png_of(white_image(1200, 630));
+    for (title, summary) in LAYOUTS {
+        let params = OgParams {
+            title,
+            summary,
+            ..contrast_card(&colors, &tags, Some(&cover))
+        };
+        let low = low_contrast_text(&params);
+        assert!(
+            low.is_empty(),
+            "title {title:?}: text under {MIN_CONTRAST}:1 on a white cover: {low:?}"
+        );
+    }
+}
+
+#[test]
+fn text_without_a_cover_meets_wcag_aa_on_any_theme() {
+    let themes = [
+        ("the default theme", default_theme()),
+        (
+            "mid-tone text on white",
+            theme("#ffffff", "#595959", "#2563eb"),
+        ),
+        (
+            "text almost white on white",
+            theme("#ffffff", "#f0f0f0", "#2563eb"),
+        ),
+        (
+            "mid-tone text on near black",
+            theme("#141414", "#9a9a9a", "#60a5fa"),
+        ),
+        (
+            "text close to its tag pill",
+            theme("#ffffff", "#2563eb", "#2563eb"),
+        ),
+        (
+            "named and short colours",
+            theme("white", "#666", "rgb(37, 99, 235)"),
+        ),
+        (
+            "colours that are not CSS 3",
+            theme("var(--paper)", "oklch(0.3 0 0)", ""),
+        ),
+    ];
+    let tags = contrast_tags();
+    // The layout with the most lines; the colours do not depend on it.
+    let (title, summary) = LAYOUTS[2];
+    for (name, colors) in &themes {
+        let params = OgParams {
+            title,
+            summary,
+            ..contrast_card(colors, &tags, None)
+        };
+        let low = low_contrast_text(&params);
+        assert!(
+            low.is_empty(),
+            "{name}: text under {MIN_CONTRAST}:1: {low:?}"
+        );
+    }
+}
+
+#[test]
+fn text_keeps_its_designed_opacity_where_that_is_readable() {
+    let white = [0xff; 3];
+    // The default theme reaches 4.5:1 at the designed 70%.
+    let designed = blend([0x22; 3], [0xfa; 3], SECONDARY_TEXT_ALPHA);
+    assert_eq!(
+        readable_text([0x22; 3], [0xfa; 3], SECONDARY_TEXT_ALPHA),
+        designed
     );
+    // #595959 on white does not; the lowest opacity that does is used.
+    let raised = readable_text([0x59; 3], white, SECONDARY_TEXT_ALPHA);
+    let alpha = (SECONDARY_TEXT_ALPHA..=u8::MAX)
+        .find(|alpha| blend([0x59; 3], white, *alpha) == raised)
+        .unwrap();
+    assert!(alpha > SECONDARY_TEXT_ALPHA);
+    assert!(contrast(blend([0x59; 3], white, alpha - 1), white) < MIN_CONTRAST);
+    // Text too close to its background at full opacity becomes black
+    // on a light one and white on a dark one.
+    assert_eq!(readable_text([0xf0; 3], white, u8::MAX), [0; 3]);
+    assert_eq!(readable_text([0x20; 3], [0x10; 3], u8::MAX), white);
+}
+
+#[test]
+fn theme_colours_are_read_as_css() {
+    let colors = CardColors::of(&theme(" white ", "#222", "rgb(37, 99, 235)"));
+    assert_eq!(colors.bg, [0xff; 3]);
+    assert_eq!(colors.fg, [0x22; 3]);
+    assert_eq!(colors.accent, [37, 99, 235]);
+    // `fg` with alpha is drawn over `bg`; `bg` drops its own alpha.
+    let colors = CardColors::of(&theme("#ffffff80", "#00000080", "var(--accent)"));
+    assert_eq!(colors.bg, [0xff; 3]);
+    assert_eq!(colors.fg, [127; 3]);
+    assert_eq!(colors.accent, DEFAULT_ACCENT);
 }
 
 mod proptests {
@@ -472,19 +629,18 @@ mod proptests {
 
     proptest! {
         #[test]
-        fn parse_hex_color_never_panics(s in "\\PC{0,20}") {
-            let _ = parse_hex_color(&s);
+        fn theme_colours_never_panic(value in "\\PC{0,24}") {
+            let _ = CardColors::of(&theme(&value, &value, &value));
         }
 
         #[test]
-        fn parse_hex_color_output_in_bounds(
-            r in 0u8..=255u8, g in 0u8..=255u8, b in 0u8..=255u8,
+        fn text_always_reaches_the_minimum_contrast(
+            fg in any::<[u8; 3]>(), backdrop in any::<[u8; 3]>(), alpha in any::<u8>(),
         ) {
-            let hex = format!("#{:02x}{:02x}{:02x}", r, g, b);
-            let (pr, pg, pb) = parse_hex_color(&hex);
-            prop_assert_eq!(pr, r);
-            prop_assert_eq!(pg, g);
-            prop_assert_eq!(pb, b);
+            let text = readable_text(fg, backdrop, alpha);
+            let [a, b] = [text, backdrop].map(|[r, g, b]| luminance(&image::Rgba([r, g, b, 255])));
+            let measured = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            prop_assert!(measured >= MIN_CONTRAST, "{:?} on {:?}: {}", text, backdrop, measured);
         }
 
         #[test]
