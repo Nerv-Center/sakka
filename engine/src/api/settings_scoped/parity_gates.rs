@@ -136,6 +136,12 @@ async fn every_writable_key_round_trips_through_its_scope() {
     // The theme settings must name a theme with a folder; the generic
     // `Str` sample below is "x".
     std::fs::create_dir_all(state.project_dir.join("themes/x")).unwrap();
+    std::fs::create_dir_all(state.project_dir.join("media")).unwrap();
+    std::fs::write(
+        state.project_dir.join("media/photo.jpg"),
+        crate::compiler_process::tests::support::test_png(64, 64),
+    )
+    .unwrap();
 
     sakka_db::spaces::insert(
         &state.pool,

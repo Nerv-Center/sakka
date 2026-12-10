@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use sakka_content::content::space_visibility::SpaceVisibility;
 
@@ -9,7 +9,7 @@ pub(crate) struct NameFacts<'a> {
     local_backends: &'a HashSet<String>,
     space: Option<(String, Option<SpaceVisibility>)>,
     blocked: HashSet<String>,
-    rows: HashMap<String, sakka_db::media::MediaRow>,
+    row: Option<sakka_db::media::MediaRow>,
 }
 
 impl<'a> NameFacts<'a> {
@@ -18,7 +18,7 @@ impl<'a> NameFacts<'a> {
             local_backends,
             space: None,
             blocked: HashSet::new(),
-            rows: HashMap::new(),
+            row: None,
         }
     }
 
@@ -47,7 +47,7 @@ impl<'a> NameFacts<'a> {
                 break;
             }
             if let Some(row) = sakka_db::media::find(pool, &candidate).await? {
-                self.rows.insert(candidate, row);
+                self.row = Some(row);
                 break;
             }
         }
@@ -55,7 +55,12 @@ impl<'a> NameFacts<'a> {
     }
 
     pub(crate) fn media_row(&self, name: &str) -> Option<&sakka_db::media::MediaRow> {
-        self.rows.get(name)
+        self.row.as_ref().filter(|row| row.filename == name)
+    }
+
+    /// The first stored row selected by the candidate lookup, if any.
+    pub(crate) fn selected_row(&self) -> Option<&sakka_db::media::MediaRow> {
+        self.row.as_ref()
     }
 }
 
@@ -72,7 +77,7 @@ impl MediaFacts for NameFacts<'_> {
     }
 
     fn row(&self, name: &str) -> Option<RowFacts> {
-        self.rows.get(name).map(|row| RowFacts {
+        self.media_row(name).map(|row| RowFacts {
             is_private: row.is_private,
             on_this_disk: self.local_backends.contains(&row.backend),
         })

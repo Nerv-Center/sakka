@@ -490,7 +490,15 @@ pub async fn update_authorized(
     if let Some(sections) = payload.sections.as_deref() {
         check_sections(sections)?;
     }
-    for filename in [payload.cover.as_deref(), payload.cover_video.as_deref()]
+    let changed_cover = if let Some(cover) = payload.cover.as_deref() {
+        let stored = sakka_db::spaces::get(&state.pool, &space)
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
+        (stored.cover.as_deref() != Some(cover)).then_some(cover)
+    } else {
+        None
+    };
+    for filename in [changed_cover, payload.cover_video.as_deref()]
         .into_iter()
         .flatten()
         .filter(|value| !value.is_empty())
@@ -502,7 +510,7 @@ pub async fn update_authorized(
         &auth_user,
         &space,
         visibility,
-        payload.cover.as_deref(),
+        changed_cover,
     )
     .await?;
     check_card_identity(

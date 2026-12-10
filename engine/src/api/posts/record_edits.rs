@@ -13,6 +13,7 @@ use sakka_content::content::{
     source_envelope::{PostEditableMetadata, SourceEnvelope},
 };
 use sakka_db::post_documents::{self, DocumentError, PostDocumentState, SaveKind, SaveMode};
+use std::sync::Arc;
 
 pub(super) fn record_source(
     envelope: &SourceEnvelope,
@@ -29,7 +30,7 @@ pub(super) fn record_source(
 }
 
 pub(super) async fn save_draft(
-    state: &AppState,
+    state: &Arc<AppState>,
     user: &AuthUser,
     headers: &HeaderMap,
     document: PostDocumentState,
@@ -49,6 +50,17 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
+    crate::api::access::require_cover_allowed(
+        state,
+        user,
+        &location.space,
+        None,
+        payload
+            .cover
+            .as_deref()
+            .filter(|cover| Some(*cover) != fm.cover.as_deref()),
+    )
+    .await?;
     let mut body = envelope.body().to_owned();
     let changes = apply_update(&mut fm, &mut body, payload)?;
     if changes.contains(&"parent") {

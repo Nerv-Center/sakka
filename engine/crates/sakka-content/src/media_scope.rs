@@ -1,6 +1,5 @@
-//! Space scope of a media filename: `{space}/name.ext` belongs to `space`,
-//! anything else is unscoped. Shared by media storage and the job store, which
-//! records the scope a job's source belongs to.
+//! Media filename scope, cover sources and variant-row lookup order. Shared by
+//! storage, the job store, and readers of media and content.
 
 /// Check if a filename uses a space-scoped path: `{space-slug}/filename.ext`.
 /// Allows exactly one level of nesting where the prefix is a valid slug
@@ -42,6 +41,18 @@ pub fn scoped_prefix(name: &str) -> Option<&str> {
     }
 }
 
+/// A name in the `_meta/` system folder, which allows subdirectories.
+pub fn is_meta_path(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("_meta/") else {
+        return false;
+    };
+    !rest.is_empty()
+        && !rest.contains(['\\', '\0'])
+        && rest
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.'))
+}
+
 /// Map a media path to the media-row filename candidates the privacy gate must
 /// check, in priority order.
 ///
@@ -79,18 +90,22 @@ pub enum CoverSource<'a> {
     OtherSpace(&'a str),
     /// A plain file name without a space.
     PlainName,
+    /// A file in the unscoped metadata folder.
+    Meta,
     /// Any other name: more path parts, `..`, a leading dot, or empty.
     Unusable,
 }
 
 /// The source of the cover `name` for a page in `page_space`. A page shows
-/// a cover of its own space, of a space anyone can read, or a plain name;
+/// a cover of its own space, of a space anyone can read, a plain name or a
+/// file in the metadata folder;
 /// the caller decides whether an [`CoverSource::OtherSpace`] is readable by
 /// everyone.
 pub fn cover_source<'a>(name: &'a str, page_space: &str) -> CoverSource<'a> {
     match scoped_prefix(name) {
         Some(space) if space == page_space => CoverSource::OwnSpace,
         Some(space) => CoverSource::OtherSpace(space),
+        None if is_meta_path(name) => CoverSource::Meta,
         None if !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0']) => {
             CoverSource::PlainName
         }
@@ -103,6 +118,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_legacy_meta_cover_has_an_usable_source() {
+        assert_eq!(
+            cover_source("_meta/covers/wiki.jpg", "wiki"),
+            CoverSource::Meta
+        );
+    }
+
+    #[test]
     fn cover_source_names_where_a_cover_comes_from() {
         assert_eq!(cover_source("blog/a.png", "blog"), CoverSource::OwnSpace);
         assert_eq!(
@@ -110,12 +133,11 @@ mod tests {
             CoverSource::OtherSpace("wiki")
         );
         assert_eq!(cover_source("a.png", "blog"), CoverSource::PlainName);
-        for name in [
-            "blog/../wiki/a.png",
-            "_meta/categories/icon.png",
-            ".hidden.png",
-            "",
-        ] {
+        assert_eq!(
+            cover_source("_meta/categories/icon.png", "blog"),
+            CoverSource::Meta
+        );
+        for name in ["blog/../wiki/a.png", ".hidden.png", ""] {
             assert_eq!(
                 cover_source(name, "blog"),
                 CoverSource::Unusable,

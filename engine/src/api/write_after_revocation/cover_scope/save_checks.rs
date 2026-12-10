@@ -1,0 +1,218 @@
+use super::*;
+
+#[tokio::test]
+async fn a_new_cover_requires_an_existing_file() {
+    let world = World::build().await;
+    let writer = world.account(Actor::Writer).session.clone();
+
+    let (status, body) = create_post(&world, &writer, "new-cover", MISSING_IMAGE).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "Media file not found");
+}
+
+#[tokio::test]
+async fn saving_an_unchanged_cover_preserves_the_post_after_visibility_changes() {
+    let world = World::build().await;
+    let name = "waw-public/unchanged.png";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    let writer = world.account(Actor::Writer).session.clone();
+    let (status, body) = create_post(&world, &writer, "same-cover", name).await;
+    assert!(status.is_success(), "create: {status} {body}");
+    wait_for_builds(&world).await;
+    sakka_db::media::set_visibility(&world.state.pool, name, true)
+        .await
+        .unwrap();
+
+    let (status, body) = send_json(
+        &world.app,
+        &writer,
+        "PUT",
+        &format!("/spaces/{PUBLIC_SPACE}/{CATEGORY}/posts/same-cover"),
+        Some(serde_json::json!({"title": "Edited title", "cover": name})),
+    )
+    .await;
+
+    assert!(status.is_success(), "save: {status} {body}");
+    assert_eq!(body["cover"], name);
+    assert_eq!(body["title"], "Edited title");
+}
+
+#[tokio::test]
+async fn a_legacy_meta_cover_can_be_saved() {
+    let world = World::build().await;
+    let name = "_meta/covers/waw-public.jpg";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    let (status, _) = read(&world, &format!("/media/{name}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = set_space_cover(&world, &admin, name).await;
+
+    assert!(status.is_success(), "save: {status} {body}");
+    assert_eq!(body["cover"], name);
+}
+
+#[tokio::test]
+async fn an_unreadable_cover_is_not_found() {
+    let world = World::build().await;
+    let name = "restricted-cover.png";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, name, true)
+        .await
+        .unwrap();
+    let writer = world.account(Actor::SpaceAdmin).session.clone();
+
+    let (status, body) = create_post(&world, &writer, "cover-selection", name).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"], "Media file not found");
+}
+
+#[tokio::test]
+async fn a_cover_the_writer_cannot_read_answers_like_a_missing_one() {
+    let world = World::build().await;
+    let name = "restricted-cover.png";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, name, true)
+        .await
+        .unwrap();
+    // A writer in the page's space who did not upload the file.
+    let writer = world.account(Actor::SpaceAdmin).session.clone();
+
+    let mut answers = Vec::new();
+    for (slug, cover) in [
+        ("private-cover", name),
+        ("other-spelling-cover", "RESTRICTED-COVER.PNG"),
+        ("missing-cover", "absent-cover.png"),
+    ] {
+        let (status, body) = create_post(&world, &writer, slug, cover).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{cover}: {body}");
+        answers.push((cover, body));
+    }
+    for (cover, body) in &answers {
+        assert_eq!(body, &answers[0].1, "{cover} answered differently");
+    }
+}
+
+#[tokio::test]
+async fn unchanged_missing_space_covers_can_be_kept_in_both_settings_routes() {
+    let world = World::build().await;
+    let name = "waw-public/retained-cover.png";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = set_space_cover(&world, &admin, name).await;
+    assert!(status.is_success(), "save: {status} {body}");
+    wait_for_builds(&world).await;
+    world
+        .state
+        .backend("local")
+        .unwrap()
+        .delete(name)
+        .await
+        .unwrap();
+
+    for (method, route) in [
+        ("PUT", format!("/spaces/{PUBLIC_SPACE}")),
+        ("PATCH", format!("/settings/space/{PUBLIC_SPACE}")),
+    ] {
+        let (status, body) = send_json(
+            &world.app,
+            &admin,
+            method,
+            &route,
+            Some(serde_json::json!({"cover":name,"description":"Edited description"})),
+        )
+        .await;
+        assert!(status.is_success(), "{method}: {status} {body}");
+        let row = sakka_db::spaces::get(&world.state.pool, PUBLIC_SPACE)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.cover.as_deref(), Some(name));
+        assert_eq!(row.description.as_deref(), Some("Edited description"));
+        wait_for_builds(&world).await;
+    }
+}
+
+#[tokio::test]
+async fn a_space_cover_can_be_selected_as_its_space_becomes_public() {
+    let world = World::build().await;
+    world
+        .seed_media(PRIVATE_IMAGE, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = send_json(
+        &world.app,
+        &admin,
+        "PUT",
+        &format!("/spaces/{PRIVATE_SPACE}"),
+        Some(serde_json::json!({"visibility":"public","cover":PRIVATE_IMAGE})),
+    )
+    .await;
+    assert!(status.is_success(), "{status}: {body}");
+    assert_eq!(body["cover"], PRIVATE_IMAGE);
+}
+
+#[tokio::test]
+async fn cover_updates_require_write_authority() {
+    let world = World::build().await;
+    let account = world.account(Actor::Writer);
+    // Retain ownership and read access to the seeded post, not write access.
+    sakka_db::permissions::set(&world.state.pool, account.id, PUBLIC_SPACE, "reader")
+        .await
+        .unwrap();
+    world
+        .seed_media(PUBLIC_IMAGE, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    // A private file another account uploaded, which this account cannot read.
+    let private = "restricted-cover.png";
+    world
+        .seed_media(private, &solid_png(BLUE), "image/png", Actor::Admin)
+        .await;
+    sakka_db::media::set_visibility(&world.state.pool, private, true)
+        .await
+        .unwrap();
+    for (method, route) in [
+        (
+            "PUT",
+            format!(
+                "/spaces/{PUBLIC_SPACE}/{CATEGORY}/posts/{}",
+                super::super::world::PUBLIC_POST
+            ),
+        ),
+        ("PATCH", format!("/settings/space/{PUBLIC_SPACE}")),
+    ] {
+        let (baseline, baseline_body) = send_json(
+            &world.app,
+            &account.session,
+            method,
+            &route,
+            Some(serde_json::json!({})),
+        )
+        .await;
+        for cover in [PUBLIC_IMAGE, private, MISSING_IMAGE] {
+            let (status, body) = send_json(
+                &world.app,
+                &account.session,
+                method,
+                &route,
+                Some(serde_json::json!({"cover":cover})),
+            )
+            .await;
+            assert!(baseline.is_client_error());
+            assert_eq!(status, baseline, "{method} {cover}: {body}");
+            assert_eq!(body, baseline_body, "{method} {cover}");
+        }
+    }
+}

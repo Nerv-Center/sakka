@@ -5,10 +5,12 @@ use super::{Pool, q};
 use anyhow::Result;
 
 mod listing;
+mod read_facts;
 pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
 pub use listing::{list_filtered, list_in_space};
+pub use read_facts::{ReadFacts, read_facts_many};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MediaRow {

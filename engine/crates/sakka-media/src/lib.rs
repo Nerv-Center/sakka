@@ -206,25 +206,8 @@ pub trait MediaBackend: Send + Sync {
     }
 }
 
-/// Check if a filename uses the `_meta/` system prefix.
-/// Meta paths allow forward slashes for subdirectory structure
-/// (e.g. `_meta/categories/gameplay.png`) but are strictly validated
-/// against path traversal.
-pub fn is_meta_path(name: &str) -> bool {
-    if !name.starts_with("_meta/") {
-        return false;
-    }
-    let rest = &name["_meta/".len()..];
-    if rest.is_empty() || rest.contains('\\') || rest.contains('\0') {
-        return false;
-    }
-    // No segment can be empty, start with '.', or be '..'
-    rest.split('/')
-        .all(|seg| !seg.is_empty() && !seg.starts_with('.'))
-}
-
 pub use sakka_content::media_scope::{
-    canonical_filename_for_variant, is_scoped_path, scoped_prefix,
+    canonical_filename_for_variant, is_meta_path, is_scoped_path, scoped_prefix,
 };
 
 /// Check if a filename is a variant path produced by the convert pipeline.

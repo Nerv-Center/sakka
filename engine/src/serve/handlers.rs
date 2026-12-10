@@ -93,39 +93,15 @@ pub(super) async fn serve_media(
 
     let media_dir = state.project_dir.join("media");
 
-    // URL paths use forward slashes only, on every host. Windows separators,
-    // drive prefixes and filesystem aliases must not create different database
-    // keys for the same bytes.
-    if path.contains('\\')
-        || path.contains(':')
-        || path.contains('\0')
-        || path
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-
-    if path.split('/').any(|part| part.starts_with('.')) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-
-    let (Ok(file_path), Ok(canonical_media)) = tokio::join!(
-        fs::canonicalize(media_dir.join(&path)),
-        fs::canonicalize(&media_dir),
-    ) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    // Canonical disk spelling also resolves Windows case and short-name
-    // aliases before the case-sensitive ownership lookup.
-    let path = match crate::media_read::name_on_disk(&canonical_media, &file_path) {
-        Ok(path) => path,
-        Err(crate::media_read::NameRefused::OutsideMedia) => {
+    let crate::media_read::ResolvedMedia {
+        name: path,
+        path: file_path,
+    } = match crate::media_read::resolve_async(media_dir.clone(), path).await {
+        Ok(resolved) => resolved,
+        Err(crate::media_read::ResolveError::InvalidName) => {
             return StatusCode::BAD_REQUEST.into_response();
         }
-        Err(crate::media_read::NameRefused::Hidden) => {
-            return StatusCode::NOT_FOUND.into_response();
-        }
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
 
     // Privacy gate: resolve variant paths back to their canonical original,

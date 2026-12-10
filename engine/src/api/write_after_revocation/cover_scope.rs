@@ -14,6 +14,8 @@ use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_db::users::Role;
 use tower::ServiceExt;
 
+mod save_checks;
+
 /// A file of the private space, readable only with a role there.
 const PRIVATE_IMAGE: &str = "waw-private/cover-red.png";
 /// A file of the public space.
@@ -339,13 +341,11 @@ async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
     let author = public_only(&world, "waw-public-author", "author").await;
     seed_images(&world, &author).await;
 
-    for (slug, cover) in [
-        ("public-cover", PUBLIC_IMAGE),
-        ("missing-cover", MISSING_IMAGE),
-    ] {
-        let (status, body) = create_post(&world, &author, slug, cover).await;
-        assert!(status.is_success(), "control post {slug}: {status} {body}");
-    }
+    let (status, body) = create_post(&world, &author, "public-cover", PUBLIC_IMAGE).await;
+    assert!(status.is_success(), "control post: {status} {body}");
+    let (status, body) = create_post(&world, &author, "missing-cover", MISSING_IMAGE).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"], "Media file not found");
     // The control posts' builds finish first, so the create below is not
     // held behind them past the request timeout on a busy machine.
     wait_for_builds(&world).await;
@@ -357,11 +357,6 @@ async fn a_post_cover_from_a_space_without_a_role_stays_off_the_card() {
         card(&world, &page("public-cover")).await,
         Fill::Blue,
         "a public cover fills its card"
-    );
-    assert_eq!(
-        card(&world, &page("missing-cover")).await,
-        Fill::Neither,
-        "a missing cover leaves the theme background"
     );
     if status.is_success() {
         assert_ne!(

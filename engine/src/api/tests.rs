@@ -847,10 +847,10 @@ async fn regression_cli_reset_password_invalidates_sessions() {
     );
 }
 
-// ── M10 regression: serve_media must canonicalize paths ──────
+// ── Regression: serve_media must use checked media resolution ──────
 
-/// serve_media must canonicalize file paths to prevent symlink
-/// escape out of the media directory.
+/// The route delegates containment and canonical spelling to the shared
+/// resolver, whose path and syntax rules have their own tests.
 #[test]
 fn regression_serve_media_canonicalizes_paths() {
     let src = include_str!("../serve/handlers.rs");
@@ -863,8 +863,8 @@ fn regression_serve_media_canonicalizes_paths() {
         .map_or(src.len(), |p| p + fn_start + 1);
     let body = &src[fn_start..fn_end];
     assert!(
-        body.contains("canonicalize"),
-        "serve_media must canonicalize paths to prevent symlink escape"
+        body.contains("media_read::resolve_async"),
+        "serve_media must use the shared media resolver"
     );
 }
 

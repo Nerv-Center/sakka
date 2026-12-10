@@ -1,11 +1,12 @@
 //! Whether `/media` serves a file, and what a reader needs for it.
 //! `/media`, the cover check on save and the social card build all
 //! decide through these functions, so a card never draws a file that
-//! `/media` refuses to an anonymous reader. Callers load the facts;
-//! this module reads no database and no files.
+//! `/media` refuses to an anonymous reader. The read decision consumes facts;
+//! the resolver and loaders supply the canonical path and stored facts.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use sakka_content::content::space_visibility::SpaceVisibility;
 
@@ -86,6 +87,95 @@ pub(crate) fn name_on_disk(root: &Path, file: &Path) -> Result<String, NameRefus
     Ok(name)
 }
 
+/// The validated name and path of the same file on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedMedia {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+/// A failed media lookup. An absent or hidden name is not a readable file.
+#[derive(Debug)]
+pub(crate) enum ResolveError {
+    InvalidName,
+    NotFound,
+    Io(io::Error),
+}
+
+/// Check a media name before accessing the filesystem. URL paths use forward
+/// slashes on every host and hidden names are not served.
+pub(crate) fn validate_name(name: &str) -> Result<(), ResolveError> {
+    if name.contains(['\\', ':', '\0'])
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err(ResolveError::InvalidName);
+    }
+    if name.split('/').any(|part| part.starts_with('.')) {
+        return Err(ResolveError::NotFound);
+    }
+    Ok(())
+}
+
+fn lookup_error(error: io::Error) -> ResolveError {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::NotFound
+            | io::ErrorKind::NotADirectory
+            | io::ErrorKind::InvalidFilename
+            | io::ErrorKind::InvalidInput
+    ) {
+        return ResolveError::NotFound;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{
+            ERROR_BAD_PATHNAME, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_NAME,
+        };
+        if error.raw_os_error().is_some_and(|code| {
+            matches!(
+                code as u32,
+                ERROR_BAD_PATHNAME | ERROR_FILENAME_EXCED_RANGE | ERROR_INVALID_NAME
+            )
+        }) {
+            return ResolveError::NotFound;
+        }
+    }
+    ResolveError::Io(error)
+}
+
+/// Resolve a valid media name, keeping the canonical path with its spelling
+/// so the read decision and the file read use the same resolved location.
+pub(crate) fn resolve(root: &Path, name: &str) -> Result<ResolvedMedia, ResolveError> {
+    resolve_with(root, name, |path| path.canonicalize())
+}
+
+fn resolve_with(
+    root: &Path,
+    name: &str,
+    mut canonicalize: impl FnMut(&Path) -> io::Result<PathBuf>,
+) -> Result<ResolvedMedia, ResolveError> {
+    validate_name(name)?;
+    let path = canonicalize(&root.join(name)).map_err(lookup_error)?;
+    let root = canonicalize(root).map_err(lookup_error)?;
+    let name = name_on_disk(&root, &path).map_err(|error| match error {
+        NameRefused::OutsideMedia => ResolveError::InvalidName,
+        NameRefused::Hidden => ResolveError::NotFound,
+    })?;
+    Ok(ResolvedMedia { name, path })
+}
+
+#[cfg(feature = "serve")]
+pub(crate) async fn resolve_async(
+    root: PathBuf,
+    name: String,
+) -> Result<ResolvedMedia, ResolveError> {
+    tokio::task::spawn_blocking(move || resolve(&root, &name))
+        .await
+        .map_err(|error| ResolveError::Io(io::Error::other(error)))?
+}
+
 /// The space part of the decision for `name`, a spelling on disk: the
 /// space whose role a reader needs, if any.
 pub(crate) fn space_requirement(
@@ -134,16 +224,19 @@ pub(crate) fn media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     }
 }
 
-/// Rows and upload blocks loaded for a set of names, for the card build.
+/// Rows and upload blocks loaded for a set of names, and the visibility of
+/// their spaces, for the card build.
 #[derive(Debug, Default)]
 pub(crate) struct LoadedRows {
     pub rows: HashMap<String, RowFacts>,
     pub blocked: HashSet<String>,
+    /// `None` only when there is no database for this build.
+    pub spaces: Option<HashMap<String, SpaceVisibility>>,
 }
 
-/// Loads `LoadedRows` for a set of names.
+/// Loads `LoadedRows` for a set of names and space slugs.
 pub(crate) trait LoadMediaRows {
-    fn load(&self, names: &[String]) -> anyhow::Result<LoadedRows>;
+    fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows>;
 }
 
 /// Loads rows from the database, blocking the calling thread; for the
@@ -157,15 +250,14 @@ pub(crate) struct DbMediaRows {
 
 #[cfg(feature = "serve")]
 impl LoadMediaRows for DbMediaRows {
-    fn load(&self, names: &[String]) -> anyhow::Result<LoadedRows> {
-        let rows = self
-            .handle
-            .block_on(sakka_db::media::find_many(&self.pool, names))?;
-        let blocked = self
-            .handle
-            .block_on(sakka_db::media::uploads::read_blocked_many(
-                &self.pool, names,
-            ))?;
+    fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows> {
+        let (rows, blocked, spaces) = self.handle.block_on(async {
+            Ok::<_, anyhow::Error>((
+                sakka_db::media::read_facts_many(&self.pool, names).await?,
+                sakka_db::media::uploads::read_blocked_many(&self.pool, names).await?,
+                sakka_db::spaces::visibility_many(&self.pool, spaces).await?,
+            ))
+        })?;
         Ok(LoadedRows {
             rows: rows
                 .into_iter()
@@ -180,6 +272,7 @@ impl LoadMediaRows for DbMediaRows {
                 })
                 .collect(),
             blocked,
+            spaces: Some(spaces),
         })
     }
 }
@@ -188,7 +281,7 @@ impl LoadMediaRows for DbMediaRows {
 pub(crate) struct NoMediaRows;
 
 impl LoadMediaRows for NoMediaRows {
-    fn load(&self, _names: &[String]) -> anyhow::Result<LoadedRows> {
+    fn load(&self, _names: &[String], _spaces: &[String]) -> anyhow::Result<LoadedRows> {
         Ok(LoadedRows::default())
     }
 }

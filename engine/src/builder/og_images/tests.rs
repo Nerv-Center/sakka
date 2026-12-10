@@ -3,6 +3,7 @@ use crate::compiler_process::supervisor::CompilerService;
 use crate::compiler_process::tests::support::{png_header, probe_path, test_png};
 use crate::media_read::LoadMediaRows;
 
+mod cover_policy;
 mod cover_rows;
 
 /// `terminal` and vanilla-base as the scaffold ships them, in a new themes folder.

@@ -78,6 +78,32 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
         .await
 }
 
+/// Load only the stored visibility of the named spaces. Missing spaces have
+/// no entry, and each value uses the same decoding as a full space row.
+pub async fn visibility_many(
+    pool: &Pool,
+    slugs: &[String],
+) -> anyhow::Result<std::collections::HashMap<String, SpaceVisibility>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in slugs.chunks(500) {
+        let placeholders: Vec<_> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "SELECT slug, visibility FROM spaces WHERE slug IN ({})",
+            placeholders.join(", ")
+        );
+        let sql = crate::q(&raw);
+        let mut query =
+            sqlx::query_as::<_, (String, StoredSpaceVisibility)>(sqlx::AssertSqlSafe(sql));
+        for slug in chunk {
+            query = query.bind(slug);
+        }
+        for (slug, visibility) in query.fetch_all(pool).await? {
+            out.insert(slug, visibility.into());
+        }
+    }
+    Ok(out)
+}
+
 /// Read a space in a caller-owned transaction after its authority row is locked.
 pub async fn get_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,

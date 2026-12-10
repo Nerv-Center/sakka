@@ -5,10 +5,29 @@ use std::collections::{HashMap, HashSet};
 struct FakeRows(LoadedRows);
 
 impl LoadMediaRows for FakeRows {
-    fn load(&self, _names: &[String]) -> anyhow::Result<LoadedRows> {
+    fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows> {
         Ok(LoadedRows {
-            rows: self.0.rows.clone(),
-            blocked: self.0.blocked.clone(),
+            rows: self
+                .0
+                .rows
+                .iter()
+                .filter(|(name, _)| names.contains(name))
+                .map(|(name, row)| (name.clone(), *row))
+                .collect(),
+            blocked: self
+                .0
+                .blocked
+                .iter()
+                .filter(|name| names.contains(name))
+                .cloned()
+                .collect(),
+            spaces: self.0.spaces.as_ref().map(|stored| {
+                stored
+                    .iter()
+                    .filter(|(slug, _)| spaces.contains(slug))
+                    .map(|(slug, visibility)| (slug.clone(), *visibility))
+                    .collect()
+            }),
         })
     }
 }
@@ -28,6 +47,7 @@ fn fake_rows(rows: &[(&str, bool, bool)]) -> FakeRows {
             })
             .collect::<HashMap<_, _>>(),
         blocked: HashSet::new(),
+        spaces: None,
     })
 }
 

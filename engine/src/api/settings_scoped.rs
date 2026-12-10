@@ -724,9 +724,8 @@ pub async fn get_space_settings(
 /// commit/rebuild pipeline (mirroring `spaces.rs`'s `update_settings`
 /// handler — the legacy per-space settings endpoint this one parallels,
 /// including its persist-then-commit-then-rebuild ordering), then returns a
-/// fresh `read_scope`. A missing space surfaces as `ApiError::not_found`
-/// straight from `apply_patch` — the handler does not duplicate that check,
-/// so a bad slug 404s before anything is written. Space settings
+/// fresh `read_scope`. A cover change requires space administration before
+/// its media lookup. A missing space answers 404 before anything is written. Space settings
 /// never require a restart, but the response shape stays `PatchResponse` for
 /// consistency with the instance/user endpoints.
 pub async fn patch_space_settings_authorized(
@@ -748,10 +747,34 @@ pub async fn patch_space_settings_authorized(
         .map(str::parse::<sakka_content::content::space_visibility::SpaceVisibility>)
         .transpose()
         .map_err(ApiError::bad_request)?;
-    crate::api::access::require_cover_allowed(&state, &auth_user, &space, visibility, cover)
-        .await?;
     let mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    if let Some(cover) = cover {
+        // Check the writer before inspecting a cover. The settings writer
+        // rechecks current authority in its transaction before saving.
+        crate::api::require_space_admin(&state.pool, &auth_user, &space)
+            .await
+            .map_err(|error| match error.status() {
+                StatusCode::FORBIDDEN => {
+                    ApiError::forbidden("Space administrator permission required")
+                }
+                StatusCode::NOT_FOUND => ApiError::not_found(format!("space '{space}' not found")),
+                _ => error,
+            })?;
+        let stored = sakka_db::spaces::get(&state.pool, &space)
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("space '{space}' not found")))?;
+        if stored.cover.as_deref() != Some(cover) {
+            crate::api::access::require_cover_allowed(
+                &state,
+                &auth_user,
+                &space,
+                visibility,
+                Some(cover),
+            )
+            .await?;
+        }
+    }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
     apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
     drop(mutation);

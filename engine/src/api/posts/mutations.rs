@@ -323,14 +323,6 @@ pub async fn update(
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
-        crate::api::access::require_cover_allowed(
-            &state,
-            &auth_user,
-            &space,
-            None,
-            payload.cover.as_deref(),
-        )
-        .await?;
         let record =
             match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug)
                 .await?
@@ -390,6 +382,17 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &space,
+            None,
+            payload
+                .cover
+                .as_deref()
+                .filter(|cover| Some(*cover) != fm.cover.as_deref()),
+        )
+        .await?;
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
             && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
