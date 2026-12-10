@@ -24,6 +24,7 @@ pub mod actions {
     pub const POST_PUBLISH: &str = "post.publish";
     pub const MEDIA_UPLOAD: &str = "media.upload";
     pub const MEDIA_DELETE: &str = "media.delete";
+    pub const MEDIA_MOVE: &str = "media.move";
     pub const USER_LOGIN: &str = "user.login";
     pub const USER_LOGOUT: &str = "user.logout";
     pub const USER_CREATE: &str = "user.create";

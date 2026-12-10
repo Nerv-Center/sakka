@@ -107,7 +107,7 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         &["git_remote.sync"],
     ),
     ("POST", "/admin/media/bulk-delete", &["media.delete"]),
-    ("POST", "/admin/media/move", &["media.delete"]),
+    ("POST", "/admin/media/move", &["media.move"]),
     ("POST", "/admin/media/migrate", &["settings.update"]),
     (
         "DELETE",
