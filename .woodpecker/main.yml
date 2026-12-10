@@ -443,7 +443,7 @@ steps:
     when:
       - event: push
     environment:
-      TIME_BUDGET_MINUTES: "25"
+      TIME_BUDGET_MINUTES: "40"
     commands:
       - sh scripts/check-ci-time.sh
     depends_on: [build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},

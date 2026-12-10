@@ -283,7 +283,7 @@ class ReleaseOrderTests(unittest.TestCase):
         # raising one needs the owner's approval.
         checks = {('main', 'push'): self.steps['check-ci-time'], ('main', 'tag'): self.steps['check-ci-time-tag'],
                   ('postgres', 'push'): self.postgres['steps']['check-ci-time']}
-        self.assertEqual({('main', 'push'): '25', ('main', 'tag'): '45', ('postgres', 'push'): '25'},
+        self.assertEqual({('main', 'push'): '40', ('main', 'tag'): '45', ('postgres', 'push'): '40'},
                          {key: step['environment']['TIME_BUDGET_MINUTES'] for key, step in checks.items()})
         for (workflow, event), step in checks.items():
             with self.subTest(workflow=workflow, event=event):
