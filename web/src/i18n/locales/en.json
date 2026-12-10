@@ -2447,7 +2447,16 @@
       "nothingAvailable": "No effects available for this region.",
       "add": "Add",
       "previewNote": "Live preview",
-      "loadFailed": "Could not load addons. Reload the page to try again."
+      "loadFailed": "Could not load addons. Reload the page to try again.",
+      "sample": {
+        "siteTitle": "Sample Site",
+        "siteLinks": "Blog, Knowledge Base",
+        "cardTitle": "Blog",
+        "cardCount": "12 posts",
+        "masthead": "Masthead",
+        "footer": "Powered by Sakka",
+        "content": "content"
+      }
     },
     "componentsPage": {
       "heading": "Components",

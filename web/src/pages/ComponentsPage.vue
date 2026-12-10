@@ -63,10 +63,7 @@ const filtered = computed(() => {
               <div class="w-10 h-10 rounded-lg bg-admin-accent-soft flex items-center justify-center shrink-0">
                 <div :class="c.icon" class="text-admin-accent text-xl"></div>
               </div>
-              <div class="min-w-0">
-                <h3 class="text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
-                <span class="text-xs text-admin-muted font-mono">{{ c.name }}</span>
-              </div>
+              <h3 class="min-w-0 text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
             </div>
           </div>
         </div>
