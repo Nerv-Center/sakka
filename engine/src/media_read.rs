@@ -221,18 +221,30 @@ pub(crate) fn row_requirement(
     name: &str,
     facts: &impl MediaFacts,
 ) -> Result<Option<String>, Refused> {
+    row_requirement_at(name, facts, true, Ok(None))
+}
+
+/// The row part of the decision when the deciding row must keep its bytes
+/// on this disk (`on_this_disk`) or on another backend; `no_row` decides a
+/// name with no row and no blocked upload among its candidates.
+fn row_requirement_at(
+    name: &str,
+    facts: &impl MediaFacts,
+    on_this_disk: bool,
+    no_row: Result<Option<String>, Refused>,
+) -> Result<Option<String>, Refused> {
     for candidate in sakka_content::media_scope::canonical_filename_for_variant(name) {
         if facts.read_blocked(&candidate) {
             return Err(Refused);
         }
         if let Some(row) = facts.row(&candidate) {
-            if !row.on_this_disk {
+            if row.on_this_disk != on_this_disk {
                 return Err(Refused);
             }
             return Ok(row.is_private.then_some(candidate));
         }
     }
-    Ok(None)
+    no_row
 }
 
 /// The whole decision for `name`, a spelling on disk.
@@ -269,18 +281,7 @@ pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRea
 /// decides, and it must be on a remote backend.
 #[cfg(feature = "serve")]
 fn remote_row_requirement(name: &str, facts: &impl MediaFacts) -> Result<Option<String>, Refused> {
-    for candidate in sakka_content::media_scope::canonical_filename_for_variant(name) {
-        if facts.read_blocked(&candidate) {
-            return Err(Refused);
-        }
-        if let Some(row) = facts.row(&candidate) {
-            if row.on_this_disk {
-                return Err(Refused);
-            }
-            return Ok(row.is_private.then_some(candidate));
-        }
-    }
-    Err(Refused)
+    row_requirement_at(name, facts, false, Err(Refused))
 }
 
 /// Rows and upload blocks loaded for a set of names, and the visibility of

@@ -343,6 +343,7 @@ fn a_symlink_canonicalized_outside_the_media_folder_is_refused() {
     assert_eq!(name_on_disk(&root, &file), Err(NameRefused::OutsideMedia));
 }
 
+#[cfg(feature = "serve")]
 #[test]
 fn a_name_without_a_local_file_is_readable_only_as_a_remote_row() {
     let remote = RowFacts {
