@@ -348,10 +348,11 @@ async fn each_migrated_file_has_its_own_audit_row() {
                 .as_deref()
                 .is_some_and(|d| d.starts_with("migrated"))
         })
-        .map(|row| row.resource_id.as_deref())
+        .map(|row| (row.resource_id.as_deref(), row.user_id))
         .collect();
     ids.sort_unstable();
-    assert_eq!(ids, [Some(SOURCE), Some(OPEN)]);
+    let actor = Some(setup.owner.id);
+    assert_eq!(ids, [(Some(SOURCE), actor), (Some(OPEN), actor)]);
 }
 
 #[tokio::test]

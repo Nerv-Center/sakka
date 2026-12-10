@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_legacy_meta_cover_has_an_usable_source() {
+    fn a_legacy_meta_cover_has_a_usable_source() {
         assert_eq!(
             cover_source("_meta/covers/wiki.jpg", "wiki"),
             CoverSource::Meta

@@ -166,12 +166,15 @@ async fn assert_committed_batch(world: &World, names: [&str; 2], migrate: bool, 
             .is_ok()
     );
     let audit = sakka_db::audit::list(pool, 100, 0).await.unwrap();
-    let ids: Vec<_> = audit
+    let rows: Vec<_> = audit
         .iter()
         .filter(|row| row.action == action && row.resource_type.as_deref() == Some("media"))
-        .map(|row| row.resource_id.as_deref())
+        .map(|row| (row.resource_id.as_deref(), row.user_id))
         .collect();
-    assert_eq!(ids, [Some(names[0])]);
+    assert_eq!(
+        rows,
+        [(Some(names[0]), Some(world.account(Actor::Admin).id))]
+    );
 }
 
 #[tokio::test]
