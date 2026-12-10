@@ -246,10 +246,11 @@ pub(crate) fn media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     }
 }
 
-/// The decision for `name` when `media/` holds no file under it: readable
-/// only when the row that decides keeps its bytes on a backend other than
-/// this disk. `/media` never serves such a file and the card build leaves it
-/// off, so only the cover check on save uses this decision.
+/// The decision for `name` by its remote row: readable only when the row
+/// that decides keeps its bytes on a backend other than this disk, whether
+/// or not `media/` also holds a copy. `/media` never serves such a file and
+/// the card build leaves it off, so only the cover check on save uses this
+/// decision.
 #[cfg(feature = "serve")]
 pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     match (
@@ -264,8 +265,8 @@ pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRea
     }
 }
 
-/// [`row_requirement`] for a name with no local file: the first candidate
-/// with a row decides, and it must be on a remote backend.
+/// [`row_requirement`] for a remote row: the first candidate with a row
+/// decides, and it must be on a remote backend.
 #[cfg(feature = "serve")]
 fn remote_row_requirement(name: &str, facts: &impl MediaFacts) -> Result<Option<String>, Refused> {
     for candidate in sakka_content::media_scope::canonical_filename_for_variant(name) {

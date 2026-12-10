@@ -286,19 +286,63 @@ async fn a_readable_cover_on_a_remote_backend_can_be_saved() {
     assert_eq!(body["cover"], name);
 }
 
+/// Store `filename` under `media/`, then point its row at `REMOTE_BACKEND`,
+/// as a migration that keeps the source copy leaves it.
+async fn seed_migrated_keeping_copy(world: &World, filename: &str, private: bool, owner: Actor) {
+    world
+        .seed_media(filename, &solid_png(BLUE), "image/png", owner)
+        .await;
+    seed_remote_row(world, filename, private, owner).await;
+    // An upsert keeps an existing row's visibility.
+    sakka_db::media::set_visibility(&world.state.pool, filename, private)
+        .await
+        .unwrap();
+    assert!(
+        world
+            .state
+            .project_dir
+            .join("media")
+            .join(filename)
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn a_migrated_cover_that_kept_its_local_copy_can_be_saved() {
+    let world = World::build().await;
+    let name = "waw-public/kept-copy.png";
+    seed_migrated_keeping_copy(&world, name, false, Actor::Writer).await;
+    let writer = world.account(Actor::Writer).session.clone();
+
+    let (status, body) = create_post(&world, &writer, "kept-copy", name).await;
+
+    assert!(status.is_success(), "create: {status} {body}");
+    assert_eq!(body["cover"], name);
+}
+
 #[tokio::test]
 async fn an_unreadable_cover_on_a_remote_backend_answers_like_a_missing_one() {
     let world = World::build().await;
-    let name = "remote-private-cover.png";
-    seed_remote_row(&world, name, true, Actor::Writer).await;
-    // A writer in the page's space who did not upload the file.
+    // An unscoped private remote row.
+    seed_remote_row(&world, "remote-private-cover.png", true, Actor::Writer).await;
+    // A migrated private file that kept its local copy.
+    seed_migrated_keeping_copy(&world, "kept-private.png", true, Actor::Writer).await;
+    // A writer in the page's space who did not upload the files.
     let writer = world.account(Actor::SpaceAdmin).session.clone();
 
-    let (status, body) = create_post(&world, &writer, "remote-private", name).await;
     let (missing_status, missing_body) =
         create_post(&world, &writer, "remote-missing", "absent-remote-cover.png").await;
     assert_eq!(missing_status, StatusCode::NOT_FOUND, "{missing_body}");
-    assert_eq!(missing_body["error"], "Media file not found");
-    assert_eq!(status, missing_status, "{body}");
-    assert_eq!(body, missing_body);
+    assert_eq!(
+        missing_body,
+        serde_json::json!({"error": "Media file not found"})
+    );
+    for (slug, cover) in [
+        ("remote-private", "remote-private-cover.png"),
+        ("kept-private", "kept-private.png"),
+    ] {
+        let (status, body) = create_post(&world, &writer, slug, cover).await;
+        assert_eq!(status, missing_status, "{cover}: {body}");
+        assert_eq!(body, missing_body, "{cover}");
+    }
 }

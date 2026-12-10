@@ -260,7 +260,8 @@ pub(crate) async fn require_media_filename_read(
 
 /// A cover must resolve to a file the writer can read, in the page's space,
 /// a space anyone can read, or unscoped media. The file is under `media/` or
-/// is a media row on a remote backend. A publicly readable page
+/// is a media row on a remote backend; a remote row decides even when
+/// `media/` also keeps a copy of it. A publicly readable page
 /// cannot select a private media row. Missing and unreadable files give the
 /// same 404; `None` and an empty value (which clears the cover) pass.
 pub(crate) async fn require_cover_allowed(
@@ -315,10 +316,12 @@ pub(crate) async fn require_cover_allowed(
     let mut facts = crate::media_read::NameFacts::new(&state.local_media_backends);
     facts.load_space(&state.pool, &name).await?;
     facts.load_rows(&state.pool, &name).await?;
-    let read = if local {
-        crate::media_read::media_read(&name, &facts)
-    } else {
-        crate::media_read::remote_media_read(&name, &facts)
+    // A local file whose deciding row names a remote backend (a migration
+    // that kept its source copy) is decided as that remote row. Every other
+    // local refusal also refuses there: a missing space, a blocked upload.
+    let read = match local.then(|| crate::media_read::media_read(&name, &facts)) {
+        Some(read @ MediaRead::Readable { .. }) => read,
+        _ => crate::media_read::remote_media_read(&name, &facts),
     };
     let MediaRead::Readable {
         space_role,
