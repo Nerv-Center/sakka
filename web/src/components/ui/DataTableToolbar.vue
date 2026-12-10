@@ -16,6 +16,8 @@ defineProps<{
   expandedPlaceholder?: string
   /** FilterBar size variant. */
   size?: 'sm' | 'md' | 'lg'
+  /** `data-testid` of the search input. */
+  searchTestId?: string
 }>()
 
 const emit = defineEmits<{
@@ -40,6 +42,7 @@ function onClearSelection() {
     :size="size ?? 'md'"
     :placeholder="placeholder"
     :expanded-placeholder="expandedPlaceholder"
+    :search-test-id="searchTestId"
     @update:search="onSearchUpdate"
   >
     <template v-if="slots.filters" #filters>

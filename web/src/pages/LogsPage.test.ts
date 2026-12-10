@@ -1,5 +1,5 @@
-import { config, mount, flushPromises } from '@vue/test-utils'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { config, mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
@@ -33,6 +33,8 @@ import OptionSelect from '@/components/ui/OptionSelect.vue'
 // once real time drifts the firewall fixture itself outside a 7-day window.
 const FIXED_NOW_MS = 1_700_000_300_000
 
+enableAutoUnmount(afterEach)
+
 const Stub = defineComponent({ template: '<div>stub</div>' })
 
 function makeRouter() {
@@ -49,7 +51,7 @@ async function mountPage(path = '/admin/logs') {
   const router = makeRouter()
   router.push(path)
   await router.isReady()
-  const wrapper = mount(LogsPage, { global: { plugins: [router] } })
+  const wrapper = mount(LogsPage, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return { wrapper, router }
 }
@@ -152,8 +154,9 @@ describe('LogsPage', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('185.220.101.44')
 
-    await wrapper.get('[data-testid="count-tile-all"]').trigger('click')
-    await wrapper.get('[data-testid="count-tile-audit"]').trigger('click')
+    await wrapper.get('[data-testid="logs-tab-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ category: 'audit', from: 'settings' })
   })
@@ -170,12 +173,9 @@ describe('LogsPage', () => {
     expect(wrapper.get('[data-row-key]').text()).toContain('185.220.101.44')
   })
 
-  it('uses compact responsive padding and count columns', async () => {
+  it('uses compact responsive padding', async () => {
     const { wrapper } = await mountPage()
     expect(wrapper.get('[data-testid="logs-content"]').classes()).toEqual(expect.arrayContaining(['p-4', 'sm:p-8']))
-    expect(wrapper.get('[data-testid="logs-count-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-2', 'sm:grid-cols-3', 'xl:grid-cols-5',
-    ]))
   })
 
   it('shows a honeypot-only load error and retries without hiding other feeds', async () => {
@@ -216,8 +216,8 @@ describe('LogsPage', () => {
     expect(client.getConnectionLog).toHaveBeenCalledTimes(1)
     expect(client.listBaitaiJobs).toHaveBeenCalledTimes(1)
     expect(wrapper.findAll('[data-row-key]')).toHaveLength(0)
-    expect(wrapper.get('[data-testid="count-tile-all"]').text()).toContain('3')
-    expect(wrapper.get('[data-testid="count-tile-audit"]').text()).toContain('1')
+    expect(wrapper.get('[data-testid="logs-tab-all"]').text()).toBe('All 3')
+    expect(wrapper.get('[data-testid="logs-tab-audit"]').text()).toBe('Audit 1')
   })
 
   it('ignores a duplicate unblock while that IP is already pending', async () => {
@@ -255,14 +255,15 @@ describe('LogsPage', () => {
   it('filters compose across severity and category with AND semantics', async () => {
     const { wrapper } = await mountPage()
     const multiSelects = wrapper.findAllComponents(MultiSelect)
-    expect(multiSelects.length).toBe(1) // Severity only; categories use the count tiles
+    expect(multiSelects.length).toBe(1) // Severity only; categories use the tabs
 
     // severity=error matches firewall(tor) and encode(failed)
     await multiSelects[0]!.vm.$emit('update:modelValue', ['error'])
     expect(wrapper.findAll('[data-row-key]').length).toBe(2)
 
     // AND category=firewall narrows the same active severity filter to 1
-    await wrapper.get('[data-testid="count-tile-firewall"]').trigger('click')
+    await wrapper.get('[data-testid="logs-tab-firewall"]').trigger('click')
+    await flushPromises()
     const rows = wrapper.findAll('[data-row-key]')
     expect(rows.length).toBe(1)
     expect(rows[0]!.text()).toContain('203.0.113.5')
@@ -285,40 +286,77 @@ describe('LogsPage', () => {
     expect(rows[0]!.text()).toContain('203.0.113.5')
   })
 
-  it('count strip shows accurate per-category and error totals, and doubles as a quick filter', async () => {
+  it('search finds an audit row by its event key behind the sentence', async () => {
+    vi.mocked(client.listAudit).mockResolvedValueOnce([{
+      id: 3, user_id: 2, username: 'teodor', action: 'invite.redeem', created_at: 1_700_000_100,
+      resource_type: 'invitation', resource_id: '91bd6a6b16e947439f5b234e227db20557a6ca39d6d43f657d58cf9dc6ff8d9b',
+      detail: JSON.stringify({ role: 'user', scope_type: 'site', scope_value: null }),
+    } as Awaited<ReturnType<typeof client.listAudit>>[number]])
     const { wrapper } = await mountPage()
-    expect(wrapper.find('[data-testid="count-tile-all"]').text()).toContain('4')
-    const firewallTile = wrapper.find('[data-testid="count-tile-firewall"]')
-    expect(firewallTile.text()).toContain('1')
-    expect(firewallTile.text()).toMatch(/1\s*error/i) // firewall's tor block is severity=error
+    await wrapper.find('[data-testid="filter-search"]').setValue('invite.redeem')
+    const rows = wrapper.findAll('[data-row-key]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('Accepted an invitation')
+    expect(rows[0]!.text()).not.toContain('invite.redeem')
+    expect(rows[0]!.text()).not.toContain('scope_type')
+  })
 
-    await firewallTile.trigger('click')
-    expect(wrapper.findAll('[data-row-key]').length).toBe(1)
+  it('choosing Error in Severity lists the errors', async () => {
+    const { wrapper } = await mountPage()
+    await wrapper.getComponent(MultiSelect).vm.$emit('update:modelValue', ['error'])
+    const rows = wrapper.findAll('[data-row-key]')
+    // firewall (tor) and encode (failed) are the two errors
+    expect(rows).toHaveLength(2)
+    expect(rows.map(row => row.text()).join(' ')).toContain('203.0.113.5')
+    expect(rows.map(row => row.text()).join(' ')).toContain('a.mp4')
+  })
+
+  it('puts severity, time window and search in the table toolbar', async () => {
+    const { wrapper } = await mountPage()
+    const toolbar = wrapper.get('.table-card')
+    expect(toolbar.findComponent(MultiSelect).exists()).toBe(true)
+    expect(toolbar.findComponent(OptionSelect).exists()).toBe(true)
+    expect(toolbar.find('[data-testid="filter-search"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Filter')
   })
 })
 
-describe('Logs category controls', () => {
-  it('uses only the count tiles for category selection, including multiple categories and All', async () => {
+describe('Logs category tabs', () => {
+  it('shows each category with its count and no error count', async () => {
+    const { wrapper } = await mountPage()
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map(tab => tab.text())).toEqual(['All 4', 'Audit 1', 'Firewall 1', 'Honeypot 1', 'Encode 1'])
+    expect(wrapper.text()).not.toMatch(/\d+\s*errors?\b/)
+    expect(wrapper.get('[data-testid="logs-tab-all"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('shows one category at a time and writes it to the address', async () => {
     const { wrapper, router } = await mountPage('/admin/logs?from=settings')
-    const all = wrapper.get('[data-testid="count-tile-all"]')
-    const audit = wrapper.get('[data-testid="count-tile-audit"]')
-    const firewall = wrapper.get('[data-testid="count-tile-firewall"]')
-    expect(wrapper.findAllComponents(MultiSelect)).toHaveLength(1) // Severity only
-    expect(all.attributes('aria-pressed')).toBe('true')
-    await audit.trigger('click')
-    await firewall.trigger('click')
+    await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
     await flushPromises()
-    expect(audit.attributes('aria-pressed')).toBe('true')
-    expect(firewall.attributes('aria-pressed')).toBe('true')
-    expect(all.attributes('aria-pressed')).toBe('false')
-    expect(wrapper.findAll('[data-row-key]')).toHaveLength(2)
-    expect(router.currentRoute.value.query).toEqual({ category: 'audit,firewall', from: 'settings' })
-    await all.trigger('click')
+    expect(wrapper.findAll('[data-row-key]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="logs-tab-audit"]').attributes('aria-selected')).toBe('true')
+    expect(router.currentRoute.value.query).toEqual({ category: 'audit', from: 'settings' })
+
+    await wrapper.get('[data-testid="logs-tab-firewall"]').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('[data-row-key]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('203.0.113.5')
+    expect(wrapper.get('[data-testid="logs-tab-audit"]').attributes('aria-selected')).toBe('false')
+    expect(router.currentRoute.value.query).toEqual({ category: 'firewall', from: 'settings' })
+
+    await wrapper.get('[data-testid="logs-tab-all"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[data-row-key]')).toHaveLength(4)
-    expect(audit.attributes('aria-pressed')).toBe('false')
-    expect(firewall.attributes('aria-pressed')).toBe('false')
-    expect(all.attributes('aria-pressed')).toBe('true')
     expect(router.currentRoute.value.query).toEqual({ from: 'settings' })
+  })
+
+  it('opens the first category of an older link that named several', async () => {
+    const { wrapper } = await mountPage('/admin/logs?category=bogus,firewall,audit')
+    const rows = wrapper.findAll('[data-row-key]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('203.0.113.5')
+    expect(wrapper.get('[data-testid="logs-tab-firewall"]').attributes('aria-selected')).toBe('true')
   })
 })

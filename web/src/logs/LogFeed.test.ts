@@ -10,8 +10,9 @@ import { formatDateTime } from '@/utils/time-format'
 const entry: LogEntry = {
   id: 'firewall:9', at: Date.now(), category: 'firewall', severity: 'error',
   actor: '203.0.113.5', summary: 'Blocked: tor, 47 hits',
-  detail: [{ key: 'score', value: '92' }, { key: 'country', value: 'DE' }],
+  detail: [{ label: 'Score', value: '92' }, { label: 'Country', value: 'DE' }],
   actions: [{ type: 'move-to-allowlist', ip: '203.0.113.5' }],
+  searchText: '',
 }
 
 describe('LogFeed', () => {
@@ -24,7 +25,16 @@ describe('LogFeed', () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })
     expect(w.text()).not.toContain('92')
     await w.find('[data-row-key]').trigger('click')
-    expect(w.text()).toContain('score'); expect(w.text()).toContain('92')
+    expect(w.text()).toContain('Score'); expect(w.text()).toContain('92')
+  })
+  it('renders a mono field in the code font', async () => {
+    const hash = '91bd6a6b16e947439f5b234e227db20557a6ca39d6d43f657d58cf9dc6ff8d9b'
+    const w = mount(LogFeed, { props: { entries: [{ ...entry, detail: [{ label: 'Token hash', value: hash, mono: true }] }] } })
+    await w.find('[data-row-key]').trigger('click')
+    const value = w.get('[data-testid="log-detail"] dd')
+    expect(value.text()).toBe(hash)
+    expect(value.classes()).toEqual(expect.arrayContaining(['font-mono', 'break-all']))
+    expect(w.get('[data-testid="log-detail"] dt').text()).toBe('Token hash')
   })
   it('emits action with the entry when an action button is clicked', async () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })
@@ -72,5 +82,29 @@ describe('LogFeed sorting and expansion', () => {
     expect(w.findAll('[data-row-key]')[0]!.attributes('data-row-key')).toBe(older.id)
     expect(w.get('[data-row-key="firewall:9"] + tr').text()).toContain('92')
     expect(w.get('[data-row-key="firewall:8"]').attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('LogFeed one-line cells', () => {
+  const long = {
+    ...entry,
+    category: 'audit' as const,
+    actor: '@a_really_long_username_for_layout_testing',
+    summary: 'Created post where-to-find-the-best-yuzu-sellers-after-22-00-in-the-old-quarter',
+  }
+
+  it('keeps the message on one line with an ellipsis and the full text in its title', () => {
+    const w = mount(LogFeed, { props: { entries: [long] } })
+    const message = w.get('[data-testid="log-message"]')
+    expect(message.classes()).toContain('truncate')
+    expect(message.classes()).not.toContain('break-words')
+    expect(message.attributes('title')).toBe(long.summary)
+  })
+
+  it('keeps the user on one line with the whole name in its title', () => {
+    const w = mount(LogFeed, { props: { entries: [long] } })
+    const actor = w.get('[data-testid="log-actor"]')
+    expect(actor.classes()).toContain('truncate')
+    expect(actor.attributes('title')).toBe('@a_really_long_username_for_layout_testing')
   })
 })

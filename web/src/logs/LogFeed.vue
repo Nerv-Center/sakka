@@ -86,6 +86,10 @@ function absoluteTime(at: number): string {
     @sort="toggleSort"
     @toggle-expand="toggle"
   >
+    <template v-if="$slots.toolbar" #toolbar>
+      <slot name="toolbar" />
+    </template>
+
     <template #row="{ row: entry }">
       <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap align-top">
         <time :datetime="new Date(entry.at).toISOString()">{{ absoluteTime(entry.at) }}</time>
@@ -103,17 +107,20 @@ function absoluteTime(at: number): string {
         </Badge>
       </td>
       <td class="px-4 py-3 text-xs text-admin-muted align-top">
-        <span class="block min-w-20 max-w-48 break-words" :class="['firewall', 'honeypot'].includes(entry.category) && 'font-mono'">{{ entry.actor }}</span>
+        <span data-testid="log-actor" class="block min-w-20 max-w-48 truncate" :class="['firewall', 'honeypot'].includes(entry.category) && 'font-mono'" :title="entry.actor">{{ entry.actor }}</span>
       </td>
-      <td class="px-4 py-3 w-full align-top">
+      <!-- max-w-0 lets the auto-layout table give this column the remaining
+           width instead of the summary's full length, so the summary ends in
+           an ellipsis; the full text is in the opened row. -->
+      <td class="px-4 py-3 w-full max-w-0 min-w-56 align-top">
         <button
           type="button"
-          class="flex items-start gap-3 w-full min-w-56 p-0 text-left text-sm text-admin-fg bg-transparent border-none cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-admin-accent"
+          class="flex items-start gap-3 w-full p-0 text-left text-sm text-admin-fg bg-transparent border-none cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-admin-accent"
           :aria-expanded="expanded.has(entry.id)"
           :aria-controls="`log-detail-${entry.id}`"
           @click.stop="toggle(entry)"
         >
-          <span class="flex-1 min-w-0 break-words">{{ entry.summary }}</span>
+          <span data-testid="log-message" class="flex-1 min-w-0 truncate" :title="entry.summary">{{ entry.summary }}</span>
           <span class="i-carbon-chevron-right shrink-0 mt-0.5 text-admin-muted transition-transform" :class="{ 'rotate-90': expanded.has(entry.id) }" aria-hidden="true" />
         </button>
       </td>
@@ -139,20 +146,20 @@ function absoluteTime(at: number): string {
           <time class="ml-auto" :datetime="new Date(entry.at).toISOString()">{{ absoluteTime(entry.at) }}</time>
         </span>
         <span class="flex items-start gap-2 mt-3 text-sm text-admin-fg">
-          <span class="flex-1 min-w-0 break-words">{{ entry.summary }}</span>
+          <span class="flex-1 min-w-0 truncate">{{ entry.summary }}</span>
           <span class="i-carbon-chevron-right shrink-0 mt-0.5 text-admin-muted transition-transform" :class="{ 'rotate-90': expanded.has(entry.id) }" aria-hidden="true" />
         </span>
-        <span class="block mt-2 text-xs text-admin-muted break-words">{{ t('ui.logFeed.actor') }}: {{ entry.actor }}</span>
+        <span class="block mt-2 text-xs text-admin-muted truncate" :class="['firewall', 'honeypot'].includes(entry.category) && 'font-mono'" :title="entry.actor">{{ entry.actor }}</span>
       </button>
     </template>
 
     <template #details="{ row: entry }">
       <div :id="`log-detail-${entry.id}`" data-testid="log-detail" class="p-4 bg-admin-bg flex flex-wrap gap-4 items-start" @click.stop>
-        <dl class="m-0 grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-5 gap-y-3 flex-1 min-w-0">
-          <div v-for="field in entry.detail" :key="field.key" class="min-w-0">
-            <dt class="text-[10px] uppercase tracking-wide font-semibold text-admin-muted break-words">{{ field.key }}</dt>
-            <dd class="m-0 mt-0.5 text-sm text-admin-fg break-words">{{ field.value }}</dd>
-          </div>
+        <dl class="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] flex-1 min-w-0">
+          <template v-for="(field, i) in entry.detail" :key="i">
+            <dt class="text-admin-muted">{{ field.label }}</dt>
+            <dd class="m-0 min-w-0 text-admin-fg" :class="field.mono ? 'font-mono text-xs break-all' : 'break-words'">{{ field.value }}</dd>
+          </template>
         </dl>
         <div v-if="entry.actions.length > 0" class="flex flex-wrap gap-2">
           <button

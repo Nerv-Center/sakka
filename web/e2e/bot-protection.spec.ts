@@ -106,7 +106,7 @@ test('custom crawler policy persists and the UI shows the server-generated robot
 
     await page.getByRole('link', { name: 'View activity in Logs', exact: true }).click()
     await expect(page).toHaveURL(/\/admin\/logs\?category=honeypot$/)
-    await expect(page.getByTestId('count-tile-honeypot')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('logs-tab-honeypot')).toHaveAttribute('aria-selected', 'true')
   } finally {
     await restoreCrawler(request, before)
   }
@@ -121,7 +121,7 @@ test('the direct honeypot Logs destination applies its filter and renders a real
   await expect(page).toHaveURL(/\/admin\/logs\?category=honeypot$/)
   await expect(page.locator('[data-row-key]')).toHaveCount(0)
   await expect(page.getByTestId('log-empty')).toBeVisible()
-  await expect(page.getByTestId('count-tile-honeypot')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('logs-tab-honeypot')).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.select-trigger').nth(1)).toContainText('Last 30 days')
 })
 
