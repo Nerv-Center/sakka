@@ -384,3 +384,34 @@ fn a_name_without_a_local_file_is_readable_only_as_a_remote_row() {
         );
     }
 }
+
+#[test]
+fn resolving_under_a_canonical_root_canonicalizes_only_the_names() {
+    let root = Path::new("media");
+    let mut canonicalized = Vec::new();
+    for name in ["a.png", "space/b.png"] {
+        let resolved = resolve_in_with(root, name, |path| {
+            canonicalized.push(path.to_path_buf());
+            Ok(path.to_path_buf())
+        })
+        .unwrap();
+        assert_eq!(resolved.name, name);
+    }
+    assert_eq!(
+        canonicalized,
+        [root.join("a.png"), root.join("space/b.png")]
+    );
+}
+
+#[test]
+fn resolve_in_matches_resolve_for_a_real_folder() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let media = directory.path().join("media");
+    std::fs::create_dir_all(media.join("space")).unwrap();
+    std::fs::write(media.join("space/cover.png"), b"cover").unwrap();
+    let root = canonical_root(&media).unwrap();
+    for name in ["space/cover.png", "space/missing.png", "../outside.png"] {
+        let expected = format!("{:?}", resolve(&media, name));
+        assert_eq!(format!("{:?}", resolve_in(&root, name)), expected, "{name}");
+    }
+}

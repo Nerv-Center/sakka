@@ -147,19 +147,41 @@ fn lookup_error(error: io::Error) -> ResolveError {
 
 /// Resolve a valid media name, keeping the canonical path with its spelling
 /// so the read decision and the file read use the same resolved location.
+#[cfg(any(feature = "serve", test))]
 pub(crate) fn resolve(root: &Path, name: &str) -> Result<ResolvedMedia, ResolveError> {
     resolve_with(root, name, |path| path.canonicalize())
 }
 
+/// [`resolve`] under `canonical_root`, the media folder already
+/// canonicalized, for a caller that resolves many names under one folder.
+pub(crate) fn resolve_in(canonical_root: &Path, name: &str) -> Result<ResolvedMedia, ResolveError> {
+    resolve_in_with(canonical_root, name, |path| path.canonicalize())
+}
+
+/// The canonical media folder for [`resolve_in`].
+pub(crate) fn canonical_root(root: &Path) -> Result<PathBuf, ResolveError> {
+    root.canonicalize().map_err(lookup_error)
+}
+
+#[cfg(any(feature = "serve", test))]
 fn resolve_with(
     root: &Path,
     name: &str,
     mut canonicalize: impl FnMut(&Path) -> io::Result<PathBuf>,
 ) -> Result<ResolvedMedia, ResolveError> {
     validate_name(name)?;
-    let path = canonicalize(&root.join(name)).map_err(lookup_error)?;
     let root = canonicalize(root).map_err(lookup_error)?;
-    let name = name_on_disk(&root, &path).map_err(|error| match error {
+    resolve_in_with(&root, name, canonicalize)
+}
+
+fn resolve_in_with(
+    canonical_root: &Path,
+    name: &str,
+    mut canonicalize: impl FnMut(&Path) -> io::Result<PathBuf>,
+) -> Result<ResolvedMedia, ResolveError> {
+    validate_name(name)?;
+    let path = canonicalize(&canonical_root.join(name)).map_err(lookup_error)?;
+    let name = name_on_disk(canonical_root, &path).map_err(|error| match error {
         NameRefused::OutsideMedia => ResolveError::InvalidName,
         NameRefused::Hidden => ResolveError::NotFound,
     })?;

@@ -13,7 +13,7 @@ fn unusable_card_sources_do_not_reach_the_resolver() {
         "/fixture/cover.png",
         r"\\fixture\share\cover.png",
     ] {
-        let spelling = resolve_cover(Path::new("media"), name, &page_spaces, &facts, |_, _| {
+        let spelling = resolve_cover(name, &page_spaces, &facts, |_| {
             panic!("unusable cover reached the resolver")
         });
         assert!(matches!(spelling, Spelling::Refused));
@@ -34,26 +34,16 @@ fn a_database_backed_card_uses_stored_spaces_not_content_directories() {
     };
     let facts = CardFacts::new(&site.graph, stored);
     let pages = HashSet::from(["journal"]);
-    let missing = resolve_cover(
-        Path::new("media"),
-        "content-only/cover.png",
-        &pages,
-        &facts,
-        |_, _| panic!("a missing source space reached the resolver"),
-    );
+    let missing = resolve_cover("content-only/cover.png", &pages, &facts, |_| {
+        panic!("a missing source space reached the resolver")
+    });
     assert!(matches!(missing, Spelling::Refused));
-    let spelling = resolve_cover(
-        Path::new("media"),
-        "database-only/cover.png",
-        &pages,
-        &facts,
-        |root, name| {
-            Ok(ResolvedMedia {
-                name: name.into(),
-                path: root.join(name),
-            })
-        },
-    );
+    let spelling = resolve_cover("database-only/cover.png", &pages, &facts, |name| {
+        Ok(ResolvedMedia {
+            name: name.into(),
+            path: Path::new("media").join(name),
+        })
+    });
     let Spelling::OnDisk(resolved) = spelling else {
         panic!("stored public space should resolve")
     };

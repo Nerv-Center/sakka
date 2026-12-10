@@ -137,15 +137,30 @@ pub(super) fn generate_og_images(
     requested_scopes.sort();
     let source_facts = CardFacts::new(graph, cover_rows.load(&[], &requested_scopes)?);
 
+    // The media folder is canonicalized once per build, not once per cover.
+    let media_root = if cover_names.is_empty() {
+        None
+    } else {
+        match crate::media_read::canonical_root(&media_dir) {
+            Ok(root) => Some(root),
+            Err(ResolveError::Io(error)) => {
+                tracing::warn!(%error, "could not resolve the media folder");
+                None
+            }
+            Err(_) => None,
+        }
+    };
     let mut spellings = HashMap::with_capacity(cover_names.len());
     let mut candidate_names = HashSet::new();
     for (name, page_spaces) in cover_names {
         let spelling = resolve_cover(
-            &media_dir,
             &name,
             &page_spaces,
             &source_facts,
-            crate::media_read::resolve,
+            |name| match &media_root {
+                Some(root) => crate::media_read::resolve_in(root, name),
+                None => Err(ResolveError::NotFound),
+            },
         );
         if let Spelling::OnDisk(resolved) = &spelling {
             if let Some(scope) = scoped_prefix(&resolved.name) {
@@ -364,11 +379,10 @@ pub(super) fn generate_og_images(
 
 /// Reject unusable cover names without consulting the filesystem.
 fn resolve_cover(
-    media_dir: &Path,
     name: &str,
     page_spaces: &HashSet<&str>,
     facts: &CardFacts,
-    resolve: impl FnOnce(&Path, &str) -> Result<ResolvedMedia, ResolveError>,
+    resolve: impl FnOnce(&str) -> Result<ResolvedMedia, ResolveError>,
 ) -> Spelling {
     if crate::media_read::validate_name(name).is_err()
         || !page_spaces
@@ -377,7 +391,7 @@ fn resolve_cover(
     {
         return Spelling::Refused;
     }
-    match resolve(media_dir, name) {
+    match resolve(name) {
         Ok(resolved) => Spelling::OnDisk(resolved),
         Err(ResolveError::InvalidName) => Spelling::Refused,
         Err(ResolveError::NotFound) => Spelling::Missing,
