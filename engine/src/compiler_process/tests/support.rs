@@ -239,7 +239,20 @@ pub(crate) fn input_probe() -> serde_json::Value {
     serde_json::json!({"operation":"hello"})
 }
 
+/// How long an unconfined probe may run before it is killed.
+pub(crate) const UNCONFINED_LIMIT: Duration = Duration::from_secs(10);
+
 pub(crate) fn unconfined(input: &serde_json::Value) -> serde_json::Value {
+    try_unconfined(input).unwrap_or_else(|| panic!("Positive control timed out"))
+}
+
+/// Runs the probe unconfined. None if it had not exited within
+/// [`UNCONFINED_LIMIT`]; it is then killed.
+#[allow(
+    clippy::unwrap_in_result,
+    reason = "None is the one expected failure; a probe that cannot be started or read means broken test setup"
+)]
+pub(crate) fn try_unconfined(input: &serde_json::Value) -> Option<serde_json::Value> {
     let mut child = Command::new(probe_path())
         .arg("--probe")
         .stdin(Stdio::piped())
@@ -252,12 +265,12 @@ pub(crate) fn unconfined(input: &serde_json::Value) -> serde_json::Value {
         .unwrap()
         .write_all(input.to_string().as_bytes())
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + UNCONFINED_LIMIT;
     while child.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
             child.kill().unwrap();
             child.wait().unwrap();
-            panic!("Positive control timed out");
+            return None;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -266,7 +279,7 @@ pub(crate) fn unconfined(input: &serde_json::Value) -> serde_json::Value {
         output.status.success(),
         "Positive control must run successfully"
     );
-    serde_json::from_slice(&output.stdout).unwrap()
+    Some(serde_json::from_slice(&output.stdout).unwrap())
 }
 
 pub(crate) fn confined(input: &serde_json::Value) -> serde_json::Value {

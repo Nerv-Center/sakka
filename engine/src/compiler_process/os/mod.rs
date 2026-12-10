@@ -110,6 +110,9 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
 ))]
 #[path = "../tests/linux.rs"]
 mod linux_tests;
-#[cfg(all(test, windows))]
+// A separate cfg(test) lets clippy's allow-unwrap-in-tests see the module as
+// test code; it does not look inside cfg(all(test, ...)).
+#[cfg(test)]
+#[cfg(windows)]
 #[path = "../tests/windows.rs"]
 mod tests;
