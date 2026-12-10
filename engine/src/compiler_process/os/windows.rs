@@ -334,8 +334,8 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
 
 /// Like [`spawn`], but keeps the crash-recovery record in `journal_root`.
 /// Tests pass a folder of their own so concurrent launches elsewhere on the
-/// machine do not change what they count.
-pub(super) fn spawn_with_journal(
+/// machine neither change what they count nor reclaim their records.
+pub(crate) fn spawn_with_journal(
     spec: LaunchSpec,
     journal_root: &Path,
 ) -> Result<OwnedProcess, CompileError> {
