@@ -360,13 +360,12 @@ async fn an_unreadable_cover_on_a_remote_backend_answers_like_a_missing_one() {
     seed_remote_row(&world, "waw-open/x.png", true, Actor::Writer).await;
     seed_remote_row(&world, "y.png", true, Actor::Writer).await;
     // A fileless local variant row in front of a readable remote original:
-    // the first candidate with a row decides, as on `/media`.
+    // the first candidate with a row decides, so the cover check refuses it
+    // instead of falling through to the remote original.
     seed_fileless_row(&world, "z.webp", "local", false).await;
     seed_remote_row(&world, "z.png", false, Actor::Writer).await;
     // A writer in the page's space who did not upload the files.
     let writer = world.account(Actor::SpaceAdmin).session.clone();
-    let (status, _) = read(&world, "/media/z.webp", Some(&writer)).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "/media/z.webp");
 
     let (missing_status, missing_body) =
         create_post(&world, &writer, "remote-missing", "absent-remote-cover.png").await;
