@@ -548,6 +548,7 @@ pub async fn bulk_delete(
                     .await
                     .inspect_err(|_| audit_failed = true)?;
                     claim.release(&mut tx, true).await?;
+                    rebuild.changed();
                     tx.commit().await?;
                     Ok(())
                 }
@@ -562,8 +563,13 @@ pub async fn bulk_delete(
                     });
                     continue;
                 }
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-delete-commit-returned",
+                    &auth_user.username,
+                )
+                .await;
                 claim.committed();
-                rebuild.changed();
                 deleted.push(filename.clone());
                 #[cfg(test)]
                 crate::api::auth::credential_race_tests::pause(

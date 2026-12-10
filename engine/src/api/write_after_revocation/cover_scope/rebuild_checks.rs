@@ -173,3 +173,61 @@ async fn assert_committed_batch(world: &World, names: [&str; 2], migrate: bool, 
         .collect();
     assert_eq!(ids, [Some(names[0])]);
 }
+
+#[tokio::test]
+async fn a_bulk_delete_dropped_after_its_commit_still_queues_a_build() {
+    assert_dropped_after_commit(false).await;
+}
+
+#[tokio::test]
+async fn a_migration_dropped_after_its_commit_still_queues_a_build() {
+    assert_dropped_after_commit(true).await;
+}
+
+/// The client leaves while a file's commit returns: the request future is
+/// dropped there, after the database applied the commit.
+async fn assert_dropped_after_commit(migrate: bool) {
+    let world = World::build().await;
+    let name = "dropped-request.png";
+    world
+        .seed_media(name, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    let admin = world.account(Actor::Admin);
+    let before = world.state.build_queue.requested();
+    let (flow, route, payload) = if migrate {
+        (
+            "media-migrate-commit-returned",
+            "/admin/media/migrate",
+            serde_json::json!({"source":"local", "destination":super::super::world::OTHER_BACKEND,"filenames":[name]}),
+        )
+    } else {
+        (
+            "media-bulk-delete-commit-returned",
+            "/admin/media/bulk-delete",
+            serde_json::json!({"filenames":[name]}),
+        )
+    };
+    let (started, _resume) =
+        crate::api::auth::credential_race_tests::install(flow, Actor::Admin.username());
+    let app = world.app.clone();
+    let session = admin.session.clone();
+    let request =
+        tokio::spawn(async move { send_json(&app, &session, "POST", route, Some(payload)).await });
+    tokio::time::timeout(std::time::Duration::from_secs(10), started)
+        .await
+        .unwrap()
+        .unwrap();
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+
+    let row = sakka_db::media::find(&world.state.pool, name)
+        .await
+        .unwrap();
+    if migrate {
+        assert_eq!(row.unwrap().backend, super::super::world::OTHER_BACKEND);
+    } else {
+        assert!(row.is_none());
+    }
+    assert_eq!(world.state.build_queue.requested(), before + 1);
+    wait_for_builds(&world).await;
+}

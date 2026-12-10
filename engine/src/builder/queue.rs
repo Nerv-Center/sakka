@@ -169,7 +169,20 @@ impl BuildQueue {
     /// counting requests that a single build covers.
     #[cfg(test)]
     pub(crate) fn requested(&self) -> u64 {
-        self.requests.lock().unwrap().next
+        self.requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .next
+    }
+
+    /// Poison the request lock, as a thread that panics while holding it
+    /// would.
+    #[cfg(test)]
+    pub(crate) fn poison_requests(&self) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = self.requests.lock();
+            panic!("poison the build queue requests");
+        }));
     }
 
     /// Wait until no build is running or queued.
@@ -269,15 +282,36 @@ impl BuildQueue {
 
     /// Enqueue immediately; report errors without cancelling work when callers leave.
     pub fn build_background(self: &Arc<Self>) {
-        let completion = self.request();
-        tokio::spawn(async move {
-            match completion.await {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => tracing::error!("Background rebuild failed: {error}"),
-                Err(error) => tracing::error!("Background rebuild worker lost: {error}"),
-            }
-        });
+        report_background(self.request());
     }
+
+    /// `build_background` for a `Drop` implementation, which must not panic.
+    /// Outside a tokio runtime no worker can start, so nothing is requested;
+    /// a poisoned request lock is recovered.
+    pub fn build_background_from_drop(self: &Arc<Self>) {
+        if tokio::runtime::Handle::try_current().is_err() {
+            tracing::error!("Background rebuild not requested: no async runtime");
+            return;
+        }
+        let (completion, start) = self
+            .requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .enqueue();
+        self.start_worker(start);
+        report_background(completion);
+    }
+}
+
+/// Log the result of a background build; nobody waits for it.
+fn report_background(completion: oneshot::Receiver<Completion>) {
+    tokio::spawn(async move {
+        match completion.await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => tracing::error!("Background rebuild failed: {error}"),
+            Err(error) => tracing::error!("Background rebuild worker lost: {error}"),
+        }
+    });
 }
 
 #[cfg(test)]

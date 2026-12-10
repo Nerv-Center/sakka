@@ -883,6 +883,7 @@ pub async fn migrate(
             None,
         )
         .await?;
+        rebuild.changed();
         if let Err(error) = tx.commit().await {
             failed.push(BulkDeleteFailure {
                 filename: row.filename.clone(),
@@ -890,7 +891,12 @@ pub async fn migrate(
             });
             continue;
         }
-        rebuild.changed();
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-migrate-commit-returned",
+            &auth_user.username,
+        )
+        .await;
         migrated += 1;
 
         // The row now points at the destination; remove the source copy

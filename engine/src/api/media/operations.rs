@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 /// Request one build after any committed file change, including when a later
 /// file or a reference update fails. Retain the guard through all follow-up
-/// writes so the rebuild sees their committed state.
+/// writes so the rebuild sees their committed state. Call `changed` before a
+/// commit is sent, so a request dropped while the commit is in flight still
+/// rebuilds; a build after a failed commit is harmless.
 pub(super) struct RebuildOnChange<'a> {
     queue: &'a Arc<crate::builder::BuildQueue>,
     changed: bool,
@@ -29,7 +31,7 @@ impl<'a> RebuildOnChange<'a> {
 impl Drop for RebuildOnChange<'_> {
     fn drop(&mut self) {
         if self.changed {
-            self.queue.build_background();
+            self.queue.build_background_from_drop();
         }
     }
 }
@@ -238,3 +240,6 @@ pub(super) async fn require_claim_policy(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
