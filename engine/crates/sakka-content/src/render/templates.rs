@@ -1,11 +1,21 @@
 //! Loads inherited theme templates and invalidates previews when an ancestor changes.
 //! Theme directories remain within the configured root; child templates win.
+//! The engine adds its own home page template after the theme files, so no
+//! theme file replaces it, unless the theme's `base.html` lacks a block it fills.
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{Result, anyhow};
 use tera::{Context, Tera};
+
+/// Template the site home renders with: the home's title, body class,
+/// canonical link and `og:` tags, and the `article.page` wrapper around its
+/// sections. It extends the theme's `base.html`, so the home keeps the theme's
+/// layout. Only themes whose `base.html` defines the `title`, `body_class`,
+/// `head` and `content` blocks get it; the others render their home through
+/// their own `section_page.html`.
+pub const HOME_PAGE_TEMPLATE: &str = "sakka/home_page.html";
 
 #[derive(Clone)]
 pub struct TemplateEngine {
@@ -64,7 +74,30 @@ impl TemplateEngine {
                 template_map.insert(rel, content);
             }
         }
+        // After the theme files, so a theme file of the same name cannot
+        // replace it. A theme without `base.html` has nothing to extend; its
+        // home renders through its own templates. Tera refuses a child that
+        // fills a block its parents lack, and reports blocks only by failing
+        // the whole build, so a theme whose `base.html` lacks one of the home's
+        // blocks is built again without the home template.
+        if template_map.contains_key("base.html") {
+            template_map.insert(
+                HOME_PAGE_TEMPLATE.to_owned(),
+                include_str!("templates/home_page.html").to_owned(),
+            );
+            if let Ok(tera) = Self::build_tera(&template_map) {
+                return Ok((tera, slots));
+            }
+            template_map.remove(HOME_PAGE_TEMPLATE);
+        }
+        let tera = Self::build_tera(&template_map)
+            .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
 
+        Ok((tera, slots))
+    }
+
+    /// A Tera instance with the engine's filters and tests, holding `template_map`.
+    fn build_tera(template_map: &BTreeMap<String, String>) -> tera::TeraResult<Tera> {
         let mut tera = Tera::default();
         tera.register_filter(
             "urlencode",
@@ -102,10 +135,8 @@ impl TemplateEngine {
             .iter()
             .map(|(n, c)| (n.as_str(), c.as_str()))
             .collect();
-        tera.add_raw_templates(refs)
-            .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
-
-        Ok((tera, slots))
+        tera.add_raw_templates(refs)?;
+        Ok(tera)
     }
 
     pub fn load(themes_dir: &Path, theme_names: &[&str]) -> Result<Self> {

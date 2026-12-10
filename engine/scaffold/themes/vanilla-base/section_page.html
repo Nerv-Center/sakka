@@ -1,16 +1,9 @@
 {% extends "base.html" %}
-{% block title %}{% if page_scope == "homepage" %}{{ site.title }}{% else %}{{ page_title }} — {{ site.title }}{% endif %}{% endblock %}
-{% block body_class %}{% if page_scope == "homepage" %} class="page-home"{% endif %}{% endblock %}
-{% block head %}{% if page_scope == "homepage" %}
-<link rel="canonical" href="{{ site.base_url }}/">
-<meta property="og:type" content="website">
-<meta property="og:title" content="{{ site.title }}">
-<meta property="og:url" content="{{ site.base_url }}/">
-{% if site.description %}<meta property="og:description" content="{{ site.description }}">{% endif %}
-{% else %}<link rel="canonical" href="{{ page_url }}">{% endif %}{% endblock %}
+{% block title %}{{ page_title }} — {{ site.title }}{% endblock %}
+{% block head %}<link rel="canonical" href="{{ page_url }}">{% endblock %}
 {% block content %}
 <article class="page">
-  {% if page_scope != "homepage" and not has_hero_heading %}<h1 class="page-title">{{ page_title }}</h1>{% endif %}
+  {% if not has_hero_heading %}<h1 class="page-title">{{ page_title }}</h1>{% endif %}
   <div class="page-content">{{ content | safe }}</div>
 </article>
 {% endblock %}

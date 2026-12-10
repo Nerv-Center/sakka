@@ -152,6 +152,43 @@ fn the_home_renders_with_the_homepage_theme() {
     assert!(page.is_ok(), "site theme should still render: {page:?}");
 }
 
+/// Tera refuses a template that fills a block its parents lack, so the engine's
+/// home template must not stop a theme with a smaller `base.html` from loading.
+#[test]
+fn a_theme_whose_base_lacks_the_home_blocks_renders_its_own_home() {
+    let themes = tempfile::tempdir().unwrap();
+    let theme = themes.path().join("plain");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(
+        theme.join("base.html"),
+        "<body>{% block content %}{% endblock %}</body>",
+    )
+    .unwrap();
+    std::fs::write(
+        theme.join("section_page.html"),
+        r#"{% extends "base.html" %}{% block content %}<main class="own-home">{{ content | safe }}</main>{% endblock %}"#,
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(themes.path(), &["plain"])
+        .expect("a base.html without the home's blocks should still load");
+    assert!(!engine.has_template("plain", crate::render::templates::HOME_PAGE_TEMPLATE));
+
+    let (_tmp, graph) = site("homepage_theme='plain'\n");
+    let html = SectionPageRenderer::for_home(
+        &engine,
+        &graph,
+        themes.path(),
+        &PageDocument::default(),
+        &[],
+        false,
+        false,
+    )
+    .unwrap()
+    .render(1)
+    .unwrap();
+    assert!(html.contains(r#"<main class="own-home">"#), "{html}");
+}
+
 #[test]
 fn the_home_uses_the_home_portal_ids_and_script_file() {
     let snippets: Vec<ManagedSnippet> = serde_json::from_value(json!([{
@@ -512,5 +549,148 @@ fn home_renders_catalog_hero_for_spaces_source() {
     assert!(
         html.contains("hero--focus"),
         "focus hero style hook present"
+    );
+}
+
+/// The `section_page.html` vanilla-base shipped before the home became a
+/// Portal document. Themes copied from it then still carry this file.
+const PRE_PORTAL_SECTION_PAGE: &str = r#"{% extends "base.html" %}
+{% block title %}{{ page_title }} — {{ site.title }}{% endblock %}
+{% block head %}<link rel="canonical" href="{{ page_url }}">{% endblock %}
+{% block content %}
+<article class="page">
+  {% if not has_hero_heading %}<h1 class="page-title">{{ page_title }}</h1>{% endif %}
+  <div class="page-content">{{ content | safe }}</div>
+</article>
+{% endblock %}
+"#;
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A whole-folder copy of the scaffold vanilla-base named `copy`, as New
+/// theme and Duplicate make one, in a temporary themes directory.
+fn copied_vanilla_base() -> tempfile::TempDir {
+    let themes = tempfile::tempdir().unwrap();
+    copy_dir(
+        &scaffold_themes_dir().join("vanilla-base"),
+        &themes.path().join("copy"),
+    );
+    themes
+}
+
+/// Render the home of a site whose homepage theme is `copy` in `themes`.
+fn copied_theme_home(themes: &std::path::Path, preview: bool) -> String {
+    let (_site, graph) = site("homepage_theme='copy'\ndescription='Field notes'\n");
+    let engine = TemplateEngine::load(themes, &["copy"]).unwrap();
+    SectionPageRenderer::for_home(
+        &engine,
+        &graph,
+        themes,
+        &PageDocument::default(),
+        &[],
+        false,
+        preview,
+    )
+    .unwrap()
+    .render(1)
+    .unwrap()
+}
+
+fn assert_engine_home_head(html: &str) {
+    for expected in [
+        "<title>Site</title>",
+        r#"<body data-scope="homepage" class="page-home""#,
+        r#"<link rel="canonical" href="https://example.test/">"#,
+        r#"<meta property="og:type" content="website">"#,
+        r#"<meta property="og:title" content="Site">"#,
+        r#"<meta property="og:url" content="https://example.test/">"#,
+        r#"<meta property="og:description" content="Field notes">"#,
+        r#"<article class="page">"#,
+        r#"<div class="page-content"><div id="home-portal" class="section-page">"#,
+    ] {
+        assert!(
+            html.contains(expected),
+            "home should contain {expected}: {html}"
+        );
+    }
+    for absent in ["<h1", "page-title", " — Site</title>"] {
+        assert!(
+            !html.contains(absent),
+            "home should not contain {absent}: {html}"
+        );
+    }
+}
+
+#[test]
+fn a_theme_copied_before_the_portal_home_gets_the_home_head() {
+    let themes = copied_vanilla_base();
+    std::fs::write(
+        themes.path().join("copy/section_page.html"),
+        PRE_PORTAL_SECTION_PAGE,
+    )
+    .unwrap();
+    assert_engine_home_head(&copied_theme_home(themes.path(), false));
+}
+
+#[test]
+fn a_theme_with_only_page_html_gets_the_home_head() {
+    let themes = copied_vanilla_base();
+    std::fs::remove_file(themes.path().join("copy/section_page.html")).unwrap();
+    assert_engine_home_head(&copied_theme_home(themes.path(), false));
+}
+
+#[test]
+fn a_theme_file_cannot_replace_the_engine_home_template() {
+    let themes = copied_vanilla_base();
+    std::fs::create_dir_all(themes.path().join("copy/sakka")).unwrap();
+    std::fs::write(
+        themes.path().join("copy/sakka/home_page.html"),
+        r#"{% extends "base.html" %}{% block content %}<h1>Theme home</h1>{% endblock %}"#,
+    )
+    .unwrap();
+    let html = copied_theme_home(themes.path(), false);
+    assert!(
+        !html.contains("Theme home"),
+        "theme file replaced the home: {html}"
+    );
+    assert_engine_home_head(&html);
+}
+
+#[test]
+fn the_home_preview_uses_the_engine_home_template() {
+    let themes = copied_vanilla_base();
+    std::fs::write(
+        themes.path().join("copy/section_page.html"),
+        PRE_PORTAL_SECTION_PAGE,
+    )
+    .unwrap();
+    assert_engine_home_head(&copied_theme_home(themes.path(), true));
+}
+
+#[test]
+fn a_theme_without_base_html_renders_the_home_with_its_own_page_template() {
+    let themes = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(themes.path().join("copy")).unwrap();
+    std::fs::write(
+        themes.path().join("copy/page.html"),
+        "<html><head><title>{{ site.title }}, own page</title></head><body>{{ content | safe }}</body></html>",
+    )
+    .unwrap();
+    let html = copied_theme_home(themes.path(), false);
+    assert!(html.contains("<title>Site, own page</title>"), "{html}");
+    assert!(
+        html.contains(r#"<div id="home-portal" class="section-page">"#),
+        "{html}"
     );
 }
