@@ -18,6 +18,7 @@
 use std::sync::Arc;
 
 use sakka_content::content::post_visibility::PostVisibility;
+use sakka_content::content::space_visibility::SpaceVisibility;
 use serde::Serialize;
 
 use crate::api::ApiError;
@@ -255,6 +256,134 @@ pub(crate) async fn require_media_filename_read(
     #[cfg(test)]
     passed("access::require_media_filename_read", Some(auth_user)).await;
     Ok(())
+}
+
+/// A cover must resolve to a file the writer can read, in the page's space,
+/// a space anyone can read, or unscoped media. The file is under `media/` or
+/// is a media row on a remote backend; a remote row decides even when
+/// `media/` also keeps a copy of it. A publicly readable page
+/// cannot select a private media row. Missing and unreadable files give the
+/// same 404; `None` and an empty value (which clears the cover) pass.
+pub(crate) async fn require_cover_allowed(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    page_space: &str,
+    page_visibility: Option<SpaceVisibility>,
+    cover: Option<&str>,
+) -> Result<(), ApiError> {
+    use crate::media_read::{MediaFacts, MediaRead, ResolveError};
+    use sakka_content::media_scope::{CoverSource, cover_source};
+
+    let Some(cover) = cover.filter(|cover| !cover.is_empty()) else {
+        return Ok(());
+    };
+    crate::api::validate_media_filename(cover)?;
+    let missing = || ApiError::not_found("Media file not found");
+    let refused = || cover_source_refused(cover, page_space);
+    let lookup_error = |error| match error {
+        ResolveError::InvalidName => refused(),
+        ResolveError::NotFound => missing(),
+        ResolveError::Io(error) => {
+            ApiError::internal_fault(format!("media cover lookup failed: {error}"))
+        }
+    };
+    crate::media_read::validate_name(cover).map_err(lookup_error)?;
+    match cover_source(cover, page_space) {
+        CoverSource::Unusable => return Err(refused()),
+        // Another space must be one anyone can read. One the writer cannot
+        // read answers like a missing file, so the answer does not tell
+        // whether that space or a file in it exists.
+        CoverSource::OtherSpace(space) => {
+            let scope = SpaceScope::lookup(&state.pool, Some(auth_user), space)
+                .await?
+                .ok_or_else(missing)?;
+            if !scope.readable_without_role() {
+                return Err(refused());
+            }
+        }
+        _ => {}
+    }
+
+    // A name with no file under `media/` may still be a row on a remote
+    // backend; it passes the same gates under its written name.
+    let resolved =
+        crate::media_read::resolve_async(state.project_dir.join("media"), cover.to_owned()).await;
+    let (name, local) = match resolved {
+        Ok(resolved) => (resolved.name, true),
+        Err(ResolveError::NotFound) => (cover.to_owned(), false),
+        Err(error) => return Err(lookup_error(error)),
+    };
+    let mut facts = crate::media_read::NameFacts::new(&state.local_media_backends);
+    facts.load_space(&state.pool, &name).await?;
+    facts.load_rows(&state.pool, &name).await?;
+    // A local file whose deciding row names a remote backend (a migration
+    // that kept its source copy) is decided as that remote row. Every other
+    // local refusal also refuses there: a missing space, a blocked upload.
+    let read = match local.then(|| crate::media_read::media_read(&name, &facts)) {
+        Some(read @ MediaRead::Readable { .. }) => read,
+        _ => crate::media_read::remote_media_read(&name, &facts),
+    };
+    let MediaRead::Readable {
+        space_role,
+        private_row,
+    } = read
+    else {
+        return Err(missing());
+    };
+    require_media_filename_read(state, auth_user, &name, facts.selected_row())
+        .await
+        .map_err(|error| {
+            if error.status() == axum::http::StatusCode::NOT_FOUND {
+                missing()
+            } else {
+                error
+            }
+        })?;
+
+    require_cover_scope(cover, page_space, space_role.as_deref())?;
+    // A file of the page's space already loaded that space's visibility.
+    let page_is_readable = match page_visibility {
+        Some(visibility) => visibility.is_readable_without_role(),
+        None if sakka_media::scoped_prefix(&name) == Some(page_space) => facts
+            .space_visibility(page_space)
+            .is_some_and(SpaceVisibility::is_readable_without_role),
+        None => sakka_db::spaces::get(&state.pool, page_space)
+            .await?
+            .is_some_and(|row| row.visibility.is_readable_without_role()),
+    };
+    if page_is_readable && private_row.is_some() {
+        return Err(ApiError::bad_request(format!(
+            "cover '{cover}' is a private file and space '{page_space}' is readable by anyone"
+        )));
+    }
+    Ok(())
+}
+
+fn cover_source_refused(cover: &str, page_space: &str) -> ApiError {
+    ApiError::bad_request(format!(
+        "cover '{cover}' must be a file of space '{page_space}' or of a space anyone can read"
+    ))
+}
+
+/// A resolved cover may require its own space's role, but not another space's.
+fn require_cover_scope(
+    cover: &str,
+    page_space: &str,
+    space_role: Option<&str>,
+) -> Result<(), ApiError> {
+    if space_role.is_some_and(|space| space != page_space) {
+        return Err(cover_source_refused(cover, page_space));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_resolved_cover_may_require_only_its_page_space_role() {
+    assert!(require_cover_scope("cover.png", "journal", None).is_ok());
+    assert!(require_cover_scope("cover.png", "journal", Some("journal")).is_ok());
+    let error = require_cover_scope("cover.png", "journal", Some("library")).unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
 }
 
 // ---------------------------------------------------------------------------

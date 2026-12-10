@@ -447,6 +447,7 @@ pub async fn delete(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
+    state.build_queue.build_background();
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -472,6 +473,7 @@ pub async fn bulk_delete(
 
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
+    let mut rebuild = operations::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
@@ -546,6 +548,7 @@ pub async fn bulk_delete(
                     .await
                     .inspect_err(|_| audit_failed = true)?;
                     claim.release(&mut tx, true).await?;
+                    rebuild.changed();
                     tx.commit().await?;
                     Ok(())
                 }
@@ -560,8 +563,20 @@ pub async fn bulk_delete(
                     });
                     continue;
                 }
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-delete-commit-returned",
+                    &auth_user.username,
+                )
+                .await;
                 claim.committed();
                 deleted.push(filename.clone());
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-delete-file-committed",
+                    &auth_user.username,
+                )
+                .await;
             }
             Err(e) => {
                 failed.push(BulkDeleteFailure {
@@ -814,6 +829,7 @@ pub async fn set_visibility(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
+    state.build_queue.build_background();
 
     Ok(Json(SetVisibilityResponse {
         is_private: payload.is_private,

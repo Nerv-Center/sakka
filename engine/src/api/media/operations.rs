@@ -3,6 +3,38 @@
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
+use std::sync::Arc;
+
+/// Request one build after any committed file change, including when a later
+/// file or a reference update fails. Retain the guard through all follow-up
+/// writes so the rebuild sees their committed state. Call `changed` before a
+/// commit is sent, so a request dropped while the commit is in flight still
+/// rebuilds; a build after a failed commit is harmless.
+pub(super) struct RebuildOnChange<'a> {
+    queue: &'a Arc<crate::builder::BuildQueue>,
+    changed: bool,
+}
+
+impl<'a> RebuildOnChange<'a> {
+    pub(super) fn new(queue: &'a Arc<crate::builder::BuildQueue>) -> Self {
+        Self {
+            queue,
+            changed: false,
+        }
+    }
+
+    pub(super) fn changed(&mut self) {
+        self.changed = true;
+    }
+}
+
+impl Drop for RebuildOnChange<'_> {
+    fn drop(&mut self) {
+        if self.changed {
+            self.queue.build_background_from_drop();
+        }
+    }
+}
 
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
@@ -57,6 +89,30 @@ pub(super) fn presenting_hash(
     super::super::presented_credential_hash(headers, state.is_https)
         .map(Some)
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))
+}
+
+/// Recheck a site admin without a write transaction, for a batch that ended
+/// with nothing to write: 401 when the presented credential is revoked or
+/// the account is gone, 403 when the account is no longer a site admin.
+/// `presenting_hash` is `None` for the global token, which always passes.
+pub(super) async fn require_current_admin(
+    state: &AppState,
+    user: &AuthUser,
+    presenting_hash: Option<&str>,
+) -> Result<(), ApiError> {
+    use sakka_db::grant_authority::GrantStatus;
+    match sakka_db::grant_authority::current_unlocked(&state.pool, actor(user, presenting_hash))
+        .await?
+    {
+        GrantStatus::Current => Ok(()),
+        GrantStatus::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        GrantStatus::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
+    }
 }
 
 /// The actor for `presenting_hash` as `presenting_hash` returned it.
@@ -137,22 +193,7 @@ pub(super) async fn claim_current(
     let mut source_backend = state.default_backend.clone();
     for (index, name) in names.iter().enumerate() {
         let row = sakka_db::media::find(&state.pool, name).await?;
-        if let Some(space) = sakka_media::scoped_prefix(name) {
-            let private_space = sakka_db::spaces::get(&state.pool, space)
-                .await?
-                .is_some_and(|space| !space.visibility.is_readable_without_role());
-            if user.role != "admin"
-                || private_space
-                || row.as_ref().is_some_and(|row| row.is_private)
-            {
-                crate::api::require_space_write(&state.pool, user, space).await?;
-            }
-        } else if let Some(row) = &row
-            && row.is_private
-            && row.uploaded_by != Some(user.id)
-        {
-            return Err(ApiError::not_found("Media file not found"));
-        }
+        require_claim_policy(state, user, name, row.as_ref()).await?;
         if index == 0
             && let Some(row) = &row
         {
@@ -197,3 +238,32 @@ pub(super) async fn claim_current(
     };
     claim.ok_or_else(|| ApiError::conflict("file has an active operation or another owner"))
 }
+
+/// The space and private-row policy a claim applies to one name: a space
+/// write role unless the caller is a site admin acting on a public file of
+/// a space that needs no role, and for a private file without a space, its
+/// uploader.
+pub(super) async fn require_claim_policy(
+    state: &AppState,
+    user: &AuthUser,
+    name: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    if let Some(space) = sakka_media::scoped_prefix(name) {
+        let private_space = sakka_db::spaces::get(&state.pool, space)
+            .await?
+            .is_some_and(|space| !space.visibility.is_readable_without_role());
+        if user.role != "admin" || private_space || row.is_some_and(|row| row.is_private) {
+            crate::api::require_space_write(&state.pool, user, space).await?;
+        }
+    } else if let Some(row) = row
+        && row.is_private
+        && row.uploaded_by != Some(user.id)
+    {
+        return Err(ApiError::not_found("Media file not found"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

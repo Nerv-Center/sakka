@@ -1,0 +1,418 @@
+use super::*;
+
+use sakka_content::content::space_visibility::SpaceVisibility;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+#[derive(Default)]
+struct Facts {
+    spaces: HashMap<String, Option<SpaceVisibility>>,
+    blocked: HashSet<String>,
+    rows: HashMap<String, RowFacts>,
+}
+
+impl MediaFacts for Facts {
+    fn space_visibility(&self, slug: &str) -> Option<SpaceVisibility> {
+        self.spaces.get(slug).copied().flatten()
+    }
+
+    fn read_blocked(&self, name: &str) -> bool {
+        self.blocked.contains(name)
+    }
+
+    fn row(&self, name: &str) -> Option<RowFacts> {
+        self.rows.get(name).copied()
+    }
+}
+
+#[test]
+fn a_name_outside_the_media_folder_is_refused() {
+    assert_eq!(
+        name_on_disk(Path::new("/m"), &Path::new("/x").join("a.png")),
+        Err(NameRefused::OutsideMedia)
+    );
+}
+
+#[test]
+fn a_resolved_path_must_be_within_the_media_root() {
+    let root = Path::new("media");
+    let result = resolve_with(root, "cover.png", |path| {
+        if path == root {
+            Ok(root.to_path_buf())
+        } else {
+            Ok(Path::new("other").join("cover.png"))
+        }
+    });
+    assert!(matches!(result, Err(ResolveError::InvalidName)));
+}
+
+#[test]
+fn a_hidden_part_is_refused() {
+    assert_eq!(
+        name_on_disk(
+            Path::new("/m"),
+            &Path::new("/m").join(".variants").join("a.webp"),
+        ),
+        Err(NameRefused::Hidden)
+    );
+}
+
+#[test]
+fn invalid_media_names_never_reach_the_filesystem_resolver() {
+    for name in [
+        "/fixture/cover.png",
+        r"\\fixture\share\cover.png",
+        "cover:format.png",
+        "media//cover.png",
+        "media/./cover.png",
+        "media/cover\0.png",
+    ] {
+        let result = resolve_with(Path::new("media"), name, |_| {
+            panic!("invalid media name reached canonicalization")
+        });
+        assert!(matches!(result, Err(ResolveError::InvalidName)));
+    }
+    let result = resolve_with(Path::new("media"), ".cover.png", |_| {
+        panic!("hidden media name reached canonicalization")
+    });
+    assert!(matches!(result, Err(ResolveError::NotFound)));
+}
+
+#[cfg(windows)]
+#[test]
+fn invalid_windows_filename_errors_are_not_found() {
+    use windows_sys::Win32::Foundation::{ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_NAME};
+    for code in [ERROR_INVALID_NAME, ERROR_FILENAME_EXCED_RANGE] {
+        let result = resolve_with(Path::new("media"), "cover.png", |_| {
+            Err(io::Error::from_raw_os_error(code as i32))
+        });
+        assert!(matches!(result, Err(ResolveError::NotFound)));
+    }
+}
+
+#[test]
+fn missing_and_invalid_filenames_are_not_found() {
+    for kind in [
+        io::ErrorKind::NotFound,
+        io::ErrorKind::NotADirectory,
+        io::ErrorKind::InvalidFilename,
+    ] {
+        let result = resolve_with(Path::new("media"), "cover.png", |_| Err(kind.into()));
+        assert!(matches!(result, Err(ResolveError::NotFound)));
+    }
+    let result = resolve_with(Path::new("media"), "cover.png", |_| {
+        Err(io::ErrorKind::PermissionDenied.into())
+    });
+    assert!(
+        matches!(result, Err(ResolveError::Io(error)) if error.kind() == io::ErrorKind::PermissionDenied)
+    );
+}
+
+#[test]
+fn a_resolved_spelling_selects_the_stored_row_on_every_host() {
+    let root = Path::new("media");
+    let canonical_file = root.join("cover.png");
+    let resolved = resolve_with(root, "COVER.PNG", |path| {
+        if path == root {
+            Ok(root.to_path_buf())
+        } else {
+            assert_eq!(path, root.join("COVER.PNG"));
+            Ok(canonical_file.clone())
+        }
+    })
+    .unwrap();
+    let facts = Facts {
+        rows: HashMap::from([(
+            "cover.png".into(),
+            RowFacts {
+                is_private: true,
+                on_this_disk: true,
+            },
+        )]),
+        ..Default::default()
+    };
+    assert_eq!(resolved.path, canonical_file);
+    assert_eq!(resolved.name, "cover.png");
+    assert_eq!(
+        media_read(&resolved.name, &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: Some("cover.png".into()),
+        }
+    );
+}
+
+#[test]
+fn a_private_row_needs_private_access() {
+    let facts = Facts {
+        rows: HashMap::from([(
+            "secret.png".into(),
+            RowFacts {
+                is_private: true,
+                on_this_disk: true,
+            },
+        )]),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        media_read("secret.png", &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: Some("secret.png".into()),
+        }
+    );
+    assert!(!media_read("secret.png", &facts).is_public());
+}
+
+#[test]
+fn a_role_only_space_needs_its_role() {
+    let facts = Facts {
+        spaces: HashMap::from([("journal".into(), Some(SpaceVisibility::Private))]),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        media_read("journal/cover.png", &facts),
+        MediaRead::Readable {
+            space_role: Some("journal".into()),
+            private_row: None,
+        }
+    );
+}
+
+#[test]
+fn a_missing_space_is_refused() {
+    assert_eq!(
+        media_read("missing/cover.png", &Facts::default()),
+        MediaRead::Refused
+    );
+}
+
+#[test]
+fn a_row_on_another_backend_is_refused() {
+    let facts = Facts {
+        rows: HashMap::from([(
+            "remote.png".into(),
+            RowFacts {
+                is_private: false,
+                on_this_disk: false,
+            },
+        )]),
+        ..Default::default()
+    };
+
+    assert_eq!(media_read("remote.png", &facts), MediaRead::Refused);
+}
+
+#[test]
+fn an_upload_in_progress_is_refused() {
+    let facts = Facts {
+        blocked: HashSet::from(["pending.png".into()]),
+        ..Default::default()
+    };
+
+    assert_eq!(media_read("pending.png", &facts), MediaRead::Refused);
+}
+
+#[test]
+fn a_public_variant_row_decides_before_its_private_original() {
+    let facts = Facts {
+        rows: HashMap::from([
+            (
+                "x.webp".into(),
+                RowFacts {
+                    is_private: false,
+                    on_this_disk: true,
+                },
+            ),
+            (
+                "x.png".into(),
+                RowFacts {
+                    is_private: true,
+                    on_this_disk: true,
+                },
+            ),
+        ]),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        media_read("x.webp", &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: None,
+        }
+    );
+}
+
+#[test]
+fn a_variant_without_a_row_takes_its_original() {
+    let facts = Facts {
+        rows: HashMap::from([(
+            "x.png".into(),
+            RowFacts {
+                is_private: true,
+                on_this_disk: true,
+            },
+        )]),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        media_read("x.webp", &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: Some("x.png".into()),
+        }
+    );
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn batch_loading_uses_the_database_space_and_media_facts() {
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces (slug, name, visibility) VALUES ('catalog', 'Catalog', 'public'), ('notes', 'Notes', 'private')")
+        .execute(&pool).await.unwrap();
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "catalog/cover.png".into(),
+            content_type: "image/png".into(),
+            size: 12,
+            sha256: "fixture".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: true,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    sakka_db::media::set_probe_json(&pool, "catalog/cover.png", "{}")
+        .await
+        .unwrap();
+    let loader = DbMediaRows {
+        handle: tokio::runtime::Handle::current(),
+        pool,
+        local_backends: HashSet::from(["local".into()]),
+    };
+    let loaded = tokio::task::spawn_blocking(move || {
+        loader.load(
+            &["catalog/cover.png".into(), "missing.png".into()],
+            &["catalog".into(), "notes".into(), "absent".into()],
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        loaded.rows,
+        HashMap::from([(
+            "catalog/cover.png".into(),
+            RowFacts {
+                is_private: true,
+                on_this_disk: true
+            }
+        )])
+    );
+    assert_eq!(
+        loaded.spaces,
+        Some(HashMap::from([
+            ("catalog".into(), SpaceVisibility::Public),
+            ("notes".into(), SpaceVisibility::Private)
+        ]))
+    );
+    assert!(loaded.blocked.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_canonicalized_outside_the_media_folder_is_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let media = temp.path().join("media");
+    let outside = temp.path().join("outside.png");
+    std::fs::create_dir_all(&media).unwrap();
+    std::fs::write(&outside, b"outside").unwrap();
+    let link = media.join("cover.png");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+    let root = std::fs::canonicalize(&media).unwrap();
+    let file = std::fs::canonicalize(&link).unwrap();
+    assert_eq!(name_on_disk(&root, &file), Err(NameRefused::OutsideMedia));
+}
+
+#[cfg(feature = "serve")]
+#[test]
+fn a_name_without_a_local_file_is_readable_only_as_a_remote_row() {
+    let remote = RowFacts {
+        is_private: false,
+        on_this_disk: false,
+    };
+    let mut facts = Facts::default();
+    facts.rows.insert("remote.png".into(), remote);
+    facts.rows.insert(
+        "local.png".into(),
+        RowFacts {
+            is_private: false,
+            on_this_disk: true,
+        },
+    );
+    facts.rows.insert(
+        "private.png".into(),
+        RowFacts {
+            is_private: true,
+            ..remote
+        },
+    );
+    facts.rows.insert("blocked.png".into(), remote);
+    facts.blocked.insert("blocked.png".into());
+
+    assert!(remote_media_read("remote.png", &facts).is_public());
+    assert_eq!(
+        remote_media_read("private.png", &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: Some("private.png".into()),
+        }
+    );
+    for refused in ["local.png", "absent.png", "blocked.png"] {
+        assert_eq!(
+            remote_media_read(refused, &facts),
+            MediaRead::Refused,
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn resolving_under_a_canonical_root_canonicalizes_only_the_names() {
+    let root = Path::new("media");
+    let mut canonicalized = Vec::new();
+    for name in ["a.png", "space/b.png"] {
+        let resolved = resolve_in_with(root, name, |path| {
+            canonicalized.push(path.to_path_buf());
+            Ok(path.to_path_buf())
+        })
+        .unwrap();
+        assert_eq!(resolved.name, name);
+    }
+    assert_eq!(
+        canonicalized,
+        [root.join("a.png"), root.join("space/b.png")]
+    );
+}
+
+#[test]
+fn resolve_in_matches_resolve_for_a_real_folder() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let media = directory.path().join("media");
+    std::fs::create_dir_all(media.join("space")).unwrap();
+    std::fs::write(media.join("space/cover.png"), b"cover").unwrap();
+    let root = canonical_root(&media).unwrap();
+    for name in ["space/cover.png", "space/missing.png", "../outside.png"] {
+        let expected = format!("{:?}", resolve(&media, name));
+        assert_eq!(format!("{:?}", resolve_in(&root, name)), expected, "{name}");
+    }
+}

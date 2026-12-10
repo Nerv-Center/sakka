@@ -5,20 +5,28 @@
 //! into the output, and the others are drawn and stored. The drawing, and
 //! with it the decoding of covers and the site icon, happens in the confined
 //! compiler worker. A card that cannot be drawn fails the build, naming the
-//! card. An icon that cannot be read is left out of every card with one
-//! warning, which this module returns rather than logs.
+//! card. A cover is drawn only when it names a file of the card's own space,
+//! of a space the build shows to everyone, by a plain file name, or in the
+//! metadata folder, and
+//! `/media` would serve that file to an anonymous reader
+//! (`crate::media_read`); any other cover is left out, as a missing one is,
+//! with a logged warning. An icon that cannot be read is left out of every
+//! card with one warning, which this module returns rather than logs.
 
 mod card_cache;
 
 use crate::compiler_process::raster::{CardOutcome, CardRequest, CardText};
 use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
 use crate::compiler_process::{CARD_PERMITS, CompileError, MAX_STORED_IMAGE_BYTES};
+use crate::media_read::{MediaFacts, ResolveError, ResolvedMedia};
 use anyhow::Result;
 use card_cache::{CardStore, ImageHash, Lookup, card_key};
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
+use sakka_content::content::space_visibility::SpaceVisibility;
+use sakka_content::media_scope::{CoverSource, cover_source, scoped_prefix};
 use sakka_content::render::og;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,6 +44,13 @@ enum CardKind {
 }
 
 impl CardKind {
+    fn page(&self) -> &str {
+        match self {
+            Self::Post(route) | Self::Space(route) => route,
+            Self::Site => "site",
+        }
+    }
+
     fn failed(&self, reason: String) -> anyhow::Error {
         match self {
             Self::Post(route) => anyhow::anyhow!("social card for post '{route}' failed: {reason}"),
@@ -57,6 +72,12 @@ struct Card {
     key: Option<String>,
 }
 
+enum Spelling {
+    Missing,
+    OnDisk(ResolvedMedia),
+    Refused,
+}
+
 /// Writes the post and space cards and the site card into `output_dir`,
 /// copying those the card store in `project_dir` has and drawing the others
 /// through `cards`. Returns the site icon warning of this build, if any.
@@ -66,6 +87,7 @@ pub(super) fn generate_og_images(
     project_dir: &Path,
     output_dir: &Path,
     cards: &CompilerService,
+    cover_rows: &dyn crate::media_read::LoadMediaRows,
 ) -> Result<Option<String>> {
     let config = graph.config();
 
@@ -81,21 +103,102 @@ pub(super) fn generate_og_images(
     });
     let icon_hash = ImageHash::of(&icon);
     let site_title = &config.title;
-    // Each cover is read and hashed once: several cards can share one file.
-    let mut cover_cache: HashMap<String, (CardImage, ImageHash)> = HashMap::new();
-    let mut new_card = |kind, out_file, text, cover: Option<&String>| {
-        let (cover, cover_hash) = cover.map_or((CardImage::Missing, ImageHash::Missing), |name| {
-            cached_card_image(&mut cover_cache, &media_dir, name)
-        });
-        let key = card_key(&text, &icon_hash, &cover_hash);
-        Card {
-            kind,
-            out_file,
-            text,
-            cover,
-            key,
+
+    let mut cover_names: HashMap<String, HashSet<&str>> = HashMap::new();
+    for (cid, _, _) in graph.all_content() {
+        if let Some(cover) = graph.content(cid).frontmatter.cover.as_deref()
+            && !cover.is_empty()
+        {
+            let (category, _) = graph.parent_category(cid);
+            let (_, space) = graph.parent_space_of_category(category);
+            cover_names
+                .entry(cover.to_owned())
+                .or_default()
+                .insert(&space.slug);
+        }
+    }
+    for (_, space) in graph.spaces() {
+        if let Some(cover) = space.config.cover.as_deref()
+            && !cover.is_empty()
+        {
+            cover_names
+                .entry(cover.to_owned())
+                .or_default()
+                .insert(&space.slug);
+        }
+    }
+
+    // Check requested source scopes before resolving any cover paths.
+    let mut scope_names: HashSet<String> = cover_names
+        .keys()
+        .filter_map(|name| scoped_prefix(name).map(str::to_owned))
+        .collect();
+    let mut requested_scopes: Vec<_> = scope_names.iter().cloned().collect();
+    requested_scopes.sort();
+    let source_facts = CardFacts::new(graph, cover_rows.load(&[], &requested_scopes)?);
+
+    // The media folder is canonicalized once per build, not once per cover.
+    let media_root = if cover_names.is_empty() {
+        None
+    } else {
+        match crate::media_read::canonical_root(&media_dir) {
+            Ok(root) => Some(root),
+            Err(ResolveError::Io(error)) => {
+                tracing::warn!(%error, "could not resolve the media folder");
+                None
+            }
+            Err(_) => None,
         }
     };
+    let mut spellings = HashMap::with_capacity(cover_names.len());
+    let mut candidate_names = HashSet::new();
+    for (name, page_spaces) in cover_names {
+        let spelling = resolve_cover(
+            &name,
+            &page_spaces,
+            &source_facts,
+            |name| match &media_root {
+                Some(root) => crate::media_read::resolve_in(root, name),
+                None => Err(ResolveError::NotFound),
+            },
+        );
+        if let Spelling::OnDisk(resolved) = &spelling {
+            if let Some(scope) = scoped_prefix(&resolved.name) {
+                scope_names.insert(scope.to_owned());
+            }
+            candidate_names.extend(sakka_content::media_scope::canonical_filename_for_variant(
+                &resolved.name,
+            ));
+        }
+        spellings.insert(name, spelling);
+    }
+    let mut candidate_names: Vec<_> = candidate_names.into_iter().collect();
+    candidate_names.sort();
+    let mut scope_names: Vec<_> = scope_names.into_iter().collect();
+    scope_names.sort();
+    let facts = CardFacts::new(graph, cover_rows.load(&candidate_names, &scope_names)?);
+
+    // Each cover is read and hashed once: several cards can share one file.
+    let mut cover_cache: HashMap<PathBuf, (CardImage, ImageHash)> = HashMap::new();
+    let mut new_card =
+        |kind: CardKind, out_file, text, page_space: &str, cover: Option<&String>| {
+            let (cover, cover_hash) = card_cover(
+                cover.map(String::as_str),
+                page_space,
+                kind.page(),
+                &spellings,
+                &facts,
+                &mut cover_cache,
+            );
+            let key = card_key(&text, &icon_hash, &cover_hash);
+            Card {
+                kind,
+                out_file,
+                text,
+                cover,
+                key,
+            }
+        };
 
     let mut all_cards = Vec::new();
     for (cid, _, _) in graph.all_content() {
@@ -133,6 +236,7 @@ pub(super) fn generate_og_images(
             CardKind::Post(route),
             out_file,
             text,
+            &space.slug,
             data.frontmatter.cover.as_ref(),
         ));
     }
@@ -177,6 +281,7 @@ pub(super) fn generate_og_images(
             CardKind::Space(route),
             out_file,
             text,
+            &space.slug,
             space.config.cover.as_ref(),
         ));
     }
@@ -199,6 +304,7 @@ pub(super) fn generate_og_images(
         CardKind::Site,
         output_dir.join("og-image.png"),
         text,
+        "",
         None,
     ));
 
@@ -271,6 +377,115 @@ pub(super) fn generate_og_images(
     Ok(icon_warning)
 }
 
+/// Reject unusable cover names without consulting the filesystem.
+fn resolve_cover(
+    name: &str,
+    page_spaces: &HashSet<&str>,
+    facts: &CardFacts,
+    resolve: impl FnOnce(&str) -> Result<ResolvedMedia, ResolveError>,
+) -> Spelling {
+    if crate::media_read::validate_name(name).is_err()
+        || !page_spaces
+            .iter()
+            .any(|page_space| source_allowed(name, page_space, facts))
+    {
+        return Spelling::Refused;
+    }
+    match resolve(name) {
+        Ok(resolved) => Spelling::OnDisk(resolved),
+        Err(ResolveError::InvalidName) => Spelling::Refused,
+        Err(ResolveError::NotFound) => Spelling::Missing,
+        Err(ResolveError::Io(error)) => {
+            tracing::warn!(%error, cover = name, "could not resolve cover file");
+            Spelling::Missing
+        }
+    }
+}
+
+/// A cover is from a permitted source and names a file that the anonymous
+/// card reader can open.
+fn cover_allowed(
+    name: &str,
+    page_space: &str,
+    resolved: &ResolvedMedia,
+    facts: &CardFacts,
+) -> bool {
+    source_allowed(name, page_space, facts)
+        && crate::media_read::media_read(&resolved.name, facts).is_public()
+}
+
+fn source_allowed(name: &str, page_space: &str, facts: &CardFacts) -> bool {
+    match cover_source(name, page_space) {
+        CoverSource::OwnSpace | CoverSource::PlainName | CoverSource::Meta => true,
+        CoverSource::OtherSpace(space) => facts
+            .space_visibility(space)
+            .is_some_and(|visibility| visibility.is_readable_without_role()),
+        CoverSource::Unusable => false,
+    }
+}
+
+/// Read only the resolved location of a cover the card reader may open.
+fn card_cover(
+    cover: Option<&str>,
+    page_space: &str,
+    page: &str,
+    spellings: &HashMap<String, Spelling>,
+    facts: &CardFacts,
+    cache: &mut HashMap<PathBuf, (CardImage, ImageHash)>,
+) -> (CardImage, ImageHash) {
+    if let Some(name) = cover
+        && let Some(spelling) = spellings.get(name)
+    {
+        if let Spelling::OnDisk(resolved) = spelling
+            && cover_allowed(name, page_space, resolved, facts)
+        {
+            return cached_card_image(cache, &resolved.path);
+        }
+        if !matches!(spelling, Spelling::Missing) {
+            tracing::warn!(
+                page,
+                cover = name,
+                "cover left out of the social card: anonymous readers cannot open its file"
+            );
+        }
+    }
+    (CardImage::Missing, ImageHash::Missing)
+}
+
+struct CardFacts {
+    spaces: HashMap<String, SpaceVisibility>,
+    rows: crate::media_read::LoadedRows,
+}
+
+impl CardFacts {
+    fn new(graph: &ContentGraph, mut rows: crate::media_read::LoadedRows) -> Self {
+        // A standalone build has no stored spaces; use its source config.
+        // A database-backed build never falls back for an absent space row.
+        let spaces = rows.spaces.take().unwrap_or_else(|| {
+            graph
+                .spaces()
+                .into_iter()
+                .map(|(_, space)| (space.slug.clone(), space.config.visibility))
+                .collect()
+        });
+        Self { spaces, rows }
+    }
+}
+
+impl crate::media_read::MediaFacts for CardFacts {
+    fn space_visibility(&self, slug: &str) -> Option<SpaceVisibility> {
+        self.spaces.get(slug).copied()
+    }
+
+    fn read_blocked(&self, name: &str) -> bool {
+        self.rows.blocked.contains(name)
+    }
+
+    fn row(&self, name: &str) -> Option<crate::media_read::RowFacts> {
+        self.rows.rows.get(name).copied()
+    }
+}
+
 /// A cover or the site icon as the cards receive it.
 #[derive(Clone)]
 enum CardImage {
@@ -329,17 +544,15 @@ fn read_card_bytes(input: impl Read, length: Option<u64>, limit: usize) -> CardI
     }
 }
 
-/// The cover `name` from `media_dir` and its hash, read and hashed once per
-/// build.
+/// The resolved cover and its hash, read and hashed once per build.
 fn cached_card_image(
-    cache: &mut HashMap<String, (CardImage, ImageHash)>,
-    media_dir: &Path,
-    name: &str,
+    cache: &mut HashMap<PathBuf, (CardImage, ImageHash)>,
+    path: &Path,
 ) -> (CardImage, ImageHash) {
     cache
-        .entry(name.to_owned())
+        .entry(path.to_owned())
         .or_insert_with(|| {
-            let image = read_card_image(&media_dir.join(name), MAX_STORED_IMAGE_BYTES);
+            let image = read_card_image(path, MAX_STORED_IMAGE_BYTES);
             let hash = ImageHash::of(&image);
             (image, hash)
         })

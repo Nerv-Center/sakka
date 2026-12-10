@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod migrate_access;
 mod records;
 mod reference_access;
 
@@ -207,127 +208,6 @@ async fn outsider_admin_cannot_move_private_source_into_own_space() {
         assert_eq!(allowed.status(), StatusCode::OK, "bulk={bulk}");
         assert_eq!(backend.get(destination).await.unwrap(), b"private canary");
     }
-}
-
-#[tokio::test]
-async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::test_support::pool().await;
-    crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "migration-private", "private").await;
-    let owner_id =
-        sakka_db::users::create(&pool, "migration-owner", "*", sakka_db::users::Role::Admin)
-            .await
-            .unwrap();
-    let outsider_id = sakka_db::users::create(
-        &pool,
-        "migration-outsider",
-        "*",
-        sakka_db::users::Role::Admin,
-    )
-    .await
-    .unwrap();
-    sakka_db::permissions::set(&pool, owner_id, "migration-private", "author")
-        .await
-        .unwrap();
-    let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
-    state.media_backends.insert(
-        "other".into(),
-        Arc::new(sakka_media::local::LocalBackend::new(
-            &tmp.path().join("other"),
-        )),
-    );
-    let state = Arc::new(state);
-    let source = "migration-private/canary.png";
-    let bytes = b"private migration canary";
-    state
-        .backend("local")
-        .unwrap()
-        .upload(source, bytes, "image/png")
-        .await
-        .unwrap();
-    sakka_db::media::upsert(
-        &pool,
-        &sakka_db::media::MediaRow {
-            filename: source.into(),
-            content_type: "image/png".into(),
-            size: bytes.len() as i64,
-            sha256: Sha256::digest(bytes)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect(),
-            uploaded_at: 1,
-            uploaded_by: Some(owner_id),
-            backend: "local".into(),
-            is_private: true,
-            probe_json: None,
-        },
-    )
-    .await
-    .unwrap();
-    let outsider = AuthUser {
-        id: outsider_id,
-        username: "migration-outsider".into(),
-        role: "admin".into(),
-    };
-    let request = |dry_run| MigrateRequest {
-        source: "local".into(),
-        destination: "other".into(),
-        filenames: vec![source.into()],
-        delete_source: false,
-        dry_run,
-    };
-    let Json(preview) = migrate(
-        State(state.clone()),
-        Extension(outsider.clone()),
-        crate::api::media::test_session_headers(&pool, outsider_id).await,
-        Json(request(true)),
-    )
-    .await
-    .unwrap();
-    assert_eq!(preview.migrated, 0);
-    assert_eq!(preview.total_bytes, Some(0));
-    let Json(result) = migrate(
-        State(state.clone()),
-        Extension(outsider),
-        crate::api::media::test_session_headers(&pool, outsider_id).await,
-        Json(request(false)),
-    )
-    .await
-    .unwrap();
-    assert_eq!(result.migrated, 0);
-    assert!(state.backend("other").unwrap().get(source).await.is_err());
-    assert_eq!(
-        state.backend("local").unwrap().get(source).await.unwrap(),
-        bytes.to_vec()
-    );
-
-    let owner = AuthUser {
-        id: owner_id,
-        username: "migration-owner".into(),
-        role: "admin".into(),
-    };
-    let Json(result) = migrate(
-        State(state.clone()),
-        Extension(owner),
-        crate::api::media::test_session_headers(&pool, owner_id).await,
-        Json(request(false)),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        result.migrated,
-        1,
-        "{}",
-        result
-            .failed
-            .first()
-            .map(|item| item.error.as_str())
-            .unwrap_or("")
-    );
-    assert_eq!(
-        state.backend("other").unwrap().get(source).await.unwrap(),
-        bytes.to_vec()
-    );
 }
 
 #[tokio::test]

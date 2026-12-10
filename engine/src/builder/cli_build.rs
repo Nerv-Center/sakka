@@ -44,6 +44,7 @@ pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
         true,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )?;
     super::pipeline::finish(project, generation, true)
@@ -62,8 +63,22 @@ fn managed(
                 "Cannot open the configured publication database. No site output was changed."
             )
         })?;
+    let recovery_pending = runtime.block_on(async {
+        Ok::<_, anyhow::Error>(!sakka_db::publications::building(&pool).await?.is_empty()
+            || !sakka_db::post_exports::unfinished_generations(&pool).await?.is_empty())
+    }).map_err(|_|anyhow::anyhow!("Frozen publication inputs are unavailable or need recovery. Start the server and retry."))?;
+    anyhow::ensure!(
+        !recovery_pending,
+        "Publication recovery is pending. Start the server to reconcile it before building."
+    );
+    let rows = crate::media_read::DbMediaRows {
+        handle: runtime.handle().clone(),
+        pool: pool.clone(),
+        local_backends: sakka_media::local_backend_names(
+            &sakka_content::config::SiteConfig::load(project)?.media,
+        ),
+    };
     let (revision,preloaded)=runtime.block_on(async {
-        anyhow::ensure!(sakka_db::publications::building(&pool).await?.is_empty() && sakka_db::post_exports::unfinished_generations(&pool).await?.is_empty(),"Publication recovery is pending. Start the server to reconcile it before building.");
         crate::builder::publications::file_edits::record_changed_files(&pool, project).await?;
         let revision=sakka_db::build_revision::read(&pool).await?;
         Ok::<_,anyhow::Error>((revision,preloaded(&pool,project).await?))
@@ -80,6 +95,7 @@ fn managed(
         true,
         Some(&preloaded),
         &Default::default(),
+        &rows,
         Default::default(),
     )?;
     super::pipeline::prepare(project, &generation, true)?;

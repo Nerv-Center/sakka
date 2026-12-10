@@ -178,6 +178,12 @@ async fn update_sets_and_clears_cover_video() {
     let state = make_state(tmp.path()).await;
     let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
     let space = create_space_as_admin(&state, admin_id, "reel").await;
+    std::fs::create_dir_all(tmp.path().join("media")).unwrap();
+    std::fs::write(
+        tmp.path().join("media/poster.jpg"),
+        crate::compiler_process::tests::support::test_png(64, 64),
+    )
+    .unwrap();
 
     let resp = update(
         State(state.clone()),
@@ -299,6 +305,12 @@ async fn space_admin_can_update_presentation() {
     let state = make_state(tmp.path()).await;
     let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
     let space_slug = create_space_as_admin(&state, admin_id, "lookbook").await;
+    std::fs::create_dir_all(tmp.path().join("media")).unwrap();
+    std::fs::write(
+        tmp.path().join("media/poster.jpg"),
+        crate::compiler_process::tests::support::test_png(64, 64),
+    )
+    .unwrap();
 
     let sa_id = create_user(&state, "sa-pres", sakka_db::users::Role::User).await;
     sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")

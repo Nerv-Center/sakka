@@ -30,6 +30,13 @@ pub(super) const PUBLIC_POST: &str = "public-post";
 pub(super) const DEFAULT_THEME: &str = "vanilla-base";
 /// A second local media backend beside `local`, for migrations.
 pub(super) const OTHER_BACKEND: &str = "waw-other";
+/// A private space the media move fixtures create as their destination.
+pub(super) const DESTINATION_SPACE: &str = "waw-destination";
+/// A private space the media move fixtures create with one post that
+/// references the moved file. No seeded account holds a role in it.
+pub(super) const REFERENCING_SPACE: &str = "waw-referencing";
+/// The post in `REFERENCING_SPACE`.
+pub(super) const REFERENCING_POST: &str = "referencing-post";
 
 /// A seeded account a fixture can send requests as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,6 +368,40 @@ impl World {
         .expect("seeded media row");
     }
 
+    /// Create the private space `slug` with the revoker as its space-admin,
+    /// so revocations can remove roles in it.
+    pub(super) async fn seed_private_space(&self, slug: &str) {
+        seed_space(&self.state.pool, &self.state.project_dir, slug, "private").await;
+        self.grant_space_admin(Actor::Revoker, slug).await;
+    }
+
+    /// Create `REFERENCING_SPACE` with one post by the writer whose source
+    /// references `media`.
+    pub(super) async fn seed_referencing_post(&self, media: &str) {
+        self.seed_private_space(REFERENCING_SPACE).await;
+        seed_post_with_file(
+            &self.state.pool,
+            &self.state.project_dir,
+            REFERENCING_SPACE,
+            CATEGORY,
+            REFERENCING_POST,
+            self.account(Actor::Writer).id,
+            false,
+            "public",
+        )
+        .await;
+        let path = self
+            .state
+            .project_dir
+            .join("content")
+            .join(REFERENCING_SPACE)
+            .join(CATEGORY)
+            .join(format!("{REFERENCING_POST}.typ"));
+        let mut source = std::fs::read_to_string(&path).expect("referencing post source");
+        source.push_str(&format!("\n#media(\"{media}\")\n"));
+        std::fs::write(path, source).expect("referencing post source");
+    }
+
     /// Copy the scaffold theme `vanilla-base`, the site default, into the
     /// project under `name`, so pages can render.
     pub(super) fn install_default_theme(&self, name: &str) {
@@ -444,7 +485,10 @@ fn copy_directory(source: &std::path::Path, destination: &std::path::Path, priva
     }
 }
 
-async fn send_json(
+/// Send `method uri` to `app` with `session` as the session cookie and `body`
+/// as JSON; the status and the body parsed as JSON, or as a JSON string
+/// holding the text when it is not JSON.
+pub(super) async fn send_json(
     app: &Router,
     session: &str,
     method: &str,

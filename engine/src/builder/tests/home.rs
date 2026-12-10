@@ -170,6 +170,7 @@ fn the_home_script_file_follows_allow_custom_js() {
             false,
             None,
             &Default::default(),
+            &crate::media_read::NoMediaRows,
             Default::default(),
             None,
             &snippets,

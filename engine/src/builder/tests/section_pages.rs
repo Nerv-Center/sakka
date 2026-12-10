@@ -36,6 +36,7 @@ fn page_only_theme_is_loaded_by_public_build() {
         false,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap();
@@ -78,6 +79,7 @@ fn section_archive_build_writes_distinct_static_pages() {
         false,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap();
@@ -134,6 +136,7 @@ fn space_portal_export_renders_at_its_native_index_and_archive() {
         false,
         None,
         &Default::default(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap();

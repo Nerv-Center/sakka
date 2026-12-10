@@ -148,6 +148,9 @@ pub struct AppState {
     /// Controls the `Secure` flag on session cookies.
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
+    /// Backends serving from this project's media folder, from the same
+    /// configuration as `media_backends`.
+    pub local_media_backends: std::collections::HashSet<String>,
     pub default_backend: String,
     /// The media backend definitions this process loaded at startup. The
     /// media config API reports a saved definition that differs as waiting
@@ -386,6 +389,7 @@ pub(crate) fn test_app_state_over(
     firewall_pool: db::Pool,
 ) -> AppState {
     let media_config = sakka_content::config::MediaConfig::default();
+    let local_media_backends = media::local_backend_names(&media_config);
     let media_backends =
         media::create_backends(&media_config, project_dir).expect("test media backends");
     let output_dir = project_dir.join("public");
@@ -398,6 +402,7 @@ pub(crate) fn test_app_state_over(
         Duration::from_millis(10),
     );
     build_queue.set_commits(commit_queue.clone());
+    build_queue.set_local_media_backends(local_media_backends.clone());
     // Started with the `sakka.toml` the settings tests write (`admin_state`),
     // the same base URL as `public_base_url` below.
     let startup_settings = {
@@ -427,6 +432,7 @@ pub(crate) fn test_app_state_over(
         share_secret: "test-share-secret".to_string(),
         is_https: false,
         media_backends,
+        local_media_backends,
         default_backend: "local".to_string(),
         startup_media_backends: crate::api::media_config::MediaBackendDefinitions::read(
             &media_config,

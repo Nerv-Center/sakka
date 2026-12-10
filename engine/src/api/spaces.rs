@@ -330,6 +330,14 @@ pub async fn create(
             .transpose()
             .map_err(ApiError::bad_request)?
             .unwrap_or_default();
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &slug,
+            Some(visibility),
+            payload.cover.as_deref(),
+        )
+        .await?;
         let default_visibility = payload
             .default_visibility
             .as_deref()
@@ -482,13 +490,32 @@ pub async fn update_authorized(
     if let Some(sections) = payload.sections.as_deref() {
         check_sections(sections)?;
     }
-    for filename in [payload.cover.as_deref(), payload.cover_video.as_deref()]
+    let (changed_cover, cover_page_visibility) = if let Some(cover) = payload.cover.as_deref() {
+        let stored = sakka_db::spaces::get(&state.pool, &space)
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
+        (
+            (stored.cover.as_deref() != Some(cover)).then_some(cover),
+            visibility.or(Some(stored.visibility)),
+        )
+    } else {
+        (None, visibility)
+    };
+    for filename in [changed_cover, payload.cover_video.as_deref()]
         .into_iter()
         .flatten()
         .filter(|value| !value.is_empty())
     {
         validate_media_filename(filename)?;
     }
+    crate::api::access::require_cover_allowed(
+        &state,
+        &auth_user,
+        &space,
+        cover_page_visibility,
+        changed_cover,
+    )
+    .await?;
     check_card_identity(
         payload.card_label.as_deref(),
         payload.accent_color.as_deref(),

@@ -66,6 +66,7 @@ fn build_survives_a_broken_non_default_theme() {
         false,
         None,
         &std::collections::HashMap::new(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     );
     assert!(
@@ -585,6 +586,7 @@ fn production_build_does_not_publish_unassigned_theme_assets() {
         false,
         None,
         &std::collections::HashMap::new(),
+        &crate::media_read::NoMediaRows,
         Default::default(),
     )
     .unwrap();

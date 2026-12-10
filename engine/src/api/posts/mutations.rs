@@ -102,6 +102,14 @@ pub async fn create(
         validate_slug(&space)?;
         validate_slug(&category)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &space,
+            None,
+            payload.cover.as_deref(),
+        )
+        .await?;
 
         let slug = match &payload.slug {
             Some(s) if !s.is_empty() => {
@@ -374,6 +382,17 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
+        crate::api::access::require_cover_allowed(
+            &state,
+            &auth_user,
+            &space,
+            None,
+            payload
+                .cover
+                .as_deref()
+                .filter(|cover| Some(*cover) != fm.cover.as_deref()),
+        )
+        .await?;
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
             && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());

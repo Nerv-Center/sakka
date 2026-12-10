@@ -185,8 +185,16 @@ pub async fn move_file(
     )
     .await?;
     claim.release(&mut tx, true).await?;
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     tx.commit().await?;
     claim.committed();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "media-move-commit-returned",
+        &auth_user.username,
+    )
+    .await;
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -211,7 +219,6 @@ pub async fn move_file(
         }
         tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
-
     Ok(Json(MoveMediaResponse { entry }))
 }
 
@@ -406,6 +413,7 @@ pub async fn bulk_move(
     // sync; it is logged loudly and reported back (`db_sync_error`) so an
     // operator can run a resync, rather than passing silently.
     let mut db_sync_error = None;
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
@@ -435,6 +443,7 @@ pub async fn bulk_move(
             for moved in &renamed {
                 moved.claim.release(&mut tx, true).await?;
             }
+            rebuild.changed();
             tx.commit().await?;
             Ok(None)
         }
@@ -448,6 +457,12 @@ pub async fn bulk_move(
                 for moved in &mut renamed {
                     moved.claim.committed();
                 }
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-move-commit-returned",
+                    &auth_user.username,
+                )
+                .await;
             }
             Err(e) => {
                 // `{:#}` walks the full anyhow context chain (stage + filename).
@@ -468,14 +483,22 @@ pub async fn bulk_move(
         }
     }
 
-    if !moved.iter().all(|m| m.from == m.to)
-        && let Err(error) =
+    if moved.iter().any(|m| m.from != m.to) {
+        rebuild.changed();
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-reference-admission",
+            &state.project_dir.to_string_lossy(),
+        )
+        .await;
+        if let Err(error) =
             references::update(state.clone(), auth_user, headers, moved.clone()).await
-    {
-        if super::operations::is_refusal(&error) {
-            return Err(error);
+        {
+            if super::operations::is_refusal(&error) {
+                return Err(error);
+            }
+            tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
         }
-        tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
 
     Ok(Json(BulkMoveResponse {
@@ -567,43 +590,73 @@ pub async fn migrate(
         None => return Err(missing_destination(&state, &body.destination).await),
     };
 
-    // Determine which files to migrate
-    let candidates: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
-        sakka_db::media::list_by_backend(&state.pool, &body.source)
+    // Named files are each checked before anything is written, in a dry
+    // run as in a real one: a missing file, a file on another backend and
+    // a file the caller cannot read all answer the same 404, so the reply
+    // does not reveal which private names exist. An all-files migration
+    // and its dry run skip the files the caller cannot read, so they do
+    // not reveal private names or sizes either.
+    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+        let rows = sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
-            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
+            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?;
+        let mut files = Vec::with_capacity(rows.len());
+        for row in rows {
+            match crate::api::access::require_media_filename_read(
+                &state,
+                &auth_user,
+                &row.filename,
+                Some(&row),
+            )
+            .await
+            {
+                Ok(()) => files.push(row),
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
+                Err(error) => return Err(error),
+            }
+        }
+        files
     } else {
         // One query for all requested filenames instead of a `find` per name.
         let found = sakka_db::media::find_many(&state.pool, &body.filenames)
             .await
             .map_err(|e| ApiError::internal_fault(format!("DB lookup failed: {e}")))?;
-        // Preserve request order; keep only rows actually on the source backend.
-        // Files missing or on a different backend are silently skipped.
-        body.filenames
-            .iter()
-            .filter_map(|name| found.get(name))
-            .filter(|row| row.backend == body.source)
-            .cloned()
-            .collect()
-    };
-
-    // An all-files migration and its dry run must not reveal private media
-    // names or sizes to an admin who lacks read access to their spaces.
-    let mut files = Vec::with_capacity(candidates.len());
-    for row in candidates {
-        match crate::api::access::require_media_filename_read(
-            &state,
-            &auth_user,
-            &row.filename,
-            Some(&row),
-        )
-        .await
-        {
-            Ok(()) => files.push(row),
-            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {}
-            Err(error) => return Err(error),
+        let mut files = Vec::with_capacity(body.filenames.len());
+        for name in &body.filenames {
+            let missing = || {
+                ApiError::not_found(format!(
+                    "media file '{name}' not found on backend '{}'",
+                    body.source
+                ))
+            };
+            let Some(row) = found.get(name).filter(|row| row.backend == body.source) else {
+                return Err(missing());
+            };
+            match crate::api::access::require_media_filename_read(
+                &state,
+                &auth_user,
+                name,
+                Some(row),
+            )
+            .await
+            {
+                Ok(()) => {}
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
+                    return Err(missing());
+                }
+                Err(error) => return Err(error),
+            }
+            match super::operations::require_claim_policy(&state, &auth_user, name, Some(row)).await
+            {
+                Ok(()) => files.push(row.clone()),
+                Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
+                    return Err(missing());
+                }
+                Err(error) => return Err(error),
+            }
         }
-    }
+        files
+    };
 
     // Dry-run: just report what would be migrated
     if body.dry_run {
@@ -619,6 +672,7 @@ pub async fn migrate(
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
     let floor = super::upload::limits::load_floor(&state.pool)
@@ -747,7 +801,7 @@ pub async fn migrate(
         // Update DB to point to new backend, after rechecking the caller where
         // the migration commits. The claim stays held until the source copy
         // is gone, so it is released after the commit, not in it.
-        let metadata_result: anyhow::Result<Option<ApiError>> = async {
+        let metadata_result: anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> = async {
             let mut tx = claim.transaction().await?;
             let authority = sakka_db::media::uploads::authorize_mutation(
                 &mut tx,
@@ -757,7 +811,7 @@ pub async fn migrate(
             )
             .await?;
             if let Some(error) = super::operations::refusal(authority) {
-                return Ok(Some(error));
+                return Ok(Err(error));
             }
             sakka_db::media::upsert(
                 &mut **tx,
@@ -783,13 +837,12 @@ pub async fn migrate(
             if !body.delete_source {
                 claim.retain_replica(&mut tx).await?;
             }
-            tx.commit().await?;
-            Ok(None)
+            Ok(Ok(tx))
         }
         .await;
-        match metadata_result {
-            Ok(None) => {}
-            Ok(Some(refused)) => {
+        let mut tx = match metadata_result {
+            Ok(Ok(tx)) => tx,
+            Ok(Err(refused)) => {
                 // The source still holds the file; remove the copy.
                 let cleanup = async {
                     super::operations::delete_variants(dst.as_ref(), &row.filename).await?;
@@ -817,7 +870,41 @@ pub async fn migrate(
                 });
                 continue;
             }
+        };
+        let detail = format!(
+            "migrated from {} to {}{}",
+            body.source,
+            body.destination,
+            if body.delete_source {
+                " (source removal requested)"
+            } else {
+                ""
+            }
+        );
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("media"),
+            Some(&row.filename),
+            Some(&detail),
+            None,
+        )
+        .await?;
+        rebuild.changed();
+        if let Err(error) = tx.commit().await {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("DB update failed: {error}"),
+            });
+            continue;
         }
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-migrate-commit-returned",
+            &auth_user.username,
+        )
+        .await;
         migrated += 1;
 
         // The row now points at the destination; remove the source copy
@@ -837,32 +924,20 @@ pub async fn migrate(
             }
         }
         claim.finish().await?;
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-migrate-file-committed",
+            &auth_user.username,
+        )
+        .await;
     }
 
-    let detail = format!(
-        "migrated {} files from {} to {}{}",
-        migrated,
-        body.source,
-        body.destination,
-        if body.delete_source {
-            " (source deleted)"
-        } else {
-            ""
-        },
-    );
-    // One row describes the whole batch, whose files commit one by one, so
-    // it cannot share their transactions. It is written before the response,
-    // and a failed insert answers 500.
-    sakka_db::audit::log(
-        &state.pool,
-        auth_user.account_id(),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("media"),
-        None,
-        Some(&detail),
-        None,
-    )
-    .await?;
+    // An empty or wholly failed real migration still requires current admin
+    // authority, but has no file change to audit or write.
+    if migrated == 0 {
+        super::operations::require_current_admin(&state, &auth_user, presenting_hash.as_deref())
+            .await?;
+    }
 
     Ok(Json(MigrateResponse {
         migrated,

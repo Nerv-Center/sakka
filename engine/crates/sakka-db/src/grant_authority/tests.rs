@@ -164,3 +164,46 @@ async fn hold_gives_global_token_user_zero() {
     assert!(matches!(held(&p, GrantActor::GlobalToken).await, Ok(0)));
     cleanup(p).await;
 }
+
+#[tokio::test]
+async fn an_unlocked_site_wide_check_gives_the_locked_answers() {
+    let (p, user) = fixture().await;
+    let admin = crate::users::create(&p, "site-admin", "test", Role::Admin)
+        .await
+        .unwrap();
+    let gone = crate::users::create(&p, "gone-admin", "test", Role::Admin)
+        .await
+        .unwrap();
+    for (token, id) in [("writer", user), ("admin", admin), ("gone", gone)] {
+        crate::sessions::create(&p, token, id, 3600).await.unwrap();
+    }
+    sqlx::query(sq("DELETE FROM users WHERE id=$1"))
+        .bind(gone)
+        .execute(&p)
+        .await
+        .unwrap();
+    let writer_hash = sakka_auth::sha256_hex("writer");
+    let admin_hash = sakka_auth::sha256_hex("admin");
+    let gone_hash = sakka_auth::sha256_hex("gone");
+    let revoked_hash = sakka_auth::sha256_hex("never-issued");
+
+    for (actor, expected) in [
+        (GrantActor::GlobalToken, GrantStatus::Current),
+        (presenting(admin, &admin_hash), GrantStatus::Current),
+        (
+            presenting(user, &writer_hash),
+            GrantStatus::AuthorityRevoked,
+        ),
+        (
+            presenting(admin, &revoked_hash),
+            GrantStatus::CredentialRevoked,
+        ),
+        (presenting(gone, &gone_hash), GrantStatus::CredentialRevoked),
+    ] {
+        assert_eq!(current_unlocked(&p, actor).await.unwrap(), expected);
+        let mut tx = p.begin().await.unwrap();
+        assert_eq!(current(&mut tx, actor, None).await.unwrap(), expected);
+        tx.rollback().await.unwrap();
+    }
+    cleanup(p).await;
+}

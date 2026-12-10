@@ -1,6 +1,10 @@
 use super::*;
 use crate::compiler_process::supervisor::CompilerService;
 use crate::compiler_process::tests::support::{png_header, probe_path, test_png};
+use crate::media_read::LoadMediaRows;
+
+mod cover_policy;
+mod cover_rows;
 
 /// `terminal` and vanilla-base as the scaffold ships them, in a new themes folder.
 fn terminal_themes(tmp: &std::path::Path) {
@@ -208,7 +212,9 @@ fn card_site_with(
     }
     std::fs::create_dir_all(project.join("media")).unwrap();
     for (name, data) in media {
-        std::fs::write(project.join("media").join(name), data).unwrap();
+        let path = project.join("media").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
     }
     let themes = project.join("themes");
     terminal_themes(&themes);
@@ -229,7 +235,14 @@ fn card_site_with(
 
 impl CardSite {
     fn build(&self, cards: &CompilerService) -> Result<Option<String>> {
-        self.build_into(cards, &self.output)
+        self.build_with_rows(cards, &crate::media_read::NoMediaRows)
+    }
+    fn build_with_rows(
+        &self,
+        cards: &CompilerService,
+        rows: &dyn LoadMediaRows,
+    ) -> Result<Option<String>> {
+        self.build_into_with_rows(cards, &self.output, rows)
     }
     /// Builds the cards into `output`, a new folder like a build generation.
     fn build_into(
@@ -237,8 +250,23 @@ impl CardSite {
         cards: &CompilerService,
         output: &std::path::Path,
     ) -> Result<Option<String>> {
+        self.build_into_with_rows(cards, output, &crate::media_read::NoMediaRows)
+    }
+    fn build_into_with_rows(
+        &self,
+        cards: &CompilerService,
+        output: &std::path::Path,
+        rows: &dyn LoadMediaRows,
+    ) -> Result<Option<String>> {
         std::fs::create_dir_all(output)?;
-        generate_og_images(&self.graph, &self.themes, &self.project, output, cards)
+        generate_og_images(
+            &self.graph,
+            &self.themes,
+            &self.project,
+            output,
+            cards,
+            rows,
+        )
     }
     /// Loads the content graph again, after its sources changed.
     fn reload(&mut self) {
@@ -251,6 +279,19 @@ impl CardSite {
             .join("blogs/journal/notes")
             .join(slug)
             .join("og-image.png")
+    }
+    fn add_space(&self, slug: &str, visibility: &str) {
+        let space = self.project.join("content").join(slug);
+        std::fs::create_dir_all(space.join("notes")).unwrap();
+        std::fs::write(
+            space.join("_space.toml"),
+            format!("name = \"{slug}\"\nspace_type = \"blog\"\nvisibility = \"{visibility}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(space.join("notes/_category.toml"), "name = \"Notes\"\n").unwrap();
+    }
+    fn space_card(&self) -> std::path::PathBuf {
+        self.output.join("blogs/journal/og-image.png")
     }
     /// Asserts that every post named, the space and the site have a card of
     /// the social card size.

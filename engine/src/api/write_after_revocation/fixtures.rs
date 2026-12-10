@@ -48,6 +48,14 @@ pub(super) struct Fixture {
     /// The space whose permission a space-permission removal takes away,
     /// for a route whose path names no `{space}`.
     pub(super) space: Option<&'static str>,
+    /// The second space a request acts in, for a request that names two:
+    /// a move's destination when `{space}` or `space` is its source. The
+    /// actor's role here is removed by `second-space-permission-removal`.
+    pub(super) second_space: Option<&'static str>,
+    /// A space the request does not name whose posts reference what it
+    /// changes. The fixture's setup creates it, and the actor holds no role
+    /// there, so a control run may change none of its files.
+    pub(super) referenced_from: Option<&'static str>,
 }
 
 impl Fixture {
@@ -87,6 +95,12 @@ impl Fixture {
             self.method,
             self.route
         );
+        assert!(
+            self.second_space.is_none() || self.space.is_some() || self.route.contains("{space}"),
+            "{} {}: a second space needs a first space, a {{space}} parameter or `in_space`",
+            self.method,
+            self.route
+        );
         self
     }
 
@@ -94,6 +108,24 @@ impl Fixture {
     pub(super) fn in_space(self, space: &'static str) -> Self {
         Self {
             space: Some(space),
+            ..self
+        }
+    }
+
+    /// Name the second space the request acts in. Call after `in_space`
+    /// when the route's path names no `{space}`.
+    pub(super) fn also_in_space(self, space: &'static str) -> Self {
+        Self {
+            second_space: Some(space),
+            ..self
+        }
+        .checked()
+    }
+
+    /// Name a space whose posts reference what the request changes.
+    pub(super) fn referenced_from(self, space: &'static str) -> Self {
+        Self {
+            referenced_from: Some(space),
             ..self
         }
     }
@@ -147,6 +179,8 @@ pub(super) fn fixture(
         request,
         router: None,
         space: None,
+        second_space: None,
+        referenced_from: None,
     }
 }
 
@@ -235,4 +269,19 @@ fn fresh_worlds_after_each_run_is_refused() {
     let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
         .each_run(no_setup)
         .fresh_worlds();
+}
+
+/// A second space without a first one would remove a role in one space
+/// and never in the other.
+#[test]
+#[should_panic(expected = "a second space needs a first space")]
+fn second_space_without_a_first_space_is_refused() {
+    let _ = fixture(
+        Method::POST,
+        "/admin/media/move",
+        Actor::Admin,
+        None,
+        no_request,
+    )
+    .also_in_space(super::world::PUBLIC_SPACE);
 }

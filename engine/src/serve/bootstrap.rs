@@ -226,6 +226,7 @@ pub fn run(
             );
         }
 
+        let local_media_backends = media::local_backend_names(&config.media);
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
         let startup_media_backends =
@@ -306,6 +307,7 @@ pub fn run(
             project_dir.clone(), output_dir.clone(), pool.clone(),
         );
         build_queue.set_commits(commit_queue.clone());
+        build_queue.set_local_media_backends(local_media_backends.clone());
         tracing::info!("Building site...");
         match build_queue.build().await {
             Ok(report) => {
@@ -549,6 +551,7 @@ pub fn run(
             share_secret,
             is_https: config.base_url.starts_with("https://"),
             media_backends,
+            local_media_backends,
             default_backend,
             startup_media_backends,
             // Opt-in: when both are set, baitai jobs go to the standalone hub.
