@@ -100,20 +100,19 @@ pub(super) async fn require_current_admin(
     user: &AuthUser,
     presenting_hash: Option<&str>,
 ) -> Result<(), ApiError> {
-    let Some(hash) = presenting_hash else {
-        return Ok(());
-    };
-    let revoked = || ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into());
-    if !sakka_db::users::credential_active(&state.pool, user.id, hash).await? {
-        return Err(revoked());
-    }
-    let account = sakka_db::users::find_by_id(&state.pool, user.id)
+    use sakka_db::grant_authority::GrantStatus;
+    match sakka_db::grant_authority::current_unlocked(&state.pool, actor(user, presenting_hash))
         .await?
-        .ok_or_else(revoked)?;
-    if account.role != "admin" {
-        return Err(ApiError::forbidden("Administrator permission required"));
+    {
+        GrantStatus::Current => Ok(()),
+        GrantStatus::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        GrantStatus::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
     }
-    Ok(())
 }
 
 /// The actor for `presenting_hash` as `presenting_hash` returned it.

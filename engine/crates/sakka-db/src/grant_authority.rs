@@ -356,17 +356,13 @@ pub(crate) async fn current_for(
             },
         );
     };
-    let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
+    let role: Option<String> = sqlx::query_scalar(sq(SITE_ROLE_SQL))
         .bind(user_id)
         .fetch_optional(&mut **tx)
         .await?;
-    let is_admin = role.as_deref() == Some("admin");
+    let is_admin = is_site_admin(role.as_deref());
     let Some(space) = space else {
-        return Ok(if is_admin {
-            GrantStatus::Current
-        } else {
-            GrantStatus::AuthorityRevoked
-        });
+        return Ok(site_wide_status(is_admin));
     };
     if is_admin
         && visibility
@@ -387,6 +383,45 @@ pub(crate) async fn current_for(
     } else {
         GrantStatus::AuthorityRevoked
     })
+}
+
+/// The account's site role, or no row for a deleted account.
+const SITE_ROLE_SQL: &str = "SELECT role FROM users WHERE id=$1";
+
+/// Whether a site role grants site administrator authority.
+fn is_site_admin(role: Option<&str>) -> bool {
+    role == Some("admin")
+}
+
+/// The status of a site-wide grant: only a site administrator holds one.
+fn site_wide_status(is_admin: bool) -> GrantStatus {
+    if is_admin {
+        GrantStatus::Current
+    } else {
+        GrantStatus::AuthorityRevoked
+    }
+}
+
+/// [`current`] for a site-wide grant (`space` `None`), read without a
+/// transaction or row locks, for a caller that ends with nothing to write.
+/// Nothing serializes it with a revocation committing during the read. As in
+/// [`current`], a deleted account's credential counts as revoked.
+pub async fn current_unlocked(pool: &crate::Pool, actor: GrantActor<'_>) -> Result<GrantStatus> {
+    let GrantActor::Personal {
+        user_id,
+        presenting_hash,
+    } = actor
+    else {
+        return Ok(GrantStatus::Current);
+    };
+    let role: Option<String> = sqlx::query_scalar(sq(SITE_ROLE_SQL))
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    if role.is_none() || !crate::users::credential_active(pool, user_id, presenting_hash).await? {
+        return Ok(GrantStatus::CredentialRevoked);
+    }
+    Ok(site_wide_status(is_site_admin(role.as_deref())))
 }
 
 /// Check current site administrator and explicit operator authority while the
