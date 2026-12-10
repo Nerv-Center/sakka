@@ -19,10 +19,14 @@ const values = ref<Record<string, unknown>>({})
 const secretsSet = ref<Record<string, boolean>>({})
 const secretLoading = ref<Record<string, boolean>>({})
 const secretErrors = ref<Record<string, string>>({})
+// Free-tier limits the server applies while a quota is unset (the mamori
+// crate's ABUSEIPDB_DEFAULT_DAILY_QUOTA and GETIPINTEL_DEFAULT_MINUTE_QUOTA).
+const ABUSEIPDB_DEFAULT_DAILY_QUOTA = 1000
+const GETIPINTEL_DEFAULT_MINUTE_QUOTA = 15
 const providers = [
-  { id: 'abuseipdb', name: 'AbuseIPDB', key: 'security.abuseipdb_key', quota: 'security.abuseipdb_daily_quota', placeholder: 'apiKeyPlaceholder' },
+  { id: 'abuseipdb', name: 'AbuseIPDB', key: 'security.abuseipdb_key', quota: 'security.abuseipdb_daily_quota', quotaDefault: ABUSEIPDB_DEFAULT_DAILY_QUOTA, placeholder: 'apiKeyPlaceholder' },
   { id: 'crowdsec', name: 'CrowdSec', key: 'security.crowdsec_key', placeholder: 'bouncerKeyPlaceholder' },
-  { id: 'getipintel', name: 'GetIPIntel', key: 'security.getipintel_email', quota: 'security.getipintel_minute_quota', placeholder: 'emailPlaceholder' },
+  { id: 'getipintel', name: 'GetIPIntel', key: 'security.getipintel_email', quota: 'security.getipintel_minute_quota', quotaDefault: GETIPINTEL_DEFAULT_MINUTE_QUOTA, placeholder: 'emailPlaceholder' },
 ]
 const { loading } = usePageLoad(async () => {
   const result = await getInstanceSettings()
@@ -83,7 +87,7 @@ async function executeClear() {
           </div>
         </template>
       </SettingRow>
-      <SettingRow v-if="provider.quota" :key-name="provider.quota" :scope="INSTANCE_SCOPE" :initial-value="values[provider.quota]" />
+      <SettingRow v-if="provider.quota" :key-name="provider.quota" :scope="INSTANCE_SCOPE" :initial-value="values[provider.quota]" :numeric-placeholder="provider.quotaDefault" />
       <a v-if="provider.id === 'abuseipdb'" href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener" class="text-xs text-admin-accent hover:underline">{{ t('settings.integrationsSettings.abuseipdb.getFreeKey') }}</a>
       <a v-if="provider.id === 'getipintel'" href="https://getipintel.net/" target="_blank" rel="noopener" class="text-xs text-admin-accent hover:underline">getipintel.net</a>
     </SectionCard>

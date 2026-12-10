@@ -1383,11 +1383,9 @@
         "title": "Identity",
         "positionLeft": "Left",
         "positionRight": "Right",
-        "positionDefault": "Default",
         "sizeSmall": "Small",
         "sizeMedium": "Medium",
         "sizeLarge": "Large",
-        "sizeDefault": "Default",
         "adminBarStyleFloating": "Floating",
         "adminBarStyleStrip": "Strip"
       },
@@ -1756,7 +1754,7 @@
           "options": {
             "public": "Public",
             "unlisted": "Unlisted",
-            "none": "Default"
+            "none": "Default (Public)"
           }
         },
         "show_license_footer": {
@@ -1857,7 +1855,7 @@
           "options": {
             "left": "Left",
             "right": "Right",
-            "none": "Default"
+            "none": "Default (Left)"
           }
         },
         "logo_size": {
@@ -1867,7 +1865,7 @@
             "small": "Small",
             "medium": "Medium",
             "large": "Large",
-            "none": "Default"
+            "none": "Default (Medium)"
           }
         },
         "show_title": {
@@ -1902,10 +1900,12 @@
           "label": "Block VPNs"
         },
         "abuseipdb_daily_quota": {
-          "label": "Daily check limit"
+          "label": "Daily check limit",
+          "description": "Default: free tier"
         },
         "getipintel_minute_quota": {
-          "label": "Checks per minute"
+          "label": "Checks per minute",
+          "description": "Default: free tier"
         }
       },
       "geoip": {
@@ -3289,6 +3289,15 @@
       "previewTitle": "{key} card preview",
       "defaultBadge": "default",
       "empty": "No card styles in this theme's catalog."
+    },
+    "encodingDefaults": {
+      "title": "Automatic encoding defaults",
+      "avif": "Automatic AVIF",
+      "jxl": "Automatic JPEG XL",
+      "video": "Automatic video",
+      "imageUnset": "Image conversion settings",
+      "videoUnset": "Video transcoding settings",
+      "presetLabel": "{label} preset"
     },
     "deleteCategoryModal": {
       "title": "Delete “{name}”",

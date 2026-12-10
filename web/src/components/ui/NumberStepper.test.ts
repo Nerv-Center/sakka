@@ -58,6 +58,18 @@ describe('NumberStepper', () => {
     expect(w.emitted('update:modelValue')?.[0]).toEqual([7])
   })
 
+  it('keeps an unset placeholder as plain digits that can be edited', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: null, placeholder: 1000, max: 10000 } })
+    const input = w.find('[data-testid="stepper-value"]')
+    const shown = (input.element as HTMLInputElement).value
+    expect(shown).toBe('1000')
+    // Deleting the last digit must give 100. Grouped text breaks this:
+    // "1,000" becomes "1,00", which does not parse, and German "1.000"
+    // becomes "1.00", which Number() reads as 1.
+    await input.setValue(shown.slice(0, -1))
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([100])
+  })
+
   it('unset with no placeholder shows a dash and steps set the minimum', async () => {
     const w = mount(NumberStepper, { props: { modelValue: null, min: 0 } })
     expect((w.find('[data-testid="stepper-value"]').element as HTMLInputElement).value).toBe('—')

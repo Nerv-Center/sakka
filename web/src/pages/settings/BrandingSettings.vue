@@ -21,10 +21,10 @@ const error = ref('')
 const adminBarStyle = computed(() => values.value['site.admin_bar_style'] || 'floating')
 
 const LOGO_SIZE_OPTIONS = computed(() => [
+  { value: '', label: t('settings.fields.header.logo_size.options.none') },
   { value: 'small', label: t('settings.fields.header.logo_size.options.small') },
   { value: 'medium', label: t('settings.fields.header.logo_size.options.medium') },
   { value: 'large', label: t('settings.fields.header.logo_size.options.large') },
-  { value: '', label: t('settings.fields.header.logo_size.options.none') },
 ])
 
 async function loadSettings() {

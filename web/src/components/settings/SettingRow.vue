@@ -42,6 +42,8 @@ const props = withDefaults(defineProps<{
   numericMin?: number
   numericMax?: number
   numericStep?: number
+  /** The value the instance uses while this number is unset; shown muted. */
+  numericPlaceholder?: number
   /** Check a typed number on Enter or blur and show an error for one
    *  outside the bounds, or not whole for an integer setting, instead of
    *  saving a clamped value. */
@@ -114,7 +116,11 @@ const optionLabel = (v: string) => {
   return v === '' ? t('settings.row.none') : v
 }
 const segmentOptions = computed(() => allowed.value.map(v => ({ value: v, label: optionLabel(v) })))
-const selectOptions = computed(() => allowed.value.map(v => ({ name: optionLabel(v), slug: v })))
+// The unset option names the value in effect and heads the list.
+const selectOptions = computed(() => {
+  const options = allowed.value.map(v => ({ name: optionLabel(v), slug: v }))
+  return [...options.filter(o => o.slug === ''), ...options.filter(o => o.slug !== '')]
+})
 
 const inherited = computed(() => inheritable.value && (c.value.value === null || c.value.value === undefined))
 const operatorLocked = computed(() => flags.value.includes('operator_only') && !isOperator.value)
@@ -307,6 +313,7 @@ function onRowEscape(e: KeyboardEvent) {
           :min="numMin"
           :max="numMax"
           :step="numStep"
+          :placeholder="numericPlaceholder"
           :show-reset="false"
           :strict="numericStrict"
           :disabled="controlDisabled"

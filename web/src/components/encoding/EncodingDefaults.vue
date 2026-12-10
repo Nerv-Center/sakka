@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getEncodingCatalog, updateEncodingDefault } from '@/api/client'
 import type { EncodingCatalog } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 type DefaultKind = 'avif' | 'jxl' | 'video'
 
@@ -14,15 +17,11 @@ const catalog = ref<EncodingCatalog | null>(null)
 const savingKind = ref<DefaultKind | null>(null)
 const error = ref('')
 
-const kinds: { kind: DefaultKind; label: string }[] = [
-  { kind: 'avif', label: 'Automatic AVIF' },
-  { kind: 'jxl', label: 'Automatic JPEG XL' },
-  { kind: 'video', label: 'Automatic video' },
-]
+const kinds: DefaultKind[] = ['avif', 'jxl', 'video']
 
 function optionsFor(kind: DefaultKind) {
   return [
-    { name: 'Custom settings below', slug: '' },
+    { name: t(kind === 'video' ? 'components.encodingDefaults.videoUnset' : 'components.encodingDefaults.imageUnset'), slug: '' },
     ...(catalog.value?.presets ?? [])
       .filter(preset => preset.recipe.kind === kind)
       .map(preset => ({ name: preset.name, slug: String(preset.id) })),
@@ -61,20 +60,20 @@ void load()
 </script>
 
 <template>
-  <SectionCard title="Automatic encoding defaults">
+  <SectionCard :title="t('components.encodingDefaults.title')">
     <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
     <div v-if="catalog" class="divide-y divide-admin-border">
-      <div v-for="item in kinds" :key="item.kind" class="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-center">
-        <div class="text-sm text-admin-fg">{{ item.label }}</div>
+      <div v-for="kind in kinds" :key="kind" class="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-center">
+        <div class="text-sm text-admin-fg">{{ t(`components.encodingDefaults.${kind}`) }}</div>
         <SearchSelect
-          :aria-label="`${item.label} preset`"
-          :data-kind="item.kind"
-          :model-value="valueFor(item.kind)"
-          :options="optionsFor(item.kind)"
+          :aria-label="t('components.encodingDefaults.presetLabel', { label: t(`components.encodingDefaults.${kind}`) })"
+          :data-kind="kind"
+          :model-value="valueFor(kind)"
+          :options="optionsFor(kind)"
           :clearable="false"
-          :searchable="optionsFor(item.kind).length > 6"
+          :searchable="optionsFor(kind).length > 6"
           :disabled="savingKind !== null"
-          @update:model-value="setDefault(item.kind, String($event))"
+          @update:model-value="setDefault(kind, String($event))"
         />
       </div>
     </div>

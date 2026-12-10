@@ -71,6 +71,8 @@ const isSet = computed(() => typeof props.modelValue === 'number')
 const effective = computed(() =>
   isSet.value ? (props.modelValue as number) : (props.placeholder ?? props.min),
 )
+// Plain digits, placeholder included: the text is editable, and a grouped
+// "1,000" (or "1.000", which Number() reads as 1) breaks typing into it.
 const display = computed(() =>
   isSet.value || props.placeholder !== undefined ? String(effective.value) : '—',
 )
