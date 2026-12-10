@@ -64,7 +64,7 @@ const LOUD_BY_DESIGN: &[(&str, &str, &str)] = &[
     (
         "POST",
         "/admin/media/migrate",
-        "files are copied and commit one by one; one row describes the whole batch",
+        "each file is copied before its metadata and audit transaction; the claim stays for recovery",
     ),
 ];
 

@@ -187,7 +187,8 @@ pub async fn move_file(
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
-    state.build_queue.build_background();
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -468,17 +469,23 @@ pub async fn bulk_move(
         }
     }
 
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     if moved.iter().any(|m| m.from != m.to) {
-        state.build_queue.build_background();
-    }
-    if !moved.iter().all(|m| m.from == m.to)
-        && let Err(error) =
+        rebuild.changed();
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-reference-admission",
+            &state.project_dir.to_string_lossy(),
+        )
+        .await;
+        if let Err(error) =
             references::update(state.clone(), auth_user, headers, moved.clone()).await
-    {
-        if super::operations::is_refusal(&error) {
-            return Err(error);
+        {
+            if super::operations::is_refusal(&error) {
+                return Err(error);
+            }
+            tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
         }
-        tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
 
     Ok(Json(BulkMoveResponse {
@@ -657,6 +664,7 @@ pub async fn migrate(
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
     let floor = super::upload::limits::load_floor(&state.pool)
@@ -785,7 +793,7 @@ pub async fn migrate(
         // Update DB to point to new backend, after rechecking the caller where
         // the migration commits. The claim stays held until the source copy
         // is gone, so it is released after the commit, not in it.
-        let metadata_result: anyhow::Result<Option<ApiError>> = async {
+        let metadata_result: anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> = async {
             let mut tx = claim.transaction().await?;
             let authority = sakka_db::media::uploads::authorize_mutation(
                 &mut tx,
@@ -795,7 +803,7 @@ pub async fn migrate(
             )
             .await?;
             if let Some(error) = super::operations::refusal(authority) {
-                return Ok(Some(error));
+                return Ok(Err(error));
             }
             sakka_db::media::upsert(
                 &mut **tx,
@@ -821,13 +829,12 @@ pub async fn migrate(
             if !body.delete_source {
                 claim.retain_replica(&mut tx).await?;
             }
-            tx.commit().await?;
-            Ok(None)
+            Ok(Ok(tx))
         }
         .await;
-        match metadata_result {
-            Ok(None) => {}
-            Ok(Some(refused)) => {
+        let mut tx = match metadata_result {
+            Ok(Ok(tx)) => tx,
+            Ok(Err(refused)) => {
                 // The source still holds the file; remove the copy.
                 let cleanup = async {
                     super::operations::delete_variants(dst.as_ref(), &row.filename).await?;
@@ -855,7 +862,35 @@ pub async fn migrate(
                 });
                 continue;
             }
+        };
+        let detail = format!(
+            "migrated from {} to {}{}",
+            body.source,
+            body.destination,
+            if body.delete_source {
+                " (source removal requested)"
+            } else {
+                ""
+            }
+        );
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("media"),
+            Some(&row.filename),
+            Some(&detail),
+            None,
+        )
+        .await?;
+        if let Err(error) = tx.commit().await {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("DB update failed: {error}"),
+            });
+            continue;
         }
+        rebuild.changed();
         migrated += 1;
 
         // The row now points at the destination; remove the source copy
@@ -875,37 +910,22 @@ pub async fn migrate(
             }
         }
         claim.finish().await?;
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-migrate-file-committed",
+            &auth_user.username,
+        )
+        .await;
     }
 
-    let detail = format!(
-        "migrated {} files from {} to {}{}",
-        migrated,
-        body.source,
-        body.destination,
-        if body.delete_source {
-            " (source deleted)"
-        } else {
-            ""
-        },
-    );
-    // One row describes the whole batch, whose files commit one by one, so
-    // it cannot share their transactions. It is written in a transaction
-    // that rechecks the caller's credential and admin role, so a revoked
-    // caller gets 401 and no row.
-    let mut writer =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
-            .await?;
-    writer
-        .audit(
-            sakka_db::audit::actions::SETTINGS_UPDATE,
-            Some("media"),
-            None,
-            Some(&detail),
+    // An empty or wholly failed real migration still requires current admin
+    // authority, but has no file change to audit.
+    if migrated == 0 {
+        let writer = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, false,
         )
         .await?;
-    writer.commit().await?;
-    if migrated > 0 {
-        state.build_queue.build_background();
+        writer.commit().await?;
     }
 
     Ok(Json(MigrateResponse {

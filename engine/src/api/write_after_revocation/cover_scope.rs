@@ -14,6 +14,7 @@ use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_db::users::Role;
 use tower::ServiceExt;
 
+mod rebuild_checks;
 mod save_checks;
 
 /// A file of the private space, readable only with a role there.

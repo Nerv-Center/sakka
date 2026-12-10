@@ -473,6 +473,7 @@ pub async fn bulk_delete(
 
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
+    let mut rebuild = operations::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
@@ -562,7 +563,14 @@ pub async fn bulk_delete(
                     continue;
                 }
                 claim.committed();
+                rebuild.changed();
                 deleted.push(filename.clone());
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-delete-file-committed",
+                    &auth_user.username,
+                )
+                .await;
             }
             Err(e) => {
                 failed.push(BulkDeleteFailure {
@@ -573,9 +581,6 @@ pub async fn bulk_delete(
         }
     }
 
-    if !deleted.is_empty() {
-        state.build_queue.build_background();
-    }
     Ok(Json(BulkDeleteResponse { deleted, failed }))
 }
 

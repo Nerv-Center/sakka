@@ -326,3 +326,47 @@ async fn a_migration_queues_a_build() {
     assert_eq!(result.migrated, 1);
     assert_eq!(setup.state.build_queue.requests_seen(), before + 1);
 }
+
+#[tokio::test]
+async fn each_migrated_file_has_its_own_audit_row() {
+    let setup = setup().await;
+    let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
+    let result = run(&setup, &setup.owner, headers, &[SOURCE, OPEN], false)
+        .await
+        .unwrap();
+    assert_eq!(result.migrated, 2);
+
+    let rows = sakka_db::audit::list(&setup.pool, 100, 0).await.unwrap();
+    let mut ids: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row.detail
+                .as_deref()
+                .is_some_and(|d| d.starts_with("migrated"))
+        })
+        .map(|row| row.resource_id.as_deref())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [Some(SOURCE), Some(OPEN)]);
+}
+
+#[tokio::test]
+async fn a_migration_does_not_commit_metadata_without_its_audit_row() {
+    let setup = setup().await;
+    let before = setup.state.build_queue.requested();
+    let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
+    sakka_db::test_support::reject_write(&setup.pool, "audit_log", "INSERT").await;
+    let result = run(&setup, &setup.owner, headers, &[OPEN], false).await;
+    sakka_db::test_support::allow_write(&setup.pool, "audit_log", "INSERT").await;
+
+    let (status, _) = error_details(result);
+    assert_eq!(status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+    let row = sakka_db::media::find(&setup.pool, OPEN)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.backend, "local");
+    let rows = sakka_db::audit::list(&setup.pool, 100, 0).await.unwrap();
+    assert!(migrated_rows(&rows).is_empty());
+    assert_eq!(setup.state.build_queue.requested(), before);
+}
