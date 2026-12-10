@@ -71,48 +71,60 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 
-    <!-- Storage (admins only) -->
-    <StorageWidget
-      v-if="showStorage && stats"
-      :stats="stats"
-      size="md"
-      storage-key="sakka-dash-storage"
-      class="mb-6 sm:mb-8 max-w-xl"
-    />
-
-    <!-- Recent posts -->
-    <div class="bg-admin-surface rounded-lg border border-admin-border">
-      <div class="px-4 sm:px-5 py-3 sm:py-4 border-b border-admin-border flex items-center">
-        <h2 class="text-sm font-semibold text-admin-fg">{{ t('dashboard.dashboardBody.recentPosts') }}</h2>
-        <div class="flex-1"></div>
-        <button
-          v-if="showViewAll"
-          class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer"
-          @click="emit('viewAll')"
-        >
-          {{ t('dashboard.dashboardBody.viewAll') }}
-        </button>
-      </div>
-      <div v-if="recentPosts.length === 0" class="px-5 py-8 text-sm text-admin-muted text-center">
-        {{ t('dashboard.dashboardBody.noPostsYet') }}
-      </div>
-      <div v-else>
-        <div
-          v-for="post in recentPosts"
-          :key="`${post.space}/${post.category}/${post.slug}`"
-          class="flex items-center gap-3 px-4 sm:px-5 py-3 border-b border-admin-border last:border-b-0 hover:bg-admin-accent-soft cursor-pointer transition-colors"
-          @click="emit('open', post)"
-        >
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
-            <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
+    <!-- Recent posts, with Storage in a side column for admins -->
+    <div class="dash-row">
+      <div class="dash-split" :class="{ 'dash-split--storage': showStorage && stats }">
+        <div class="bg-admin-surface rounded-lg border border-admin-border min-w-0" data-testid="dashboard-recent-posts">
+          <div class="px-4 sm:px-5 py-3 sm:py-4 border-b border-admin-border flex items-center">
+            <h2 class="text-sm font-semibold text-admin-fg">{{ t('dashboard.dashboardBody.recentPosts') }}</h2>
+            <div class="flex-1"></div>
+            <button
+              v-if="showViewAll"
+              class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer"
+              @click="emit('viewAll')"
+            >
+              {{ t('dashboard.dashboardBody.viewAll') }}
+            </button>
           </div>
-          <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
-            {{ statusLabels[knownState(post)!] }}
-          </Badge>
-          <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>
+          <div v-if="recentPosts.length === 0" class="px-5 py-8 text-sm text-admin-muted text-center">
+            {{ t('dashboard.dashboardBody.noPostsYet') }}
+          </div>
+          <div v-else>
+            <div
+              v-for="post in recentPosts"
+              :key="`${post.space}/${post.category}/${post.slug}`"
+              class="flex items-center gap-3 px-4 sm:px-5 py-3 border-b border-admin-border last:border-b-0 hover:bg-admin-accent-soft cursor-pointer transition-colors"
+              @click="emit('open', post)"
+            >
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
+                <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
+              </div>
+              <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
+                {{ statusLabels[knownState(post)!] }}
+              </Badge>
+              <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>
+            </div>
+          </div>
         </div>
+        <StorageWidget
+          v-if="showStorage && stats"
+          :stats="stats"
+          size="md"
+          storage-key="sakka-dash-storage"
+          data-testid="dashboard-storage"
+        />
       </div>
     </div>
   </template>
 </template>
+
+<style scoped>
+/* Recent posts take the remaining width and Storage a 380 px column once
+   the content area is 900 px wide; narrower, they stack, posts first. */
+.dash-row { container-type: inline-size; }
+.dash-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@container (min-width: 900px) {
+  .dash-split--storage { grid-template-columns: minmax(0, 1fr) 380px; }
+}
+</style>

@@ -100,3 +100,29 @@ describe('DashboardBody with a post state it does not know', () => {
     expect(w.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([['published', 'Published']])
   })
 })
+
+describe('DashboardBody layout', () => {
+  function renderWithStorage(showStorage: boolean) {
+    return mount(DashboardBody, {
+      props: { posts: [post('a')], spaces: [], stats: {} as never, loading: false, showStorage },
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { StorageWidget: true },
+      },
+    })
+  }
+
+  it('puts Storage in a column after Recent posts for admins', () => {
+    const w = renderWithStorage(true)
+    const row = w.get('.dash-split')
+    expect(row.classes()).toContain('dash-split--storage')
+    const order = Array.from(row.element.children, child => child.getAttribute('data-testid'))
+    expect(order).toEqual(['dashboard-recent-posts', 'dashboard-storage'])
+  })
+
+  it('gives Recent posts the whole row without storage access', () => {
+    const w = renderWithStorage(false)
+    expect(w.get('.dash-split').classes()).not.toContain('dash-split--storage')
+    expect(w.find('[data-testid="dashboard-storage"]').exists()).toBe(false)
+  })
+})
