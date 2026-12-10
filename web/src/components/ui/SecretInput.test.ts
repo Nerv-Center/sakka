@@ -105,3 +105,9 @@ describe('SecretInput — configured state', () => {
     expect(w.text()).toContain('Configured')
   })
 })
+
+it('puts the phone size hooks on the field and the Set button', () => {
+  const w = mount(SecretInput, { props: { label: 'API Key', isSet: false } })
+  expect(w.get('[data-testid="secret-input"]').classes()).toContain('secret-input__field')
+  expect(w.get('[data-testid="secret-set"]').classes()).toContain('secret-input__btn')
+})

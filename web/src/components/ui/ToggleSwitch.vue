@@ -63,6 +63,11 @@ function toggle() {
 </template>
 
 <style scoped>
+/* Phones: a transparent area around the 36 x 20 px switch makes the tap
+   target at least 44 x 44 px without moving the layout. */
+@media (max-width: 700px) {
+  .toggle-switch::before { content: ""; position: absolute; inset: -12px -4px; }
+}
 /* Off, the track (--admin-border) and the knob (--admin-surface, set off by
    its shadow) sit at about 1.2:1 against a dark card, and the shadow does not
    show on dark. In dark mode the off switch is an outlined track on the
