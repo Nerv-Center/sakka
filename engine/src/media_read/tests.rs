@@ -342,3 +342,45 @@ fn a_symlink_canonicalized_outside_the_media_folder_is_refused() {
     let file = std::fs::canonicalize(&link).unwrap();
     assert_eq!(name_on_disk(&root, &file), Err(NameRefused::OutsideMedia));
 }
+
+#[test]
+fn a_name_without_a_local_file_is_readable_only_as_a_remote_row() {
+    let remote = RowFacts {
+        is_private: false,
+        on_this_disk: false,
+    };
+    let mut facts = Facts::default();
+    facts.rows.insert("remote.png".into(), remote);
+    facts.rows.insert(
+        "local.png".into(),
+        RowFacts {
+            is_private: false,
+            on_this_disk: true,
+        },
+    );
+    facts.rows.insert(
+        "private.png".into(),
+        RowFacts {
+            is_private: true,
+            ..remote
+        },
+    );
+    facts.rows.insert("blocked.png".into(), remote);
+    facts.blocked.insert("blocked.png".into());
+
+    assert!(remote_media_read("remote.png", &facts).is_public());
+    assert_eq!(
+        remote_media_read("private.png", &facts),
+        MediaRead::Readable {
+            space_role: None,
+            private_row: Some("private.png".into()),
+        }
+    );
+    for refused in ["local.png", "absent.png", "blocked.png"] {
+        assert_eq!(
+            remote_media_read(refused, &facts),
+            MediaRead::Refused,
+            "{refused}"
+        );
+    }
+}

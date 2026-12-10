@@ -259,7 +259,8 @@ pub(crate) async fn require_media_filename_read(
 }
 
 /// A cover must resolve to a file the writer can read, in the page's space,
-/// a space anyone can read, or unscoped media. A publicly readable page
+/// a space anyone can read, or unscoped media. The file is under `media/` or
+/// is a media row on a remote backend. A publicly readable page
 /// cannot select a private media row. Missing and unreadable files give the
 /// same 404; `None` and an empty value (which clears the cover) pass.
 pub(crate) async fn require_cover_allowed(
@@ -291,21 +292,31 @@ pub(crate) async fn require_cover_allowed(
         return Err(refused());
     }
 
+    // A name with no file under `media/` may still be a row on a remote
+    // backend; it passes the same gates under its written name.
     let resolved =
-        crate::media_read::resolve_async(state.project_dir.join("media"), cover.to_owned())
-            .await
-            .map_err(lookup_error)?;
+        crate::media_read::resolve_async(state.project_dir.join("media"), cover.to_owned()).await;
+    let (name, local) = match resolved {
+        Ok(resolved) => (resolved.name, true),
+        Err(ResolveError::NotFound) => (cover.to_owned(), false),
+        Err(error) => return Err(lookup_error(error)),
+    };
     let mut facts = crate::media_read::NameFacts::new(&state.local_media_backends);
-    facts.load_space(&state.pool, &resolved.name).await?;
-    facts.load_rows(&state.pool, &resolved.name).await?;
+    facts.load_space(&state.pool, &name).await?;
+    facts.load_rows(&state.pool, &name).await?;
+    let read = if local {
+        crate::media_read::media_read(&name, &facts)
+    } else {
+        crate::media_read::remote_media_read(&name, &facts)
+    };
     let MediaRead::Readable {
         space_role,
         private_row,
-    } = crate::media_read::media_read(&resolved.name, &facts)
+    } = read
     else {
         return Err(missing());
     };
-    require_media_filename_read(state, auth_user, &resolved.name, facts.selected_row())
+    require_media_filename_read(state, auth_user, &name, facts.selected_row())
         .await
         .map_err(|error| {
             if error.status() == axum::http::StatusCode::NOT_FOUND {

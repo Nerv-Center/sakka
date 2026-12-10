@@ -224,6 +224,42 @@ pub(crate) fn media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     }
 }
 
+/// The decision for `name` when `media/` holds no file under it: readable
+/// only when the row that decides keeps its bytes on a backend other than
+/// this disk. `/media` never serves such a file and the card build leaves it
+/// off, so only the cover check on save uses this decision.
+#[cfg(feature = "serve")]
+pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
+    match (
+        space_requirement(name, facts),
+        remote_row_requirement(name, facts),
+    ) {
+        (Ok(space_role), Ok(private_row)) => MediaRead::Readable {
+            space_role,
+            private_row,
+        },
+        _ => MediaRead::Refused,
+    }
+}
+
+/// [`row_requirement`] for a name with no local file: the first candidate
+/// with a row decides, and it must be on a remote backend.
+#[cfg(feature = "serve")]
+fn remote_row_requirement(name: &str, facts: &impl MediaFacts) -> Result<Option<String>, Refused> {
+    for candidate in sakka_content::media_scope::canonical_filename_for_variant(name) {
+        if facts.read_blocked(&candidate) {
+            return Err(Refused);
+        }
+        if let Some(row) = facts.row(&candidate) {
+            if row.on_this_disk {
+                return Err(Refused);
+            }
+            return Ok(row.is_private.then_some(candidate));
+        }
+    }
+    Err(Refused)
+}
+
 /// Rows and upload blocks loaded for a set of names, and the visibility of
 /// their spaces, for the card build.
 #[derive(Debug, Default)]

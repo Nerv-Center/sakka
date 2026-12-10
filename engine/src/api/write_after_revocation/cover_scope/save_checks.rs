@@ -216,3 +216,73 @@ async fn cover_updates_require_write_authority() {
         }
     }
 }
+
+/// A backend name outside the local set: its files are not under `media/`.
+const REMOTE_BACKEND: &str = "s3";
+
+/// Record a media row for `filename` on `REMOTE_BACKEND`, uploaded by
+/// `owner`, with no file under `media/`.
+async fn seed_remote_row(world: &World, filename: &str, private: bool, owner: Actor) {
+    assert!(!world.state.local_media_backends.contains(REMOTE_BACKEND));
+    sakka_db::media::upsert(
+        &world.state.pool,
+        &sakka_db::media::MediaRow {
+            filename: filename.into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "0".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: Some(world.account(owner).id),
+            backend: REMOTE_BACKEND.into(),
+            is_private: private,
+            probe_json: None,
+        },
+    )
+    .await
+    .expect("remote media row");
+}
+
+#[tokio::test]
+async fn a_readable_cover_on_a_remote_backend_can_be_saved() {
+    let world = World::build().await;
+    let name = "waw-public/remote-cover.png";
+    seed_remote_row(&world, name, false, Actor::Writer).await;
+    assert!(!world.state.project_dir.join("media").join(name).exists());
+    let writer = world.account(Actor::Writer).session.clone();
+
+    let (status, body) = send_json(
+        &world.app,
+        &writer,
+        "PUT",
+        &format!(
+            "/spaces/{PUBLIC_SPACE}/{CATEGORY}/posts/{}",
+            super::super::world::PUBLIC_POST
+        ),
+        Some(serde_json::json!({"cover": name})),
+    )
+    .await;
+    assert!(status.is_success(), "PUT post: {status} {body}");
+    assert_eq!(body["cover"], name);
+
+    let admin = world.account(Actor::Admin).session.clone();
+    let (status, body) = set_space_cover(&world, &admin, name).await;
+    assert!(status.is_success(), "space cover: {status} {body}");
+    assert_eq!(body["cover"], name);
+}
+
+#[tokio::test]
+async fn an_unreadable_cover_on_a_remote_backend_answers_like_a_missing_one() {
+    let world = World::build().await;
+    let name = "remote-private-cover.png";
+    seed_remote_row(&world, name, true, Actor::Writer).await;
+    // A writer in the page's space who did not upload the file.
+    let writer = world.account(Actor::SpaceAdmin).session.clone();
+
+    let (status, body) = create_post(&world, &writer, "remote-private", name).await;
+    let (missing_status, missing_body) =
+        create_post(&world, &writer, "remote-missing", "absent-remote-cover.png").await;
+    assert_eq!(missing_status, StatusCode::NOT_FOUND, "{missing_body}");
+    assert_eq!(missing_body["error"], "Media file not found");
+    assert_eq!(status, missing_status, "{body}");
+    assert_eq!(body, missing_body);
+}
