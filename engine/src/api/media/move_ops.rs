@@ -185,10 +185,16 @@ pub async fn move_file(
     )
     .await?;
     claim.release(&mut tx, true).await?;
-    tx.commit().await?;
-    claim.committed();
     let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
+    tx.commit().await?;
+    claim.committed();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "media-move-commit-returned",
+        &auth_user.username,
+    )
+    .await;
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -407,6 +413,7 @@ pub async fn bulk_move(
     // sync; it is logged loudly and reported back (`db_sync_error`) so an
     // operator can run a resync, rather than passing silently.
     let mut db_sync_error = None;
+    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
@@ -436,6 +443,7 @@ pub async fn bulk_move(
             for moved in &renamed {
                 moved.claim.release(&mut tx, true).await?;
             }
+            rebuild.changed();
             tx.commit().await?;
             Ok(None)
         }
@@ -449,6 +457,12 @@ pub async fn bulk_move(
                 for moved in &mut renamed {
                     moved.claim.committed();
                 }
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-move-commit-returned",
+                    &auth_user.username,
+                )
+                .await;
             }
             Err(e) => {
                 // `{:#}` walks the full anyhow context chain (stage + filename).
@@ -469,7 +483,6 @@ pub async fn bulk_move(
         }
     }
 
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
         #[cfg(test)]
