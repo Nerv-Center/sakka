@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PublishingBlock from './PublishingBlock.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const state = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('@/composables/useEditorState', () => ({ useEditorState: () => state.value }))
@@ -34,5 +35,27 @@ describe('publication time', () => {
     expect((state.value.date as { value: string }).value).not.toBe('2026-10-09T07:00:53+09:00')
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+})
+
+describe('status badge', () => {
+  const badgeFor = (status: string, zone: 'header' | 'panel') => {
+    // The panel's date field needs a date; the header shows none without one.
+    state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status) }
+    const wrapper = mount(PublishingBlock, { props: { zone } })
+    const badge = wrapper.getComponent(Badge)
+    return { wrapper, variant: badge.props('variant'), dot: badge.props('dot'), text: badge.text() }
+  }
+  it.each([
+    ['scheduled', 'scheduled', 'editor.publishingBlock.statusScheduled'],
+    ['draft', 'draft', 'editor.publishingBlock.statusDraft'],
+    ['published', 'published', 'editor.publishingBlock.statusPublished'],
+    ['somethingNew', 'draft', 'editor.publishingBlock.statusDraft'],
+  ])('draws %s as the %s badge with a dot', (status, variant, text) => {
+    for (const zone of ['header', 'panel'] as const) {
+      const result = badgeFor(status, zone)
+      expect([result.variant, result.dot, result.text]).toEqual([variant, true, text])
+      result.wrapper.unmount()
+    }
   })
 })

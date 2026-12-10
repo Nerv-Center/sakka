@@ -49,7 +49,7 @@ const sorted = computed(() =>
             {{ post.summary }}
           </div>
         </button>
-        <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
+        <Badge v-if="post.draft" dot variant="draft" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
             class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"

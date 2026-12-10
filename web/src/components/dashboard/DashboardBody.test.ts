@@ -56,6 +56,7 @@ describe('DashboardBody post counts', () => {
     const w = render([post('scheduled', { publish_at: '2099-01-01T00:00:00Z' })])
     const badge = w.getComponent(Badge)
     expect(badge.props('variant')).toBe('scheduled')
+    expect(badge.props('dot')).toBe(true)
     expect(badge.text()).toBe('Scheduled')
   })
 

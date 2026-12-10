@@ -100,7 +100,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
                 <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
                 <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
               </div>
-              <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
+              <Badge v-if="knownState(post)" dot :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
                 {{ statusLabels[knownState(post)!] }}
               </Badge>
               <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>

@@ -1153,9 +1153,9 @@
         "loading": "Loading…",
         "notFound": "Space not found, or you don't have access.",
         "backHome": "Back home",
-        "portalAccessDenied": "You need space-admin access to edit the landing page.",
-        "membersAccessDenied": "You need space-admin access to manage members.",
-        "invitationsAccessDenied": "You need space-admin access to manage invitations.",
+        "portalAccessDenied": "You need space admin access to edit the landing page.",
+        "membersAccessDenied": "You need space admin access to manage members.",
+        "invitationsAccessDenied": "You need space admin access to manage invitations.",
         "unknownView": "Unknown view."
       },
       "nav": {

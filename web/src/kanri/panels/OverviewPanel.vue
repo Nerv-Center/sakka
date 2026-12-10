@@ -91,7 +91,7 @@ function handleNewPostConfirm(space: string, category: string) {
             <span class="row-title">{{ p.title || p.slug }}</span>
             <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
           </span>
-          <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
+          <Badge dot :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
         </button>
       </section>
 

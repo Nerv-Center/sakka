@@ -78,7 +78,7 @@ describe('space Portal workspace', () => {
     const wrapper = await render(space, false)
     try {
       expect(wrapper.text()).toContain('Customization is managed by the instance administrator.')
-      expect(wrapper.text()).not.toContain('You need space-admin access')
+      expect(wrapper.text()).not.toContain('You need space admin access')
     } finally { wrapper.unmount() }
   })
   it('does not fetch a locked or non-blog Portal', async () => {
