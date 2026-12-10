@@ -938,9 +938,6 @@ pub async fn read_blocked<'e>(
 pub async fn read_blocked_many(pool: &Pool, filenames: &[String]) -> Result<HashSet<String>> {
     let mut blocked = HashSet::new();
     for chunk in filenames.chunks(500) {
-        if chunk.is_empty() {
-            continue;
-        }
         let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
         let raw = format!(
             "SELECT u.filename FROM media_uploads u

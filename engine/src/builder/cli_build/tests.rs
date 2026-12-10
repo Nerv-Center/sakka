@@ -28,6 +28,30 @@ fn configured_invalid_database_never_falls_back_to_mutable_source() {
     assert!(!output.join("index.html").exists());
 }
 
+#[cfg(all(feature = "serve", feature = "sqlite"))]
+#[test]
+fn publication_recovery_is_reported_before_loading_the_site_config() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("sakka.toml"), "invalid = [").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let pool = sakka_db::init(project.path()).await.unwrap();
+        sqlx::query("INSERT INTO publication_operations (id, request_id, resource_kind, resource_id, revision, snapshot_json, status, created_at, updated_at) VALUES ('pending', 'pending', 'page', 1, 1, '{}', 'building', 1, 1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+    });
+
+    let error = build(project.path(), &project.path().join("public"), false).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Publication recovery is pending"),
+        "{error}"
+    );
+}
+
 #[cfg(not(feature = "postgres"))]
 #[test]
 fn a_build_without_a_database_lists_every_space_on_the_home() {

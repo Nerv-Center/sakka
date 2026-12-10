@@ -311,20 +311,20 @@ async fn a_deleted_account_cannot_migrate() {
 #[tokio::test]
 async fn a_migration_queues_a_build() {
     let setup = setup().await;
-    let before = setup.state.build_queue.requests_seen();
+    let before = setup.state.build_queue.requested();
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
     let preview = run(&setup, &setup.owner, headers, &[OPEN], true)
         .await
         .unwrap();
     assert_eq!(preview.migrated, 1);
-    assert_eq!(setup.state.build_queue.requests_seen(), before);
+    assert_eq!(setup.state.build_queue.requested(), before);
 
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
     let result = run(&setup, &setup.owner, headers, &[OPEN], false)
         .await
         .unwrap();
     assert_eq!(result.migrated, 1);
-    assert_eq!(setup.state.build_queue.requests_seen(), before + 1);
+    assert_eq!(setup.state.build_queue.requested(), before + 1);
 }
 
 #[tokio::test]

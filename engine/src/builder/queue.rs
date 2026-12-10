@@ -172,15 +172,6 @@ impl BuildQueue {
         self.requests.lock().unwrap().next
     }
 
-    /// Build requests received so far, for tests that check a route queued one.
-    #[cfg(test)]
-    pub(crate) fn requests_seen(&self) -> u64 {
-        self.requests
-            .lock()
-            .expect("build queue requests poisoned")
-            .next
-    }
-
     /// Wait until no build is running or queued.
     #[cfg(test)]
     pub(crate) async fn idle(&self) {

@@ -32,19 +32,11 @@ impl LoadMediaRows for FakeRows {
     }
 }
 
-fn fake_rows(rows: &[(&str, bool, bool)]) -> FakeRows {
+fn fake_rows(rows: &[(&str, RowFacts)]) -> FakeRows {
     FakeRows(LoadedRows {
         rows: rows
             .iter()
-            .map(|(name, is_private, on_this_disk)| {
-                (
-                    (*name).to_string(),
-                    RowFacts {
-                        is_private: *is_private,
-                        on_this_disk: *on_this_disk,
-                    },
-                )
-            })
+            .map(|(name, facts)| ((*name).to_string(), *facts))
             .collect::<HashMap<_, _>>(),
         blocked: HashSet::new(),
         spaces: None,
@@ -133,7 +125,13 @@ fn a_plain_name_cover_with_a_private_row_is_left_out() {
         &[("cover.png", test_png(1600, 900))],
         None,
     );
-    let rows = fake_rows(&[("cover.png", true, true)]);
+    let rows = fake_rows(&[(
+        "cover.png",
+        RowFacts {
+            is_private: true,
+            on_this_disk: true,
+        },
+    )]);
     site.build_with_rows(&CompilerService::standalone_cards(), &rows)
         .unwrap();
     assert_eq!(
@@ -149,7 +147,13 @@ fn a_private_file_of_the_cards_space_is_left_out() {
         &[("journal/cover.png", test_png(1600, 900))],
         None,
     );
-    let rows = fake_rows(&[("journal/cover.png", true, true)]);
+    let rows = fake_rows(&[(
+        "journal/cover.png",
+        RowFacts {
+            is_private: true,
+            on_this_disk: true,
+        },
+    )]);
     site.build_with_rows(&CompilerService::standalone_cards(), &rows)
         .unwrap();
     assert_eq!(
@@ -165,7 +169,13 @@ fn a_cover_on_another_backend_is_left_out() {
         &[("cover.png", test_png(1600, 900))],
         None,
     );
-    let rows = fake_rows(&[("cover.png", false, false)]);
+    let rows = fake_rows(&[(
+        "cover.png",
+        RowFacts {
+            is_private: false,
+            on_this_disk: false,
+        },
+    )]);
     site.build_with_rows(&CompilerService::standalone_cards(), &rows)
         .unwrap();
     assert_eq!(
@@ -184,7 +194,22 @@ fn a_public_variant_is_drawn_before_its_private_original() {
         ],
         None,
     );
-    let rows = fake_rows(&[("cover.webp", false, true), ("cover.png", true, true)]);
+    let rows = fake_rows(&[
+        (
+            "cover.webp",
+            RowFacts {
+                is_private: false,
+                on_this_disk: true,
+            },
+        ),
+        (
+            "cover.png",
+            RowFacts {
+                is_private: true,
+                on_this_disk: true,
+            },
+        ),
+    ]);
     site.build_with_rows(&CompilerService::standalone_cards(), &rows)
         .unwrap();
     assert_ne!(
@@ -204,7 +229,13 @@ fn a_private_file_by_another_spelling_is_left_out() {
         println!("case-sensitive filesystem: nothing to check");
         return;
     }
-    let rows = fake_rows(&[("secret.png", true, true)]);
+    let rows = fake_rows(&[(
+        "secret.png",
+        RowFacts {
+            is_private: true,
+            on_this_disk: true,
+        },
+    )]);
     site.build_with_rows(&CompilerService::standalone_cards(), &rows)
         .unwrap();
     assert_eq!(

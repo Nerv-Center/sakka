@@ -316,10 +316,10 @@ async fn assert_media_write_queues(
     // Each write starts with no build running, so it is not held behind the
     // previous write's build past the request timeout on a busy machine.
     wait_for_builds(world).await;
-    let before = world.state.build_queue.requests_seen();
+    let before = world.state.build_queue.requested();
     let (status, response) = send_json(&world.app, session, method, uri, body).await;
     assert!(status.is_success(), "{route}: {status} {response}");
-    let after = world.state.build_queue.requests_seen();
+    let after = world.state.build_queue.requested();
     assert_eq!(after, before + 1, "{route} queued no build");
 }
 
