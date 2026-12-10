@@ -177,7 +177,7 @@ function absoluteTime(at: number): string {
     </template>
 
     <template #empty>
-      <EmptyState data-testid="log-empty" icon="i-carbon-list" compact>{{ t('ui.logFeed.empty') }}</EmptyState>
+      <EmptyState data-testid="log-empty" compact>{{ t('ui.logFeed.empty') }}</EmptyState>
     </template>
   </DataTable>
 </template>

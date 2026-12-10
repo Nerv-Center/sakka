@@ -258,7 +258,7 @@ async function invite() {
           </template>
 
           <template #empty>
-            <EmptyState icon="i-carbon-user-multiple">{{ t('kanri.panels.membersSurface.noMembers') }}</EmptyState>
+            <EmptyState compact>{{ t('kanri.panels.membersSurface.noMembers') }}</EmptyState>
           </template>
         </DataTable>
       </div>

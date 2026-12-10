@@ -2,6 +2,7 @@
 import type { VersionEntry } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { useI18n } from 'vue-i18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 defineProps<{
   entries: VersionEntry[]
@@ -53,9 +54,7 @@ function tagStyle(tag: string): string {
       <span class="text-xs text-admin-muted">{{ t('editor.historyPanel.loading') }}</span>
     </div>
 
-    <div v-else-if="entries.length === 0" class="flex-1 flex items-center justify-center p-4">
-      <span class="text-xs text-admin-muted text-center">{{ t('editor.historyPanel.empty') }}</span>
-    </div>
+    <EmptyState v-else-if="entries.length === 0" compact class="flex-1 justify-center">{{ t('editor.historyPanel.empty') }}</EmptyState>
 
     <div v-else class="flex-1 overflow-y-auto">
       <button

@@ -6,6 +6,7 @@ import { INSTANCE_SCOPE } from '@/settings/scope'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ initialValue: unknown }>()
 const { t } = useI18n()
@@ -66,7 +67,7 @@ async function _handleSave() {
       <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="clear" />
       <ErrorBanner v-if="validationError" role="alert" :message="t(copy + 'incomplete')" @dismiss="validationError = false" />
       <fieldset :disabled="busy" class="navigation-fields">
-        <p v-if="!rows.length" class="text-sm text-admin-muted">{{ t(copy + 'empty') }}</p>
+        <EmptyState v-if="!rows.length" compact>{{ t(copy + 'empty') }}</EmptyState>
         <div v-for="(row, index) in rows" :key="row.id" class="navigation-row">
           <div class="link-fields">
             <FormField :label="t(copy + 'label')" v-slot="{ id }">

@@ -6,6 +6,7 @@ import Reason from './InvestigationReason.vue'
 import RecordDetails from './InvestigationRecord.vue'
 import { useInvestigationI18n } from './i18n'
 import { formatTime, formatEnd } from './presentation'
+import EmptyState from '@/components/ui/EmptyState.vue'
 const props = withDefaults(defineProps<{ revision?: number; space?: string }>(), { revision: 0 })
 defineEmits<{ open: [grant: api.InvestigationRecord]; end: [grant: api.InvestigationRecord] }>()
 const { t, locale } = useInvestigationI18n()
@@ -37,7 +38,7 @@ onUnmounted(() => { ++sequence; controller?.abort() })
     <div class="inv-card">
       <p v-if="loading" class="inv-state" role="status">{{ t('loading') }}</p>
       <p v-else-if="error" class="inv-state inv-field-error" role="alert">{{ error }}</p>
-      <p v-else-if="!grants.length" class="inv-state inv-muted">{{ t(space ? 'activityEmpty' : 'historyEmpty') }}</p>
+      <EmptyState v-else-if="!grants.length" compact>{{ t(space ? 'activityEmpty' : 'historyEmpty') }}</EmptyState>
       <article v-for="item in grants" :key="item.id" class="inv-grant-row">
         <div class="inv-grant-content"><p class="inv-muted">{{ t(item.reference.kind === 'post' ? 'reportedPost' : 'reportedFile') }}</p><p class="inv-reference">{{ item.canonical_reference }}</p><Reason :reason="item.reason" /><p v-if="space" class="inv-muted">{{ t('investigator') }}: {{ item.actor_name }}</p></div>
         <div class="inv-grant-status"><span class="inv-badge" :class="{ 'inv-badge-active': item.status === 'active' }">{{ t(item.status) }}</span><p>{{ t('started') }} {{ formatTime(item.created_at, locale) }}</p><p>{{ t(item.status === 'active' ? 'expires' : 'ended') }} {{ item.status === 'active' ? formatTime(item.expires_at, locale) : formatEnd(item, locale) }}</p></div>

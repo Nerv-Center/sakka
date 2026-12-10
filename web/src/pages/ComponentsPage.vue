@@ -8,6 +8,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useI18n } from 'vue-i18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -68,9 +69,7 @@ const filtered = computed(() => {
           </div>
         </div>
 
-        <p v-else class="text-sm text-admin-muted text-center py-12">
-          {{ t('pages.componentsPage.noMatch') }}
-        </p>
+        <EmptyState v-else compact>{{ t('pages.componentsPage.noMatch') }}</EmptyState>
       </template>
     </div>
   </div>

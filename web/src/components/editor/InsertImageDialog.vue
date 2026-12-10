@@ -126,7 +126,7 @@ onBeforeUnmount(() => { controller.abort() })
       {{ t('imageDialog.empty') }}
       <button type="button" class="empty-upload" :disabled="!!upload" @click="chooseFile"><span class="i-carbon-upload" aria-hidden="true"></span>{{ t('imageDialog.upload') }}</button>
     </EmptyState>
-    <EmptyState v-else-if="!shown.length">{{ t('imageDialog.noMatches') }}</EmptyState>
+    <EmptyState v-else-if="!shown.length" compact>{{ t('imageDialog.noMatches') }}</EmptyState>
     <div v-else class="image-grid">
       <button v-for="item in shown" :key="item.name" type="button" class="image-card" :aria-pressed="item.name === selectedName" :title="item.name" @click="selectedName = item.name">
         <span class="image-frame"><img :src="item.url" alt="" loading="lazy"></span>

@@ -8,6 +8,7 @@ import { useDiffMode } from '@/composables/useDiffMode'
 import { useEditorState } from '@/composables/useEditorState'
 import { useUiDates } from '@/composables/useUiDates'
 import type { VersionEntry } from '@/api/types'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   entries: VersionEntry[]
@@ -77,11 +78,11 @@ const {
           <div ref="mergeRef" class="merge-mount"></div>
         </DiffBanner>
       </template>
-      <div v-else class="empty-state">
+      <EmptyState v-else compact class="flex-1 justify-center">
         {{ entries.length === 0
           ? t('editor.versionsTab.emptyNew')
           : t('editor.versionsTab.emptySelect') }}
-      </div>
+      </EmptyState>
     </div>
   </div>
 </template>
@@ -114,17 +115,5 @@ const {
 .merge-mount {
   flex: 1;
   overflow: hidden;
-}
-
-.empty-state {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--admin-muted);
-  font-size: 13px;
-  padding: 32px;
-  text-align: center;
-  line-height: 1.5;
 }
 </style>

@@ -681,9 +681,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   <span class="truncate">{{ tab.label }}</span>
                   <span class="text-[10px] text-admin-muted ml-2 shrink-0">{{ t('media.fileCount', { n: tab.count }) }}, {{ formatSize(tab.size) }}</span>
                 </button>
-                <div v-if="filteredSpaceTabs.length === 0" class="px-3 py-3 text-sm text-admin-muted text-center">
-                  No matching spaces
-                </div>
+                <EmptyState v-if="filteredSpaceTabs.length === 0" compact>No matching spaces.</EmptyState>
               </div>
             </div>
           </Transition>
@@ -859,10 +857,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <LoadingPlaceholder v-if="loading" text="Loading media..." />
 
       <!-- Empty -->
-      <EmptyState v-else-if="filteredFiles.length === 0 && !error">
-        <template v-if="files.length === 0">No media files yet.</template>
-        <template v-else>No files match your filters.</template>
-      </EmptyState>
+      <EmptyState v-else-if="files.length === 0 && !error" icon="i-carbon-image">No media files yet.</EmptyState>
+      <EmptyState v-else-if="filteredFiles.length === 0 && !error" compact>No files match your filters.</EmptyState>
 
       <!-- Grid + Detail -->
       <div v-else class="flex flex-col gap-6 md:flex-row">

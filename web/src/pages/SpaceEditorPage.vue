@@ -30,6 +30,7 @@ import { resolveLicense } from '@/editor/resolveLicense'
 import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
@@ -522,9 +523,7 @@ async function handleDeleteCategory(
           </div>
 
           <!-- Category list -->
-          <div v-if="categories.length === 0 && !showNewCategory" class="text-sm text-admin-muted py-3 text-center">
-            {{ t('pages.spaceEditorPage.noCategoriesYet') }}
-          </div>
+          <EmptyState v-if="categories.length === 0 && !showNewCategory" compact>{{ t('pages.spaceEditorPage.noCategoriesYet') }}</EmptyState>
           <div v-else class="divide-y divide-admin-border">
             <div
               v-for="cat in categories"
@@ -621,9 +620,7 @@ async function handleDeleteCategory(
           </div>
 
           <!-- Permission list -->
-          <div v-if="permissions.length === 0" class="text-xs text-admin-muted">
-            {{ t('pages.spaceEditorPage.noPermissions') }}
-          </div>
+          <EmptyState v-if="permissions.length === 0" compact>{{ t('pages.spaceEditorPage.noPermissions') }}</EmptyState>
           <div v-else class="space-y-1">
             <div
               v-for="perm in permissions"

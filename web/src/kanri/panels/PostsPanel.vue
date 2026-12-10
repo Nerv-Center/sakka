@@ -304,6 +304,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
 
     <div class="posts-body">
       <ContentFilterBar
+        v-if="!loading && !error && posts.length"
         v-model:search="search"
         v-model:filter-space="filterSpace"
         v-model:filter-category="filterCategory"
@@ -334,7 +335,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         @dismiss="bulkFailures = []"
       />
       <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
-      <EmptyState v-else-if="!filteredPosts.length && !error">
+      <EmptyState v-else-if="!filteredPosts.length && !error" compact data-testid="kanri-posts-empty">
         <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
         <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
       </EmptyState>

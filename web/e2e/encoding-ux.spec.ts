@@ -10,7 +10,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.setViewportSize({ width: 540, height: 900 })
     await page.route('**/api/admin/baitai/jobs?*', route => route.fulfill({ json: { jobs: [], encoder_online: false } }))
     await page.goto(url)
-    await expect(page.getByRole('heading', { name: 'No encoding jobs yet' })).toBeVisible()
+    await expect(page.getByText('No encoding jobs yet.')).toBeVisible()
     await expect(page.getByText('Encoder offline', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Open media' })).toBeVisible()
     await expect(page.getByRole('table')).toHaveCount(0)
@@ -23,7 +23,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('tab', { name: 'Presets', exact: true })).toBeFocused()
     await expect(page.getByText('Encoder offline', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'No saved presets' })).toBeVisible()
+    await expect(page.getByText('No saved presets.')).toBeVisible()
   })
 }
 

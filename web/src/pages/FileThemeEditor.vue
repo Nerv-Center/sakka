@@ -26,6 +26,7 @@ export function editableVarGroups<G extends { key: string }>(groups: G[], tokenM
 </script>
 
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { patchPreview } from '@/composables/previewBridge'
 import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -918,9 +919,7 @@ function resetAll() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-admin-muted">
-          {{ t('pages.fileThemeEditor.noOverrides', { mode: editMode }) }}
-        </div>
+        <EmptyState v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" compact>{{ t('pages.fileThemeEditor.noOverrides', { mode: editMode }) }}</EmptyState>
       </template>
     </UiEditor>
 

@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import type { BacklinkRef } from '@/api/types'
 import { highlightWikilink } from '@/utils/highlight-wikilink'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 defineProps<{
   backlinks: BacklinkRef[]
@@ -46,13 +47,13 @@ const { t } = useI18n()
     </div>
 
     <!-- Empty state -->
-    <div
+    <EmptyState
       v-else-if="backlinks.length === 0"
-      class="empty-state"
+      compact
       data-testid="backlinks-empty"
     >
       {{ t('editor.metaRail.backlinks.empty') }}
-    </div>
+    </EmptyState>
 
     <!-- Backlink list -->
     <template v-else>
@@ -130,12 +131,6 @@ const { t } = useI18n()
 }
 .retry-btn:hover {
   background: var(--admin-accent-soft);
-}
-
-.empty-state {
-  padding: 10px 14px;
-  font-size: 11.5px;
-  color: var(--admin-muted);
 }
 
 /* ── Row ──────────────────────────────────────────────────────────── */

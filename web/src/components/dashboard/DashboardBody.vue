@@ -15,6 +15,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useUiDates } from '@/composables/useUiDates'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -86,9 +87,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
               {{ t('dashboard.dashboardBody.viewAll') }}
             </button>
           </div>
-          <div v-if="recentPosts.length === 0" class="px-5 py-8 text-sm text-admin-muted text-center">
-            {{ t('dashboard.dashboardBody.noPostsYet') }}
-          </div>
+          <EmptyState v-if="recentPosts.length === 0" compact>{{ t('dashboard.dashboardBody.noPostsYet') }}</EmptyState>
           <div v-else>
             <div
               v-for="post in recentPosts"

@@ -7,6 +7,7 @@ import { isImageFile } from '@/utils/mediaTypes'
 import { toErrorMessage } from '@/utils/error'
 import UploadUsageLine from '@/components/media/UploadUsageLine.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   /** All available media items */
@@ -258,9 +259,7 @@ function isSelected(url: string) {
         </div>
       </div>
 
-      <div v-if="!loading && mediaItems.length === 0" class="text-xs text-admin-muted text-center py-8">
-        {{ t('editor.mediaBrowser.noMedia') }}
-      </div>
+      <EmptyState v-if="!loading && mediaItems.length === 0" compact>{{ t('editor.mediaBrowser.noMedia') }}</EmptyState>
     </div>
 
     <!-- Footer: upload + confirm -->

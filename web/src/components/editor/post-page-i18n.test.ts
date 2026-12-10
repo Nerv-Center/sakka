@@ -232,7 +232,7 @@ const components: [string, () => Promise<Element>][] = [
     const wrapper = wrappers.at(-1)!
     await wrapper.findAll('[role="group"] button').find(item => item.text() === '⟦Change⟧' && item.attributes('aria-expanded') !== undefined)!.trigger('click'); await flushPromises()
     await wrapper.get('input[role="combobox"]').setValue('zzz')
-    expect(wrapper.find('.option-empty').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="parent-option-empty"]').exists()).toBe(true)
     return element
   }],
   ['ManagedPostEditor asking before a published post changes address', async () => {

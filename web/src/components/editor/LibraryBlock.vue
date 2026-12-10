@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { listLibModules } from '@/api/client'
 import type { LibModule } from '@/api/types'
 import { useEditorState } from '@/composables/useEditorState'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -102,10 +103,10 @@ function insertExport(mod: LibModule, exportName: string) {
     <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.libraryBlock.library') }}</label>
 
     <div v-if="loading" class="text-xs text-admin-muted py-2">{{ t('editor.libraryBlock.loading') }}</div>
-    <div v-else-if="modules.length === 0" class="text-xs text-admin-muted py-2">
+    <EmptyState v-else-if="modules.length === 0" compact>
       {{ t('editor.libraryBlock.noModules') }}
       <router-link to="/library" class="text-admin-accent hover:text-admin-accent">{{ t('editor.libraryBlock.createOne') }}</router-link>
-    </div>
+    </EmptyState>
     <div v-else class="space-y-0.5">
       <div v-for="mod in modules" :key="mod.name">
         <!-- Module header -->
@@ -123,9 +124,7 @@ function insertExport(mod: LibModule, exportName: string) {
 
         <!-- Exports list -->
         <div v-if="expanded.has(mod.name)" class="ml-4 space-y-0.5">
-          <div v-if="mod.exports.length === 0" class="text-[10px] text-admin-muted px-2 py-1">
-            {{ t('editor.libraryBlock.noExports') }}
-          </div>
+          <EmptyState v-if="mod.exports.length === 0" compact>{{ t('editor.libraryBlock.noExports') }}</EmptyState>
           <div
             v-for="exp in mod.exports"
             :key="exp"

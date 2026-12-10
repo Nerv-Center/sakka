@@ -135,9 +135,7 @@ void load()
 
     <ErrorBanner v-if="error && !editing && !creating" :message="error" @dismiss="error = ''" />
     <LoadingPlaceholder v-if="loading" text="Loading presets..." />
-    <EmptyState v-else-if="catalog && catalog.presets.length === 0" icon="i-carbon-settings-adjust">
-      <h3 class="text-base font-semibold text-admin-fg">No saved presets</h3>
-    </EmptyState>
+    <EmptyState v-else-if="catalog && catalog.presets.length === 0" compact>No saved presets.</EmptyState>
     <div v-else-if="catalog" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <div v-for="preset in catalog.presets" :key="preset.id" class="rounded-lg border border-admin-border bg-admin-surface p-4">
         <div class="flex items-start justify-between gap-3">

@@ -7,6 +7,7 @@ import { useUiDates } from '@/composables/useUiDates'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '@/api/types'
 import { classifyMedia, mediaIcon, isPreviewable } from '@/utils/mediaTypes'
 import { formatSize, isImage, isVideo } from '@/components/media/media-file'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   files: AdminMediaEntry[]
@@ -280,9 +281,8 @@ async function copySnippet(filename: string) {
     </div>
 
     <!-- No file selected -->
-    <div v-else data-testid="media-empty-detail" class="hidden bg-admin-surface rounded-lg border border-admin-border p-8 text-center md:block">
-      <div class="i-carbon-image block text-3xl text-admin-muted mx-auto mb-2"></div>
-      <div class="text-xs text-admin-muted">No file selected</div>
+    <div v-else data-testid="media-empty-detail" class="hidden bg-admin-surface rounded-lg border border-admin-border md:block">
+      <EmptyState compact>No file selected.</EmptyState>
     </div>
   </div>
 </template>

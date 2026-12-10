@@ -10,6 +10,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useI18n } from 'vue-i18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -152,10 +153,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
       <div class="remix-preview flex-1 overflow-y-auto p-6 flex items-start justify-center">
         <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" class="mb-4 w-full max-w-xl" />
 
-        <div v-if="!selectedId" class="text-center text-admin-muted mt-20">
-          <p class="text-sm">{{ t('pages.remixEditorPage.noRemixesYet') }}</p>
-          <button class="btn-primary text-xs mt-3" @click="createNew">{{ t('pages.remixEditorPage.createFirstRemix') }}</button>
-        </div>
+        <EmptyState v-if="!selectedId" compact :action-label="t('pages.remixEditorPage.createFirstRemix')" @action="createNew">{{ t('pages.remixEditorPage.noRemixesYet') }}</EmptyState>
 
         <div v-else class="relative inline-block cursor-crosshair select-none" @click="handleImageClick">
           <img
@@ -229,9 +227,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
         </SectionCard>
 
         <SectionCard v-if="selectedId && usageMap[selectedId]" :title="t('pages.remixEditorPage.usedByTitle')">
-          <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-admin-muted">
-            {{ t('pages.remixEditorPage.notUsedByAnySpace') }}
-          </div>
+          <EmptyState v-if="usageMap[selectedId]!.spaces.length === 0" compact>{{ t('pages.remixEditorPage.notUsedByAnySpace') }}</EmptyState>
           <div v-else class="space-y-1">
             <div v-for="slug in usageMap[selectedId]!.spaces" :key="slug" class="text-xs text-admin-muted">
               <span class="i-carbon-folder text-admin-muted mr-1" />

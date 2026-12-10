@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TagInfo } from '@/api/types'
 import BaseModal from './ui/BaseModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   allTags: TagInfo[]
@@ -89,9 +90,7 @@ const hasSelections = computed(() =>
 
     <!-- Tag list -->
     <div class="flex-1 overflow-y-auto py-1">
-      <div v-if="filteredTags.length === 0" class="text-xs text-admin-muted text-center py-6">
-        {{ t('components.tagFilterModal.noTagsFound') }}
-      </div>
+      <EmptyState v-if="filteredTags.length === 0" compact>{{ t('components.tagFilterModal.noTagsFound') }}</EmptyState>
       <button
         v-for="tag in filteredTags"
         :key="tag.name"

@@ -5,6 +5,7 @@ export const BUILD_WAIT_MS = 120_000
 </script>
 
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -347,13 +348,9 @@ const themeFromOptions = computed(() => [
         </div>
       </div>
 
-      <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">
-        {{ t('pages.themesPage.noMatch', { search }) }}
-      </div>
+      <EmptyState v-else-if="search" compact>{{ t('pages.themesPage.noMatch', { search }) }}</EmptyState>
 
-      <div v-else class="text-center py-12 text-admin-muted">
-        <div class="text-3xl mb-2">{{ t('pages.themesPage.noThemesYet') }}</div>
-      </div>
+      <EmptyState v-else icon="i-carbon-paint-brush">{{ t('pages.themesPage.noThemesYet') }}</EmptyState>
     </template>
   </div>
 

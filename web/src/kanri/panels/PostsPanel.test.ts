@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import PostTable from '@/components/content/PostTable.vue'
+import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
 import { SignedOutError } from '@/api/http-error'
 import PostsPanel from './PostsPanel.vue'
 
@@ -172,5 +173,74 @@ describe('PostsPanel header', () => {
     const button = wrapper.get('h1').element.closest('div.flex-wrap')!.querySelector('[data-testid="kanri-posts-new"]')!
     expect(button.textContent!.trim()).toBe('New post')
     expect(button.classList.contains('btn-primary')).toBe(true)
+  })
+})
+
+describe('PostsPanel empty and filter states', () => {
+  async function mountList(posts: PostEntry[]) {
+    api.listReadablePosts.mockResolvedValue(posts)
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    const wrapper = mount(PostsPanel, {
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
+    })
+    return wrapper
+  }
+
+  it('hides the filter bar and says "No posts yet." when there are no posts', async () => {
+    const wrapper = await mountList([])
+    await flushPromises()
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('Posts')
+    expect(wrapper.text()).toContain('No posts yet.')
+    const line = wrapper.get('[data-testid="kanri-posts-empty"]')
+    expect(line.text()).toBe('No posts yet.')
+    expect(line.classes()).toContain('py-4')
+    expect(line.find('.text-3xl').exists()).toBe(false)
+  })
+
+  it('shows the filter bar once there is a post', async () => {
+    const wrapper = await mountList([post('a', 'A title')])
+    await flushPromises()
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(true)
+  })
+
+  it('keeps the bar and says "No matching posts." when the filters match nothing', async () => {
+    const wrapper = await mountList([post('a', 'A title')])
+    await flushPromises()
+    wrapper.getComponent(ContentFilterBar).vm.$emit('update:search', 'zzz-no-such-title')
+    await flushPromises()
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(true)
+    expect(wrapper.get('[data-testid="kanri-posts-empty"]').text()).toBe('No matching posts.')
+    expect(wrapper.text()).not.toContain('No posts yet.')
+  })
+
+  it('hides the filter bar while the list loads', async () => {
+    api.listReadablePosts.mockReturnValue(new Promise(() => {}))
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    const wrapper = mount(PostsPanel, {
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Loading posts')
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(false)
+  })
+
+  it('hides the filter bar when the load fails and keeps Retry', async () => {
+    api.listReadablePosts.mockRejectedValue(new Error('Database is unavailable.'))
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    const wrapper = mount(PostsPanel, {
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(false)
+    expect(wrapper.text()).toContain('Database is unavailable.')
+    expect(wrapper.findAll('button').some(b => b.text() === 'Retry')).toBe(true)
+    expect(wrapper.text()).not.toContain('No posts yet.')
   })
 })

@@ -14,6 +14,7 @@ import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const emit = defineEmits<{ openSpace: [slug: string] }>()
 const router = useRouter()
@@ -61,7 +62,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <!-- pointer: your spaces -->
     <section class="spaces-strip">
       <div class="col-label">{{ t('kanri.panels.homePanel.yourSpaces') }}</div>
-      <div v-if="!spaces.length" class="muted">{{ t('kanri.panels.homePanel.noSpaces') }}</div>
+      <EmptyState v-if="!spaces.length" compact>{{ t('kanri.panels.homePanel.noSpaces') }}</EmptyState>
       <div v-else class="space-cards">
         <button
           v-for="s in spaces" :key="s.slug"
@@ -107,7 +108,6 @@ function handleNewPostConfirm(space: string, category: string) {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
   letter-spacing: .18em; text-transform: uppercase; color: var(--admin-muted); margin-bottom: 10px;
 }
-.muted { color: var(--admin-muted); font-size: 13px; }
 .space-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .space-card {
   display: flex; align-items: center; gap: 10px; text-align: left;

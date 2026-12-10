@@ -4,6 +4,7 @@ import type { PageSection } from '@/api/page-editor'
 import type { SectionTypeDef } from '@/api/generated'
 import { createPageSection } from '@/utils/page-sections'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ sections: PageSection[]; types: SectionTypeDef[]; depth: number; sectionCount: number }>()
 const emit = defineEmits<{ update: [sections: PageSection[]]; select: [id: string] }>()
@@ -26,7 +27,7 @@ function move(index: number, offset: number) {
 </script>
 <template>
   <div class="child-sections">
-    <p v-if="!sections.length" class="empty">{{ t('noSections') }}</p>
+    <EmptyState v-if="!sections.length" compact>{{ t('noSections') }}</EmptyState>
     <div v-for="(child, index) in sections" :key="child.id" class="child-row">
       <button type="button" class="child-edit" @click="emit('select', child.id)"><span v-if="child.type === 'group'" class="i-carbon-stacked-scrolling-1" aria-hidden="true" /><span class="child-name">{{ child.name }}</span><span class="i-carbon-edit" aria-hidden="true" /></button>
       <button type="button" :disabled="index === 0" :aria-label="`${t('moveUp')}: ${child.name}`" @click="move(index, -1)"><span class="i-carbon-chevron-up" aria-hidden="true" /></button>
@@ -37,7 +38,6 @@ function move(index: number, offset: number) {
   </div>
 </template>
 <style scoped>
-.empty { color: var(--admin-muted); font-size: 12px; }
 .child-row { display: flex; gap: 2px; border: 1px solid var(--admin-border); border-radius: 5px; margin: 8px 0; padding: 3px; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 36px; min-height: 36px; padding: 6px 9px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-surface); color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
 .child-row button { border-color: transparent; }.child-edit { flex: 1; min-width: 0; text-align: left; }.child-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

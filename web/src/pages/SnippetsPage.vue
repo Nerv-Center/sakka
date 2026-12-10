@@ -13,6 +13,7 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import type { CustomSnippet } from '@/api/types'
 import placementMessages from '@/i18n/locales/snippet-placement.en.json'
 import pageEditorMessages from '@/i18n/locales/page-editor.en.json'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 type PlacedSnippet = CustomSnippet & { placement?: 'site' | 'pages' }
 
@@ -254,10 +255,7 @@ function save() {
         </div>
 
         <!-- Empty state -->
-        <div v-else class="text-center py-10 text-admin-muted">
-          <div class="i-carbon-code block text-3xl mx-auto mb-2 opacity-40"></div>
-          <p class="text-sm">{{ filterType === 'all' ? t('pages.snippetsPage.emptyAll') : t('pages.snippetsPage.emptyType', { type: filterType.toUpperCase() }) }}</p>
-        </div>
+        <EmptyState v-else icon="i-carbon-terminal">{{ filterType === 'all' ? t('pages.snippetsPage.emptyAll') : t('pages.snippetsPage.emptyType', { type: filterType.toUpperCase() }) }}</EmptyState>
 
         <!-- Add button -->
         <button

@@ -3,6 +3,7 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = withDefaults(defineProps<{
   spaceSlug:       string
@@ -215,9 +216,7 @@ onBeforeUnmount(() => {
           <span v-if="opt.slug" class="option-path">{{ opt.category }} / {{ opt.slug }}</span>
         </li>
       </ul>
-      <p v-if="candidates.length === 0" class="option-empty" role="status">
-        {{ emptyText }}
-      </p>
+      <EmptyState v-if="candidates.length === 0" compact data-testid="parent-option-empty" role="status">{{ emptyText }}</EmptyState>
     </div>
   </div>
 </template>
@@ -267,5 +266,4 @@ onBeforeUnmount(() => {
 .option:hover { background: var(--admin-accent-soft); }
 .option-title { font-size: 13px; color: var(--admin-fg); }
 .option-path { font-size: 10.5px; color: var(--admin-muted); font-family: ui-monospace, monospace; }
-.option-empty { padding: 6px 8px; color: var(--admin-muted); font-size: 12px; font-style: italic; }
 </style>

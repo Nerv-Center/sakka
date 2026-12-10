@@ -26,6 +26,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import SettingRow from '@/components/settings/SettingRow.vue'
 import { USER_SCOPE } from '@/settings/scope'
 import { queueUserPreferencePatch } from '@/settings/userPreferenceWriter'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const { date: formatDate } = useUiDates()
@@ -400,9 +401,7 @@ onMounted(() => {
       </form>
 
       <!-- Passkey list -->
-      <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-admin-muted py-4 text-center">
-        {{ t('profile.passkeys.empty') }}
-      </div>
+      <EmptyState v-if="passkeys.length === 0 && !loadError" compact>{{ t('profile.passkeys.empty') }}</EmptyState>
       <div class="divide-y divide-admin-border">
         <ItemRow v-for="pk in passkeys" :key="pk.id">
           <div class="i-carbon-fingerprint text-xl text-admin-muted shrink-0"></div>

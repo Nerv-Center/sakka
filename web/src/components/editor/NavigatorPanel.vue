@@ -14,6 +14,7 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { todayDateSlug } from '@/utils/daily-note'
 import TemplatePickerModal from './TemplatePickerModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   spaceSlug: string
@@ -461,7 +462,7 @@ const TreeNode: Component = defineComponent({
         <span class="nav-item-title">{{ n.title }}</span>
         <span class="nav-item-slug">{{ n.slug }}</span>
       </button>
-      <div v-if="filteredNotes.length === 0" class="nav-empty" data-testid="nav-no-matches">{{ t('navigator.noMatches') }}</div>
+      <EmptyState v-if="filteredNotes.length === 0" compact data-testid="nav-no-matches">{{ t('navigator.noMatches') }}</EmptyState>
     </div>
 
     <!-- Sections (only when not searching) -->
@@ -482,7 +483,7 @@ const TreeNode: Component = defineComponent({
           >
             <span class="nav-item-title">{{ n.title || n.slug }}</span>
           </button>
-          <div v-if="recentNotes.length === 0" class="nav-empty" data-testid="nav-recent-empty">{{ t('navigator.empty') }}</div>
+          <EmptyState v-if="recentNotes.length === 0" compact data-testid="nav-recent-empty">{{ t('navigator.empty') }}</EmptyState>
         </template>
       </section>
 
@@ -734,12 +735,6 @@ const TreeNode: Component = defineComponent({
   padding: 1px 6px;
   border-radius: 8px;
   background: var(--admin-bg);
-}
-.nav-empty {
-  font-size: 11px;
-  color: var(--admin-muted);
-  font-style: italic;
-  padding: 4px 14px 8px 22px;
 }
 .nav-tag-row {
   /* Button reset — the row is a <button> for keyboard/a11y but visually a row. */

@@ -443,11 +443,7 @@ const categoryOptions = computed(() =>
             </FilterBar>
 
             <!-- Results -->
-            <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">
-              <div class="i-carbon-search block text-3xl text-admin-muted mx-auto mb-3"></div>
-              <div class="text-sm text-admin-muted">{{ t('pages.libraryPage.noPackages') }}</div>
-              <div class="text-xs text-admin-muted mt-1">{{ t('pages.libraryPage.noPackagesHint') }}</div>
-            </div>
+            <EmptyState v-if="packages.length === 0 && !browseLoading" compact>{{ t('pages.libraryPage.noPackages') }}</EmptyState>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <PackageCard
                 v-for="p in packages"

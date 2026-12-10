@@ -13,6 +13,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { getSectionStyles } from '@/api/client'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   /** The theme whose section-style catalog to show. */
@@ -96,9 +97,7 @@ const newRoute = `/admin/themes/${props.theme}/sections/new`
       </RouterLink>
     </div>
 
-    <p v-if="!styles.length && !loadError" class="csl-empty">
-      {{ t('cards.sectionStyleLibrary.empty') }}
-    </p>
+    <EmptyState v-if="!styles.length && !loadError" compact>{{ t('cards.sectionStyleLibrary.empty') }}</EmptyState>
   </div>
 </template>
 
@@ -192,5 +191,4 @@ const newRoute = `/admin/themes/${props.theme}/sections/new`
 .csl-new-icon { font-size: 1.25rem; color: var(--admin-accent); }
 .csl-new-label { font-size: 0.72rem; font-weight: 600; color: var(--admin-accent); }
 
-.csl-empty { font-size: 0.72rem; color: var(--admin-muted); margin-top: 0.25rem; }
 </style>

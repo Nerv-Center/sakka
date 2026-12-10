@@ -17,6 +17,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ space: SpaceInfo; role: string | null; canWrite: boolean }>()
 const emit = defineEmits<{ openTab: [id: string] }>()
@@ -82,7 +83,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <button class="viewall" @click="emit('openTab', 'posts')">{{ t('kanri.panels.overviewPanel.viewAllPosts') }}</button>
         </div>
         <div v-if="loading" class="muted">{{ t('kanri.panels.overviewPanel.loading') }}</div>
-        <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.overviewPanel.noPosts') }}</div>
+        <EmptyState v-else-if="!recent.length" compact>{{ t('kanri.panels.overviewPanel.noPosts') }}</EmptyState>
         <button
           v-for="p in recent" :key="`${p.category}/${p.slug}`"
           class="row" @click="openPost(p)"

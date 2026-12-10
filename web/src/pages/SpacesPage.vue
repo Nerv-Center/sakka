@@ -281,7 +281,7 @@ function openSpace(s: SpaceInfo) {
         </template>
 
         <template #empty>
-          <EmptyState compact>{{ t('pages.spacesPage.empty') }}</EmptyState>
+          <EmptyState icon="i-carbon-categories">{{ t('pages.spacesPage.empty') }}</EmptyState>
         </template>
       </DataTable>
     </template>

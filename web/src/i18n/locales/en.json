@@ -126,7 +126,7 @@
         "changeParent": "Change parent…",
         "clearParent": "Clear parent",
         "searchParents": "Search to set a parent…",
-        "noParentCandidates": "No matching pages"
+        "noParentCandidates": "No matching pages."
       },
       "sharing": {
         "label": "Sharing"
@@ -186,11 +186,10 @@
       "title": "Outline",
       "collapse": "Collapse",
       "expand": "Expand",
-      "emptyTitle": "No headings yet",
+      "emptyTitle": "No headings yet.",
       "searchPlaceholder": "Filter headings…",
       "searchClear": "Clear filter",
-      "noMatches": "No matches",
-      "noMatchesHint": "No matches for \"{query}\""
+      "noMatches": "No matches."
     },
     "metaRail": {
       "backlinks": {
@@ -432,7 +431,7 @@
       "loading": "Loading...",
       "noModules": "No library modules.",
       "createOne": "Create one",
-      "noExports": "No exports",
+      "noExports": "No exports.",
       "insertImport": "Insert import and usage",
       "manageModules": "Manage modules"
     },
@@ -522,7 +521,7 @@
   "palette": {
     "label": "Command palette",
     "searchPlaceholder": "Search notes, commands, spaces… ( # for tag )",
-    "noResults": "No results",
+    "noResults": "No results.",
     "groups": {
       "navigation": "Navigation",
       "notes": "Notes",
@@ -658,12 +657,12 @@
     "noteCount": "{n} note | {n} notes",
     "searchPlaceholder": "Search notes…",
     "results": "{n} result | {n} results",
-    "noMatches": "No matches",
+    "noMatches": "No matches.",
     "recent": "Recent",
     "categories": "Categories",
     "pages": "Pages",
     "tags": "Tags",
-    "empty": "No notes yet",
+    "empty": "No notes yet.",
     "todaysNote": "Today's note",
     "tree": {
       "dropToTopLevel": "Drop here to make top-level",
@@ -1108,7 +1107,7 @@
         "notFound": "Not found",
         "addAPost": "Add a post…",
         "searchPosts": "Search posts…",
-        "noResults": "No matching posts",
+        "noResults": "No matching posts.",
         "titleLabel": "Section title",
         "titlePlaceholderRecent": "Recent posts (default)",
         "titlePlaceholderFeatured": "Featured (default)"
@@ -2308,7 +2307,7 @@
       "brightnessGrainHighlights": "More in highlights",
       "blendMode": "Blend mode",
       "visibility": "Visibility",
-      "noLayers": "No decoration layers",
+      "noLayers": "No decoration layers.",
       "addImageLayer": "Image layer",
       "addGrainLayer": "Grain layer"
     },
@@ -2559,8 +2558,8 @@
       "export": "Export",
       "delete": "Delete",
       "deleting": "Deleting...",
-      "noMatch": "No themes matching \"{search}\"",
-      "noThemesYet": "No themes yet",
+      "noMatch": "No themes matching \"{search}\".",
+      "noThemesYet": "No themes yet.",
       "createModal": {
         "title": "Create new theme",
         "labelName": "Name",
@@ -2631,8 +2630,8 @@
       "untitled": "Untitled",
       "duplicate": "Duplicate",
       "delete": "Delete",
-      "emptyAll": "No snippets yet",
-      "emptyType": "No {type} snippets yet",
+      "emptyAll": "No snippets yet.",
+      "emptyType": "No {type} snippets yet.",
       "addSnippet": "Add snippet",
       "addCss": "Add CSS snippet",
       "addJs": "Add JS snippet",
@@ -2669,7 +2668,6 @@
       "loadingPackages": "Loading...",
       "allCategories": "All categories",
       "noPackages": "No packages match your search.",
-      "noPackagesHint": "Try a different keyword or category.",
       "previous": "Previous",
       "next": "Next",
       "pageOf": "Page {page} of {total}"
@@ -2792,9 +2790,9 @@
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
         "loadedCount": "{loaded} of {total} loaded",
-        "empty": "No rules yet",
-        "emptyFiltered": "No rules match this filter",
-        "emptySearch": "No rules match your search",
+        "empty": "No rules yet.",
+        "emptyFiltered": "No rules match this filter.",
+        "emptySearch": "No rules match your search.",
         "modalTitle": "Add firewall rule",
         "modalIpHint": "Enter an IPv4 or IPv6 address. Use CIDR notation for a network range.",
         "modalOptional": "optional",
@@ -3268,7 +3266,7 @@
         "stale": "Could not refresh the queue. Showing the last available information; try Refresh.",
         "reconnecting": "Instant updates are reconnecting. Checking the queue every 15 seconds.",
         "loadFailed": "The encoding queue could not be loaded. Try Refresh.",
-        "emptyTitle": "No encoding jobs yet",
+        "emptyTitle": "No encoding jobs yet.",
         "openMedia": "Open media",
         "forMedia": "Jobs for",
         "clear": "Clear",
@@ -3516,7 +3514,7 @@
     "searchSelect": {
       "clear": "Clear",
       "searchPlaceholder": "Search...",
-      "noResults": "No results"
+      "noResults": "No results."
     },
     "secretInput": {
       "configured": "Configured",

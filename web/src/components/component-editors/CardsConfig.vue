@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCardStyles, type CardStyleInfo } from '@/api/client'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -95,6 +96,6 @@ watch(() => props.theme, loadStyles, { immediate: true })
         <span class="text-xs font-medium capitalize">{{ s.key }}</span>
       </button>
     </div>
-    <p v-else class="text-[10px] text-admin-muted">{{ t('componentEditors.cardsConfig.noCardStyles') }}</p>
+    <EmptyState v-else compact>{{ t('componentEditors.cardsConfig.noCardStyles') }}</EmptyState>
   </template>
 </template>

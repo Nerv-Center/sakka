@@ -8,6 +8,7 @@ import FilterBar from '@/components/ui/FilterBar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ space: string; initialUrl?: string }>()
 const emit = defineEmits<{ close: []; select: [link: LinkDestination, summary: DestinationPage['items'][number]] }>()
@@ -45,7 +46,7 @@ function apply() {
         <div class="results" :aria-busy="loading">
           <LoadingPlaceholder v-if="loading && !items.length" />
           <template v-else-if="error"><ErrorBanner :message="error" /><button class="btn-secondary" @click="load()">{{ t('retry') }}</button></template>
-          <p v-else-if="!items.length" class="empty">{{ t('noDestinations') }}</p>
+          <EmptyState v-else-if="!items.length" compact>{{ t('noDestinations') }}</EmptyState>
           <button v-for="(item, index) in items" :key="JSON.stringify(item.target)" class="result" :aria-pressed="choice === item" :data-destination="index" @click="choose(item)"><span :class="item.target.kind === 'portal' ? 'i-carbon-home' : 'i-carbon-document'" aria-hidden="true" /><span class="copy"><strong>{{ item.title }}</strong><small>{{ t(item.target.kind === 'portal' ? 'portal' : item.target.kind === 'url' ? 'url' : item.target.kind) }}</small></span><Badge v-if="!item.published" variant="gray" size="sm">{{ t('draft') }}</Badge></button>
           <button v-if="cursor" class="btn-secondary more" :disabled="loading" @click="load(true)">{{ t('loadMore') }}</button>
         </div>
@@ -56,7 +57,7 @@ function apply() {
 </template>
 
 <style scoped>
-.picker-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }.scope-tabs { display: flex; gap: 6px; flex-wrap: wrap; }.scope-tabs [aria-pressed=true] { border-color: var(--admin-accent); background: var(--admin-accent-soft); color: var(--admin-accent); }.results { max-height: 42dvh; overflow: auto; min-height: 140px; }.result { display: flex; align-items: center; gap: 12px; border: 1px solid transparent; background: transparent; color: var(--admin-fg); width: 100%; text-align: left; padding: 12px; border-radius: 5px; cursor: pointer; }.result[aria-pressed=true] { border-color: var(--admin-accent); background: var(--admin-accent-soft); }.result:hover { background: var(--admin-bg); }.copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }.copy strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }.copy small { font-size: 12px; color: var(--admin-muted); }.other-space { display: flex; gap: 12px; align-items: center; font-size: 13px; }.other-space strong { overflow-wrap: anywhere; }.url-field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }.empty { padding: 20px 8px; color: var(--admin-muted); font-size: 13px; }.more { margin: 12px 0; }
+.picker-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }.scope-tabs { display: flex; gap: 6px; flex-wrap: wrap; }.scope-tabs [aria-pressed=true] { border-color: var(--admin-accent); background: var(--admin-accent-soft); color: var(--admin-accent); }.results { max-height: 42dvh; overflow: auto; min-height: 140px; }.result { display: flex; align-items: center; gap: 12px; border: 1px solid transparent; background: transparent; color: var(--admin-fg); width: 100%; text-align: left; padding: 12px; border-radius: 5px; cursor: pointer; }.result[aria-pressed=true] { border-color: var(--admin-accent); background: var(--admin-accent-soft); }.result:hover { background: var(--admin-bg); }.copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }.copy strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }.copy small { font-size: 12px; color: var(--admin-muted); }.other-space { display: flex; gap: 12px; align-items: center; font-size: 13px; }.other-space strong { overflow-wrap: anywhere; }.url-field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }.more { margin: 12px 0; }
 :is(button,input):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 @media(max-width:600px) { .picker-body { padding: 16px; }button,input { min-height: 44px; }.url-field input { font-size: 16px; } }
 </style>
