@@ -925,13 +925,10 @@ pub async fn migrate(
     }
 
     // An empty or wholly failed real migration still requires current admin
-    // authority, but has no file change to audit.
+    // authority, but has no file change to audit or write.
     if migrated == 0 {
-        let writer = crate::api::settings_scoped::begin_current_admin_write(
-            &state, &auth_user, &headers, false,
-        )
-        .await?;
-        writer.commit().await?;
+        super::operations::require_current_admin(&state, &auth_user, presenting_hash.as_deref())
+            .await?;
     }
 
     Ok(Json(MigrateResponse {

@@ -19,6 +19,10 @@ struct Setup {
 async fn setup() -> Setup {
     let tmp = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::pool().await;
+    setup_in(tmp, pool).await
+}
+
+async fn setup_in(tmp: tempfile::TempDir, pool: sakka_db::Pool) -> Setup {
     crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "migration-private", "private").await;
     crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "migration-public", "public").await;
     let owner_id =
@@ -369,4 +373,79 @@ async fn a_migration_does_not_commit_metadata_without_its_audit_row() {
     let rows = sakka_db::audit::list(&setup.pool, 100, 0).await.unwrap();
     assert!(migrated_rows(&rows).is_empty());
     assert_eq!(setup.state.build_queue.requested(), before);
+}
+
+/// Run a real migration with no files to move: the `other` backend is empty.
+async fn run_empty(
+    setup: &Setup,
+    user: &AuthUser,
+    headers: axum::http::HeaderMap,
+) -> Result<MigrateResponse, ApiError> {
+    migrate(
+        State(setup.state.clone()),
+        Extension(user.clone()),
+        headers,
+        Json(MigrateRequest {
+            source: "other".into(),
+            destination: "local".into(),
+            filenames: vec![],
+            delete_source: false,
+            dry_run: false,
+        }),
+    )
+    .await
+    .map(|Json(response)| response)
+}
+
+#[tokio::test]
+async fn an_empty_migration_rechecks_authority_without_taking_the_write_lock() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::concurrent_pool(tmp.path()).await;
+    let setup = setup_in(tmp, pool).await;
+    let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
+    // Another writer holds the write lock and the admin's account row.
+    let mut held = sakka_db::begin_write(&setup.pool).await.unwrap();
+    sqlx::query(sakka_db::sq("UPDATE users SET id=id WHERE id=$1"))
+        .bind(setup.owner.id)
+        .execute(&mut **held)
+        .await
+        .unwrap();
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        run_empty(&setup, &setup.owner, headers),
+    )
+    .await;
+    drop(held);
+
+    let response = result
+        .expect("an empty migration waited for the write lock")
+        .unwrap();
+    assert_eq!(response.migrated, 0);
+}
+
+#[tokio::test]
+async fn an_empty_migration_by_a_former_admin_is_refused() {
+    let setup = setup().await;
+    sqlx::query(sakka_db::sq("UPDATE users SET role='user' WHERE id=$1"))
+        .bind(setup.owner.id)
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
+
+    let (status, _) = error_details(run_empty(&setup, &setup.owner, headers).await);
+    assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn an_empty_migration_with_a_revoked_session_is_refused() {
+    let setup = setup().await;
+    let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
+    sakka_db::sessions::delete_for_user(&setup.pool, setup.owner.id)
+        .await
+        .unwrap();
+
+    let (status, _) = error_details(run_empty(&setup, &setup.owner, headers).await);
+    assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
 }

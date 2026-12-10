@@ -91,6 +91,31 @@ pub(super) fn presenting_hash(
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))
 }
 
+/// Recheck a site admin without a write transaction, for a batch that ended
+/// with nothing to write: 401 when the presented credential is revoked or
+/// the account is gone, 403 when the account is no longer a site admin.
+/// `presenting_hash` is `None` for the global token, which always passes.
+pub(super) async fn require_current_admin(
+    state: &AppState,
+    user: &AuthUser,
+    presenting_hash: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(hash) = presenting_hash else {
+        return Ok(());
+    };
+    let revoked = || ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into());
+    if !sakka_db::users::credential_active(&state.pool, user.id, hash).await? {
+        return Err(revoked());
+    }
+    let account = sakka_db::users::find_by_id(&state.pool, user.id)
+        .await?
+        .ok_or_else(revoked)?;
+    if account.role != "admin" {
+        return Err(ApiError::forbidden("Administrator permission required"));
+    }
+    Ok(())
+}
+
 /// The actor for `presenting_hash` as `presenting_hash` returned it.
 pub(super) fn actor<'a>(
     user: &AuthUser,
