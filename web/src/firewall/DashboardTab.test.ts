@@ -93,43 +93,63 @@ afterEach(() => {
   mountedWrappers = []
 })
 
-describe('DashboardTab — hero states', () => {
-  it('PROTECTED: master on + status enabled', async () => {
+describe('DashboardTab — status panel', () => {
+  const title = (w: Awaited<ReturnType<typeof mountTab>>) => w.find('[data-testid="fw-hero"]')
+  const badge = (w: Awaited<ReturnType<typeof mountTab>>) => w.find('[data-testid="fw-hero-badge"]')
+  const sub = (w: Awaited<ReturnType<typeof mountTab>>) => w.find('[data-testid="fw-hero-sub"]').text()
+
+  it('on and working: title only, no badge, green dot, "Checks every visitor."', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: true }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'true' }))
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Protected')
+    expect(title(wrapper).text()).toBe('Automated blocking')
+    expect(title(wrapper).element.tagName).toBe('H3')
+    expect(badge(wrapper).exists()).toBe(false)
+    expect(sub(wrapper)).toBe('Checks every visitor.')
     expect(wrapper.find('.ck-dot').classes()).not.toContain('off')
   })
 
-  it('OFF: master switch is off, regardless of engine status', async () => {
+  it('off: gray "Off" badge and the manual rule count, regardless of engine status', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Off')
+    expect(title(wrapper).text()).toBe('Automated blocking')
+    expect(badge(wrapper).text()).toBe('Off')
+    expect(badge(wrapper).classes()).toContain('badge--gray')
+    expect(sub(wrapper)).toBe('Paused. Your 1204 manual rules still apply.')
     expect(wrapper.find('.ck-dot').classes()).toContain('off')
   })
 
-  it('NOT PROTECTING: master on but the engine has no live checker (nothing configured)', async () => {
+  it('off: the sentence uses the singular for one manual rule', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+    vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [], total: 1 })
+    vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 0 })
+
+    const wrapper = await mountTab()
+    expect(sub(wrapper)).toBe('Paused. Your 1 manual rule still applies.')
+  })
+
+  it('not set up: amber "Not set up" badge when the switch is on but nothing is configured', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'true' }))
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Not protecting')
-    // The dot stays the "off" gray — only the state word carries the warning colour.
+    expect(badge(wrapper).text()).toBe('Not set up')
+    expect(badge(wrapper).classes()).toContain('badge--warning')
+    expect(sub(wrapper)).toBe('No list or provider is set up. Your 1204 manual rules still apply.')
     expect(wrapper.find('.ck-dot').classes()).toContain('off')
-    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('no list or provider is set up yet')
   })
 
-  it('PARTLY PROTECTING: a layer is on but its list is empty while another layer still blocks', async () => {
-    // `enabled` is true and the toggle is on, so nothing in the old two-input
-    // hero could see this — it rendered a flat "Protected" while the Tor
-    // layer the admin switched on matched nothing.
+  it('degraded: amber "Partly working" badge and the empty-list count', async () => {
+    // `enabled` is true and the toggle is on, so nothing in a two-input
+    // status could see this: the Tor layer the admin switched on matches nothing.
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
       enabled: true, tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 340,
     }))
@@ -137,15 +157,13 @@ describe('DashboardTab — hero states', () => {
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Partly protecting')
-    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('1 layer is on but its list is empty')
-    // Same warning treatment as NOT PROTECTING — the words carry the
-    // distinction, not a third colour.
-    expect(wrapper.find('[data-testid="fw-hero"]').classes()).toContain('ck-name--not-protecting')
+    expect(badge(wrapper).text()).toBe('Partly working')
+    expect(badge(wrapper).classes()).toContain('badge--warning')
+    expect(sub(wrapper)).toBe("1 layer's list is empty, retrying. The other layers check every visitor.")
     expect(wrapper.find('.ck-dot').classes()).toContain('off')
   })
 
-  it('PARTLY PROTECTING counts both empty lists when Tor and VPN are each on with nothing loaded', async () => {
+  it('degraded counts both empty lists when Tor and VPN are each on with nothing loaded', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
       enabled: true, tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 0,
       cache_hit_rate: 94.4,
@@ -154,12 +172,12 @@ describe('DashboardTab — hero states', () => {
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
 
     const wrapper = await mountTab()
-    // Reputation is configured and blocking, so protection is genuinely partial.
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Partly protecting')
-    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('2 layers are on but their lists are empty')
+    // Reputation is configured and blocking, so the layers are genuinely partial.
+    expect(badge(wrapper).text()).toBe('Partly working')
+    expect(sub(wrapper)).toContain("2 layers' lists are empty, retrying")
   })
 
-  it('NOT PROTECTING when every enabled layer has an empty list — and the copy does not send the admin hunting for a setting', async () => {
+  it('when every enabled layer has an empty list, the sentence does not send the admin hunting for a setting', async () => {
     // Only Tor and VPN are on, both with nothing loaded, and no provider is
     // configured. The checker is live, but in practice nothing matches.
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
@@ -169,23 +187,43 @@ describe('DashboardTab — hero states', () => {
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Not protecting')
-    const sub = wrapper.find('[data-testid="fw-hero-sub"]').text()
-    expect(sub).toContain('no list has loaded yet, retrying')
+    expect(sub(wrapper)).toContain('No list has loaded yet, retrying.')
+    expect(badge(wrapper).text()).toBe('Not working')
     // These lists have no setup step; telling the admin to configure one
     // would send them looking for a setting that does not exist.
-    expect(sub).not.toContain('set up yet')
+    expect(sub(wrapper)).not.toContain('set up')
+  })
+})
+
+describe('DashboardTab — status panel surface', () => {
+  it('uses the admin surface and no fixed-dark cockpit tokens', () => {
+    const card = dashboardSource.match(/\.status-card\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(card).toMatch(/background:\s*var\(--admin-surface\)/)
+    expect(card).toMatch(/border:\s*1px solid var\(--admin-border\)/)
+    expect(card).toMatch(/border-radius:\s*8px/)
+    expect(dashboardSource).not.toMatch(/--fw-/)
+    const name = dashboardSource.match(/\.ck-name\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(name).not.toMatch(/uppercase|letter-spacing/)
+    expect(name).toMatch(/font-size:\s*15px/)
+    expect(name).toMatch(/font-weight:\s*600/)
   })
 
-  it('off/not-protecting sub-copy pluralizes the manual rule count from allow+block totals', async () => {
-    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
-    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
-    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
-    vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [], total: 700 })
-    vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 504 })
+  it('draws the big total in sans with tabular figures; only the IP is monospace', () => {
+    expect(dashboardSource).toMatch(/\.ck-nums\s*\{[^}]*font-variant-numeric:\s*tabular-nums/)
+    const bigNum = dashboardSource.match(/\.big-num\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(bigNum).not.toMatch(/monospace/)
+    expect(dashboardSource.match(/font-family/g)).toHaveLength(1)
+  })
 
+  it('the switch uses the default accent colour', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus())
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('1204 rules remain enforced')
+    const sw = wrapper.find('[data-testid="fw-hero-switch"]')
+    expect(sw.classes()).toContain('bg-admin-accent')
+    expect(sw.classes()).not.toContain('bg-emerald-500')
+    expect(sw.attributes('aria-label')).toBe('Automated blocking')
   })
 })
 
@@ -347,7 +385,7 @@ describe('DashboardTab — layers grid', () => {
   })
 })
 
-describe('DashboardTab — cockpit telemetry', () => {
+describe('DashboardTab — status panel telemetry', () => {
   it('shows "No blocks recorded yet" when last_block is absent', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ last_block: null }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
@@ -367,6 +405,7 @@ describe('DashboardTab — cockpit telemetry', () => {
     const wrapper = await mountTab()
     const text = wrapper.find('[data-testid="fw-live-line"]').text()
     expect(text).toContain('203.0.113.99')
+    expect(wrapper.find('.live-ip').text()).toBe('203.0.113.99')
     expect(text).toContain('tor exit')
     expect(text).toMatch(/\ds ago/)
   })
@@ -398,8 +437,10 @@ describe('DashboardTab — cockpit telemetry', () => {
     const bars = wrapper.findAll('[data-testid="fw-graph-bar"]')
     expect(bars.filter(b => b.classes('bar--empty'))).toHaveLength(23)
     expect(bars.at(-1)!.classes()).not.toContain('bar--empty')
-    const emptyRule = dashboardSource.match(/\.bar--empty\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(emptyRule).toMatch(/border-top-color:\s*var\(--fw-cockpit-faint\)/)
+    const emptyRule = dashboardSource.match(/\.graph i\.bar--empty\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(emptyRule).toMatch(/border-top:\s*2px solid var\(--admin-border\)/)
+    const barRule = dashboardSource.match(/\.graph i\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(barRule).toMatch(/background:\s*var\(--admin-danger\)/)
   })
 
   it('moves the 24h totals under the graph when the panel is too narrow for both', () => {
@@ -477,7 +518,7 @@ describe('DashboardTab — master switch (instant apply)', () => {
     )
 
     const wrapper = await mountTab()
-    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Off')
+    expect(wrapper.find('[data-testid="fw-hero-badge"]').text()).toBe('Off')
     expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('false')
 
     await wrapper.find('[data-testid="fw-hero-switch"]').trigger('click')
