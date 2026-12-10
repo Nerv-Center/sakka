@@ -15,12 +15,20 @@ pub struct ThemeColors {
     pub accent: String,
 }
 
+/// The colour of a theme that sets no `--bg`, or sets one that is not a
+/// colour.
+const DEFAULT_BG: Rgb = [0x1a, 0x1a, 0x2e];
+/// The same for `--fg`.
+const DEFAULT_FG: Rgb = [0xff, 0xff, 0xff];
+/// The same for `--accent`.
+const DEFAULT_ACCENT: Rgb = [0xe9, 0x45, 0x60];
+
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
-            bg: "#1a1a2e".to_string(),
-            fg: "#ffffff".to_string(),
-            accent: "#e94560".to_string(),
+            bg: hex(DEFAULT_BG),
+            fg: hex(DEFAULT_FG),
+            accent: hex(DEFAULT_ACCENT),
         }
     }
 }
@@ -113,29 +121,62 @@ pub struct OgParams<'a> {
     pub cover_bytes: Option<&'a [u8]>,
 }
 
+/// An opaque sRGB colour.
+type Rgb = [u8; 3];
+
+const BLACK: Rgb = [0, 0, 0];
+const WHITE: Rgb = [0xff, 0xff, 0xff];
+
+/// WCAG AA minimum contrast for normal text.
+const MIN_TEXT_CONTRAST: f64 = 4.5;
+
+/// The black layer drawn over a cover, as alpha out of 255 (55%).
+const COVER_SCRIM_ALPHA: u8 = 140;
+
+/// Text over a cover. The cover is drawn over the theme background, so
+/// the card is opaque, and the black layer over both leaves no pixel
+/// lighter than `#737373`. White on `#737373` is 4.74:1, above
+/// [`MIN_TEXT_CONTRAST`], whatever the cover shows.
+const TEXT_ON_COVER: &str = "#ffffff";
+
+/// The opacity of the site title on a card without a cover, out of 255
+/// (80%). [`readable_text`] raises it on a theme where that is too faint.
+const SITE_TITLE_ALPHA: u8 = 204;
+/// The same for the breadcrumb, summary and date (70%).
+const SECONDARY_TEXT_ALPHA: u8 = 179;
+/// Opacity of the accent in a tag's pill on a card without a cover, out
+/// of 255 (25%).
+const TAG_PILL_ALPHA: u8 = 64;
+
+/// The options every card SVG is parsed with: the embedded Inter
+/// Variable font and a 16 px default font size.
+fn svg_options() -> resvg::usvg::Options<'static> {
+    let mut fontdb = fontdb::Database::new();
+    fontdb.load_font_data(INTER_VARIABLE.to_vec());
+
+    resvg::usvg::Options {
+        font_size: 16.0,
+        fontdb: std::sync::Arc::new(fontdb),
+        ..Default::default()
+    }
+}
+
 /// Generate a 1200x630 PNG social card.
 pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     let svg = build_svg(params);
 
-    let mut fontdb = fontdb::Database::new();
-    fontdb.load_font_data(INTER_VARIABLE.to_vec());
-
-    let opt = resvg::usvg::Options {
-        font_size: 16.0,
-        fontdb: std::sync::Arc::new(fontdb),
-        ..Default::default()
-    };
+    let opt = svg_options();
 
     let tree = resvg::usvg::Tree::from_str(&svg, &opt).context("failed to parse og:image SVG")?;
 
+    let bg = CardColors::of(params.colors).bg;
     let mut pixmap = if let Some(cover_bytes) = params.cover_bytes {
-        build_cover_pixmap(cover_bytes)?
+        build_cover_pixmap(cover_bytes, bg)?
     } else {
         let mut pm =
             resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create pixmap")?;
-        // Fill with background color
-        let bg = parse_hex_color(&params.colors.bg);
-        pm.fill(resvg::tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
+        let [red, green, blue] = bg;
+        pm.fill(resvg::tiny_skia::Color::from_rgba8(red, green, blue, 255));
         pm
     };
 
@@ -148,17 +189,145 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
     pixmap.encode_png().context("failed to encode og:image PNG")
 }
 
+/// A theme's colours as opaque sRGB.
+struct CardColors {
+    bg: Rgb,
+    fg: Rgb,
+    accent: Rgb,
+}
+
+impl CardColors {
+    /// Each of `theme`'s colours read as an SVG and CSS 3 colour, the
+    /// forms the card renderer reads; a value in any other form takes
+    /// the default. `fg` and `accent` with alpha are drawn over `bg`.
+    /// The alpha of `bg` is dropped, as nothing is drawn under it.
+    fn of(theme: &ThemeColors) -> Self {
+        let rgb = |color: svgtypes::Color| [color.red, color.green, color.blue];
+        let bg = css_color(&theme.bg).map_or(DEFAULT_BG, rgb);
+        let over_bg = |value: &str, default: Rgb| {
+            css_color(value).map_or(default, |color| blend(rgb(color), bg, color.alpha))
+        };
+        Self {
+            bg,
+            fg: over_bg(&theme.fg, DEFAULT_FG),
+            accent: over_bg(&theme.accent, DEFAULT_ACCENT),
+        }
+    }
+}
+
+fn css_color(value: &str) -> Option<svgtypes::Color> {
+    value.trim().parse().ok()
+}
+
+/// The colour of each text element of a card and of its tag pills, as
+/// `#rrggbb`.
+struct TextPaint {
+    site_title: String,
+    breadcrumb: String,
+    title: String,
+    summary: String,
+    date: String,
+    tag: String,
+    /// The fill of each tag's pill. `None` draws an outline instead.
+    pill_fill: Option<String>,
+}
+
+impl TextPaint {
+    /// White, with outlined tag pills, over a cover. Without one, the
+    /// theme's `--fg` over `--bg` at the opacity each element is
+    /// designed with (100% for the title, [`SITE_TITLE_ALPHA`] and
+    /// [`SECONDARY_TEXT_ALPHA`] for the rest), with each raised as
+    /// [`readable_text`] needs it to reach [`MIN_TEXT_CONTRAST`]. The
+    /// tag text is drawn the same way over its pill, which is `--accent`
+    /// at [`TAG_PILL_ALPHA`] over `--bg`.
+    fn for_card(params: &OgParams) -> Self {
+        if params.cover_bytes.is_some() {
+            let white = || TEXT_ON_COVER.to_string();
+            return Self {
+                site_title: white(),
+                breadcrumb: white(),
+                title: white(),
+                summary: white(),
+                date: white(),
+                tag: white(),
+                pill_fill: None,
+            };
+        }
+        let colors = CardColors::of(params.colors);
+        let text = |alpha| hex(readable_text(colors.fg, colors.bg, alpha));
+        let pill = blend(colors.accent, colors.bg, TAG_PILL_ALPHA);
+        Self {
+            site_title: text(SITE_TITLE_ALPHA),
+            breadcrumb: text(SECONDARY_TEXT_ALPHA),
+            title: text(u8::MAX),
+            summary: text(SECONDARY_TEXT_ALPHA),
+            date: text(SECONDARY_TEXT_ALPHA),
+            tag: hex(readable_text(colors.fg, pill, u8::MAX)),
+            pill_fill: Some(hex(pill)),
+        }
+    }
+}
+
+/// The opaque colour of `fg` drawn at `alpha` over `backdrop`, with
+/// `alpha` raised as far as it takes to reach [`MIN_TEXT_CONTRAST`]
+/// against `backdrop`. If `fg` does not reach it even at full opacity,
+/// black or white instead, whichever contrasts more with `backdrop`;
+/// one of them always reaches it.
+fn readable_text(fg: Rgb, backdrop: Rgb, alpha: u8) -> Rgb {
+    if contrast(fg, backdrop) < MIN_TEXT_CONTRAST {
+        return if contrast(BLACK, backdrop) >= contrast(WHITE, backdrop) {
+            BLACK
+        } else {
+            WHITE
+        };
+    }
+    // Contrast grows with alpha, and at full alpha the colour is `fg`,
+    // which reaches the minimum.
+    (alpha..=u8::MAX)
+        .map(|alpha| blend(fg, backdrop, alpha))
+        .find(|color| contrast(*color, backdrop) >= MIN_TEXT_CONTRAST)
+        .unwrap_or(fg)
+}
+
+/// `top` drawn at `alpha` out of 255 over `bottom`.
+fn blend(top: Rgb, bottom: Rgb, alpha: u8) -> Rgb {
+    [0, 1, 2].map(|i| blend_channel(top[i], bottom[i], alpha))
+}
+
+fn blend_channel(top: u8, bottom: u8, alpha: u8) -> u8 {
+    let (top, bottom, alpha) = (u16::from(top), u16::from(bottom), u16::from(alpha));
+    // At most 255 * 255 + 127, which fits in u16; the quotient is at
+    // most 255.
+    ((top * alpha + bottom * (255 - alpha) + 127) / 255) as u8
+}
+
+/// WCAG 2 contrast ratio of two colours, from 1 to 21.
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// WCAG 2 relative luminance of an sRGB colour.
+fn relative_luminance(color: Rgb) -> f64 {
+    let linear = |channel: u8| {
+        let c = f64::from(channel) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
+}
+
+/// `color` as `#rrggbb`.
+fn hex([red, green, blue]: Rgb) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
 /// Build the SVG template string with text content.
 fn build_svg(params: &OgParams) -> String {
-    let fg = xml_escape(&params.colors.fg);
-    let accent = xml_escape(&params.colors.accent);
-
-    // Determine if we have a cover (use transparent bg so cover shows through)
-    let bg_fill = if params.cover_bytes.is_some() {
-        "transparent".to_string()
-    } else {
-        xml_escape(&params.colors.bg)
-    };
+    let paint = TextPaint::for_card(params);
 
     let title_lines = wrap_text(params.title, 32, 3);
     let summary_lines = wrap_text(params.summary, 52, 2);
@@ -216,11 +385,23 @@ fn build_svg(params: &OgParams) -> String {
         for tag in &visible_tags {
             let tag_text = xml_escape(tag);
             let text_width = tag.len() as i32 * 10 + 24;
+            let tag_pill = match &paint.pill_fill {
+                Some(fill) => format!(
+                    r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{fill}" />"#,
+                    tags_y - 22,
+                ),
+                None => format!(
+                    r#"<rect x="{}" y="{}" rx="12" ry="12" width="{}" height="26.5" fill="none" stroke="{TEXT_ON_COVER}" stroke-opacity="0.7" stroke-width="1.5" />"#,
+                    f64::from(x) + 0.75,
+                    f64::from(tags_y - 22) + 0.75,
+                    f64::from(text_width) - 1.5,
+                ),
+            };
             els.push(format!(
-                r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />
-    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{accent}">{tag_text}</text>"#,
-                tags_y - 22,
+                r#"{tag_pill}
+    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{}">{tag_text}</text>"#,
                 x + 12,
+                paint.tag,
             ));
             x += text_width + 8;
         }
@@ -232,7 +413,8 @@ fn build_svg(params: &OgParams) -> String {
     // Date (bottom right)
     let date_element = if !params.date.is_empty() {
         format!(
-            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.6" text-anchor="end">{}</text>"#,
+            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{}" text-anchor="end">{}</text>"#,
+            paint.date,
             xml_escape(params.date)
         )
     } else {
@@ -246,25 +428,29 @@ fn build_svg(params: &OgParams) -> String {
         params.space_name.to_string()
     };
     let breadcrumb_element = format!(
-        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.5" text-anchor="end">{}</text>"#,
+        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{}" text-anchor="end">{}</text>"#,
+        paint.breadcrumb,
         xml_escape(&breadcrumb)
     );
 
+    // The background is in the pixmap the SVG is drawn over.
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}">
-  <rect width="{WIDTH}" height="{HEIGHT}" fill="{bg_fill}" />
   {icon_element}
-  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{fg}" opacity="0.8">{site_title}</text>
+  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{site_title_fill}">{site_title}</text>
   {breadcrumb_element}
-  <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{fg}">
+  <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{title_fill}">
     {title_tspans}
   </text>
-  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{fg}" opacity="0.7">
+  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{summary_fill}">
     {summary_tspans}
   </text>
   {tag_elements}
   {date_element}
 </svg>"#,
+        site_title_fill = paint.site_title,
+        title_fill = paint.title,
+        summary_fill = paint.summary,
         site_title = xml_escape(params.site_title),
     )
 }
@@ -335,51 +521,30 @@ fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
         .to_rgba8()
 }
 
-/// Build a pixmap from cover image bytes with a dark overlay.
-fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
+/// The cover in `cover_bytes` filled into the card, drawn over `bg`
+/// and then under the black layer. Every pixel is opaque.
+fn build_cover_pixmap(cover_bytes: &[u8], bg: Rgb) -> Result<resvg::tiny_skia::Pixmap> {
     let img = decode_limited(cover_bytes, "cover image")?;
     let rgba = fill_card(&img);
 
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create cover pixmap")?;
 
-    // Copy image pixels
-    let src = rgba.as_raw();
-    let dst = pixmap.data_mut();
-    // tiny_skia stores premultiplied RGBA
-    for i in (0..src.len()).step_by(4) {
-        if i + 3 >= dst.len() {
-            break;
-        }
-        let r = src[i];
-        let g = src[i + 1];
-        let b = src[i + 2];
-        let a = src[i + 3];
-        // Premultiply
-        dst[i] = premultiply(r, a);
-        dst[i + 1] = premultiply(g, a);
-        dst[i + 2] = premultiply(b, a);
-        dst[i + 3] = a;
-    }
-
-    // Dark overlay (rgba 0,0,0, 0.55) — blend over each pixel
-    let overlay_a = (0.55 * 255.0) as u8;
-    let data = pixmap.data_mut();
-    for i in (0..data.len()).step_by(4) {
-        // src_over blend: overlay (0,0,0,overlay_a) over existing pixel
-        let da = data[i + 3];
-        let inv = 255 - overlay_a;
-        data[i] = (u16::from(data[i]) * u16::from(inv) / 255) as u8;
-        data[i + 1] = (u16::from(data[i + 1]) * u16::from(inv) / 255) as u8;
-        data[i + 2] = (u16::from(data[i + 2]) * u16::from(inv) / 255) as u8;
-        data[i + 3] = overlay_a + (u16::from(da) * u16::from(inv) / 255) as u8;
+    // RGBA data has no remainder after whole pixels. Opaque pixels are
+    // the same premultiplied, which tiny_skia stores, as straight.
+    let (pixels, _) = pixmap.data_mut().as_chunks_mut::<4>();
+    for (pixel, source) in pixels.iter_mut().zip(rgba.pixels()) {
+        let [red, green, blue, alpha] = source.0;
+        let [red, green, blue] = blend([red, green, blue], bg, alpha).map(scrim);
+        *pixel = [red, green, blue, u8::MAX];
     }
 
     Ok(pixmap)
 }
 
-fn premultiply(c: u8, a: u8) -> u8 {
-    ((u16::from(c) * u16::from(a) + 127) / 255) as u8
+/// `channel` of an opaque pixel with the black layer drawn over it.
+fn scrim(channel: u8) -> u8 {
+    (u16::from(channel) * u16::from(255 - COVER_SCRIM_ALPHA) / 255) as u8
 }
 
 /// Word-wrap text to `max_chars` per line, up to `max_lines` lines.
@@ -437,19 +602,6 @@ fn xml_escape(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn parse_hex_color(hex: &str) -> (u8, u8, u8) {
-    let hex = hex.trim_start_matches('#');
-    // Only attempt parsing if the string is pure ASCII hex chars
-    if hex.len() >= 6 && hex.is_ascii() {
-        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(26);
-        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(26);
-        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(46);
-        (r, g, b)
-    } else {
-        (26, 26, 46) // dark default
-    }
-}
-
 fn base64_encode(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -505,365 +657,4 @@ pub fn generate_site_card(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_extract_theme_colors_parses_root() {
-        let css = r#"
-:root {
-  --bg: #1e1e2e;
-  --fg: #cdd6f4;
-  --accent: #f38ba8;
-  --other: something;
-}
-body { color: var(--fg); }
-"#;
-        let colors = extract_theme_colors(css);
-        assert_eq!(colors.bg, "#1e1e2e");
-        assert_eq!(colors.fg, "#cdd6f4");
-        assert_eq!(colors.accent, "#f38ba8");
-    }
-
-    #[test]
-    fn test_extract_theme_colors_fallback() {
-        let colors = extract_theme_colors("");
-        assert_eq!(colors.bg, "#1a1a2e");
-        assert_eq!(colors.fg, "#ffffff");
-        assert_eq!(colors.accent, "#e94560");
-    }
-
-    #[test]
-    fn test_extract_theme_colors_partial() {
-        let css = ":root { --bg: #000; }";
-        let colors = extract_theme_colors(css);
-        assert_eq!(colors.bg, "#000");
-        assert_eq!(colors.fg, "#ffffff"); // default
-        assert_eq!(colors.accent, "#e94560"); // default
-    }
-
-    #[test]
-    fn test_wrap_text_short() {
-        let lines = wrap_text("Hello world", 40, 3);
-        assert_eq!(lines, vec!["Hello world"]);
-    }
-
-    #[test]
-    fn test_wrap_text_wraps() {
-        let lines = wrap_text("This is a longer title that should wrap", 20, 3);
-        assert!(lines.len() >= 2, "should wrap into multiple lines");
-        assert!(lines[0].len() <= 20, "first line should respect max_chars");
-    }
-
-    #[test]
-    fn test_wrap_text_truncates_with_ellipsis() {
-        let text = "word ".repeat(30);
-        let lines = wrap_text(text.trim(), 20, 2);
-        assert_eq!(lines.len(), 2);
-        assert!(
-            lines[1].ends_with("..."),
-            "last line should end with ellipsis: {:?}",
-            lines[1]
-        );
-    }
-
-    #[test]
-    fn test_wrap_text_empty() {
-        let lines = wrap_text("", 40, 3);
-        assert!(lines.is_empty());
-    }
-
-    #[test]
-    fn test_xml_escape() {
-        assert_eq!(
-            xml_escape("<b>Hello & \"world\"</b>"),
-            "&lt;b&gt;Hello &amp; &quot;world&quot;&lt;/b&gt;"
-        );
-    }
-
-    #[test]
-    fn test_parse_hex_color() {
-        assert_eq!(parse_hex_color("#ff0000"), (255, 0, 0));
-        assert_eq!(parse_hex_color("#1a1a2e"), (26, 26, 46));
-        assert_eq!(parse_hex_color("ffffff"), (255, 255, 255));
-    }
-
-    #[test]
-    fn test_theme_color_stays_inside_its_attribute() {
-        let value = "#000\"/><circle r=\"9\"/><rect a=\"";
-        let colors = ThemeColors {
-            bg: value.to_string(),
-            fg: value.to_string(),
-            accent: value.to_string(),
-        };
-        let tags = ["tag".to_string()];
-        let svg = build_svg(&OgParams {
-            site_title: "Site",
-            title: "Title",
-            summary: "Summary",
-            space_name: "",
-            category_name: "",
-            date: "2026-11-02",
-            tags: &tags,
-            colors: &colors,
-            icon_png: None,
-            cover_bytes: None,
-        });
-        assert!(!svg.contains("<circle"), "{svg}");
-    }
-
-    #[test]
-    fn test_card_is_generated_for_a_long_theme_color() {
-        let value = format!("#000\"/>{}", "<g>".repeat(100_000));
-        let colors = ThemeColors {
-            bg: value.clone(),
-            fg: value.clone(),
-            accent: value,
-        };
-        let png = generate_site_card("Site", "Description", &colors, None).unwrap();
-        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
-    }
-
-    #[test]
-    fn test_generate_og_image_produces_png() {
-        let colors = ThemeColors::default();
-        let params = OgParams {
-            site_title: "My Blog",
-            title: "Hello World",
-            summary: "A test post about things",
-            space_name: "Blog",
-            category_name: "General",
-            date: "2026-03-07",
-            tags: &["rust".to_string(), "blog".to_string()],
-            colors: &colors,
-            icon_png: None,
-            cover_bytes: None,
-        };
-        let png = generate_og_image(&params).unwrap();
-        // PNG magic bytes
-        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "output must be PNG");
-        assert!(png.len() > 1000, "PNG should be non-trivial size");
-    }
-
-    #[test]
-    fn test_generate_site_card() {
-        let colors = ThemeColors::default();
-        let png = generate_site_card("My Site", "A description", &colors, None).unwrap();
-        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47]);
-    }
-
-    #[test]
-    fn test_space_identity_card_composes_png_with_and_without_cover() {
-        let colors = ThemeColors::default();
-        // No cover → themed title-card composition (the coverless fallback path).
-        let no_cover = OgParams {
-            site_title: "Test Blog",
-            title: "Karryn's Prison",
-            summary: "Community wiki — guides, walkthroughs, character info.",
-            space_name: "",
-            category_name: "",
-            date: "",
-            tags: &[],
-            colors: &colors,
-            icon_png: None,
-            cover_bytes: None,
-        };
-        let png = generate_og_image(&no_cover).expect("no-cover space card");
-        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
-        assert!(png.len() > 1000, "should be a non-trivial PNG");
-
-        // With a cover → exercises the cover-composite path (build_cover_pixmap),
-        // which had no unit coverage before. A tiny tiny_skia PNG is a valid cover.
-        let cover = resvg::tiny_skia::Pixmap::new(8, 8)
-            .unwrap()
-            .encode_png()
-            .unwrap();
-        let with_cover = OgParams {
-            site_title: "Test Blog",
-            title: "Karryn's Prison",
-            summary: "Community wiki — guides, walkthroughs, character info.",
-            space_name: "",
-            category_name: "",
-            date: "",
-            tags: &[],
-            colors: &colors,
-            icon_png: None,
-            cover_bytes: Some(&cover),
-        };
-        let png = generate_og_image(&with_cover).expect("with-cover space card");
-        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
-        assert!(png.len() > 1000, "should be a non-trivial PNG");
-    }
-
-    fn blank_png(width: u32, height: u32) -> Vec<u8> {
-        let mut png = Vec::new();
-        image::DynamicImage::new_rgba8(width, height)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        png
-    }
-
-    #[test]
-    fn cover_crop_is_the_centred_card_region() {
-        assert_eq!(cover_crop(1200, 630), (0, 0, 1200, 630));
-        // resize_to_fill scales 1600 x 900 to 1200 x 675 and drops 22 rows
-        // above and 23 below, which is 30 and 30 rows of the source.
-        assert_eq!(cover_crop(1600, 900), (0, 30, 1600, 840));
-        assert_eq!(cover_crop(2400, 630), (600, 0, 1200, 630));
-    }
-
-    #[test]
-    fn cover_crop_keeps_at_least_one_pixel() {
-        assert_eq!(cover_crop(20_000, 1), (9_999, 0, 2, 1));
-        assert_eq!(cover_crop(1, 20_000), (0, 9_999, 1, 1));
-        assert_eq!(cover_crop(1, 1), (0, 0, 1, 1));
-    }
-
-    /// Smooth waves in every channel, like the shading of a photo. Per-pixel
-    /// noise is not used: the crop starts on a whole source row, up to half
-    /// an output pixel from where resize_to_fill's crop starts, and that shift
-    /// alone moves independent noise by about 6 of 255 on average.
-    fn varied_image(width: u32, height: u32) -> image::DynamicImage {
-        image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(width, height, |x, y| {
-            let (x, y) = (x as f32, y as f32);
-            image::Rgba([
-                (128.0 + 100.0 * (x * 0.05).sin()) as u8,
-                (128.0 + 100.0 * (y * 0.07).cos()) as u8,
-                (128.0 + 60.0 * ((x + y) * 0.03).sin()) as u8,
-                255,
-            ])
-        }))
-    }
-
-    #[test]
-    fn an_ordinary_cover_fills_the_card_as_resize_to_fill_did() {
-        let cover = varied_image(1600, 900);
-        let before = cover
-            .resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3)
-            .to_rgba8();
-        let after = fill_card(&cover);
-        assert_eq!(after.dimensions(), (WIDTH, HEIGHT));
-        let total: u64 = before
-            .as_raw()
-            .iter()
-            .zip(after.as_raw())
-            .map(|(a, b)| u64::from(a.abs_diff(*b)))
-            .sum();
-        let mean = total as f64 / before.as_raw().len() as f64;
-        eprintln!("mean absolute channel difference: {mean:.4}");
-        assert!(mean < 2.0, "mean absolute channel difference {mean}");
-    }
-
-    #[test]
-    fn a_one_row_cover_draws_a_card() {
-        // Scaling such a cover up before cropping takes tens of minutes, so
-        // the draw runs on its own thread and the test fails at the bound
-        // instead of waiting for it.
-        let (sender, drawn) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let cover = blank_png(20_000, 1);
-            let colors = ThemeColors::default();
-            let _ = sender.send(generate_og_image(&OgParams {
-                site_title: "Test Blog",
-                title: "Title",
-                summary: "Summary",
-                space_name: "",
-                category_name: "",
-                date: "",
-                tags: &[],
-                colors: &colors,
-                icon_png: None,
-                cover_bytes: Some(&cover),
-            }));
-        });
-        let png = drawn
-            .recv_timeout(std::time::Duration::from_secs(60))
-            .expect("the card was not drawn within 60 s")
-            .unwrap();
-        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47]);
-        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), WIDTH);
-        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), HEIGHT);
-    }
-
-    #[test]
-    fn prepare_icon_refuses_a_side_over_20000_pixels() {
-        assert!(prepare_icon(&blank_png(20_000, 1)).is_ok());
-        let error = format!("{:#}", prepare_icon(&blank_png(20_001, 1)).unwrap_err());
-        assert!(error.starts_with("failed to decode site icon: "), "{error}");
-        assert!(error.contains("Image size exceeds limit"), "{error}");
-    }
-
-    #[test]
-    fn prepare_icon_fits_the_icon_box() {
-        let mut source = Vec::new();
-        image::DynamicImage::new_rgba8(300, 200)
-            .write_to(
-                &mut std::io::Cursor::new(&mut source),
-                image::ImageFormat::Png,
-            )
-            .unwrap();
-        let icon = prepare_icon(&source).unwrap();
-        assert_eq!(&icon[..8], b"\x89PNG\r\n\x1a\n");
-        assert_eq!(&icon[12..16], b"IHDR");
-        assert_eq!(u32::from_be_bytes(icon[16..20].try_into().unwrap()), 48);
-        assert_eq!(u32::from_be_bytes(icon[20..24].try_into().unwrap()), 32);
-    }
-
-    #[test]
-    fn test_base64_encode() {
-        assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
-        assert_eq!(base64_encode(b"Hi"), "SGk=");
-        assert_eq!(base64_encode(b"Hey"), "SGV5");
-    }
-
-    mod proptests {
-        use super::*;
-        use proptest::prelude::*;
-
-        proptest! {
-            #[test]
-            fn parse_hex_color_never_panics(s in "\\PC{0,20}") {
-                let _ = parse_hex_color(&s);
-            }
-
-            #[test]
-            fn parse_hex_color_output_in_bounds(
-                r in 0u8..=255u8, g in 0u8..=255u8, b in 0u8..=255u8,
-            ) {
-                let hex = format!("#{:02x}{:02x}{:02x}", r, g, b);
-                let (pr, pg, pb) = parse_hex_color(&hex);
-                prop_assert_eq!(pr, r);
-                prop_assert_eq!(pg, g);
-                prop_assert_eq!(pb, b);
-            }
-
-            #[test]
-            fn wrap_text_never_panics(s in "\\PC{0,200}", max_chars in 1usize..80, max_lines in 1usize..10) {
-                let _ = wrap_text(&s, max_chars, max_lines);
-            }
-
-            #[test]
-            fn wrap_text_respects_max_lines(s in "[a-zA-Z ]{1,200}", max_lines in 1usize..10) {
-                let lines = wrap_text(&s, 20, max_lines);
-                prop_assert!(lines.len() <= max_lines,
-                    "got {} lines, max {}", lines.len(), max_lines);
-            }
-
-            #[test]
-            fn base64_encode_length(data in proptest::collection::vec(proptest::num::u8::ANY, 0..100)) {
-                let encoded = base64_encode(&data);
-                // Base64 output length is ceil(n/3)*4
-                let expected = data.len().div_ceil(3) * 4;
-                prop_assert_eq!(encoded.len(), expected);
-            }
-
-            #[test]
-            fn base64_encode_only_valid_chars(data in proptest::collection::vec(proptest::num::u8::ANY, 0..50)) {
-                let encoded = base64_encode(&data);
-                prop_assert!(encoded.chars().all(|c|
-                    c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='
-                ), "invalid base64 char in: {}", encoded);
-            }
-        }
-    }
-}
+mod tests;
