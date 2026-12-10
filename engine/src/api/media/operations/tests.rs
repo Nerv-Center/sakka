@@ -36,5 +36,6 @@ async fn a_changed_guard_dropped_with_a_poisoned_queue_does_not_panic() {
     rebuild.changed();
     drop(rebuild);
 
-    assert_eq!(queue.requested(), before + 1);
+    // No worker could finish a build here, so none is requested.
+    assert_eq!(queue.requested(), before);
 }

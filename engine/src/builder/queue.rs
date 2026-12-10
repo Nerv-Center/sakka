@@ -7,7 +7,7 @@ use crate::builder::{pipeline, publications};
 use anyhow::Result;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use tokio::sync::oneshot;
 
 type Completion = std::result::Result<BuildReport, String>;
@@ -89,13 +89,19 @@ impl BuildQueue {
     }
 
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
-        let (rx, start) = self
-            .requests
-            .lock()
-            .expect("build queue requests poisoned")
-            .enqueue();
+        self.enqueue_and_start(self.requests.lock().expect("build queue requests poisoned"))
+    }
+
+    /// Enqueue a request under the held lock, release it, then start a worker
+    /// if none is running.
+    fn enqueue_and_start(
+        self: &Arc<Self>,
+        mut requests: MutexGuard<'_, Requests>,
+    ) -> oneshot::Receiver<Completion> {
+        let (completion, start) = requests.enqueue();
+        drop(requests);
         self.start_worker(start);
-        rx
+        completion
     }
 
     fn start_worker(self: &Arc<Self>, start: bool) {
@@ -286,20 +292,18 @@ impl BuildQueue {
     }
 
     /// `build_background` for a `Drop` implementation, which must not panic.
-    /// Outside a tokio runtime no worker can start, so nothing is requested;
-    /// a poisoned request lock is recovered.
-    pub fn build_background_from_drop(self: &Arc<Self>) {
+    /// Nothing is requested outside a tokio runtime, where no worker can
+    /// start, or with a poisoned request lock, where no worker can finish.
+    pub(crate) fn build_background_from_drop(self: &Arc<Self>) {
         if tokio::runtime::Handle::try_current().is_err() {
             tracing::error!("Background rebuild not requested: no async runtime");
             return;
         }
-        let (completion, start) = self
-            .requests
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .enqueue();
-        self.start_worker(start);
-        report_background(completion);
+        let Ok(requests) = self.requests.lock() else {
+            tracing::error!("Background rebuild not requested: the build queue is poisoned");
+            return;
+        };
+        report_background(self.enqueue_and_start(requests));
     }
 }
 
