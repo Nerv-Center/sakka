@@ -3,9 +3,11 @@
 use crate::compiler_process::{
     CompileError, MAX_SVG_BYTES, ProcessLimits,
     supervisor::{CancelSignal, CompilerService},
-    tests::support::{CPU_LIMIT_WAIT, assert_child_gone, probe_path},
+    tests::support::{
+        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool, assert_child_gone, probe_path,
+    },
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const STATIC_SVG: &str =
     r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" fill="red"/></svg>"#;
@@ -91,16 +93,11 @@ fn a_worker_that_fails_gives_an_error_and_leaves_nothing_running() {
         "stderr-flood",
         "stack-overflow",
     ] {
-        let service = fault_service(
-            operation,
-            ProcessLimits::SVG_VALIDATOR,
-            Duration::from_secs(5),
-        );
-        let start = Instant::now();
+        let service = fault_service(operation, ProcessLimits::SVG_VALIDATOR, WORKER_FAILURE_WAIT);
         let result = validate(&service, STATIC_SVG);
-        assert!(result.is_err(), "{operation}: {result:?}");
+        // The worker's own failure ended the request, not the deadline.
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            matches!(&result, Err(error) if !matches!(error, CompileError::Deadline)),
             "{operation}: {result:?}"
         );
         assert_child_gone(&service);
@@ -140,15 +137,13 @@ fn a_worker_past_the_wall_limit_is_stopped() {
 }
 
 #[test]
-fn a_full_pool_answers_busy_at_once() {
+fn a_full_pool_answers_busy_without_waiting() {
     let service = fault_service("wait", ProcessLimits::SVG_VALIDATOR, Duration::from_secs(5));
     let permit = service.try_reserve().unwrap();
-    let start = Instant::now();
-    let result = validate(&service, STATIC_SVG);
+    let caller = service.clone();
+    let result = answer_from_full_pool(vec![permit], move || validate(&caller, STATIC_SVG));
     assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
-    assert!(start.elapsed() < Duration::from_millis(100));
-    assert_eq!(service.last_pid(), 0);
-    drop(permit);
+    assert_eq!(service.launches(), 0);
 }
 
 #[test]

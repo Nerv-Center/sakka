@@ -5,7 +5,8 @@ use crate::compiler_process::{
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{
-        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, probe_path, test_png,
+        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool, assert_child_gone, probe_path,
+        test_png,
     },
 };
 use std::sync::Arc;
@@ -195,7 +196,7 @@ fn a_spinning_raster_worker_is_stopped() {
 
 #[test]
 fn a_worker_writing_garbage_gives_an_error_without_hanging() {
-    let timeout = Duration::from_secs(10);
+    let timeout = WORKER_FAILURE_WAIT;
     let service = fault_service("stdout-flood", ProcessLimits::RASTER, timeout);
     let start = Instant::now();
     let result = clean(&service, test_png(64, 48));
@@ -206,17 +207,16 @@ fn a_worker_writing_garbage_gives_an_error_without_hanging() {
 }
 
 #[test]
-fn a_full_upload_pool_answers_busy_at_once() {
+fn a_full_upload_pool_answers_busy_without_waiting() {
     let service = CompilerService::standalone_raster_uploads();
     let permits: Vec<_> = (0..crate::compiler_process::RASTER_UPLOAD_PERMITS)
         .map(|_| service.try_reserve().unwrap())
         .collect();
-    let start = Instant::now();
-    let result = clean(&service, test_png(64, 48));
+    let png = test_png(64, 48);
+    let caller = service.clone();
+    let result = answer_from_full_pool(permits, move || clean(&caller, png));
     assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
-    assert!(start.elapsed() < Duration::from_millis(100));
-    assert_eq!(service.last_pid(), 0);
-    drop(permits);
+    assert_eq!(service.launches(), 0);
 }
 
 #[test]

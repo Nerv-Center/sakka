@@ -8,7 +8,7 @@ use crate::compiler_process::{
     ProcessLimits, ProcessPolicy,
     os::{LaunchSpec, spawn},
     process::OwnedProcess,
-    supervisor::CompilerService,
+    supervisor::{CompilePermit, CompilerService},
 };
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -29,6 +29,37 @@ pub(crate) const CPU_LIMIT_WAIT: Duration = Duration::from_secs(180);
 /// the worker's own failure use this cap, which only stops a worker that never
 /// fails.
 pub(crate) const WORKER_FAILURE_WAIT: Duration = Duration::from_secs(60);
+
+/// Wall-clock cap for [`answer_from_full_pool`].
+///
+/// A full pool's Busy answer only takes the admission lock. The supervisor's
+/// own permit waits (`COMPILE_TIMEOUT`, `CARD_ADMISSION_TIMEOUT`) are longer
+/// than this cap, so a call that waits for a permit is still waiting when it
+/// runs out. The cap only stops such a call; it does not measure how fast
+/// Busy comes back.
+const BUSY_ANSWER_WAIT: Duration = Duration::from_secs(10);
+
+/// Runs `call` on its own thread while `permits` fill its pool, and returns
+/// its answer. The permits are held until the answer arrives, so a call that
+/// waits for a permit gives none and this panics after [`BUSY_ANSWER_WAIT`].
+/// The permits are released before that panic, so a waiting call can finish.
+#[track_caller]
+pub(crate) fn answer_from_full_pool<T: Send + 'static>(
+    permits: Vec<CompilePermit>,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (sender, answer) = std::sync::mpsc::channel();
+    let caller = std::thread::spawn(move || {
+        let _ = sender.send(call());
+    });
+    let result = answer.recv_timeout(BUSY_ANSWER_WAIT);
+    drop(permits);
+    let Ok(result) = result else {
+        panic!("no answer within {BUSY_ANSWER_WAIT:?} from a full pool");
+    };
+    caller.join().unwrap();
+    result
+}
 
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
