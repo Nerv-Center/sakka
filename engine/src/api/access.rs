@@ -270,7 +270,7 @@ pub(crate) async fn require_cover_allowed(
     page_visibility: Option<SpaceVisibility>,
     cover: Option<&str>,
 ) -> Result<(), ApiError> {
-    use crate::media_read::{MediaRead, ResolveError};
+    use crate::media_read::{MediaFacts, MediaRead, ResolveError};
     use sakka_content::media_scope::{CoverSource, cover_source};
 
     let Some(cover) = cover.filter(|cover| !cover.is_empty()) else {
@@ -287,9 +287,20 @@ pub(crate) async fn require_cover_allowed(
         }
     };
     crate::media_read::validate_name(cover).map_err(lookup_error)?;
-    let source = cover_source(cover, page_space);
-    if source == CoverSource::Unusable {
-        return Err(refused());
+    match cover_source(cover, page_space) {
+        CoverSource::Unusable => return Err(refused()),
+        // Another space must be one anyone can read. One the writer cannot
+        // read answers like a missing file, so the answer does not tell
+        // whether that space or a file in it exists.
+        CoverSource::OtherSpace(space) => {
+            let scope = SpaceScope::lookup(&state.pool, Some(auth_user), space)
+                .await?
+                .ok_or_else(missing)?;
+            if !scope.readable_without_role() {
+                return Err(refused());
+            }
+        }
+        _ => {}
     }
 
     // A name with no file under `media/` may still be a row on a remote
@@ -326,17 +337,13 @@ pub(crate) async fn require_cover_allowed(
             }
         })?;
 
-    if let CoverSource::OtherSpace(space) = source {
-        let readable = sakka_db::spaces::get(&state.pool, space)
-            .await?
-            .is_some_and(|row| row.visibility.is_readable_without_role());
-        if !readable {
-            return Err(refused());
-        }
-    }
     require_cover_scope(cover, page_space, space_role.as_deref())?;
+    // A file of the page's space already loaded that space's visibility.
     let page_is_readable = match page_visibility {
         Some(visibility) => visibility.is_readable_without_role(),
+        None if sakka_media::scoped_prefix(&name) == Some(page_space) => facts
+            .space_visibility(page_space)
+            .is_some_and(SpaceVisibility::is_readable_without_role),
         None => sakka_db::spaces::get(&state.pool, page_space)
             .await?
             .is_some_and(|row| row.visibility.is_readable_without_role()),

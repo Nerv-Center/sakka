@@ -769,7 +769,7 @@ pub async fn patch_space_settings_authorized(
                 &state,
                 &auth_user,
                 &space,
-                visibility,
+                visibility.or(Some(stored.visibility)),
                 Some(cover),
             )
             .await?;

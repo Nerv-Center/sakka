@@ -117,6 +117,11 @@ impl SpaceScope {
         }
     }
 
+    /// Whether anyone may read the space, signed in or not.
+    pub(crate) fn readable_without_role(&self) -> bool {
+        self.readable_without_role
+    }
+
     /// Private media in the space: any role in a private space, a write role
     /// in a public or unlisted one.
     pub(crate) fn may_read_private_media(&self) -> bool {

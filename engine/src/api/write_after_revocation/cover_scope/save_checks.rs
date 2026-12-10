@@ -84,17 +84,33 @@ async fn a_cover_the_writer_cannot_read_answers_like_a_missing_one() {
     sakka_db::media::set_visibility(&world.state.pool, name, true)
         .await
         .unwrap();
-    // A writer in the page's space who did not upload the file.
-    let writer = world.account(Actor::SpaceAdmin).session.clone();
+    let existing = format!("{PRIVATE_SPACE}/existing.png");
+    world
+        .seed_media(&existing, &solid_png(BLUE), "image/png", Actor::Writer)
+        .await;
+    // A writer in the page's space who did not upload the file and holds no
+    // role in the private space.
+    let writer = super::public_only(&world, "waw-public-cover-writer", "author").await;
 
     let mut answers = Vec::new();
     for (slug, cover) in [
-        ("private-cover", name),
-        ("other-spelling-cover", "RESTRICTED-COVER.PNG"),
-        ("missing-cover", "absent-cover.png"),
+        ("private-cover", name.to_owned()),
+        ("other-spelling-cover", "RESTRICTED-COVER.PNG".to_owned()),
+        ("missing-cover", "absent-cover.png".to_owned()),
+        ("other-space-existing-cover", existing.clone()),
+        (
+            "other-space-missing-cover",
+            format!("{PRIVATE_SPACE}/missing.png"),
+        ),
+        ("no-space-cover", "nosuchspace/a.png".to_owned()),
     ] {
-        let (status, body) = create_post(&world, &writer, slug, cover).await;
+        let (status, body) = create_post(&world, &writer, slug, &cover).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{cover}: {body}");
+        assert_eq!(
+            body,
+            serde_json::json!({"error": "Media file not found"}),
+            "{cover}"
+        );
         answers.push((cover, body));
     }
     for (cover, body) in &answers {
