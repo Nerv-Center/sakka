@@ -499,12 +499,18 @@ fn low_contrast_text(params: &OgParams) -> Vec<(String, f64)> {
 #[test]
 fn no_cover_pixel_is_lighter_than_the_black_layer_allows() {
     let colors = default_theme();
+    let half_transparent_white = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        64,
+        64,
+        image::Rgba([255, 255, 255, 128]),
+    ));
     let covers = [
         ("white", white_image(1200, 630)),
         ("1 x 1 white", white_image(1, 1)),
         ("20000 x 1 white", white_image(20_000, 1)),
         ("1 x 20000 white", white_image(1, 20_000)),
         ("black and white checkerboard", checkerboard(1600, 900)),
+        ("half transparent white", half_transparent_white),
     ];
     for (name, cover) in covers {
         let cover = png_of(cover);
@@ -521,6 +527,16 @@ fn no_cover_pixel_is_lighter_than_the_black_layer_allows() {
             "{name} cover: pixels lighter than #737373 or not opaque, first {over:?}"
         );
     }
+}
+
+#[test]
+fn a_transparent_cover_is_drawn_over_the_theme_background() {
+    let colors = default_theme();
+    let cover = blank_png(64, 64);
+    let card = draw(&without_text(&contrast_card(&colors, &[], Some(&cover))));
+    let expected = image::Rgba([scrim(0xfa), scrim(0xfa), scrim(0xfa), u8::MAX]);
+    let other = card.pixels().find(|pixel| **pixel != expected);
+    assert_eq!(other, None, "expected every pixel to be {expected:?}");
 }
 
 #[test]

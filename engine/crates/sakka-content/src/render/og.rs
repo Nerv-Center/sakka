@@ -133,8 +133,9 @@ const MIN_TEXT_CONTRAST: f64 = 4.5;
 /// The black layer drawn over a cover, as alpha out of 255 (55%).
 const COVER_SCRIM_ALPHA: u8 = 140;
 
-/// Text over a cover. The black layer leaves no cover pixel lighter
-/// than `#737373`, and white on `#737373` is 4.74:1, above
+/// Text over a cover. The cover is drawn over the theme background, so
+/// the card is opaque, and the black layer over both leaves no pixel
+/// lighter than `#737373`. White on `#737373` is 4.74:1, above
 /// [`MIN_TEXT_CONTRAST`], whatever the cover shows.
 const TEXT_ON_COVER: &str = "#ffffff";
 
@@ -168,12 +169,13 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
 
     let tree = resvg::usvg::Tree::from_str(&svg, &opt).context("failed to parse og:image SVG")?;
 
+    let bg = CardColors::of(params.colors).bg;
     let mut pixmap = if let Some(cover_bytes) = params.cover_bytes {
-        build_cover_pixmap(cover_bytes)?
+        build_cover_pixmap(cover_bytes, bg)?
     } else {
         let mut pm =
             resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create pixmap")?;
-        let [red, green, blue] = CardColors::of(params.colors).bg;
+        let [red, green, blue] = bg;
         pm.fill(resvg::tiny_skia::Color::from_rgba8(red, green, blue, 255));
         pm
     };
@@ -519,52 +521,28 @@ fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
         .to_rgba8()
 }
 
-/// Build a pixmap from cover image bytes with the black layer over it.
-fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
+/// The cover in `cover_bytes` filled into the card, drawn over `bg`
+/// and then under the black layer. Every pixel is opaque.
+fn build_cover_pixmap(cover_bytes: &[u8], bg: Rgb) -> Result<resvg::tiny_skia::Pixmap> {
     let img = decode_limited(cover_bytes, "cover image")?;
     let rgba = fill_card(&img);
 
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create cover pixmap")?;
 
-    // Copy image pixels
-    let src = rgba.as_raw();
-    let dst = pixmap.data_mut();
-    // tiny_skia stores premultiplied RGBA
-    for i in (0..src.len()).step_by(4) {
-        if i + 3 >= dst.len() {
-            break;
-        }
-        let r = src[i];
-        let g = src[i + 1];
-        let b = src[i + 2];
-        let a = src[i + 3];
-        // Premultiply
-        dst[i] = premultiply(r, a);
-        dst[i + 1] = premultiply(g, a);
-        dst[i + 2] = premultiply(b, a);
-        dst[i + 3] = a;
-    }
-
-    // The black layer, drawn source-over each pixel. RGBA data has no
-    // remainder after whole pixels.
+    // RGBA data has no remainder after whole pixels. Opaque pixels are
+    // the same premultiplied, which tiny_skia stores, as straight.
     let (pixels, _) = pixmap.data_mut().as_chunks_mut::<4>();
-    for pixel in pixels {
-        pixel[0] = scrim(pixel[0]);
-        pixel[1] = scrim(pixel[1]);
-        pixel[2] = scrim(pixel[2]);
-        pixel[3] = COVER_SCRIM_ALPHA + scrim(pixel[3]);
+    for (pixel, source) in pixels.iter_mut().zip(rgba.pixels()) {
+        let [red, green, blue, alpha] = source.0;
+        let [red, green, blue] = blend([red, green, blue], bg, alpha).map(scrim);
+        *pixel = [red, green, blue, u8::MAX];
     }
 
     Ok(pixmap)
 }
 
-fn premultiply(c: u8, a: u8) -> u8 {
-    ((u16::from(c) * u16::from(a) + 127) / 255) as u8
-}
-
-/// `channel` of a premultiplied cover pixel with the black layer
-/// drawn over it.
+/// `channel` of an opaque pixel with the black layer drawn over it.
 fn scrim(channel: u8) -> u8 {
     (u16::from(channel) * u16::from(255 - COVER_SCRIM_ALPHA) / 255) as u8
 }
