@@ -286,6 +286,27 @@ async fn a_readable_cover_on_a_remote_backend_can_be_saved() {
     assert_eq!(body["cover"], name);
 }
 
+/// Record a media row for `filename` on `backend`, uploaded by the writer,
+/// with no file under `media/`.
+async fn seed_fileless_row(world: &World, filename: &str, backend: &str, private: bool) {
+    sakka_db::media::upsert(
+        &world.state.pool,
+        &sakka_db::media::MediaRow {
+            filename: filename.into(),
+            content_type: "image/webp".into(),
+            size: 1,
+            sha256: "0".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: Some(world.account(Actor::Writer).id),
+            backend: backend.into(),
+            is_private: private,
+            probe_json: None,
+        },
+    )
+    .await
+    .expect("fileless media row");
+}
+
 /// Store `filename` under `media/`, then point its row at `REMOTE_BACKEND`,
 /// as a migration that keeps the source copy leaves it.
 async fn seed_migrated_keeping_copy(world: &World, filename: &str, private: bool, owner: Actor) {
@@ -327,8 +348,25 @@ async fn an_unreadable_cover_on_a_remote_backend_answers_like_a_missing_one() {
     seed_remote_row(&world, "remote-private-cover.png", true, Actor::Writer).await;
     // A migrated private file that kept its local copy.
     seed_migrated_keeping_copy(&world, "kept-private.png", true, Actor::Writer).await;
+    // Variant names whose original is a private remote row: in another
+    // public space, and unscoped.
+    crate::api::rbac_http_test::seed_space(
+        &world.state.pool,
+        &world.state.project_dir,
+        "waw-open",
+        "public",
+    )
+    .await;
+    seed_remote_row(&world, "waw-open/x.png", true, Actor::Writer).await;
+    seed_remote_row(&world, "y.png", true, Actor::Writer).await;
+    // A fileless local variant row in front of a readable remote original:
+    // the first candidate with a row decides, as on `/media`.
+    seed_fileless_row(&world, "z.webp", "local", false).await;
+    seed_remote_row(&world, "z.png", false, Actor::Writer).await;
     // A writer in the page's space who did not upload the files.
     let writer = world.account(Actor::SpaceAdmin).session.clone();
+    let (status, _) = read(&world, "/media/z.webp", Some(&writer)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "/media/z.webp");
 
     let (missing_status, missing_body) =
         create_post(&world, &writer, "remote-missing", "absent-remote-cover.png").await;
@@ -340,9 +378,30 @@ async fn an_unreadable_cover_on_a_remote_backend_answers_like_a_missing_one() {
     for (slug, cover) in [
         ("remote-private", "remote-private-cover.png"),
         ("kept-private", "kept-private.png"),
+        ("other-space-variant", "waw-open/x.webp"),
+        ("plain-variant", "y.webp"),
+        ("fileless-local-variant", "z.webp"),
     ] {
         let (status, body) = create_post(&world, &writer, slug, cover).await;
         assert_eq!(status, missing_status, "{cover}: {body}");
         assert_eq!(body, missing_body, "{cover}");
     }
+}
+
+#[tokio::test]
+async fn a_private_remote_variant_of_the_page_space_meets_the_private_row_rule() {
+    let world = World::build().await;
+    seed_remote_row(&world, "waw-public/x.png", true, Actor::Writer).await;
+    // A write role in the page's space reads its private files, so the
+    // public page refuses the private original behind the variant.
+    let writer = world.account(Actor::SpaceAdmin).session.clone();
+
+    let (status, body) =
+        create_post(&world, &writer, "page-space-variant", "waw-public/x.webp").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["error"],
+        "cover 'waw-public/x.webp' is a private file and space 'waw-public' is readable by anyone"
+    );
 }
