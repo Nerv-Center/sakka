@@ -91,6 +91,7 @@ const {
   attachmentsCount,
   historyEntries,
   canSave,
+  missingReason,
   isDirty,
   hasScheduledDate,
   isBlogMode,
@@ -317,6 +318,7 @@ const { relative } = useUiDates()
       :attachments-count="attachmentsCount"
       :versions-count="historyEntries.length"
       :can-save="canSave"
+      :missing-reason="missingReason"
       :is-dirty="isDirty"
       :save-state="saveState"
       :post-status="postStatus"

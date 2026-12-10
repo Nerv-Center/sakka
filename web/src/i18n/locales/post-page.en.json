@@ -10,7 +10,10 @@
     "publishNow": "Publish now",
     "retry": "Retry",
     "signIn": "Sign in",
-    "publishChanges": "Publish changes"
+    "publishChanges": "Publish changes",
+    "reasonBusy": "Wait for the current change to finish",
+    "reasonUploads": "Wait for {n} upload to finish | Wait for {n} uploads to finish",
+    "reasonNoChanges": "No changes since the last publish"
   },
   "postStatus": {
     "label": "Publication status",

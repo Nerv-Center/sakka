@@ -36,15 +36,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex items-center gap-2.5 px-3 py-0.5 bg-[#1e1e2e] border-t border-[#313244] text-[11px] text-[#585b70] shrink-0 select-none">
+  <div class="flex items-center gap-2.5 px-3 py-0.5 bg-admin-surface border-t border-admin-border text-[11px] text-admin-muted shrink-0 select-none">
     <!-- Save status -->
     <span v-if="saveStatus === 'saved' && !isDirty" class="flex items-center gap-1">
-      <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-      <span class="text-[#a6e3a1]">{{ savedAgo ? t('editor.editorStatusBar.savedAgo', { ago: savedAgo }) : t('editor.editorStatusBar.saved') }}</span>
+      <span class="inline-block w-1.5 h-1.5 rounded-full bg-admin-success"></span>
+      <span class="text-admin-success">{{ savedAgo ? t('editor.editorStatusBar.savedAgo', { ago: savedAgo }) : t('editor.editorStatusBar.saved') }}</span>
     </span>
     <span v-else-if="isDirty" class="flex items-center gap-1">
-      <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-      <span class="text-[#f9e2af]">{{ t('editor.editorStatusBar.unsaved') }}</span>
+      <span class="inline-block w-1.5 h-1.5 rounded-full bg-admin-warning-strong"></span>
+      <span class="text-admin-warning-strong">{{ t('editor.editorStatusBar.unsaved') }}</span>
     </span>
 
     <div class="flex-1"></div>
@@ -53,7 +53,7 @@ onBeforeUnmount(() => {
     <span>
       {{ t('editor.editorStatusBar.cursor', { line: cursor.line, col: cursor.col }) }}<template v-if="cursor.selected"> {{ t('editor.editorStatusBar.selected', { count: cursor.selected }) }}</template>
     </span>
-    <span class="text-[#45475a]">|</span>
+    <span class="text-admin-border">|</span>
     <span>{{ t('editor.editorStatusBar.language') }}</span>
   </div>
 </template>

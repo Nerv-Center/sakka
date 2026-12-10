@@ -56,11 +56,14 @@ it('Publish changes is disabled when the published post has no changes', async (
   const { wrapper, owner } = await mountEditor(markRaw(publishedState(false)))
   const primary = () => wrapper.get('.document-actions button.primary')
   expect(primary().text()).toBe('Publish changes')
-  expect(primary().attributes('disabled')).toBeDefined()
+  expect(primary().attributes('aria-disabled')).toBe('true')
+  await primary().trigger('focus')
+  expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('No changes since the last publish')
+  await primary().trigger('blur')
   owner.editMetadata({ summary: 'A new line' }); await flushPromises()
-  expect(primary().attributes('disabled')).toBeUndefined()
+  expect(primary().attributes('aria-disabled')).toBeUndefined()
   const differing = await mountEditor(markRaw(publishedState(true)))
-  expect(differing.wrapper.get('.document-actions button.primary').attributes('disabled')).toBeUndefined()
+  expect(differing.wrapper.get('.document-actions button.primary').attributes('aria-disabled')).toBeUndefined()
 })
 
 it('shows no status for a new post, and the saved status after the first save', async () => {

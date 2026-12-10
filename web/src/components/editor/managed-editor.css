@@ -35,6 +35,9 @@
 .managed-editor .document-actions button span { width: 15px; height: 15px; }
 .managed-editor .document-actions button.primary { border-color: var(--admin-accent); background: var(--admin-accent); color: var(--admin-accent-fg); }
 .managed-editor button:disabled { opacity: .55; cursor: default; }
+/* Save draft and Publish stay at full opacity when off; the tooltip or the status says why. */
+.managed-editor .document-actions button:disabled, .managed-editor .document-actions button[aria-disabled="true"] { opacity: 1; border-color: var(--admin-border); background: var(--admin-bg); color: var(--admin-muted); cursor: default; }
+.managed-editor .document-actions button[aria-disabled="true"]:active { filter: none; }
 .managed-editor button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .managed-editor button:active:not(:disabled) { filter: brightness(.93); }
 .managed-editor .editor-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }

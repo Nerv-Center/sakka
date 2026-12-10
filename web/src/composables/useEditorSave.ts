@@ -6,6 +6,8 @@ import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
+/** What the form lacks before it can be saved. */
+export type MissingReason = 'title' | 'space' | 'category' | 'slug' | 'date'
 
 interface UseEditorSaveOptions extends EditorFormRefs {
   loaded?: Ref<boolean>
@@ -44,9 +46,16 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   let leaving = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
-  const canSave = computed(() => !disposed && opts.loaded?.value !== false && !saving.value &&
-    !!opts.title.value.trim() && !!opts.selectedSpace.value &&
-    !!opts.selectedCategory.value && !!opts.effectiveSlug.value && isPublicationDateValid(opts.date.value))
+  /** The first thing the form still needs before it can be saved, in the order the form asks for them; null when complete. */
+  const missingReason = computed<MissingReason | null>(() => {
+    if (!opts.title.value.trim()) return 'title'
+    if (!opts.selectedSpace.value) return 'space'
+    if (!opts.selectedCategory.value) return 'category'
+    if (!opts.effectiveSlug.value) return 'slug'
+    if (!isPublicationDateValid(opts.date.value)) return 'date'
+    return null
+  })
+  const canSave = computed(() => !disposed && opts.loaded?.value !== false && !saving.value && missingReason.value === null)
   const hasScheduledDate = computed(() => !!opts.publishAt.value &&
     new Date(opts.publishAt.value) > new Date())
 
@@ -199,7 +208,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving, saveState, saveStatus, lastSavedAt, canSave, hasScheduledDate,
+    saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save('draft'), publish: () => save('publish'),
     schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
   }

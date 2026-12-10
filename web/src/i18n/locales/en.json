@@ -54,7 +54,14 @@
       "loading": "Loading…",
       "saving": "Saving…",
       "publishNow": "Publish now",
-      "schedule": "Schedule"
+      "schedule": "Schedule",
+      "missing": {
+        "title": "No title",
+        "space": "No space",
+        "category": "No category",
+        "slug": "No slug",
+        "date": "Publication date is not valid"
+      }
     },
     "toolbar": {
       "groups": {

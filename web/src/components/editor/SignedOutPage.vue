@@ -13,7 +13,7 @@ function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'n
 <template>
   <main class="managed-editor">
     <section class="managed-shell">
-      <PostPageHeader :space-name="spaceName" save-state="signed_out" primary-label="publish_now" :primary-disabled="true" :blocked="true" @sign-in="signIn" />
+      <PostPageHeader :space-name="spaceName" save-state="signed_out" primary-label="publish_now" @sign-in="signIn" />
     </section>
   </main>
 </template>
