@@ -119,6 +119,18 @@ pub async fn restore_authorized(
     restore_in(write.tx(), row).await
 }
 
+/// [`relocate_in`] under an administrator's authorized write, opened with
+/// [`crate::authorized::begin_content`].
+pub async fn relocate_authorized(
+    write: &mut crate::authorized::Authorized,
+    space: &str,
+    category: &str,
+    slug: &str,
+    row: &PostRow,
+) -> Result<()> {
+    relocate_in(write.tx(), space, category, slug, row).await
+}
+
 /// [`forget_trashed_in`] under an administrator's authorized write, opened
 /// with [`crate::authorized::begin_content`].
 pub async fn forget_trashed_authorized(

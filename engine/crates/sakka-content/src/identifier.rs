@@ -97,6 +97,21 @@ pub fn slug_from_name(name: &str) -> String {
     cut_slug(&slug::slugify(name)).to_owned()
 }
 
+/// The slug that replaces a stored `slug` breaking the rule: cut with
+/// [`cut_slug`] when every character is allowed, so its case is kept, and
+/// made with [`slug_from_name`] otherwise. `None` when nothing is left.
+pub fn repaired_slug(slug: &str) -> Option<String> {
+    let repaired = if slug
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        cut_slug(slug).to_owned()
+    } else {
+        slug_from_name(slug)
+    };
+    (!repaired.is_empty()).then_some(repaired)
+}
+
 /// [`cut_slug`] to `limit` bytes, for a slug that needs room for a suffix.
 pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
     if slug.len() <= limit {
@@ -149,6 +164,27 @@ impl InvalidAddress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_slug_is_repaired_by_cutting_it() {
+        let long = format!("{}-{}", "a".repeat(90), "b".repeat(44));
+        assert_eq!(long.len(), 135);
+        assert_eq!(repaired_slug(&long).as_deref(), Some(cut_slug(&long)));
+        assert_eq!(repaired_slug(&long).unwrap().len(), 90);
+        let upper = "A".repeat(135);
+        assert_eq!(repaired_slug(&upper), Some("A".repeat(96)));
+    }
+
+    #[test]
+    fn a_slug_with_other_characters_is_slugified() {
+        assert_eq!(repaired_slug("v1.0").as_deref(), Some("v1-0"));
+        assert_eq!(repaired_slug("ÅNGSTRÖM").as_deref(), Some("angstrom"));
+    }
+
+    #[test]
+    fn a_slug_with_nothing_to_keep_has_no_repair() {
+        assert_eq!(repaired_slug("!!!"), None);
+    }
 
     #[test]
     fn accepts_the_longest_identifier() {

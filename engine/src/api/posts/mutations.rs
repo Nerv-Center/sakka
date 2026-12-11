@@ -403,6 +403,17 @@ pub async fn update(
 
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
         let new_slug = requested_slug(&payload, &slug)?;
+        // The site build leaves out a post whose address breaks the identifier
+        // rule, so publishing it would report success for a page never built.
+        if changes.contains(&"publish") {
+            sakka_content::identifier::check_address(&space, &category, &new_slug).map_err(
+                |error| {
+                    ApiError::bad_request(format!(
+                        "{error}. Move the post to a new address before publishing."
+                    ))
+                },
+            )?;
+        }
         if record.is_some() && new_slug != slug {
             return Err(ApiError::conflict(
                 "Managed post requires the document editor",

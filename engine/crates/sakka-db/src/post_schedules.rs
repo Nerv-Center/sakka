@@ -188,6 +188,13 @@ pub async fn schedule_post(
     if exists.is_none() {
         return Err(DocumentError::Missing);
     }
+    let (space, category, slug): (String, String, String) = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&mut **tx)
+    .await?;
+    crate::publications::posts::publishable(&space, &category, &slug)?;
     let current = row(&mut tx, post).await?;
     if current.as_ref().map(|r| r.version) != expected {
         return Err(DocumentError::Conflict);

@@ -335,7 +335,38 @@ pub async fn restore_revision(
         .await
         .map_err(DocumentError::Storage)?;
         let mut operation = None;
-        if let Some(version) = h.live_version {
+        crate::post_documents::addresses::repair_slug_in(&mut tx, &mut h).await?;
+        // A post the site build still leaves out, because its space or
+        // category breaks the rule, comes back unpublished: publishing it
+        // would be refused, and it must still be able to leave the trash.
+        // Its live version becomes an unpublish, recorded as a finished
+        // unpublish records it, so it reads like a post unpublished before
+        // it was trashed.
+        let location = h.location();
+        let publishable = crate::publications::posts::publishable(
+            &location.space,
+            &location.category,
+            &location.slug,
+        )
+        .is_ok();
+        if h.live_version.is_some() && !publishable {
+            crate::publications::posts::record_live_version_in(
+                &mut tx,
+                post,
+                h.draft_revision,
+                &private,
+                Some(actor.user_id()),
+                None,
+            )
+            .await?;
+            h.live_version = sqlx::query_scalar(sq(
+                "SELECT live_version FROM post_document_heads WHERE post_id=$1",
+            ))
+            .bind(post)
+            .fetch_one(&mut **tx)
+            .await?;
+        }
+        if let Some(version) = h.live_version.filter(|_| publishable) {
             let revision: Option<i64> = sqlx::query_scalar(sq(
                 "SELECT revision FROM post_document_versions WHERE post_id=$1 AND version=$2 AND draft=FALSE",
             ))

@@ -69,6 +69,41 @@ pub(crate) async fn free_address_in(
     Err(DocumentError::Limit)
 }
 
+/// Move a post leaving the trash whose slug alone breaks the identifier rule
+/// to its repaired slug, the way a location change moves it, so its post ID
+/// and reference key stay. Another post at the repaired slug makes it take
+/// the next numbered address. A post whose space or category breaks the rule,
+/// or whose slug has nothing to keep, stays where it is.
+pub(crate) async fn repair_slug_in(tx: &mut Tx<'_>, head: &mut Head) -> Result<(), DocumentError> {
+    use sakka_content::identifier::{repaired_slug, valid_identifier};
+    if !valid_identifier(&head.space)
+        || !valid_identifier(&head.category)
+        || valid_identifier(&head.slug)
+    {
+        return Ok(());
+    }
+    let Some(base) = repaired_slug(&head.slug) else {
+        return Ok(());
+    };
+    let old = head.location();
+    let slug = free_address_in(tx, &old.space, &old.category, &base, Some(&head.post_id)).await?;
+    let location = PostLocation {
+        slug,
+        ..old.clone()
+    };
+    crate::publications::posts::assert_route_available(tx, &location, Some(&head.post_id)).await?;
+    let mut row = posts::read_move_row_in(tx, &old).await?;
+    row.slug = location.slug.clone();
+    posts::relocate_in(tx, &old.space, &old.category, &old.slug, &row)
+        .await
+        .map_err(|error| match error.downcast::<DocumentError>() {
+            Ok(error) => error,
+            Err(error) => DocumentError::Storage(error),
+        })?;
+    head.slug = location.slug;
+    Ok(())
+}
+
 pub(crate) fn draft_row(
     head: &Head,
     envelope: &SourceEnvelope,
