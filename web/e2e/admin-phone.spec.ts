@@ -6,23 +6,26 @@ import type { PostDocumentState } from '../src/editor/visual/save-flight'
 
 test.use({ viewport: PHONE })
 
-test('the Posts list status pill stays inside its row on a phone', async ({ page }) => {
+test('the Posts list status badges stay inside their row on a phone', async ({ page }) => {
   const title = `Gate rota ${Date.now()}`
   const created = await createRecordPost(page, { space: 'example', category: 'general', title, body: 'Two guards from 22:00.' })
   const post = await saveDraft(page, await publishAndWait(page, created), 'Three guards from 22:00.')
   try {
     await page.goto('/_kanri/posts')
     const row = page.getByRole('row').filter({ hasText: title })
-    const pill = row.locator('.status-cell .status-pill')
-    await expect(pill).toContainText('Changes not published')
-    await expect(pill.getByRole('button')).toHaveCount(0)
-    // The row is wider than the column the pill sits in, so the pill is measured against its own cell.
-    const inside = await row.locator('.status-cell').evaluate((cell, pill) => {
-      const outer = cell.getBoundingClientRect(), inner = pill!.getBoundingClientRect()
-      return inner.left >= outer.left && inner.right <= outer.right
-    }, await pill.elementHandle())
-    expect.soft(inside, 'the pill reaches past its cell').toBe(true)
-    await expectFitsPhone(page, { bounds: [pill] })
+    const cell = row.locator('.status-cell')
+    const badges = [cell.locator('.badge--published'), cell.locator('.badge--draft', { hasText: 'Changes not published' })]
+    await expect(badges[1]!).toBeVisible()
+    await expect(cell.getByRole('button')).toHaveCount(0)
+    // The row is wider than the column the badges sit in, so each badge is measured against its own cell.
+    for (const badge of badges) {
+      const inside = await cell.evaluate((outerCell, inner) => {
+        const outer = outerCell.getBoundingClientRect(), box = inner!.getBoundingClientRect()
+        return box.left >= outer.left && box.right <= outer.right
+      }, await badge.elementHandle())
+      expect.soft(inside, `${await badge.textContent()} reaches past its cell`).toBe(true)
+    }
+    await expectFitsPhone(page, { bounds: badges })
   } finally { await deleteRecordPost(page, post) }
 })
 

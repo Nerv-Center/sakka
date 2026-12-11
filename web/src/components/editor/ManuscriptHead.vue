@@ -45,7 +45,7 @@ const statusLabel = computed(() => t(`editor.head.status.${props.status}`).toUpp
 const statusColor = computed(() => ({
   draft: 'var(--admin-muted)',
   scheduled: 'var(--admin-warning)',
-  published: 'var(--admin-success)',
+  published: 'var(--admin-success-text)',
 }[props.status]))
 
 // ── Title editing ─────────────────────────────────────────────────────────────

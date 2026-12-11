@@ -84,10 +84,17 @@ it('leaves out "by" when nobody is recorded as publisher', async () => {
   expect(rows(popover)[0]).toEqual(['Live:', `published ${formatDateTime(publishedAt, 'en')}`])
 })
 
-it('is a plain pill without a popover unless interactive', () => {
+const badges = (wrapper: VueWrapper) => wrapper.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])
+
+it('shows Published and Changes not published as two badges unless interactive', () => {
   const wrapper = mountPill(status({ draftDiffers: true }))
   expect(wrapper.find('button').exists()).toBe(false)
-  expect(wrapper.get('.status-pill').text()).toBe('Published Changes not published')
+  expect(wrapper.find('.status-pill').exists()).toBe(false)
+  expect(badges(wrapper)).toEqual([['published', 'Published'], ['draft', 'Changes not published']])
+})
+
+it('shows only the Published badge unless interactive when the draft matches', () => {
+  expect(badges(mountPill(status()))).toEqual([['published', 'Published']])
 })
 
 it('formats dates in the site locale when one is set, and in the page language otherwise', async () => {
@@ -118,17 +125,9 @@ it('disables the popover actions while busy', async () => {
   expect(rows(popover)).toHaveLength(2)
 })
 
-it('lets the pill wrap only when the list asks for it', () => {
-  const editor = mountPill(status({ draftDiffers: true }))
-  expect(editor.get('.status-pill').classes()).not.toContain('wrap')
-  const list = mount(PostStatusPill, { props: { status: status({ draftDiffers: true }), wrap: true },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
-  wrappers.push(list)
-  expect(list.get('.status-pill').classes()).toContain('wrap')
-})
-
 it('shows no pill for a state it does not know', () => {
   const wrapper = mountPill(status({ state: 'archived' as PostStatus['state'], live: null }))
   expect(wrapper.text()).toBe('')
-  expect(wrapper.find('.badge, .status-pill').exists()).toBe(false)
+  expect(wrapper.findComponent(Badge).exists()).toBe(false)
+  expect(wrapper.find('.status-pill').exists()).toBe(false)
 })
