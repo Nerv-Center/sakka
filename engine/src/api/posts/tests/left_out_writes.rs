@@ -378,3 +378,22 @@ async fn a_published_record_post_stored_with_a_long_slug_can_be_unpublished() {
         .expect("the site builds");
     assert!(live_is_draft(&author, &post).await);
 }
+
+#[tokio::test]
+async fn a_refused_category_is_named_in_the_error() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    let category = "c".repeat(100);
+    let (status, body) = author
+        .send(
+            "POST",
+            &format!("/spaces/news/{category}/posts"),
+            serde_json::json!({"title": "Entry", "body": "Body"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.contains("Category must be at most 96 characters"),
+        "{body}"
+    );
+}

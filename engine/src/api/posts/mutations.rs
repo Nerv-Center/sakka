@@ -101,8 +101,8 @@ pub async fn create(
         require_content_creator(&auth_user)?;
         // A new post in a space or category the build leaves out would be
         // left out too.
-        validate_new_slug(&space)?;
-        validate_new_slug(&category)?;
+        crate::api::validate_new_address_part("Space", &space)?;
+        crate::api::validate_new_address_part("Category", &category)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
         crate::api::access::require_cover_allowed(
             &state,
