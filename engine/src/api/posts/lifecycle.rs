@@ -58,6 +58,9 @@ pub(crate) async fn move_post_core(
     ] {
         validate_slug(part)?;
     }
+    if to.slug != from.slug {
+        validate_new_slug(&to.slug)?;
+    }
     to.route_key()
         .map_err(|_| ApiError::bad_request("Invalid document location"))?;
     managed::require_record_address(state, user, &from.space, &from.category, &from.slug).await?;

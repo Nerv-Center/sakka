@@ -75,7 +75,9 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         },
         space: "news".into(),
         category: "RÄKOR".into(),
-        slug: Some("ÅNGSTRÖM".into()),
+        // A new slug must be an ASCII identifier. The category here and the
+        // moved slug below keep spellings that stored rows can still have.
+        slug: Some("ANGSTROM".into()),
         title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -93,14 +95,14 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
 
     let mut alias = request();
     alias.category = "räkor".into();
-    alias.slug = Some("ångström".into());
+    alias.slug = Some("angstrom".into());
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
         Err(DocumentError::AddressInUse)
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
-        crate::posts::managed_at_in(&mut conn, "news", "räkor", "ångström")
+        crate::posts::managed_at_in(&mut conn, "news", "räkor", "angstrom")
             .await
             .unwrap()
             .as_deref(),
@@ -127,7 +129,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         Some(first.post_id.as_str())
     );
     assert_eq!(
-        crate::posts::managed_at_in(&mut conn, "news", "räkor", "ångström")
+        crate::posts::managed_at_in(&mut conn, "news", "räkor", "angstrom")
             .await
             .unwrap()
             .as_deref(),

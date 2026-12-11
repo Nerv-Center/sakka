@@ -123,7 +123,7 @@ pub async fn create(
             }
             _ => slug::slugify(&payload.title),
         };
-        validate_slug(&slug)?;
+        validate_new_slug(&slug)?;
         managed::require_free_address(&state, &space, &category, &slug).await?;
 
         let cat_dir = state
@@ -776,6 +776,9 @@ pub(super) fn apply_update(
     Ok(changes)
 }
 
+/// The slug an update leaves the post at. Only a changed slug must pass the
+/// site build's identifier rule, so a post stored before that rule can still
+/// be edited without renaming it.
 pub(super) fn requested_slug(payload: &UpdatePost, current: &str) -> Result<String, ApiError> {
     Ok(if let Some(ref req) = payload.slug {
         let s = slug::slugify(req);
@@ -784,7 +787,11 @@ pub(super) fn requested_slug(payload: &UpdatePost, current: &str) -> Result<Stri
                 "Slug resolves to empty after sanitization",
             ));
         }
-        validate_slug(&s)?;
+        if s == current {
+            validate_slug(&s)?;
+        } else {
+            validate_new_slug(&s)?;
+        }
         s
     } else {
         current.to_owned()

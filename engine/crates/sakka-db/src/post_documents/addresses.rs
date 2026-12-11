@@ -1,12 +1,30 @@
 //! Picks the next free address for a post whose address follows its title.
 //! Draft rows move atomically with their heads; published posts never follow titles.
-use crate::post_documents::storage::{Head, Tx, valid_location, write_error};
+use crate::post_documents::storage::{Head, Tx, valid_new_location, write_error};
 use crate::post_documents::{DocumentError, PostLocation};
 use crate::{posts, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_content::navigation::routes::portable_key;
 
 pub const MAX_ADDRESS_SUFFIX: u32 = 100;
+
+/// The address a title-following post tries at attempt `suffix`: the base
+/// itself first, then `base-2` up to `base-100`. A base that passes the
+/// identifier rule is shortened to leave room for the number, so a base at the
+/// length limit still has numbered addresses the site build accepts.
+pub(crate) fn address_candidate(base: &str, suffix: u32) -> String {
+    if suffix == 1 {
+        return base.to_owned();
+    }
+    let tail = format!("-{suffix}");
+    if !sakka_content::identifier::valid_identifier(base) {
+        return format!("{base}{tail}");
+    }
+    // Identifiers are ASCII, so any byte index is a character boundary.
+    let room = sakka_content::identifier::MAX_IDENTIFIER_LEN - tail.len();
+    let stem = base[..base.len().min(room)].trim_end_matches('-');
+    format!("{stem}{tail}")
+}
 
 pub(crate) async fn free_address_in(
     tx: &mut Tx<'_>,
@@ -20,15 +38,11 @@ pub(crate) async fn free_address_in(
         category: category.to_owned(),
         slug: base.to_owned(),
     };
-    let base_validation = valid_location(&location);
+    let base_validation = valid_new_location(&location);
     let mut any_valid_candidate = false;
     for suffix in 1..=MAX_ADDRESS_SUFFIX {
-        location.slug = if suffix == 1 {
-            base.to_owned()
-        } else {
-            format!("{base}-{suffix}")
-        };
-        if valid_location(&location).is_err() {
+        location.slug = address_candidate(base, suffix);
+        if valid_new_location(&location).is_err() {
             continue;
         }
         any_valid_candidate = true;
@@ -97,7 +111,7 @@ pub(super) async fn follow_title_in(
     else {
         return Ok(());
     };
-    if head.slug == base || (2..=MAX_ADDRESS_SUFFIX).any(|n| head.slug == format!("{base}-{n}")) {
+    if (1..=MAX_ADDRESS_SUFFIX).any(|n| head.slug == address_candidate(base, n)) {
         return Ok(());
     }
     let old = head.location();

@@ -11,7 +11,7 @@ use crate::serve::AppState;
 use axum::http::HeaderMap;
 use sakka_db::categories::CategoryRow;
 
-use super::{ApiError, validate_media_filename, validate_slug};
+use super::{ApiError, validate_media_filename, validate_new_slug, validate_slug};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CategoryInfo {
@@ -181,7 +181,7 @@ pub async fn create(
                 "Name resolves to empty slug after sanitization",
             ));
         }
-        validate_slug(&slug)?;
+        validate_new_slug(&slug)?;
 
         if !sakka_db::spaces::exists(&state.pool, &space).await? {
             return Err(ApiError::not_found(format!("Space '{}' not found", space)));
@@ -318,7 +318,11 @@ pub async fn update(
                 "Name resolves to empty slug after sanitization",
             ));
         }
-        validate_slug(&new_slug)?;
+        if new_slug == slug {
+            validate_slug(&new_slug)?;
+        } else {
+            validate_new_slug(&new_slug)?;
+        }
         let space_dir = state.project_dir.join("content").join(&space);
         let old_dir = space_dir.join(&slug);
         let new_dir = space_dir.join(&new_slug);

@@ -228,6 +228,16 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Refuse a slug the site build would reject. Every write that sets or
+/// changes an address calls this; requests naming an address that already
+/// exists keep [`validate_slug`], so content stored before this check can
+/// still be edited, renamed and deleted.
+pub(crate) fn validate_new_slug(s: &str) -> Result<(), ApiError> {
+    validate_slug(s)?;
+    sakka_content::identifier::check_identifier(s)
+        .map_err(|error| ApiError::bad_request(format!("Slug {error}")))
+}
+
 #[cfg(test)]
 mod tests;
 

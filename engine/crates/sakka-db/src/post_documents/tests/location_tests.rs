@@ -41,8 +41,19 @@ async fn location_create_refuses_names_the_renderer_rejects() {
         );
     }
     assert_eq!(heads(&p).await, 0);
+    // The site build refuses addresses over 96 bytes or outside [A-Za-z0-9_-].
+    for slug in ["s".repeat(97), "v1.0".into(), "Åsa".into()] {
+        let mut r = request();
+        r.slug = Some(slug.clone());
+        let result = create_document(&p, a.grant(), r).await;
+        assert!(
+            matches!(result, Err(DocumentError::Invalid(_))),
+            "{slug}: {result:?}"
+        );
+    }
+    assert_eq!(heads(&p).await, 0);
     let mut r = request();
-    r.slug = Some("s".repeat(251));
+    r.slug = Some("s".repeat(96));
     create_document(&p, a.grant(), r).await.unwrap();
     cleanup(p).await;
 }

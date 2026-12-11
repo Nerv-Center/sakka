@@ -455,6 +455,23 @@ async fn a_followed_create_never_produces_an_address_over_the_limit() {
 }
 
 #[tokio::test]
+async fn a_numbered_address_stays_within_the_site_build_limit() {
+    // The site build refuses any address longer than 96 bytes.
+    const LIMIT: usize = 96;
+    let (p, a) = fixture().await;
+    let base = "a".repeat(LIMIT);
+    legacy(&p, &base).await;
+    let created = create_document(&p, a.grant(), followed(&base, Some(&base)))
+        .await
+        .unwrap();
+    assert_eq!(
+        created.location.slug,
+        format!("{}-2", "a".repeat(LIMIT - 2))
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn a_title_with_every_suffix_taken_reports_the_limit() {
     let (p, a) = fixture().await;
     legacy(&p, "trip").await;

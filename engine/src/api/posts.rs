@@ -20,7 +20,8 @@ use sakka_content::content::post_visibility::PostVisibility;
 
 use super::responses::DeletedName;
 use super::{
-    ApiError, require_content_creator, require_owner_or_admin, require_space_write, validate_slug,
+    ApiError, require_content_creator, require_owner_or_admin, require_space_write,
+    validate_new_slug, validate_slug,
 };
 
 pub(crate) mod managed;
