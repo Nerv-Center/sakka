@@ -117,44 +117,58 @@ pub(super) async fn published_record_stored_at(
         content.join(category).join(format!("{slug}.typ")),
     )
     .unwrap();
+    let pool = &author.state.pool;
     let key = sakka_content::navigation::routes::portable_key;
     for query in [
         "UPDATE post_document_heads SET category=$1,slug=$2,category_key=$3,slug_key=$4 WHERE post_id=$5",
-        "UPDATE posts SET category=$1,slug=$2 WHERE space='news' AND category='general' AND slug='entry' AND $3<>$4 AND $5<>''",
-        "UPDATE content_references SET category=$1,slug=$2 WHERE kind='post' AND category='general' AND slug='entry' AND $3<>$4 AND $5<>''",
-        "UPDATE post_published_sources SET category=$1,slug=$2 WHERE $3<>$4 AND post_id=$5",
         "UPDATE post_route_reservations SET category=$1,slug=$2,category_key=$3,slug_key=$4 WHERE post_id=$5",
     ] {
-        sqlx::query(sakka_db::sq(query))
+        let moved = sqlx::query(sakka_db::sq(query))
             .bind(category)
             .bind(slug)
             .bind(key(category))
             .bind(key(slug))
             .bind(&post)
-            .execute(&author.state.pool)
+            .execute(pool)
             .await
             .unwrap();
+        assert_eq!(moved.rows_affected(), 1, "{query}");
+    }
+    for query in [
+        "UPDATE posts SET category=$1,slug=$2 WHERE space='news' AND category='general' AND slug='entry'",
+        "UPDATE content_references SET category=$1,slug=$2 WHERE kind='post' AND category='general' AND slug='entry'",
+    ] {
+        let moved = sqlx::query(sakka_db::sq(query))
+            .bind(category)
+            .bind(slug)
+            .execute(pool)
+            .await
+            .unwrap();
+        assert_eq!(moved.rows_affected(), 1, "{query}");
     }
     // A move rewrites the address inside the stored published input as well.
     let stored: String = sqlx::query_scalar(sakka_db::sq(
         "SELECT input_json FROM post_published_sources WHERE post_id=$1",
     ))
     .bind(&post)
-    .fetch_one(&author.state.pool)
+    .fetch_one(pool)
     .await
     .unwrap();
     let mut input: sakka_content::content::published_inputs::PublishedPostInput =
         serde_json::from_str(&stored).unwrap();
     input.location.category = category.into();
     input.location.slug = slug.into();
-    sqlx::query(sakka_db::sq(
-        "UPDATE post_published_sources SET input_json=$1 WHERE post_id=$2",
+    let moved = sqlx::query(sakka_db::sq(
+        "UPDATE post_published_sources SET category=$1,slug=$2,input_json=$3 WHERE post_id=$4",
     ))
+    .bind(category)
+    .bind(slug)
     .bind(serde_json::to_string(&input).unwrap())
     .bind(&post)
-    .execute(&author.state.pool)
+    .execute(pool)
     .await
     .unwrap();
+    assert_eq!(moved.rows_affected(), 1, "the published source moves");
     post
 }
 
@@ -521,19 +535,26 @@ async fn a_draft_that_follows_its_title_still_follows_it_after_a_repaired_restor
     assert_eq!(created["addressFollowsTitle"], true, "{body}");
     let post = created["postId"].as_str().unwrap().to_owned();
     let long = "a".repeat(LONG_SLUG_LEN);
-    let key = sakka_content::navigation::routes::portable_key;
-    for query in [
+    let moved = sqlx::query(sakka_db::sq(
         "UPDATE post_document_heads SET slug=$1,slug_key=$2 WHERE post_id=$3",
-        "UPDATE posts SET slug=$1 WHERE space='news' AND category='general' AND slug='entry' AND $2<>'' AND $3<>''",
-        "UPDATE content_references SET slug=$1 WHERE kind='post' AND category='general' AND slug='entry' AND $2<>'' AND $3<>''",
+    ))
+    .bind(&long)
+    .bind(sakka_content::navigation::routes::portable_key(&long))
+    .bind(&post)
+    .execute(&author.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(moved.rows_affected(), 1, "the head moves");
+    for query in [
+        "UPDATE posts SET slug=$1 WHERE space='news' AND category='general' AND slug='entry'",
+        "UPDATE content_references SET slug=$1 WHERE kind='post' AND category='general' AND slug='entry'",
     ] {
-        sqlx::query(sakka_db::sq(query))
+        let moved = sqlx::query(sakka_db::sq(query))
             .bind(&long)
-            .bind(key(&long))
-            .bind(&post)
             .execute(&author.state.pool)
             .await
             .unwrap();
+        assert_eq!(moved.rows_affected(), 1, "{query}");
     }
 
     let (status, body) = trash_and_restore_record(&author, &post).await;
