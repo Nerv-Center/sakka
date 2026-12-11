@@ -67,11 +67,20 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
     if !db::space_exports::restore::needed(pool).await? {
         return Ok(());
     }
-    let owners = db::spaces::list(pool)
+    // A space stored with a slug the build rejects has no export to restore
+    // and would stop the read; skip it so the server still starts.
+    let (owners, skipped): (Vec<_>, Vec<_>) = db::spaces::list(pool)
         .await?
         .into_iter()
         .map(|s| s.slug)
-        .collect::<Vec<_>>();
+        .partition(|slug| sakka_content::identifier::valid_identifier(slug));
+    if !skipped.is_empty() {
+        tracing::warn!(
+            "Published pages, navigation and Portals not restored for {} space(s) whose slug breaks the identifier rule: {}",
+            skipped.len(),
+            skipped.join(", ")
+        );
+    }
     let content = content.to_owned();
     let snapshots = tokio::task::spawn_blocking(move || {
         sakka_content::content::graph::ContentGraph::read_owned_exports(&content, &owners)
