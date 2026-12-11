@@ -528,7 +528,7 @@ pub(super) async fn build_in_generation(
     .await?;
     receipt_tx.commit().await?;
     let post_generation = generation.id().to_owned();
-    sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
+    sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports, &left_out).await?;
     let generation = tokio::task::spawn_blocking(move || {
         pipeline::prepare(&project_dir, &generation, minify)?;
         Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))

@@ -67,18 +67,6 @@ pub(super) async fn reconcile(
             } else {
                 (None, None)
             };
-            // Recovery has no content graph; the left-out keys come from the
-            // stored references, as a build derives them. Read before the
-            // write transaction takes the connection.
-            let left_out = if owned.is_some() {
-                sakka_content::navigation::identity::left_out(
-                    &sakka_db::space_exports::references(&source_pool).await?,
-                )
-                .into_keys()
-                .collect()
-            } else {
-                Default::default()
-            };
             let mut portals = Vec::new();
             for op in &pending {
                 if op.generation.is_some()
@@ -104,9 +92,15 @@ pub(super) async fn reconcile(
                 .await?;
             }
             if let Some(owned) = owned {
-                let kept =
-                    owned_exports::apply_snapshot(&operation, &source_project, owned, left_out)
-                        .await?;
+                // The keys the build that took the snapshot left out, so
+                // recovery keeps the export files that build kept.
+                let kept = owned_exports::apply_snapshot(
+                    &operation,
+                    &source_project,
+                    owned.snapshots,
+                    owned.left_out,
+                )
+                .await?;
                 if !kept.is_empty() {
                     tracing::warn!(
                         "{} export file(s) kept at their previous version because they link to content left out of the site: {}",
