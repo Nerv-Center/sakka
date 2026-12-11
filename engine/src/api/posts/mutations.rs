@@ -121,7 +121,9 @@ pub async fn create(
                 }
                 s
             }
-            _ => slug::slugify(&payload.title),
+            // A typed slug is checked as typed; one made from the title is
+            // cut to fit.
+            _ => sakka_content::identifier::cut_slug(&slug::slugify(&payload.title)).to_owned(),
         };
         validate_new_slug(&slug)?;
         managed::require_free_address(&state, &space, &category, &slug).await?;

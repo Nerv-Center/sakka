@@ -208,8 +208,17 @@ pub fn new(project_dir: &Path, kind: NewKind) -> Result<()> {
     }
 }
 
+/// The slug for a new space, category or post: `name` transliterated, cut to
+/// fit and checked against the rule the site build applies.
+fn name_slug(name: &str) -> Result<String> {
+    let slug = sakka_content::identifier::cut_slug(&slug::slugify(name)).to_owned();
+    sakka_content::identifier::check_identifier(&slug)
+        .map_err(|error| anyhow!("Slug made from '{name}' {error}"))?;
+    Ok(slug)
+}
+
 fn new_space(project_dir: &Path, name: &str) -> Result<()> {
-    let slug = slug::slugify(name);
+    let slug = name_slug(name)?;
     let dir = project_dir.join("content").join(&slug);
 
     if dir.exists() {
@@ -234,7 +243,7 @@ fn new_category(project_dir: &Path, path: &str) -> Result<()> {
 
     let space_slug = parts[0];
     let category_name = parts[1];
-    let category_slug = slug::slugify(category_name);
+    let category_slug = name_slug(category_name)?;
 
     let space_dir = project_dir.join("content").join(space_slug);
     if !space_dir.exists() {
@@ -267,7 +276,7 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
 
     let space_slug = parts[0];
     let category_slug = parts[1];
-    let post_slug = slug::slugify(title);
+    let post_slug = name_slug(title)?;
 
     let cat_dir = project_dir
         .join("content")

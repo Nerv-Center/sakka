@@ -472,6 +472,22 @@ async fn a_numbered_address_stays_within_the_site_build_limit() {
 }
 
 #[tokio::test]
+async fn a_numbered_address_is_shortened_at_a_word() {
+    // Sixteen words take 95 bytes, so "-2" fits only after dropping one.
+    let (p, a) = fixture().await;
+    let base = ["words"; 16].join("-");
+    legacy(&p, &base).await;
+    let created = create_document(&p, a.grant(), followed(&base, Some(&base)))
+        .await
+        .unwrap();
+    assert_eq!(
+        created.location.slug,
+        format!("{}-2", ["words"; 15].join("-"))
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn a_title_with_every_suffix_taken_reports_the_limit() {
     let (p, a) = fixture().await;
     legacy(&p, "trip").await;

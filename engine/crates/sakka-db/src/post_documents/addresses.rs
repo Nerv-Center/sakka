@@ -10,8 +10,8 @@ pub const MAX_ADDRESS_SUFFIX: u32 = 100;
 
 /// The address a title-following post tries at attempt `suffix`: the base
 /// itself first, then `base-2` up to `base-100`. A base that passes the
-/// identifier rule is shortened to leave room for the number, so a base at the
-/// length limit still has numbered addresses the site build accepts.
+/// identifier rule is cut at a word to leave room for the number, so a base at
+/// the length limit still has numbered addresses the site build accepts.
 pub(crate) fn address_candidate(base: &str, suffix: u32) -> String {
     if suffix == 1 {
         return base.to_owned();
@@ -20,9 +20,8 @@ pub(crate) fn address_candidate(base: &str, suffix: u32) -> String {
     if !sakka_content::identifier::valid_identifier(base) {
         return format!("{base}{tail}");
     }
-    // Identifiers are ASCII, so any byte index is a character boundary.
     let room = sakka_content::identifier::MAX_IDENTIFIER_LEN - tail.len();
-    let stem = base[..base.len().min(room)].trim_end_matches('-');
+    let stem = sakka_content::identifier::cut_slug_to(base, room);
     format!("{stem}{tail}")
 }
 

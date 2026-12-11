@@ -3,8 +3,9 @@
 //! it. The site build checks every space, category, post and page address
 //! against it when it loads, so every write that sets or changes an address
 //! checks it first. Callers get the reason a value fails, to name it in errors.
-//! Content stored before these checks that still breaks the rule is left out
-//! of the build and reported as an [`InvalidAddress`].
+//! Slugs made from titles and names are cut to fit with [`cut_slug`]. Content
+//! stored before these checks that still breaks the rule is left out of the
+//! build and reported as an [`InvalidAddress`].
 
 /// The longest identifier, in bytes. Identifiers are ASCII, so this is also
 /// the longest in characters.
@@ -55,6 +56,35 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
 /// Whether `value` passes [`check_identifier`].
 pub fn valid_identifier(value: &str) -> bool {
     check_identifier(value).is_ok()
+}
+
+/// A slug made from a title or name, cut to [`MAX_IDENTIFIER_LEN`] at the last
+/// hyphen inside the limit so no word is split. A slug with no hyphen there is
+/// cut at the limit. Slugs within the limit come back unchanged.
+pub fn cut_slug(slug: &str) -> &str {
+    cut_slug_to(slug, MAX_IDENTIFIER_LEN)
+}
+
+/// [`cut_slug`] to `limit` bytes, for a slug that needs room for a suffix.
+pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
+    if slug.len() <= limit {
+        return slug;
+    }
+    let mut end = limit;
+    while !slug.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = &slug[..end];
+    // A hyphen just past the limit means the head already ends on a word.
+    let words = if slug[end..].starts_with('-') {
+        head
+    } else {
+        head.rfind('-').map_or(head, |hyphen| &head[..hyphen])
+    };
+    match words.trim_end_matches('-') {
+        "" => head,
+        cut => cut,
+    }
 }
 
 /// A stored space, category or post the site build left out because its slug
@@ -113,6 +143,32 @@ mod tests {
             check_identifier(&"é".repeat(MAX_IDENTIFIER_LEN)),
             Err(IdentifierError::InvalidCharacter)
         );
+    }
+
+    #[test]
+    fn a_slug_within_the_limit_is_not_cut() {
+        assert_eq!(cut_slug("my-trip"), "my-trip");
+        let longest = "a".repeat(MAX_IDENTIFIER_LEN);
+        assert_eq!(cut_slug(&longest), longest);
+    }
+
+    #[test]
+    fn a_long_slug_is_cut_at_the_last_hyphen_within_the_limit() {
+        // Sixteen words end at byte 95; the seventeenth would end at 101.
+        let slug = ["words"; 19].join("-");
+        assert_eq!(cut_slug(&slug), ["words"; 16].join("-"));
+    }
+
+    #[test]
+    fn a_word_ending_at_the_limit_is_kept() {
+        let word = "a".repeat(MAX_IDENTIFIER_LEN - 2);
+        assert_eq!(cut_slug(&format!("b-{word}-c")), format!("b-{word}"));
+    }
+
+    #[test]
+    fn a_slug_without_a_hyphen_inside_the_limit_is_cut_at_the_limit() {
+        let slug = format!("{}-b", "a".repeat(120));
+        assert_eq!(cut_slug(&slug), "a".repeat(MAX_IDENTIFIER_LEN));
     }
 
     #[test]
