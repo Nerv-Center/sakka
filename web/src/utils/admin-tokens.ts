@@ -27,6 +27,9 @@ export const ADMIN_TOKEN_NAMES = [
   'admin-danger',
   'admin-warning',
   'admin-success',
+  // Status text on the admin surfaces, at 4.5:1 or more (per mode)
+  'admin-warning-text',
+  'admin-success-text',
 ] as const
 
 export type AdminTokenName = typeof ADMIN_TOKEN_NAMES[number]
@@ -43,6 +46,13 @@ export const RAIL_FG_LIGHT = '#cdd6f4'
 export const STATUS_DANGER = '#a04848'
 export const STATUS_WARNING = '#d4a64a'
 export const STATUS_SUCCESS = '#5b9d6e'
+
+/** Status text on the admin surfaces. The status colours are about 2:1 (warning) and 2.8:1 (success) on white, under
+ *  the 4.5:1 text needs, so light mode uses darker shades; dark mode uses the warning colour and a lighter green. */
+export const STATUS_TEXT = {
+  light: { warning: '#8a6318', success: '#367049' },
+  dark: { warning: STATUS_WARNING, success: '#6fb382' },
+} as const
 
 /** Default seed shipped to all users (Hokusai blue). */
 export const DEFAULT_SEED = '#1e3d6f'
@@ -124,6 +134,8 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-danger':       '#a00020',
     'admin-warning':      '#6a4400',
     'admin-success':      '#1a5a20',
+    'admin-warning-text': '#6a4400',
+    'admin-success-text': '#1a5a20',
   },
   dark: {
     'admin-bg':           '#000000',
@@ -140,5 +152,7 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-danger':       '#ff8585',
     'admin-warning':      '#ffd54f',
     'admin-success':      '#7fde90',
+    'admin-warning-text': '#ffd54f',
+    'admin-success-text': '#7fde90',
   },
 }

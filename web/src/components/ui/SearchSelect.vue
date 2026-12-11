@@ -2,6 +2,7 @@
 import { ref, computed, nextTick, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useI18n } from 'vue-i18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -453,9 +454,7 @@ const sz = computed(() => {
               </div>
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
-            <div v-if="!filtered.length" role="status" class="px-3 py-2 text-admin-muted text-center">
-              {{ t('ui.searchSelect.noResults') }}
-            </div>
+            <EmptyState v-if="!filtered.length" role="status" compact>{{ t('ui.searchSelect.noResults') }}</EmptyState>
           </div>
         </div>
       </Transition>

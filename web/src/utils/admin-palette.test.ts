@@ -129,6 +129,29 @@ describe('generateAdminPalette', () => {
     expect(palette['admin-control-border']).toBe(palette['admin-border'])
   })
 
+  // --- Status text ---
+  // Badge text and the editor's status line use the status text tokens, at 4.5:1 or more on the page and the surface;
+  // the high-contrast palette keeps its own 7:1 shades.
+  const STATUS_TEXT_TOKENS = ['admin-warning-text', 'admin-success-text'] as const
+  it.each(TEST_SEEDS)('status text keeps 4.5:1 against bg and surface in both modes for seed %s', (seed) => {
+    const pair = generateAdminPalette(seed)
+    for (const [mode, palette] of [['light', pair.light], ['dark', pair.dark]] as const) {
+      for (const text of STATUS_TEXT_TOKENS) {
+        for (const under of ['admin-bg', 'admin-surface'] as const) {
+          expect(contrastRatio(palette[text], palette[under]), `${mode} ${text} on ${under}`).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+        }
+      }
+    }
+  })
+
+  it('high contrast: status text keeps 7:1 against the surface', () => {
+    for (const palette of [HIGH_CONTRAST_PALETTE.light, HIGH_CONTRAST_PALETTE.dark]) {
+      for (const text of STATUS_TEXT_TOKENS) {
+        expect(contrastRatio(palette[text], palette['admin-surface']), text).toBeGreaterThanOrEqual(7)
+      }
+    }
+  })
+
   it('high contrast: admin-control-border keeps 3:1 against the surface', () => {
     for (const palette of [HIGH_CONTRAST_PALETTE.light, HIGH_CONTRAST_PALETTE.dark]) {
       expect(contrastRatio(palette['admin-control-border'], palette['admin-surface'])).toBeGreaterThanOrEqual(WCAG_AA_LARGE)

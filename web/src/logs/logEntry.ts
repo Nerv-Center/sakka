@@ -12,7 +12,9 @@
 export type LogSeverity = 'info' | 'notice' | 'warning' | 'error'
 export type LogCategory = 'audit' | 'firewall' | 'honeypot' | 'encode'
 
-export interface LogDetailField { key: string; value: string }
+/** One labelled value in an opened row. `label` is already translated;
+ *  `mono` renders the value in the code font (event keys, hashes). */
+export interface LogDetailField { label: string; value: string; mono?: boolean }
 
 /** Descriptor the page turns into a button/link — adapters never call the API. */
 export type LogAction =
@@ -29,6 +31,9 @@ export interface LogEntry {
   summary: string
   detail: LogDetailField[]
   actions: LogAction[]
+  /** Extra text search matches but the row never shows, such as the audit
+   *  event key behind a sentence summary. */
+  searchText: string
 }
 
 /** unix seconds (number) OR ISO string -> unix ms. */

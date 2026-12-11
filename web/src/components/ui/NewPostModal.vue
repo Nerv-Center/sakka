@@ -8,6 +8,7 @@ import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 import { spaceOptions } from '@/utils/space-options'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import BaseModal from './BaseModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -97,13 +98,13 @@ async function handleCreateCategory() {
   <BaseModal :title="t('ui.newPostModal.title')" @close="emit('close')">
     <div class="px-5 py-4 flex flex-col gap-3">
       <template v-if="hasNoSpaces">
-        <p class="text-sm text-admin-muted py-4 text-center">
+        <EmptyState compact>
           {{ t('ui.newPostModal.noSpaces') }}
           <router-link to="/spaces" class="text-admin-accent hover:text-admin-accent" @click="emit('close')">
             {{ t('ui.newPostModal.createSpace') }}
           </router-link>
           {{ t('ui.newPostModal.first') }}
-        </p>
+        </EmptyState>
       </template>
 
       <template v-else>

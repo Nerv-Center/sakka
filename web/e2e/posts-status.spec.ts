@@ -23,7 +23,7 @@ test('a published post with a saved change shows both states', async ({ page }) 
   } finally { await deleteRecordPost(page, post) }
 })
 
-test('the pill fits at every width', async ({ page }) => {
+test('the status badges fit at every width', async ({ page }) => {
   const title = `East wing rota ${Date.now()}`
   const post = await publishedWithChanges(page, title)
   try {
@@ -41,11 +41,12 @@ test('the pill fits at every width', async ({ page }) => {
         else localStorage.removeItem('sakka-post-columns')
       }, layout.columns)
       await page.reload()
-      const pill = page.getByRole('row').filter({ hasText: title }).locator('.status-pill')
-      await expect(pill, layout.name).toContainText('Changes not published')
+      const cell = page.getByRole('row').filter({ hasText: title }).locator('.status-cell')
+      const badges = [cell.locator('.badge--published'), cell.locator('.badge--draft', { hasText: 'Changes not published' })]
+      await expect(badges[1]!, layout.name).toBeVisible()
       const fits = (element: Element) => element.scrollWidth <= element.clientWidth
       expect(await page.locator('.post-table-scroll').evaluate(fits), `${layout.name}: the table scrolls sideways`).toBe(true)
-      expect(await pill.evaluate(fits), `${layout.name}: the pill is clipped`).toBe(true)
+      for (const badge of badges) expect(await badge.evaluate(fits), `${layout.name}: ${await badge.textContent()} is clipped`).toBe(true)
     }
   } finally { await deleteRecordPost(page, post) }
 })

@@ -71,6 +71,8 @@ const isSet = computed(() => typeof props.modelValue === 'number')
 const effective = computed(() =>
   isSet.value ? (props.modelValue as number) : (props.placeholder ?? props.min),
 )
+// Plain digits, placeholder included: the text is editable, and a grouped
+// "1,000" (or "1.000", which Number() reads as 1) breaks typing into it.
 const display = computed(() =>
   isSet.value || props.placeholder !== undefined ? String(effective.value) : '—',
 )
@@ -265,4 +267,10 @@ function onBlur() {
 }
 .reset:hover:not(:disabled) { background: var(--admin-accent-soft); color: var(--admin-fg); }
 .reset:disabled { opacity: 0.35; cursor: default; }
+/* Phones: every tap area is 44 x 44 px. */
+@media (max-width: 700px) {
+  .group button { width: 44px; height: 44px; padding: 0; font-size: 1rem; }
+  .val { min-width: 56px; min-height: 44px; }
+  .reset { width: 44px; height: 44px; font-size: 0.9rem; }
+}
 </style>

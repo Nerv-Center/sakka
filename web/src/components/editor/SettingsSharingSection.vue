@@ -9,6 +9,7 @@ import {
   type SharedUser, type SpaceMember,
 } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const { selectedSpace, selectedCategory, slug, postStatus, isEditing } = useEditorState()
@@ -147,7 +148,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 
       <p v-if="error" class="field-error">{{ error }}</p>
 
-      <div v-if="shares.length === 0" class="empty">{{ t('editor.settingsSharingSection.notShared') }}</div>
+      <EmptyState v-if="shares.length === 0" compact>{{ t('editor.settingsSharingSection.notShared') }}</EmptyState>
       <div v-else class="shared-list" data-testid="share-list">
         <div v-for="u in shares" :key="u.user_id" class="shared-row">
           <span class="avatar">{{ initial(u.username) }}</span>
@@ -220,10 +221,6 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
 }
 
-.empty {
-  font-size: 12px; color: var(--admin-muted); padding: 14px 12px;
-  border: 1px dashed var(--admin-border); border-radius: 8px; text-align: center;
-}
 .field-error { font-size: 11px; color: var(--admin-danger); margin: -4px 0 10px; }
 .info-note {
   font-size: 12px; color: var(--admin-muted); line-height: 1.6;

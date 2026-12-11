@@ -187,8 +187,8 @@ describe('ParentPicker', () => {
     await w.find('[data-testid="parent-picker-trigger"]').trigger('click')
     await w.find('input').setValue('nothing matches this')
     expect(w.find('[data-testid="parent-picker-option-api"]').exists()).toBe(false)
-    expect(w.get('.option-empty').attributes('role')).toBe('status')
-    expect(w.get('.option-empty').element.closest('[role="listbox"]')).toBeNull()
+    expect(w.get('[data-testid="parent-option-empty"]').attributes('role')).toBe('status')
+    expect(w.get('[data-testid="parent-option-empty"]').element.closest('[role="listbox"]')).toBeNull()
   })
 })
 

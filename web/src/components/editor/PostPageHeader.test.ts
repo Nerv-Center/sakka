@@ -7,9 +7,9 @@ import type { SaveState } from '../../composables/visual-post/header-state'
 
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
-function mountHeader(saveState: SaveState, overrides: { blocked?: boolean; primaryDisabled?: boolean; opensSignedOutDialog?: boolean } = {}) {
-  const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel: 'publish_now', primaryDisabled: false, blocked: false, ...overrides },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+function mountHeader(saveState: SaveState, overrides: { saveReason?: string; publishReason?: string; unavailable?: boolean; opensSignedOutDialog?: boolean } = {}) {
+  const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel: 'publish_now', ...overrides },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }, attachTo: document.body })
   wrappers.push(wrapper)
   return wrapper
 }
@@ -82,17 +82,71 @@ it('shows the space, the post status and the primary label', async () => {
   expect(wrapper.emitted('publish')).toHaveLength(1)
 })
 
-it('disables Save draft and Retry while another request runs, and the primary button when told to', async () => {
-  const wrapper = mountHeader('failed', { blocked: true, primaryDisabled: true })
-  expect(named(wrapper, 'Retry')!.attributes('disabled')).toBeDefined()
-  expect(wrapper.get('button.primary').attributes('disabled')).toBeDefined()
-  await wrapper.setProps({ saveState: 'saved', blocked: false, primaryDisabled: false })
-  expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeUndefined()
-  expect(wrapper.get('button.primary').attributes('disabled')).toBeUndefined()
+it('keeps Save draft and Retry focusable but inert while a reason is set, and enables them when it clears', async () => {
+  const wrapper = mountHeader('failed', { saveReason: 'Saving', publishReason: 'Saving' })
+  const retry = named(wrapper, 'Retry')!
+  expect(retry.attributes('aria-disabled')).toBe('true')
+  expect(retry.attributes('disabled')).toBeUndefined()
+  await retry.trigger('click')
+  expect(wrapper.emitted('retry')).toBeUndefined()
+  await wrapper.setProps({ saveState: 'saved', saveReason: '', publishReason: '' })
+  expect(named(wrapper, 'Save draft')!.attributes('aria-disabled')).toBeUndefined()
+  expect(wrapper.get('button.primary').attributes('aria-disabled')).toBeUndefined()
+})
+
+it.each([
+  ['No changes since the last publish', 'publish_changes'],
+  ['Wait for 1 upload to finish', 'publish_now'],
+  ['Saving', 'publish_now'],
+  ['Wait for the current change to finish', 'publish_now'],
+] as const)('shows %j as a tooltip on the publish button and does not publish', async (reason, primaryLabel) => {
+  const wrapper = mountHeader('saved', { publishReason: reason })
+  await wrapper.setProps({ primaryLabel })
+  const primary = wrapper.get('button.primary')
+  expect(primary.attributes('aria-disabled')).toBe('true')
+  expect(primary.attributes('disabled')).toBeUndefined()
+  await primary.trigger('focus')
+  const tooltip = document.body.querySelector('[role="tooltip"]')
+  expect(tooltip?.textContent).toBe(reason)
+  expect(primary.attributes('aria-describedby')).toBe(tooltip!.id)
+  await primary.trigger('click')
+  expect(wrapper.emitted('publish')).toBeUndefined()
+  await primary.trigger('blur')
+  expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+  expect(primary.attributes('aria-describedby')).toBeUndefined()
+})
+
+it('shows the save reason as a tooltip on Save draft and does not save', async () => {
+  const wrapper = mountHeader('saving', { saveReason: 'Saving' })
+  const save = named(wrapper, 'Save draft')!
+  await save.trigger('focus')
+  expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Saving')
+  await save.trigger('click')
+  expect(wrapper.emitted('save')).toBeUndefined()
+})
+
+it('turns both buttons off with no tooltip while no draft has loaded', async () => {
+  const wrapper = mountHeader('none', { unavailable: true, saveReason: 'Saving', publishReason: 'Saving' })
+  for (const button of [named(wrapper, 'Save draft')!, wrapper.get('button.primary')]) {
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('aria-disabled')).toBeUndefined()
+    await button.trigger('focus')
+  }
+  expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+})
+
+it('keeps native disabled and no tooltip while signed out, whatever reason is passed', async () => {
+  const wrapper = mountHeader('signed_out', { saveReason: 'Saving', publishReason: 'Saving' })
+  for (const button of [named(wrapper, 'Save draft')!, wrapper.get('button.primary')]) {
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('aria-disabled')).toBeUndefined()
+    await button.trigger('focus')
+  }
+  expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
 })
 
 it('keeps keyboard focus on Save draft when it turns into Retry', async () => {
-  const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saving', primaryLabel: 'publish_now', primaryDisabled: false, blocked: false },
+  const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saving', primaryLabel: 'publish_now' },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }, attachTo: document.body })
   wrappers.push(wrapper)
   const button = named(wrapper, 'Save draft')!.element as HTMLButtonElement

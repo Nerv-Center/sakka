@@ -7,6 +7,7 @@ import {
   STATUS_DANGER,
   STATUS_WARNING,
   STATUS_SUCCESS,
+  STATUS_TEXT,
 } from './admin-tokens'
 
 export interface AdminPalettePair {
@@ -94,6 +95,8 @@ function mapToAdminTokens(
     'admin-danger':      STATUS_DANGER,
     'admin-warning':     STATUS_WARNING,
     'admin-success':     STATUS_SUCCESS,
+    'admin-warning-text': STATUS_TEXT[mode].warning,
+    'admin-success-text': STATUS_TEXT[mode].success,
     ...surfaceRelativeTokens(mode, accent, { bg, surface, border }),
   }
 }

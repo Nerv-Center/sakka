@@ -297,7 +297,7 @@ async function commitAdd() {
         <LoadingPlaceholder v-if="loading" :text="t('pages.firewallPage.rules.loading')" />
 
         <template v-else>
-          <EmptyState v-if="visibleRules.length === 0" data-testid="fw-rules-empty" icon="i-carbon-security">
+          <EmptyState v-if="visibleRules.length === 0" data-testid="fw-rules-empty" compact>
             {{ emptyMessage }}
           </EmptyState>
 

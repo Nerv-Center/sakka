@@ -73,7 +73,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
 
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
     <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.mediaPanel.loading')" />
-    <EmptyState v-else-if="!filtered.length && !error">
+    <EmptyState v-else-if="!filtered.length && !error" compact>
       <template v-if="!items.length">{{ scope ? t('kanri.panels.mediaPanel.noMediaInSpace') : t('kanri.panels.mediaPanel.noMedia') }}</template>
       <template v-else>{{ t('kanri.panels.mediaPanel.noMatchingMedia') }}</template>
     </EmptyState>

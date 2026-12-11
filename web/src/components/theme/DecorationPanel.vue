@@ -13,6 +13,7 @@ import {
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   layers: DecorationLayer[]
@@ -440,10 +441,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
     </div>
 
     <!-- Empty state -->
-    <div v-else class="deco-empty">
-      <div class="i-carbon-image text-2xl text-admin-muted mb-1"></div>
-      <div class="text-xs text-admin-muted mb-1">{{ t('theme.decorationPanel.noLayers') }}</div>
-    </div>
+    <EmptyState v-else compact>{{ t('theme.decorationPanel.noLayers') }}</EmptyState>
 
     <!-- Add button -->
     <button
@@ -693,14 +691,6 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   height: 6px;
   border-radius: 50%;
   background: var(--admin-accent);
-}
-
-/* ── Empty state ── */
-.deco-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 1.5rem 0.5rem;
 }
 
 /* ── Add button ── */

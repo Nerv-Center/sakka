@@ -66,7 +66,7 @@ function startRotate() {
         :aria-busy="ariaBusy"
         v-model="value"
         type="password"
-        class="input-base flex-1"
+        class="input-base secret-input__field flex-1"
         data-testid="secret-input"
         :placeholder="placeholder ?? t('ui.secretInput.placeholder')"
         :disabled="loading"
@@ -74,7 +74,7 @@ function startRotate() {
         @keydown.enter="commit"
       >
       <button
-        class="btn-primary text-xs shrink-0"
+        class="btn-primary secret-input__btn text-xs shrink-0"
         data-testid="secret-set"
         :aria-label="`${label} — ${isSet ? t('ui.secretInput.save') : t('ui.secretInput.set')}`"
         :disabled="!value || loading"
@@ -108,3 +108,11 @@ function startRotate() {
     </div>
   </FormField>
 </template>
+
+<style scoped>
+/* Phones: the field and the Set/Save button are at least 44 px high. */
+@media (max-width: 700px) {
+  .secret-input__field { min-height: 44px; }
+  .secret-input__btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+}
+</style>

@@ -21,6 +21,7 @@ import type { PatchSettingsResponse } from '@/api/client'
 import SettingRow from './SettingRow.vue'
 import settingRowSource from './SettingRow.vue?raw'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { INSTANCE_SCOPE, spaceScope } from '@/settings/scope'
 import { SAVED_DWELL_MS } from '@/composables/useSettingCommit'
 
@@ -64,6 +65,22 @@ describe('control derivation', () => {
     const w = mountRow({ keyName: 'site.default_visibility', initialValue: 'unlisted' })
     expect(w.findAll('[role="radio"]').length).toBe(3)
     expect(w.text()).toContain(tr('settings.fields.site.default_visibility.options.unlisted'))
+  })
+  it('enum with more than 3 values renders a select that lists the unset option first', () => {
+    const w = mountRow({ keyName: 'header.logo_size', initialValue: '' })
+    const options = w.getComponent(SearchSelect).props('options') as { name: string; slug: string }[]
+    expect(options.map(o => o.slug)).toEqual(['', 'small', 'medium', 'large'])
+    expect(options[0]!.name).toBe(tr('settings.fields.header.logo_size.options.none'))
+  })
+  it('shows the unset default as muted placeholder text that a set value replaces', () => {
+    const unset = mountRow({ keyName: 'security.abuseipdb_daily_quota', initialValue: undefined, numericPlaceholder: 1000 })
+    const shown = unset.get('[data-testid="stepper-value"]')
+    expect((shown.element as HTMLInputElement).value).toBe('1000')
+    expect(shown.classes()).toContain('is-placeholder')
+    const set = mountRow({ keyName: 'security.abuseipdb_daily_quota', initialValue: 5000, numericPlaceholder: 1000 })
+    const value = set.get('[data-testid="stepper-value"]')
+    expect((value.element as HTMLInputElement).value).toBe('5000')
+    expect(value.classes()).not.toContain('is-placeholder')
   })
   it('uint renders a stepper (two step buttons)', () => {
     const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72 })

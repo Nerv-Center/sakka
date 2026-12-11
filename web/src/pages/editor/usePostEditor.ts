@@ -369,7 +369,7 @@ export function usePostEditor() {
 
   // --- Save ---
   const {
-    saving, saveState, saveStatus, lastSavedAt, canSave, hasScheduledDate,
+    saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, updatePublished, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -883,7 +883,7 @@ export function usePostEditor() {
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
     postId, summary, publishAt, date,
     wordCount, postStatus, handleDuplicate, attachmentsCount,
-    historyEntries, canSave, isDirty, saving,
+    historyEntries, canSave, missingReason, isDirty, saving,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
     handleSelectionFormat, error, pendingDraft,

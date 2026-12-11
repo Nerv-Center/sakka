@@ -23,6 +23,7 @@ import { useI18n } from 'vue-i18n'
 import { getCardStyles, getComponentConfig, type CardStyleInfo } from '@/api/client'
 import { usePreviewThemeMode } from '@/composables/usePreviewThemeMode'
 import EditorDialog from './ui/EditorDialog.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   /** The section's stored card_style. '' (or a non-catalog value) = inherit the default. */
@@ -221,7 +222,7 @@ onUnmounted(() => {
       </span>
       <span class="csp-chev i-carbon-chevron-right"></span>
     </button>
-    <p v-else class="csp-empty">{{ t('components.cardStylePicker.empty') }}</p>
+    <EmptyState v-else compact>{{ t('components.cardStylePicker.empty') }}</EmptyState>
 
     <EditorDialog
       v-if="open"
@@ -316,7 +317,6 @@ onUnmounted(() => {
 .csp-name { font-size: 0.8rem; font-weight: 600; text-transform: capitalize; }
 .csp-hint { font-size: 0.62rem; color: var(--admin-muted); }
 .csp-chev { margin-left: auto; color: var(--admin-muted); flex: none; }
-.csp-empty { font-size: 0.72rem; color: var(--admin-muted); }
 
 /* ---- mini previews (trigger + list rows): uniform cover-cropped boxes ---- */
 .csp-mini {

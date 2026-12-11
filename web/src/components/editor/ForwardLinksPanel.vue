@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { ForwardLink } from '@/composables/useForwardLinks'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 defineProps<{
   links: ForwardLink[]
@@ -25,13 +26,13 @@ function handleClick(link: ForwardLink) {
 <template>
   <div class="forward-links-panel">
     <!-- Empty state -->
-    <div
+    <EmptyState
       v-if="links.length === 0"
-      class="empty-state"
+      compact
       data-testid="forward-links-empty"
     >
       {{ t('editor.metaRail.forwardLinks.empty') }}
-    </div>
+    </EmptyState>
 
     <!-- Link list -->
     <button
@@ -51,12 +52,6 @@ function handleClick(link: ForwardLink) {
 <style scoped>
 .forward-links-panel {
   padding: 4px 0 10px;
-}
-
-.empty-state {
-  padding: 10px 14px;
-  font-size: 11.5px;
-  color: var(--admin-muted);
 }
 
 .flink {

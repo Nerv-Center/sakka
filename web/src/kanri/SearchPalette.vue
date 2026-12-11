@@ -7,6 +7,7 @@ import ListPagination from '@/components/ui/ListPagination.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import { useModalDialog } from '@/composables/useModalDialog'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ items: ShellSearchItem[]; context: Nav; title?: string; loading?: boolean; error?: string }>()
 const emit = defineEmits<{ close: []; navigate: [path: string]; retry: [] }>()
@@ -70,12 +71,12 @@ function _handleKey(event: KeyboardEvent) {
         </span>
         <span v-if="!title" class="kanri-launcher-kind">{{ t(`kanri.shell.hybridShell.launcherKinds.${item.kind}`) }}</span>
       </div>
-      <div v-if="!results.length && !title" class="kanri-launcher-empty" role="status">{{ t('kanri.shell.hybridShell.launcherEmpty', { query }) }}</div>
+      <EmptyState v-if="!results.length && !title" compact role="status">{{ t('kanri.shell.hybridShell.launcherEmpty', { query }) }}</EmptyState>
     </div>
     <template v-if="title">
       <LoadingPlaceholder v-if="loading" />
       <div v-else-if="error" class="kanri-launcher-empty" role="alert">{{ error }}<button class="btn-secondary" data-testid="picker-retry" @click="emit('retry')">{{ navText('retry') }}</button></div>
-      <div v-else-if="!matches.length" class="kanri-launcher-empty" role="status">{{ navText(query ? 'noSpacesFound' : 'noSpaces') }}<button v-if="query" class="btn-secondary" @click="query = ''">{{ navText('clearSearch') }}</button></div>
+      <EmptyState v-else-if="!matches.length" compact role="status">{{ navText(query ? 'noSpacesFound' : 'noSpaces') }}<button v-if="query" class="btn-secondary" @click="query = ''">{{ navText('clearSearch') }}</button></EmptyState>
       <ListPagination v-if="matches.length" v-model:page="page" :total="matches.length" :page-size="30" class="kanri-picker-pagination" />
       <div v-if="$slots.actions" class="kanri-launcher-footer kanri-picker-actions"><slot name="actions" /></div>
     </template>

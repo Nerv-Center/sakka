@@ -40,4 +40,17 @@ describe('EncodingDefaults', () => {
     expect(updateEncodingDefault).toHaveBeenCalledWith({ kind: 'video', preset_id: null })
     expect(wrapper.emitted('defaultsChanged')?.at(-1)).toEqual([{}])
   })
+
+  it('names the settings an unset default falls back to', async () => {
+    const wrapper = mount(EncodingDefaults)
+    await flushPromises()
+    const firstOption = (kind: string) => {
+      const select = wrapper.findAllComponents(SearchSelect).find(item => item.attributes('data-kind') === kind)!
+      return (select.props('options') as { name: string; slug: string }[])[0]
+    }
+    expect(firstOption('avif')).toEqual({ name: 'Image conversion settings', slug: '' })
+    expect(firstOption('jxl')).toEqual({ name: 'Image conversion settings', slug: '' })
+    expect(firstOption('video')).toEqual({ name: 'Video transcoding settings', slug: '' })
+    expect(wrapper.text()).toContain('Automatic JPEG XL')
+  })
 })

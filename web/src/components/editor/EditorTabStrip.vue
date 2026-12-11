@@ -2,13 +2,16 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { EditorTab } from '@/composables/useEditorTabs'
-import type { EditorSaveState } from '@/composables/useEditorSave'
+import type { EditorSaveState, MissingReason } from '@/composables/useEditorSave'
+import ReasonButton from './ReasonButton.vue'
 
 const props = withDefaults(defineProps<{
   activeTab: EditorTab
   attachmentsCount: number
   versionsCount: number
   canSave: boolean
+  /** The first thing the form lacks; shown as a tooltip on the save and publish buttons while they wait for it. */
+  missingReason?: MissingReason | null
   isDirty: boolean
   saveState: EditorSaveState
   postStatus: 'draft' | 'scheduled' | 'published'
@@ -36,8 +39,11 @@ const saveLabel = computed(() => {
     : t('editor.tabStrip.save')
 })
 
+/** Saving and loading already say why in the status, so the buttons are off with no tooltip then. */
+const actionPending = computed(() => props.saveState === 'saving' || props.saveState === 'loading')
+const incompleteReason = computed(() => !actionPending.value && props.missingReason ? t(`editor.tabStrip.missing.${props.missingReason}`) : '')
 const saveDisabled = computed(() => {
-  if (!props.canSave || props.saveState === 'saving' || props.saveState === 'loading') return true
+  if (!props.canSave || actionPending.value) return true
   if (props.postStatus !== 'draft' && !props.isDirty && props.saveState !== 'error') return true
   return false
 })
@@ -45,7 +51,6 @@ const saveDisabled = computed(() => {
 const statusLabel = computed(() => t(`editor.tabStrip.${{
   loading: 'loading', saved: 'saved', dirty: 'unsaved', saving: 'saving', error: 'saveFailed',
 }[props.saveState]}`))
-const actionPending = computed(() => props.saveState === 'saving' || props.saveState === 'loading')
 
 // Secondary action button: visible on drafts only. Label flips to "Schedule"
 // when a publish date has been set; otherwise "Publish now".
@@ -55,13 +60,13 @@ const publishLabel = computed(() =>
 )
 
 function handleSave() {
-  if (saveDisabled.value) return
+  if (saveDisabled.value || incompleteReason.value) return
   if (props.postStatus === 'draft') emit('save-draft')
   else emit('update')
 }
 
 function handlePublish() {
-  if (!props.canSave || actionPending.value) return
+  if (!props.canSave || actionPending.value || incompleteReason.value) return
   if (props.hasScheduledDate) emit('schedule')
   else emit('publish')
 }
@@ -97,25 +102,27 @@ function handlePublish() {
         {{ statusLabel }}
       </span>
 
-      <button
+      <ReasonButton
         v-if="showSaveActions || saveState === 'error'"
         data-testid="tab-save-btn"
         class="save-btn"
         :class="{ 'save-btn-secondary': showPublishBtn && showSaveActions }"
-        :disabled="saveDisabled"
+        :disabled="saveDisabled && !incompleteReason"
+        :reason="incompleteReason"
         @click="handleSave"
       >
         {{ saveLabel }}
-      </button>
-      <button
+      </ReasonButton>
+      <ReasonButton
         v-if="showSaveActions && showPublishBtn"
         data-testid="tab-publish-btn"
         class="save-btn publish-btn"
-        :disabled="!canSave || actionPending"
+        :disabled="actionPending || (!canSave && !incompleteReason)"
+        :reason="incompleteReason"
         @click="handlePublish"
       >
         {{ publishLabel }}
-      </button>
+      </ReasonButton>
     </div>
   </div>
 </template>
@@ -188,7 +195,7 @@ function handlePublish() {
   align-items: center;
   gap: 6px;
 }
-.save-btn:disabled { background: #c0bba8; cursor: not-allowed; }
+.save-btn:disabled, .save-btn[aria-disabled="true"] { background: var(--admin-accent-soft); color: var(--admin-muted); cursor: not-allowed; }
 /* When a Publish button is present, the Save button becomes the secondary
    action — white with an outline so Publish reads as the primary action. */
 .save-btn-secondary {
@@ -197,7 +204,7 @@ function handlePublish() {
   border: 1px solid var(--admin-border);
   padding: 4px 12px;
 }
-.save-btn-secondary:disabled { background: var(--admin-accent-soft); color: #c0bba8; border-color: var(--admin-border); }
+.save-btn-secondary:disabled, .save-btn-secondary[aria-disabled="true"] { background: var(--admin-accent-soft); color: var(--admin-muted); border-color: var(--admin-border); }
 @media (max-width: 699px) {
   .tab-strip { height: auto; flex-wrap: wrap; padding: 0; }
   .tabs { flex: 1 0 100%; height: 44px; padding-inline: 12px; box-sizing: border-box; }

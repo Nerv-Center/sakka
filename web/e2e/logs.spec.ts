@@ -1,5 +1,5 @@
-// Unified Logs page e2e — merged feed render, severity and category
-// filters, row expansion, and the firewall row's move-to-allowlist round-trip.
+// Unified Logs page e2e — merged feed render, severity filter and category
+// tabs, row expansion, and the firewall row's move-to-allowlist round-trip.
 //
 // Seeds one row per source so every assertion is grounded in real data
 // instead of rows a sibling spec sharing this worker's server might leave
@@ -91,15 +91,16 @@ test.describe('Unified Logs page', () => {
     await expect(page.locator('[data-row-key]').filter({ hasText: ENCODE_FILE })).toBeVisible()
     // The worker bootstrap raises this same ceiling once already, plus our
     // own beforeAll call above — at least one row is guaranteed, hence .first().
-    await expect(page.locator('[data-row-key]').filter({ hasText: 'role_ceiling set to space-admin' }).first()).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: 'Changed the role ceiling of space example' }).first()).toBeVisible()
 
-    // Only severity and time window use dropdowns; category tiles are the sole category control.
+    // Only severity and time window use dropdowns; the tabs are the only category control.
     await expect(page.locator('.select-trigger')).toHaveCount(2)
+    await expect(page.locator('[data-testid^="logs-tab-"]')).toHaveCount(5)
   })
 
-  // ── Test 2: severity dropdown + category tiles, AND semantics ──────────
+  // ── Test 2: severity dropdown + category tabs, AND semantics ──────────
 
-  test('severity and category tiles narrow the feed with AND semantics', async ({ page }) => {
+  test('severity and the category tabs narrow the feed with AND semantics', async ({ page }) => {
     await page.goto(LOGS)
     await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
@@ -129,37 +130,36 @@ test.describe('Unified Logs page', () => {
 
     // Category=Honeypot excludes it even though severity still matches —
     // proves the two dimensions compose with AND, not just each in isolation.
-    await page.getByTestId('count-tile-honeypot').click()
+    await page.getByTestId('logs-tab-honeypot').click()
     await expect(rows).toHaveCount(0)
 
     // Category=Firewall -> the row reappears.
-    await page.getByTestId('count-tile-honeypot').click() // untoggle
-    await page.getByTestId('count-tile-firewall').click() // toggle on
+    await page.getByTestId('logs-tab-firewall').click()
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(FIREWALL_IP)
   })
 
-  test('category tiles allow keyboard multi-selection and All resets the categories', async ({ page }, testInfo) => {
+  test('category tabs show one category at a time by keyboard and All resets it', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.setViewportSize({ width: 493, height: 1000 })
     await page.goto(LOGS)
-    const firewall = page.getByTestId('count-tile-firewall')
-    const honeypot = page.getByTestId('count-tile-honeypot')
-    const all = page.getByTestId('count-tile-all')
-    await firewall.focus()
-    await page.keyboard.press('Space')
-    await honeypot.focus()
-    await page.keyboard.press('Enter')
-    await expect(firewall).toHaveAttribute('aria-pressed', 'true')
-    await expect(honeypot).toHaveAttribute('aria-pressed', 'true')
-    await expect(all).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('[data-row-key]')).toHaveCount(2)
-    await expect(page.locator('.select-trigger')).toHaveCount(2)
-    await page.screenshot({ path: testInfo.outputPath('logs-category-tiles.png') })
+    const all = page.getByTestId('logs-tab-all')
+    const audit = page.getByTestId('logs-tab-audit')
+    const firewall = page.getByTestId('logs-tab-firewall')
+    await expect(all).toHaveAttribute('aria-selected', 'true')
+    await all.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(audit).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowRight')
+    await expect(firewall).toHaveAttribute('aria-selected', 'true')
+    await expect(audit).toHaveAttribute('aria-selected', 'false')
+    await expect(page).toHaveURL(/category=firewall/)
+    await expect(page.locator('[data-row-key]').filter({ hasText: FIREWALL_IP })).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: ENCODE_FILE })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('logs-category-tabs.png') })
     await all.click()
-    await expect(all).toHaveAttribute('aria-pressed', 'true')
-    await expect(firewall).toHaveAttribute('aria-pressed', 'false')
-    await expect(honeypot).toHaveAttribute('aria-pressed', 'false')
+    await expect(all).toHaveAttribute('aria-selected', 'true')
+    await expect(firewall).toHaveAttribute('aria-selected', 'false')
     await expect(page).toHaveURL(/\/admin\/logs$/)
     await expect(page.locator('[data-row-key]').filter({ hasText: ENCODE_FILE })).toBeVisible()
   })

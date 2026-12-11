@@ -6,7 +6,7 @@ import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, waitForBuild } from '@/api/client'
+import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -225,5 +225,15 @@ describe('theme gallery site default', () => {
     expect(wrapper.findAll('a.theme-site-default')).toHaveLength(1)
     expect(wrapper.findAll('a a')).toHaveLength(0)
     expect(wrapper.findAll('a button')).toHaveLength(0)
+  })
+})
+
+describe('theme gallery with no themes', () => {
+  it('shows the rail icon above one empty line', async () => {
+    vi.mocked(listThemes).mockResolvedValueOnce([])
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('No themes yet.')
+    expect(wrapper.find('.i-carbon-paint-brush.text-3xl').exists()).toBe(true)
+    expect(wrapper.find('.theme-card').exists()).toBe(false)
   })
 })

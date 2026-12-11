@@ -2,6 +2,7 @@
 import { computed, watch, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { deriveOutline, type OutlineItem } from '@/editor/outlineDerivation'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ body: string; cursorLine: number; side?: 'left' | 'right' }>()
 const emit = defineEmits<{ 'jump-to-line': [line: number] }>()
@@ -214,13 +215,8 @@ watch(activeIdx, async () => {
       </button>
     </div>
     <div ref="listEl" class="items" role="tree" :aria-label="t('editor.outlinePanel.title')" @keydown="onTreeKeydown">
-      <div v-if="items.length === 0" class="empty">
-        <p class="empty-title">{{ t('editor.outlinePanel.emptyTitle') }}</p>
-      </div>
-      <div v-else-if="filteredItems.length === 0" class="empty">
-        <p class="empty-title">{{ t('editor.outlinePanel.noMatches') }}</p>
-        <p class="empty-hint">{{ t('editor.outlinePanel.noMatchesHint', { query }) }}</p>
-      </div>
+      <EmptyState v-if="items.length === 0" compact data-testid="outline-empty">{{ t('editor.outlinePanel.emptyTitle') }}</EmptyState>
+      <EmptyState v-else-if="filteredItems.length === 0" compact data-testid="outline-no-matches">{{ t('editor.outlinePanel.noMatches') }}</EmptyState>
       <button
         v-for="(item, idx) in visibleItems"
         :key="`${item.line}-${item.text}`"
@@ -341,28 +337,6 @@ watch(activeIdx, async () => {
   flex: 1;
   overflow-y: auto;
   padding: 4px 0 10px;
-}
-
-.empty {
-  padding: 22px 16px;
-  color: var(--admin-muted);
-  line-height: 1.5;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: stretch;
-}
-.empty-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--admin-fg);
-  text-align: center;
-}
-.empty-hint {
-  margin: 0;
-  font-size: 11px;
-  text-align: center;
 }
 
 /* Item — truncates on overflow so long headings don't wrap and bloat

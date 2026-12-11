@@ -275,7 +275,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
           </template>
 
           <template #empty>
-            <EmptyState icon="i-carbon-document-blank" compact>
+            <EmptyState compact>
               <template v-if="pageTable.search.value || scope">{{ navText('noPagesFound') }}</template>
               <template v-else>{{ t('pages.pagesPage.empty') }}</template>
               <button v-if="pageTable.search.value || scope" class="btn-secondary" data-testid="clear-page-search" @click="clearFilters">{{ navText('clearSearch') }}</button>
@@ -327,7 +327,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
           </template>
 
           <template #empty>
-            <EmptyState icon="i-carbon-document-blank" compact>
+            <EmptyState compact>
               <template v-if="sidebarTable.search.value || scope">{{ navText('noSidebarsFound') }}</template>
               <template v-else>{{ pageText('noSidebars') }}</template>
               <button v-if="sidebarTable.search.value || scope" class="btn-secondary" data-testid="clear-page-search" @click="clearFilters">{{ navText('clearSearch') }}</button>

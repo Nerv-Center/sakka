@@ -297,7 +297,7 @@ async function executeDestroy() {
             <span class="data-card-label">{{ t('pages.trashPage.cardLocation') }}</span>
             <span class="data-card-value" :title="locationPath(row)">{{ locationLabel(row) }}</span>
           </div>
-          <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
+          <div class="trash-card-actions flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
             <button class="btn-secondary" :disabled="restoring" @click.stop="restoreOne(row)">{{ t('pages.trashPage.restore') }}</button>
             <button class="btn-danger" @click.stop="askDestroyOne(row)">{{ t('pages.trashPage.delete') }}</button>
           </div>
@@ -325,3 +325,10 @@ async function executeDestroy() {
     @cancel="destroyAction.cancel"
   />
 </template>
+
+<style scoped>
+/* Card actions share the card width and are 44 px high. */
+.trash-card-actions > button {
+  flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+}
+</style>

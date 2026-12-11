@@ -96,6 +96,17 @@ describe('PostsPanel data source', () => {
 })
 
 describe('PostsPanel scope-awareness', () => {
+  // The filter bar shows only once there is a post to filter.
+  const onePost = [{
+    slug: 'a', title: 'A', category: 'general', space: 'blog', date: '2026-01-01', tags: [], draft: false,
+    summary: null, content_type: 'post', publish_at: null, visibility: 'public', sticky: false,
+    parent_category: null, parent_slug: null, license: null, cover: null, modified: null, last_editor: null,
+  }]
+  beforeEach(() => {
+    vi.mocked(listSpacePosts).mockResolvedValue(onePost as never)
+    vi.mocked(listReadablePosts).mockResolvedValue(onePost as never)
+  })
+
   it('space scope hides + locks the Space and Type filters', async () => {
     const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
     await flushPromises()

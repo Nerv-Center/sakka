@@ -124,7 +124,7 @@ describe('SpaceView', () => {
     // Default perm role is 'editor' (a writer, not a manager) and isAdmin=false.
     const wrapper = await mountView('/s/alpha/members')
     expect(wrapper.find('members-surface-stub').exists()).toBe(false)
-    expect(wrapper.text()).toContain('You need space-admin access to manage members')
+    expect(wrapper.text()).toContain('You need space admin access to manage members')
   })
 
   it('renders MembersSurface for a space-admin', async () => {
@@ -133,7 +133,7 @@ describe('SpaceView', () => {
     )
     const wrapper = await mountView('/s/alpha/members')
     expect(wrapper.find('members-surface-stub').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('You need space-admin access')
+    expect(wrapper.text()).not.toContain('You need space admin access')
   })
 
   it('renders MembersSurface for a system admin even without a space role', async () => {

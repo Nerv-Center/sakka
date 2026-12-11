@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 import { useUiDates } from '@/composables/useUiDates'
+import Badge from '@/components/ui/Badge.vue'
+import { statusVariant } from '@/utils/post-status'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
@@ -32,15 +34,10 @@ const statusLabel = computed(() => {
   }
 })
 
-const statusColor = computed(() => {
-  switch (postStatus.value) {
-    case 'draft': return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' } // theme-token-allow: status-dot palette
-    case 'scheduled': return { dot: 'bg-amber-400', badge: 'border-amber-300 text-amber-600 bg-amber-50' }
-    case 'published': return { dot: 'bg-emerald-500', badge: 'border-emerald-400 text-emerald-600 bg-emerald-50' }
-    // Unknown status (future variant): read as draft rather than crash.
-    default: return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' } // theme-token-allow: status-dot palette
-  }
-})
+// Unknown status (future variant) reads as draft, like the label above.
+const statusBadgeVariant = computed(() =>
+  statusVariant(postStatus.value === 'scheduled' || postStatus.value === 'published' ? postStatus.value : 'draft'),
+)
 
 // Convert UTC RFC3339 to local datetime-local input value
 const localPublishAt = computed({
@@ -71,13 +68,7 @@ const localPublishAt = computed({
   <template v-if="props.zone === 'header'">
     <div class="flex items-center gap-3">
       <!-- Read-only status badge -->
-      <span
-        class="text-xs px-2.5 py-1 rounded-full border flex items-center gap-1.5"
-        :class="statusColor.badge"
-      >
-        <span class="inline-block w-1.5 h-1.5 rounded-full" :class="statusColor.dot"></span>
-        {{ statusLabel }}
-      </span>
+      <Badge dot :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
 
       <input
         v-if="isEditing"
@@ -105,13 +96,7 @@ const localPublishAt = computed({
       <!-- Status (read-only badge) -->
       <div>
         <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.status') }}</label>
-        <span
-          class="text-sm px-3 py-1.5 rounded-md border flex items-center gap-2 w-full"
-          :class="statusColor.badge"
-        >
-          <span class="inline-block w-2 h-2 rounded-full" :class="statusColor.dot"></span>
-          {{ statusLabel }}
-        </span>
+        <Badge dot :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
       </div>
 
       <!-- Publish date (editable) -->

@@ -9,6 +9,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getHeroStyles } from '@/api/client'
 import { usePreviewThemeMode } from '@/composables/usePreviewThemeMode'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   /** The hero section's stored hero_style (a catalog key). */
@@ -71,7 +72,7 @@ const { onPreviewLoad } = usePreviewThemeMode(root)
         </span>
       </button>
     </div>
-    <p v-if="!styles.length" class="ssg-empty">{{ t('components.heroStyleGallery.empty') }}</p>
+    <EmptyState v-if="!styles.length" compact>{{ t('components.heroStyleGallery.empty') }}</EmptyState>
   </div>
 </template>
 
@@ -94,5 +95,4 @@ const { onPreviewLoad } = usePreviewThemeMode(root)
 .ssg-name { text-transform: capitalize; }
 .ssg-tile.is-selected .ssg-label { color: var(--admin-accent); }
 .ssg-check { margin-left: auto; color: var(--admin-accent); }
-.ssg-empty { font-size: 0.72rem; color: var(--admin-muted); }
 </style>

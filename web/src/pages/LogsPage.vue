@@ -15,9 +15,11 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import MultiSelect from '@/components/ui/MultiSelect.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
+import TabBar from '@/components/ui/TabBar.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import LogFeed from '@/logs/LogFeed.vue'
 import { LOG_CATEGORIES, categoryLabelKey } from '@/logs/logEntry'
-import type { LogEntry, LogCategory, LogAction } from '@/logs/logEntry'
+import type { LogEntry, LogAction } from '@/logs/logEntry'
 import { auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from '@/logs/adapters'
 import type { TranslateFn } from '@/logs/adapters'
 import { listAudit, getConnectionLog, listHoneypot, listBaitaiJobs, moveBlockToAllow, unblockHoneypot } from '@/api/client'
@@ -82,19 +84,21 @@ const DAY_MS = 86_400_000
 const severities = ref<string[]>([])
 const categoryKeys = new Set<string>(LOG_CATEGORIES.map(category => category.key))
 
-function categoriesFromQuery(value: unknown): string[] {
+/** Category in `?category=`, or '' for all. An older link may name several
+ *  categories ("audit,firewall"); one category shows at a time, so the
+ *  first valid one wins. */
+function categoryFromQuery(value: unknown): string {
   const raw = Array.isArray(value) ? value : [value]
-  return [...new Set(raw
+  return raw
     .flatMap(item => typeof item === 'string' ? item.split(',') : [])
-    .filter(category => categoryKeys.has(category)))]
+    .find(category => categoryKeys.has(category)) ?? ''
 }
 
-function sameCategories(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index])
-}
-
-const categories = ref<string[]>(categoriesFromQuery(route.query.category))
-const timeWindow = ref(categories.value.length === 1 && categories.value[0] === 'honeypot' ? '30' : '7')
+const category = ref<string>(categoryFromQuery(route.query.category))
+// Honeypot hits are kept for 30 days, so a link straight to them opens the
+// whole retention window.
+const defaultTimeWindow = category.value === 'honeypot' ? '30' : '7'
+const timeWindow = ref(defaultTimeWindow)
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
 
 watch(() => route.query.search, value => {
@@ -102,20 +106,19 @@ watch(() => route.query.search, value => {
 })
 
 watch(() => route.query.category, (value) => {
-  const next = categoriesFromQuery(value)
-  if (!sameCategories(categories.value, next)) categories.value = next
+  const next = categoryFromQuery(value)
+  if (category.value !== next) category.value = next
 })
 
-watch(categories, (next) => {
-  const current = categoriesFromQuery(route.query.category)
-  if (sameCategories(current, next)) return
+watch(category, (next) => {
+  if (route.query.category === (next || undefined)) return
   void router.replace({
     query: {
       ...route.query,
-      category: next.length > 0 ? next.join(',') : undefined,
+      category: next || undefined,
     },
   })
-}, { deep: true })
+})
 
 const severityOptions = computed(() => [
   { value: 'info', label: t('pages.logsPage.severityInfo') },
@@ -131,9 +134,18 @@ const timeWindowOptions = computed(() => [
   { value: '90', label: t('pages.logsPage.window90d') },
 ])
 
+const activeFilterCount = computed(() => (severities.value.length > 0 ? 1 : 0) + (timeWindow.value !== defaultTimeWindow ? 1 : 0))
+
+function matchesSearch(entry: LogEntry, q: string): boolean {
+  return entry.actor.toLowerCase().includes(q) ||
+    entry.summary.toLowerCase().includes(q) ||
+    entry.searchText.toLowerCase().includes(q) ||
+    entry.detail.some(field => `${field.label} ${field.value}`.toLowerCase().includes(q))
+}
+
 const filtered = computed<LogEntry[]>(() => {
   const sevs = severities.value
-  const cats = categories.value
+  const cat = category.value
   const windowDays = parseInt(timeWindow.value, 10) || 7
   const cutoff = Date.now() - windowDays * DAY_MS
   const q = search.value.trim().toLowerCase()
@@ -141,38 +153,34 @@ const filtered = computed<LogEntry[]>(() => {
   return allEntries.value
     .filter(e =>
       (sevs.length === 0 || sevs.includes(e.severity)) &&
-      (cats.length === 0 || cats.includes(e.category)) &&
+      (cat === '' || e.category === cat) &&
       e.at >= cutoff &&
-      (q === '' || e.actor.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q) ||
-        e.detail.some(field => `${field.key} ${field.value}`.toLowerCase().includes(q))),
+      (q === '' || matchesSearch(e, q)),
     )
     .sort((a, b) => b.at - a.at)
 })
 
-// ── Count strip — per-category totals over the UNFILTERED set, so the strip
-// stays a stable landmark while the filter bar narrows the feed below it.
-// Doubles as a quick category filter (click a tile == toggle it in `categories`).
+// ── Category tabs: per-category totals over the UNFILTERED set, so the
+// counts stay stable while severity, time window and search narrow the feed.
 
-interface CategoryTotals { total: number; errors: number }
-
-const categoryCounts = computed(() => {
-  const map = new Map<LogCategory, CategoryTotals>(LOG_CATEGORIES.map(c => [c.key, { total: 0, errors: 0 }]))
-  for (const e of allEntries.value) {
-    const c = map.get(e.category)!
-    c.total++
-    if (e.severity === 'error') c.errors++
-  }
-  return map
+const categoryTabs = computed(() => {
+  const counts = new Map<string, number>()
+  for (const e of allEntries.value) counts.set(e.category, (counts.get(e.category) ?? 0) + 1)
+  return [
+    { id: 'all', label: t('pages.logsPage.allCategories'), count: allEntries.value.length, testId: 'logs-tab-all' },
+    ...LOG_CATEGORIES.map(c => ({
+      id: c.key,
+      label: t(categoryLabelKey(c.key)),
+      count: counts.get(c.key) ?? 0,
+      testId: `logs-tab-${c.key}`,
+    })),
+  ]
 })
 
-function toggleCategory(key: LogCategory) {
-  categories.value = categories.value.includes(key)
-    ? categories.value.filter(c => c !== key)
-    : [...categories.value, key]
-}
+const selectedTab = computed(() => category.value || 'all')
 
-function clearCategoryFilter() {
-  categories.value = []
+function selectCategory(id: string) {
+  category.value = id === 'all' ? '' : id
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────
@@ -250,70 +258,41 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
         {{ t('pages.logsPage.loadingHoneypot') }}
       </div>
 
-      <!-- Count strip: per-category totals, doubles as a quick category filter -->
-      <div data-testid="logs-count-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2 mb-4">
-        <button
-          type="button"
-          data-testid="count-tile-all"
-          :aria-pressed="categories.length === 0"
-          class="rounded-lg p-3 text-left transition-colors cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
-          :class="categories.length === 0 ? 'bg-admin-accent-soft ring-admin-accent' : 'bg-admin-surface ring-admin-border hover:ring-admin-muted'"
-          @click="clearCategoryFilter"
-        >
-          <div class="text-[10px] uppercase tracking-wide font-semibold text-admin-muted">{{ t('pages.logsPage.allCategories') }}</div>
-          <div class="text-xl font-bold text-admin-fg mt-0.5">{{ allEntries.length.toLocaleString() }}</div>
-        </button>
+      <TabBar
+        class="mb-4"
+        :model-value="selectedTab"
+        :tabs="categoryTabs"
+        :label="t('pages.logsPage.category')"
+        @update:model-value="selectCategory"
+      />
 
-        <button
-          v-for="cat in LOG_CATEGORIES"
-          :key="cat.key"
-          type="button"
-          :data-testid="`count-tile-${cat.key}`"
-          :aria-pressed="categories.includes(cat.key)"
-          class="rounded-lg p-3 text-left transition-colors cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
-          :class="categories.includes(cat.key) ? 'bg-admin-accent-soft ring-admin-accent' : 'bg-admin-surface ring-admin-border hover:ring-admin-muted'"
-          @click="toggleCategory(cat.key)"
-        >
-          <div class="text-[10px] uppercase tracking-wide font-semibold text-admin-muted flex items-center gap-1">
-            <span :class="cat.icon" class="text-xs" />{{ t(categoryLabelKey(cat.key)) }}
-          </div>
-          <div class="text-xl font-bold text-admin-fg mt-0.5">
-            {{ categoryCounts.get(cat.key)?.total ?? 0 }}
-            <span v-if="(categoryCounts.get(cat.key)?.errors ?? 0) > 0" class="text-xs font-semibold text-admin-danger ml-1">
-              {{ t('pages.logsPage.errorCount', { n: categoryCounts.get(cat.key)!.errors }) }}
-            </span>
-          </div>
-        </button>
-      </div>
-
-      <!-- Category selection lives in the count tiles above. -->
-      <div class="flex items-center gap-2 flex-wrap bg-admin-surface border border-admin-border rounded-lg p-2.5 mb-4">
-        <span class="text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-1">{{ t('pages.logsPage.filter') }}</span>
-        <MultiSelect
-          v-model="severities"
-          :options="severityOptions"
-          :placeholder="t('pages.logsPage.severity')"
-          :all-label="t('pages.logsPage.allSeverities')"
-        />
-        <OptionSelect
-          v-model="timeWindow"
-          :options="timeWindowOptions"
-          :clearable="false"
-          :placeholder="t('pages.logsPage.timeWindow')"
-        />
-        <div class="relative flex-1 min-w-[180px]">
-          <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-xs pointer-events-none" />
-          <input
-            v-model="search"
-            type="text"
-            data-testid="filter-search"
-            class="input-base pl-7"
+      <LogFeed :entries="filtered" :pending-entry-ids="pendingEntryIds" @action="onAction">
+        <template #toolbar>
+          <DataTableToolbar
+            v-model:search="search"
+            :active-filter-count="activeFilterCount"
             :placeholder="t('pages.logsPage.searchPlaceholder')"
+            :expanded-placeholder="t('pages.logsPage.searchPlaceholder')"
+            search-test-id="filter-search"
           >
-        </div>
-      </div>
-
-      <LogFeed :entries="filtered" :pending-entry-ids="pendingEntryIds" @action="onAction" />
+            <template #filters>
+              <MultiSelect
+                v-model="severities"
+                :options="severityOptions"
+                :placeholder="t('pages.logsPage.severity')"
+                :all-label="t('pages.logsPage.allSeverities')"
+              />
+              <OptionSelect
+                v-model="timeWindow"
+                :options="timeWindowOptions"
+                :clearable="false"
+                :placeholder="t('pages.logsPage.timeWindow')"
+                :aria-label="t('pages.logsPage.timeWindow')"
+              />
+            </template>
+          </DataTableToolbar>
+        </template>
+      </LogFeed>
     </template>
   </div>
 </template>

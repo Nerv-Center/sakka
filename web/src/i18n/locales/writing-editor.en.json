@@ -194,7 +194,7 @@
     "upload": "Upload",
     "loading": "Loading images",
     "empty": "No images in this space yet.",
-    "noMatches": "No matches",
+    "noMatches": "No matches.",
     "loadFailed": "Could not load images.",
     "retry": "Retry",
     "usage": {

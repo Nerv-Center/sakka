@@ -421,10 +421,14 @@ impl<'a> SectionPageRenderer<'a> {
         }
         ctx.insert("content", &content);
         ctx.insert("has_hero_heading", &has_hero_heading(&document.sections));
-        let template = if engine.has_template(theme, "section_page.html") {
-            "section_page.html"
-        } else {
-            "page.html"
+        // The home renders with the engine's template whatever the theme's
+        // `section_page.html` holds, so copies made before the home became a
+        // Portal still get the home's title, head tags and no page heading.
+        let home_template = crate::render::templates::HOME_PAGE_TEMPLATE;
+        let template = match self.owner {
+            owner::Owner::Home if engine.has_template(theme, home_template) => home_template,
+            _ if engine.has_template(theme, "section_page.html") => "section_page.html",
+            _ => "page.html",
         };
         let audience = if let Some(id) = self.owner.space() {
             SidebarRoute::Archive(&graph.space(id).slug)

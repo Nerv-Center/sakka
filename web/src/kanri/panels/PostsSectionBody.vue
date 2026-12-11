@@ -18,6 +18,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, SpaceSection, SpaceInfo } from '@/api/types'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 interface FieldDef {
   name: string
@@ -352,7 +353,7 @@ function onTitleChange(raw: string) {
             <span>{{ hit.title }}</span>
             <span class="h-meta">{{ hit.meta }}</span>
           </div>
-          <div v-if="pickerHits.length === 0" class="hit-empty">{{ t('kanri.panels.postsSectionBody.noResults') }}</div>
+          <EmptyState v-if="pickerHits.length === 0" compact>{{ t('kanri.panels.postsSectionBody.noResults') }}</EmptyState>
         </div>
       </div>
     </div>
@@ -472,7 +473,6 @@ function onTitleChange(raw: string) {
 .picker .hit { display: flex; align-items: baseline; gap: 8px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; }
 .picker .hit:hover, .picker .hit.hl { background: var(--admin-accent-soft); }
 .picker .hit .h-meta { font-size: 11px; color: var(--admin-muted); }
-.picker .hit-empty { padding: 9px 12px; font-size: 12px; color: var(--admin-muted); }
 
 /* ── Shared settings ──────────────────────────────────────────────── */
 .shared { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--admin-border); }

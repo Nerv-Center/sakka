@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import type { BaseCssVar } from '@/utils/css-vars'
 import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '@/utils/css-vars'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -32,9 +33,7 @@ function resetVar(v: BaseCssVar) {
 </script>
 
 <template>
-  <div v-if="vars.length === 0" class="text-sm text-admin-muted">
-    {{ t('theme.varFieldList.noVars') }}
-  </div>
+  <EmptyState v-if="vars.length === 0" compact>{{ t('theme.varFieldList.noVars') }}</EmptyState>
 
   <div v-else class="flex flex-wrap gap-x-6 gap-y-3">
     <template

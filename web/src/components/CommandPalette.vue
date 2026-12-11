@@ -11,6 +11,7 @@ import { todayDateSlug } from '@/utils/daily-note'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useModalDialog } from '@/composables/useModalDialog'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -577,9 +578,7 @@ onMounted(() => {
           </button>
         </div>
       </template>
-      <div v-else class="text-sm text-admin-muted text-center py-8">
-        {{ t('palette.noResults') }}
-      </div>
+      <EmptyState v-else compact>{{ t('palette.noResults') }}</EmptyState>
     </div>
   </dialog>
 </template>

@@ -20,6 +20,7 @@ import {
   buildMacConfig, defaultZonePolicies, hasEnforcedMfa, lowersProtection, normalizeUserId, parseMacConfig,
   type MacConfig, type UserOverride, type ZonePolicies, type ZonePolicy,
 } from './security-policy'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const { t: tOverrides } = useI18n<{ message: typeof overrideMessages }, 'en'>({ useScope: 'local', messages: { en: overrideMessages } })
@@ -331,7 +332,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             @change="changeUserZone(override.userId, zone.key, $event)"
           />
         </div>
-        <p v-if="!userOverrides.length" class="policy-help mb-4">{{ t('settings.securitySettings.userOverrides.none') }}</p>
+        <EmptyState v-if="!userOverrides.length" compact>{{ t('settings.securitySettings.userOverrides.none') }}</EmptyState>
         <FormField v-if="addingUser" layout="row" class="override-add" data-testid="security-add-row" :label="t('settings.securitySettings.userOverrides.placeholder')" :hint="newUserError" :invalid="!!newUserError">
           <template #default="{ id, hintId }">
             <input :id="id" v-model="newUserId" type="text" inputmode="numeric" data-testid="security-new-user-id" class="input-base override-add__input" :disabled="pageBusy" :aria-invalid="newUserError ? 'true' : undefined" :aria-describedby="newUserError ? hintId : undefined" @input="newUserError = ''" @keydown="_handleAddUserKeydown">

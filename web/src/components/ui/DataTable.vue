@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SortState, ColumnDef } from '@/composables/useDataTable'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -138,7 +139,7 @@ function isRowSelected(row: T): boolean {
             <tr v-if="rows.length === 0">
               <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
                 <slot name="empty">
-                  <span class="text-sm text-admin-muted">{{ t('ui.dataTable.noData') }}</span>
+                  <EmptyState compact>{{ t('ui.dataTable.noData') }}</EmptyState>
                 </slot>
               </td>
             </tr>
@@ -200,7 +201,7 @@ function isRowSelected(row: T): boolean {
         <!-- Empty state -->
         <div v-if="rows.length === 0" class="py-8 text-center">
           <slot name="empty">
-            <span class="text-sm text-admin-muted">{{ t('ui.dataTable.noData') }}</span>
+            <EmptyState compact>{{ t('ui.dataTable.noData') }}</EmptyState>
           </slot>
         </div>
       </div>

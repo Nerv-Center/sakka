@@ -122,7 +122,7 @@ const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>, 
 const sourceLines = (changed: string) => [...Array(8).fill('alpha'), changed, ...Array(8).fill('delta')].join(String.fromCharCode(10))
 
 const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_changes' = 'publish_now', opensSignedOutDialog = false) => async () =>
-  keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false, opensSignedOutDialog }, global })).element
+  keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, opensSignedOutDialog }, global })).element
 const signedOutDialog = (props: Partial<InstanceType<typeof SignedOutDialog>['$props']> = {}) => async () =>
   keep(mount(SignedOutDialog, { props: { reason: 'user_changed', account: { name: 'Ada', username: 'ada' }, other: { name: 'Jonas Berg', username: 'jberg' }, before: sourceLines('beta'), after: sourceLines('gamma'),
     unsaved: true, savedAt: 100_000, neverSaved: false, copy: { at: 200_000_000 }, beforeMetadata: documentFixture().metadata, afterMetadata: documentFixture().metadata,
@@ -146,7 +146,7 @@ const components: [string, () => Promise<Element>][] = [
   ['PostStatusPill for a scheduled post', pill(postStatus({ state: 'scheduled', live: null, scheduledFor: '2026-11-14T09:00:00Z', invalidPublishAt: null }))],
   ['LiveComparisonDialog comparing the draft', comparison('draft')],
   ['LiveComparisonDialog for changes made outside the editor', comparison('outside')],
-  ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', primaryDisabled: false, blocked: false, status: postStatus() }, global })).element],
+  ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', status: postStatus() }, global })).element],
   ...(['not_saved', 'saving', 'saved', 'failed', 'signed_out'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state}`, header(state)]),
   ['PostPageHeader with published changes to publish', header('saved', 'publish_changes')],
   ...(['signed_out', 'user_changed'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state} on the post page`, header(state, 'publish_now', true)]),
@@ -232,7 +232,7 @@ const components: [string, () => Promise<Element>][] = [
     const wrapper = wrappers.at(-1)!
     await wrapper.findAll('[role="group"] button').find(item => item.text() === '⟦Change⟧' && item.attributes('aria-expanded') !== undefined)!.trigger('click'); await flushPromises()
     await wrapper.get('input[role="combobox"]').setValue('zzz')
-    expect(wrapper.find('.option-empty').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="parent-option-empty"]').exists()).toBe(true)
     return element
   }],
   ['ManagedPostEditor asking before a published post changes address', async () => {

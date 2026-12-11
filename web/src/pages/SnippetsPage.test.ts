@@ -93,3 +93,17 @@ describe('Publish', () => {
     wrapper.unmount()
   })
 })
+
+describe('snippets page with no snippets', () => {
+  it('shows the rail icon above one empty line', async () => {
+    api.getSettings.mockResolvedValue({ runtime_settings: {}, config: { allow_custom_js: true } })
+    const wrapper = mount(SnippetsPage, { global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      stubs: { BaseModal: { template: '<div><slot /><slot name="footer" /></div>' } },
+    } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No snippets yet.')
+    expect(wrapper.find('.i-carbon-terminal.text-3xl').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})

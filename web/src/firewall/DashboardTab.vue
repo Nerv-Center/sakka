@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * Firewall / Dashboard — the cockpit telemetry instrument + per-layer
+ * Firewall / Dashboard — the status panel (switch, 24h graph, last block) + per-layer
  * status. Read-only monitoring except for the master "Automated blocking"
  * switch, which lives here and instantly PATCHes
  * `security.ip_reputation_enabled` — the same setting the Automated tab's
  * own master row reads/writes, so the two stay in sync without any shared
  * component (both just read/write the one key).
  *
- * All state-machine logic (hero state, per-layer blocking/off/not-configured,
+ * All state-machine logic (panel state, per-layer blocking/off/not-configured,
  * the 24h graph, relative time, block-reason phrasing) lives in
  * firewallState.ts as pure, independently-tested functions — this component
  * only wires API data into them and renders the result.
@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import Badge from '@/components/ui/Badge.vue'
 import DataSourcesLine from './DataSourcesLine.vue'
 import {
   getFirewallStatus, getSettings, getInstanceSettings,
@@ -140,11 +141,13 @@ function barTitle(bar: GraphBar): string {
 
 // ── Live line ────────────────────────────────────────────────────────────
 
-const liveLineText = computed(() => {
-  const b = status.value?.last_block
-  if (!b) return t('pages.firewallPage.liveNone')
-  return t('pages.firewallPage.liveLine', {
-    ip: b.ip,
+const lastBlock = computed(() => status.value?.last_block ?? null)
+/** Everything after the IP address; the address itself is rendered
+ *  separately so it can be monospace. */
+const liveRestText = computed(() => {
+  const b = lastBlock.value
+  if (!b) return ''
+  return t('pages.firewallPage.liveRest', {
     reason: blockReasonLabel(b, tr),
     time: relativeTimeLabel(b.timestamp * 1000, now.value, tr),
   })
@@ -190,42 +193,37 @@ function layerSubText(state: LayerState): string {
   return state.sub ?? ''
 }
 
-// ── Hero ──────────────────────────────────────────────────────────────────
+// ── Status ────────────────────────────────────────────────────────────────
 //
 // Declared after the layers because it reads them: a live checker with the
 // switch on is not proof that everything switched on is enforcing, and the
-// hero is where that gap has to surface. See `heroState`.
+// status is where that gap has to surface. See `heroState`.
 
 const layerStates = computed(() => layerCells.value.map(c => c.state))
 const hero = computed(() => heroState(master.value.value, status.value?.enabled ?? false, layerStates.value))
 const unavailableLayers = computed(() => unavailableLayerCount(layerStates.value))
 
-const heroTitle = computed(() => {
-  if (hero.value === 'protected') return t('pages.firewallPage.hero.protected')
-  if (hero.value === 'off') return t('pages.firewallPage.hero.off')
-  if (hero.value === 'degraded') return t('pages.firewallPage.hero.degraded')
-  return t('pages.firewallPage.hero.notProtecting')
+/** The badge after the title appears only when the state is not the normal
+ *  on-and-working one. */
+const statusBadge = computed<{ variant: 'gray' | 'warning'; label: string } | null>(() => {
+  if (hero.value === 'protected') return null
+  if (hero.value === 'off') return { variant: 'gray', label: t('pages.firewallPage.statusOff') }
+  if (hero.value === 'degraded') return { variant: 'warning', label: t('pages.firewallPage.statusPartlyWorking') }
+  // Lists switched on that have not loaded are set up, but block nothing yet.
+  if (unavailableLayers.value > 0) return { variant: 'warning', label: t('pages.firewallPage.statusNotWorking') }
+  return { variant: 'warning', label: t('pages.firewallPage.statusNotSetUp') }
 })
-// DEGRADED shares NOT PROTECTING's warning colour deliberately. The two are
-// the same kind of news — something you switched on isn't doing its job —
-// and the words already tell them apart, in caps, right next to the light.
-// A third hue would make colour carry a distinction the label carries
-// better, which is the drift the indicator rules exist to prevent.
-const heroNameClass = computed(() => ({
-  'ck-name--off': hero.value === 'off',
-  'ck-name--not-protecting': hero.value === 'not-protecting' || hero.value === 'degraded',
-}))
-const heroSub = computed(() => {
-  if (hero.value === 'protected') return t('pages.firewallPage.heroSubProtected')
-  if (hero.value === 'off') return t('pages.firewallPage.heroSubOff', { n: manualTotal.value })
-  if (hero.value === 'degraded') return t('pages.firewallPage.heroSubDegraded', { n: unavailableLayers.value })
-  // Two ways to reach NOT PROTECTING, and they call for opposite actions.
+const statusSub = computed(() => {
+  if (hero.value === 'protected') return t('pages.firewallPage.statusSubWorking')
+  if (hero.value === 'off') return t('pages.firewallPage.statusSubOff', { n: manualTotal.value })
+  if (hero.value === 'degraded') return t('pages.firewallPage.statusSubPartlyWorking', { n: unavailableLayers.value })
+  // Two ways to reach "not working", and they call for opposite actions.
   // Nothing set up is the admin's move; lists that switched on but haven't
   // loaded is the server's, and telling them to go configure something
   // would send them hunting for a setting these lists don't have.
   return unavailableLayers.value > 0
-    ? t('pages.firewallPage.heroSubListsUnavailable', { n: manualTotal.value })
-    : t('pages.firewallPage.heroSubNotProtecting', { n: manualTotal.value })
+    ? t('pages.firewallPage.statusSubListsUnavailable', { n: manualTotal.value })
+    : t('pages.firewallPage.statusSubNotSetUp', { n: manualTotal.value })
 })
 </script>
 
@@ -236,75 +234,77 @@ const heroSub = computed(() => {
   <div v-else class="space-y-6">
     <ErrorBanner v-if="master.error.value" data-testid="fw-action-error" :message="master.error.value" @dismiss="master.error.value = ''" />
 
-    <!-- Cockpit -->
-    <div class="cockpit-card">
-      <div class="cockpit">
-        <div class="ck-top">
-          <div class="ck-state">
-            <span class="ck-dot" :class="{ off: hero !== 'protected' }" />
-            <div>
-              <div class="ck-name" :class="heroNameClass" data-testid="fw-hero">{{ heroTitle }}</div>
-              <div class="ck-sub" data-testid="fw-hero-sub">{{ heroSub }}</div>
+    <!-- Status panel -->
+    <div class="status-card">
+      <div class="ck-top">
+        <div class="ck-state">
+          <span class="ck-dot" :class="{ off: hero !== 'protected' }" />
+          <div class="min-w-0">
+            <div class="ck-title">
+              <h3 class="ck-name" data-testid="fw-hero">{{ t('pages.firewallPage.masterTitle') }}</h3>
+              <Badge v-if="statusBadge" :variant="statusBadge.variant" size="xs" data-testid="fw-hero-badge">{{ statusBadge.label }}</Badge>
             </div>
+            <div class="ck-sub" data-testid="fw-hero-sub">{{ statusSub }}</div>
           </div>
-          <ToggleSwitch
-            data-testid="fw-hero-switch"
-            color="emerald"
-            :model-value="master.value.value"
-            :disabled="master.busy.value"
-            :aria-label="t('pages.firewallPage.masterSwitchAriaLabel')"
-            @update:model-value="master.commit($event)"
-          />
         </div>
+        <ToggleSwitch
+          data-testid="fw-hero-switch"
+          :model-value="master.value.value"
+          :disabled="master.busy.value"
+          :aria-label="t('pages.firewallPage.masterSwitchAriaLabel')"
+          @update:model-value="master.commit($event)"
+        />
+      </div>
 
-        <div class="ck-body">
-          <div class="ck-graph-col">
-            <div class="graph">
-              <span v-for="bar in bars" :key="bar.hourStart" class="bar-wrap">
-                <i
-                  data-testid="fw-graph-bar"
-                  :class="{ 'bar--empty': bar.total === 0 }"
-                  :style="{ height: barHeightPct(bar) + '%' }"
-                  :title="barTitle(bar)"
-                />
-                <span class="bar-tooltip" role="tooltip">
-                  <b>{{ barTimeLabel(bar) }}</b>
-                  <span>{{ t('pages.firewallPage.barTooltipTotal', { n: bar.total }) }}</span>
-                  <span class="bar-tooltip-split">
-                    {{ t('pages.firewallPage.tickerTor') }} {{ bar.tor }},
-                    {{ t('pages.firewallPage.tickerRep') }} {{ bar.reputation }},
-                    {{ t('pages.firewallPage.tickerGeo') }} {{ bar.geo }},
-                    {{ t('pages.firewallPage.tickerVpn') }} {{ bar.vpn }}
-                  </span>
+      <div class="ck-body">
+        <div class="ck-graph-col">
+          <div class="graph">
+            <span v-for="bar in bars" :key="bar.hourStart" class="bar-wrap">
+              <i
+                data-testid="fw-graph-bar"
+                :class="{ 'bar--empty': bar.total === 0 }"
+                :style="{ height: barHeightPct(bar) + '%' }"
+                :title="barTitle(bar)"
+              />
+              <span class="bar-tooltip" role="tooltip">
+                <b>{{ barTimeLabel(bar) }}</b>
+                <span>{{ t('pages.firewallPage.barTooltipTotal', { n: bar.total }) }}</span>
+                <span class="bar-tooltip-split">
+                  {{ t('pages.firewallPage.tickerTor') }} {{ bar.tor }},
+                  {{ t('pages.firewallPage.tickerRep') }} {{ bar.reputation }},
+                  {{ t('pages.firewallPage.tickerGeo') }} {{ bar.geo }},
+                  {{ t('pages.firewallPage.tickerVpn') }} {{ bar.vpn }}
                 </span>
               </span>
-            </div>
-            <div class="graph-cap">
-              <span>{{ t('pages.firewallPage.graphAxisStart') }}</span>
-              <span>{{ t('pages.firewallPage.graphAxisMid') }}</span>
-              <span>{{ t('pages.firewallPage.graphAxisNow') }}</span>
-            </div>
+            </span>
           </div>
-          <div class="ck-nums">
-            <div class="big-num" data-testid="fw-total-24h">{{ hourlySums.total }}<small>{{ t('pages.firewallPage.blocked24h') }}</small></div>
-            <div class="num-split">
-              {{ t('pages.firewallPage.tickerTor') }} <b>{{ hourlySums.tor }}</b>,
-              {{ t('pages.firewallPage.tickerRep') }} <b>{{ hourlySums.reputation }}</b>,
-              {{ t('pages.firewallPage.tickerGeo') }} <b>{{ hourlySums.geo }}</b>,
-              {{ t('pages.firewallPage.tickerVpn') }} <b>{{ hourlySums.vpn }}</b>
-            </div>
+          <div class="graph-cap">
+            <span>{{ t('pages.firewallPage.graphAxisStart') }}</span>
+            <span>{{ t('pages.firewallPage.graphAxisMid') }}</span>
+            <span>{{ t('pages.firewallPage.graphAxisNow') }}</span>
           </div>
         </div>
-
-        <div class="ck-live">
-          <span v-if="status?.last_block" class="pulse" />
-          <span class="live-line" data-testid="fw-live-line">{{ liveLineText }}</span>
-          <RouterLink to="/admin/logs" class="ck-live-link">
-            {{ t('pages.firewallPage.openLogs') }}
-            <span class="i-carbon-arrow-right" />
-          </RouterLink>
+        <div class="ck-nums">
+          <div class="big-num" data-testid="fw-total-24h">{{ hourlySums.total }}<small>{{ t('pages.firewallPage.blocked24h') }}</small></div>
+          <div class="num-split">
+            {{ t('pages.firewallPage.tickerTor') }} <b>{{ hourlySums.tor }}</b>,
+            {{ t('pages.firewallPage.tickerRep') }} <b>{{ hourlySums.reputation }}</b>,
+            {{ t('pages.firewallPage.tickerGeo') }} <b>{{ hourlySums.geo }}</b>,
+            {{ t('pages.firewallPage.tickerVpn') }} <b>{{ hourlySums.vpn }}</b>
+          </div>
         </div>
+      </div>
 
+      <div class="ck-live">
+        <span v-if="lastBlock" class="live-dot" />
+        <span class="live-line" :class="{ 'live-line--none': !lastBlock }" data-testid="fw-live-line">
+          <template v-if="lastBlock"><span class="live-ip">{{ lastBlock.ip }}</span>{{ liveRestText }}</template>
+          <template v-else>{{ t('pages.firewallPage.liveNone') }}</template>
+        </span>
+        <RouterLink to="/admin/logs" class="ck-live-link">
+          {{ t('pages.firewallPage.openLogs') }}
+          <span class="i-carbon-arrow-right" />
+        </RouterLink>
       </div>
     </div>
 
@@ -352,31 +352,25 @@ const heroSub = computed(() => {
 /* The layer card clips what overflows it, so the focus ring is drawn inside each cell. */
 .layer-cell:focus-visible { outline: 2px solid var(--admin-focus-ring, var(--admin-accent)); outline-offset: -2px; }
 
-/* ── Cockpit — a fixed-dark instrument surface in BOTH admin themes (light
-   and dark admin chrome): reads as an always-on instrument panel, not
-   themed page chrome — the mockup (mockups/firewall-redesign.html) keeps it
-   dark in every state shown. Every colour below is a named --fw-* token
-   (web/src/styles/admin-tokens.css), not an inline literal — the cockpit
-   surface and its data hue are used by several elements here and earn real
-   tokens rather than a theme-token-allow escape hatch. */
-.cockpit-card {
-  background: var(--fw-cockpit-bg);
-  color: var(--fw-cockpit-fg);
-  border-radius: 11px;
-  overflow: hidden;
-}
-.cockpit {
-  padding: 16px;
+/* ── Status panel — the admin surface, border and text colours like every
+   other card. Numbers are sans with tabular figures; only the IP address in
+   the last-block row is monospace. */
+.status-card {
+  background: var(--admin-surface);
+  color: var(--admin-fg);
+  border: 1px solid var(--admin-border);
+  border-radius: 8px;
 }
 .ck-top {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 16px;
 }
 .ck-state {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
 }
@@ -385,38 +379,35 @@ const heroSub = computed(() => {
   height: 9px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: var(--fw-status-on);
-  box-shadow: 0 0 0 3px var(--fw-status-on-ring);
+  background: var(--admin-success);
 }
 .ck-dot.off {
-  background: var(--fw-cockpit-muted);
-  box-shadow: 0 0 0 3px var(--fw-status-off-ring);
+  background: var(--admin-muted);
+}
+.ck-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .ck-name {
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.ck-name--off {
-  color: var(--fw-cockpit-dim);
-}
-.ck-name--not-protecting {
-  color: var(--fw-cockpit-warning);
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--admin-fg);
 }
 .ck-sub {
-  font-size: 0.68rem;
-  color: var(--fw-cockpit-muted);
-  margin-top: 1px;
+  font-size: 13px;
+  color: var(--admin-muted);
+  margin-top: 2px;
 }
 .ck-body {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 14px 18px;
-  margin-top: 14px;
-  padding-top: 13px;
-  border-top: 0.5px solid var(--fw-cockpit-border);
+  padding: 16px;
+  border-top: 1px solid var(--admin-border);
 }
 /* The graph keeps at least 15rem beside the 24h totals; on a narrower
    panel the totals move under it instead of squeezing the hour axis. */
@@ -443,14 +434,23 @@ const heroSub = computed(() => {
 .graph i {
   display: block;
   width: 100%;
-  background: var(--fw-data-red-soft);
-  border-top: 2px solid var(--fw-data-red);
+  background: var(--admin-danger);
   border-radius: 2px 2px 0 0;
 }
-/* An hour with no blocks draws only the baseline, in the caption colour:
+/* An hour with no blocks draws only a 2px baseline in the border colour:
    red is for hours that blocked someone. */
 .graph i.bar--empty {
-  border-top-color: var(--fw-cockpit-faint);
+  background: transparent;
+  border-top: 2px solid var(--admin-border);
+  border-radius: 0;
+}
+/* The danger token is too dark against the dark admin surface, so the bars
+   take a lighter mix of it there. */
+[data-admin-theme="dark"] .graph i {
+  background: color-mix(in srgb, var(--admin-danger) 70%, white);
+}
+[data-admin-theme="dark"] .graph i.bar--empty {
+  background: transparent;
 }
 /* Per-bar hover tooltip (hour + total + per-reason split); the bar's own
    `:title` attribute is only the fallback. Pure CSS hover reveal, no JS
@@ -464,13 +464,15 @@ const heroSub = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background: var(--fw-cockpit-bg-inset);
-  border: 0.5px solid var(--fw-cockpit-border);
+  background: var(--admin-surface);
+  color: var(--admin-fg);
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   padding: 6px 8px;
-  font-size: 0.62rem;
+  font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.1s ease;
@@ -480,93 +482,81 @@ const heroSub = computed(() => {
   opacity: 1;
 }
 .bar-tooltip b {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  color: var(--fw-cockpit-fg-emphasis);
+  font-weight: 600;
 }
 .bar-tooltip-split {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  color: var(--fw-cockpit-subtle);
+  color: var(--admin-muted);
 }
 .graph-cap {
-  font-size: 0.6rem;
-  color: var(--fw-cockpit-faint);
+  font-size: 11px;
+  color: var(--admin-muted);
   margin-top: 5px;
   display: flex;
   justify-content: space-between;
-  letter-spacing: 0.05em;
 }
 .ck-nums {
   margin-left: auto;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .big-num {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 1.9rem;
-  font-weight: 700;
+  font-size: 30px;
+  font-weight: 600;
   line-height: 1;
-  color: var(--fw-cockpit-fg-emphasis);
+  color: var(--admin-fg);
 }
 .big-num small {
-  font-size: 0.62rem;
-  font-weight: 600;
-  color: var(--fw-cockpit-muted);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--admin-muted);
+  margin-left: 6px;
 }
 .num-split {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 0.66rem;
-  color: var(--fw-cockpit-subtle);
+  font-size: 12px;
+  color: var(--admin-muted);
   margin-top: 6px;
 }
 .num-split b {
-  color: var(--fw-cockpit-subtle-strong);
-  font-weight: 700;
+  color: var(--admin-fg);
+  font-weight: 600;
 }
 .ck-live {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
-  padding: 7px 10px;
-  background: var(--fw-cockpit-bg-inset);
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 0.5px var(--fw-cockpit-inset-ring);
+  padding: 12px 16px;
+  border-top: 1px solid var(--admin-border);
 }
-.pulse {
+.live-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: var(--fw-data-red);
-  /* html[data-reduce-motion="true"] (base.css, driven by the Accessibility
-     setting — 'auto' follows the OS prefers-reduced-motion) zeroes this
-     animation's duration/iteration globally; no local media query needed. */
-  animation: fw-pulse-fade 1.6s ease-in-out infinite;
-}
-@keyframes fw-pulse-fade {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+  background: var(--admin-danger);
 }
 .live-line {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 0.7rem;
-  color: var(--fw-cockpit-dim);
+  font-size: 13px;
+  color: var(--admin-fg);
+  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
 }
+.live-line--none {
+  color: var(--admin-muted);
+}
+.live-ip {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+}
 .ck-live-link {
   margin-left: auto;
-  color: var(--fw-cockpit-link);
+  color: var(--admin-accent);
   text-decoration: none;
   font-weight: 600;
   cursor: pointer;
-  font-size: 0.66rem;
-  letter-spacing: 0.05em;
+  font-size: 13px;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;

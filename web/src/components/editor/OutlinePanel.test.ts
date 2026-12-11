@@ -72,11 +72,10 @@ describe('OutlinePanel — active path emphasis', () => {
 })
 
 describe('OutlinePanel — empty state', () => {
-  it('shows the empty title and no hint when there are no headings', () => {
+  it('shows one empty line when there are no headings', () => {
     const w = makeWrapper('just text\nno headings here')
-    expect(w.find('.empty').exists()).toBe(true)
-    expect(w.find('.empty-title').text()).toContain('No headings')
-    expect(w.find('.empty-hint').exists()).toBe(false)
+    expect(w.get('[data-testid="outline-empty"]').text()).toBe('No headings yet.')
+    expect(w.find('[data-testid="outline-no-matches"]').exists()).toBe(false)
   })
 })
 
@@ -101,7 +100,8 @@ describe('OutlinePanel — search/filter', () => {
     const w = makeWrapper(body)
     await w.find('input[type="search"]').setValue('zzz nothing')
     expect(w.findAll('.item')).toHaveLength(0)
-    expect(w.find('.empty-title').text()).toContain('No matches')
+    expect(w.get('[data-testid="outline-no-matches"]').text()).toBe('No matches.')
+    expect(w.find('[data-testid="outline-empty"]').exists()).toBe(false)
   })
 
   it('preserves the active marker when the active heading is in the filtered list', async () => {

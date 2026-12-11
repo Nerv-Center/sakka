@@ -98,19 +98,21 @@ function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: Tr
     })
     : identityStatus
   const detail: LogDetailField[] = [
-    { key: 'action', value: row.action },
-    { key: 'scope', value: finding.scope },
-    { key: 'ip', value: finding.ip },
-    { key: 'requests', value: `${finding.counts.requests} / ${finding.limits.requests}` },
-    { key: 'bytes', value: `${formatMiB(finding.counts.bytes)} MiB / ${formatMiB(finding.limits.bytes)} MiB` },
-    { key: 'concurrent', value: `${finding.counts.concurrent} / ${finding.limits.concurrent}` },
-    { key: 'window', value: `${finding.window_seconds}s` },
-    { key: 'identity', value: identity },
+    { label: t('pages.logsPage.fields.event'), value: row.action, mono: true },
+    { label: t('pages.logsPage.fields.scope'), value: t(`pages.logsPage.observation.scopes.${finding.scope}`) },
+    { label: t('pages.logsPage.fields.ipAddress'), value: finding.ip },
+    { label: t('pages.logsPage.fields.requests'), value: `${finding.counts.requests} / ${finding.limits.requests}` },
+    { label: t('pages.logsPage.fields.data'), value: `${formatMiB(finding.counts.bytes)} MiB / ${formatMiB(finding.limits.bytes)} MiB` },
+    { label: t('pages.logsPage.fields.concurrent'), value: `${finding.counts.concurrent} / ${finding.limits.concurrent}` },
+    { label: t('pages.logsPage.fields.window'), value: `${finding.window_seconds}s` },
+    { label: t('pages.logsPage.fields.identity'), value: identity },
   ]
   if (finding.scope !== 'network' && finding.scope !== 'instance') {
-    detail.splice(4, 0, { key: 'documents', value: `${finding.counts.documents} / ${finding.limits.documents}` })
+    detail.splice(4, 0, { label: t('pages.logsPage.fields.documents'), value: `${finding.counts.documents} / ${finding.limits.documents}` })
   }
-  if (finding.account_id != null) detail.push({ key: 'user_id', value: String(finding.account_id) })
+  if (finding.account_id != null) {
+    detail.push({ label: t('pages.logsPage.fields.user'), value: t('pages.logsPage.userById', { id: finding.account_id }) })
+  }
 
   return {
     id: `audit:${row.id}`,
@@ -123,6 +125,132 @@ function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: Tr
     summary,
     detail,
     actions: [],
+    searchText: `${row.action} ${finding.reason}`,
+  }
+}
+
+/** Audit event keys that have a sentence under `pages.logsPage.events`
+ *  (the key with `.` replaced by `_`). The server's action constants live in
+ *  engine/crates/sakka-db/src/audit.rs; a key missing here renders as the
+ *  key and its item. */
+export const AUDIT_EVENT_KEYS = [
+  'post.create', 'post.update', 'post.delete', 'post.publish',
+  'media.upload', 'media.delete',
+  'user.login', 'user.logout', 'user.login_fail', 'user.create', 'user.delete',
+  'user.role_change', 'user.upload_allowance_change', 'user.password_change',
+  'user.password_reset_by_admin', 'user.totp.remove',
+  'passkey.add', 'passkey.delete',
+  'settings.update',
+  'lib.update', 'lib.delete',
+  'space.create', 'space.update', 'space.role_ceiling_update', 'space.customization_policy_update',
+  'category.create', 'category.update', 'category.delete',
+  'theme.create', 'theme.update', 'theme.delete', 'theme.import', 'theme.export',
+  'git.sync', 'git.config',
+  'invite.create', 'invite.redeem',
+  'crawler.observation', 'crawler.honeypot_hit',
+] as const
+
+const AUDIT_EVENT_SET = new Set<string>(AUDIT_EVENT_KEYS)
+
+/** i18n key of the sentence for an audit event key. */
+export function auditEventMessageKey(action: string): string {
+  return `pages.logsPage.events.${action.replace(/\./g, '_')}`
+}
+
+/** Role values that have a label under `roles` in the locale file. */
+const KNOWN_ROLES = new Set(['admin', 'user', 'reader', 'author', 'editor', 'space-admin', 'instance-admin'])
+
+/** Detail JSON keys with a fixed label; any other key gets one made from it. */
+const DETAIL_KEY_LABELS: Record<string, string> = {
+  ip: 'pages.logsPage.fields.ipAddress',
+  ip_addr: 'pages.logsPage.fields.ipAddress',
+  user_agent: 'pages.logsPage.fields.userAgent',
+}
+
+const TOKEN_HASH = /^[0-9a-f]{64}$/i
+
+/** "scope_value" -> "Scope value". */
+function labelFromKey(key: string): string {
+  const words = key.replace(/_/g, ' ').trim().toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function detailValueText(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+/** Parses an audit row's detail as a JSON object; anything else is null. */
+function parseDetailObject(detail: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(detail)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+function auditUserLabel(row: AuditEntry, t: TranslateFn): string | null {
+  if (row.user_id == null) return null
+  return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
+}
+
+function roleLabel(role: unknown, t: TranslateFn): string {
+  const value = detailValueText(role)
+  return KNOWN_ROLES.has(value) ? t(`roles.${value}`) : value
+}
+
+function scopeLabel(type: unknown, value: unknown, t: TranslateFn): string {
+  if (type === 'site') return t('pages.logsPage.scopeSite')
+  if (type === 'space' && typeof value === 'string' && value) return t('pages.logsPage.scopeSpace', { space: value })
+  const typeText = detailValueText(type)
+  return value == null || value === '' ? typeText : `${typeText}: ${detailValueText(value)}`
+}
+
+function genericAuditEntry(row: AuditEntry, t: TranslateFn): LogEntry {
+  const resourceId = row.resource_id ?? ''
+  const isToken = TOKEN_HASH.test(resourceId)
+  // The item a sentence names is the last path segment of the resource
+  // ("example/review-image-3.png" -> "review-image-3.png"). Invitation
+  // resources are token hashes, which mean nothing to a reader.
+  const item = isToken || row.resource_type === 'invitation' ? '' : (resourceId.split('/').pop() ?? '')
+
+  const summary = AUDIT_EVENT_SET.has(row.action)
+    ? t(auditEventMessageKey(row.action), { item }).trim()
+    : `${row.action} ${item}`.trim()
+
+  const detail: LogDetailField[] = [{ label: t('pages.logsPage.fields.event'), value: row.action, mono: true }]
+  const user = auditUserLabel(row, t)
+  if (user) detail.push({ label: t('pages.logsPage.fields.user'), value: user })
+  if (resourceId && !isToken) detail.push({ label: t('pages.logsPage.fields.item'), value: resourceId })
+
+  const parsed = row.detail ? parseDetailObject(row.detail) : null
+  if (parsed && parsed.role != null) detail.push({ label: t('pages.logsPage.fields.role'), value: roleLabel(parsed.role, t) })
+  if (parsed && parsed.scope_type != null) {
+    detail.push({ label: t('pages.logsPage.fields.scope'), value: scopeLabel(parsed.scope_type, parsed.scope_value, t) })
+  }
+  if (row.ip_addr) detail.push({ label: t('pages.logsPage.fields.ipAddress'), value: row.ip_addr })
+  if (isToken) detail.push({ label: t('pages.logsPage.fields.tokenHash'), value: resourceId, mono: true })
+
+  if (parsed) {
+    for (const [key, value] of Object.entries(parsed)) {
+      if (key === 'role' || key === 'scope_type' || key === 'scope_value' || value == null) continue
+      const labelKey = DETAIL_KEY_LABELS[key]
+      detail.push({ label: labelKey ? t(labelKey) : labelFromKey(key), value: detailValueText(value) })
+    }
+  } else if (row.detail) {
+    detail.push({ label: t('pages.logsPage.fields.detail'), value: row.detail })
+  }
+
+  return {
+    id: `audit:${row.id}`,
+    at: toMillis(row.created_at),
+    category: 'audit',
+    severity: 'info',
+    actor: auditActor(row, t),
+    summary,
+    detail,
+    actions: [],
+    searchText: [row.action, row.resource_type, row.resource_id, row.detail].filter(Boolean).join(' '),
   }
 }
 
@@ -132,28 +260,7 @@ export function auditToLogEntries(rows: AuditEntry[], t: TranslateFn): LogEntry[
       const finding = parseCrawlerObservation(row.detail)
       if (finding) return observationLogEntry(row, finding, t)
     }
-    const resource = `${row.resource_type ?? ''} ${row.resource_id ?? ''}`.trim()
-    const detail: LogDetailField[] = []
-    if (row.user_id != null) detail.push({ key: 'user_id', value: String(row.user_id) })
-    if (resource) detail.push({ key: 'resource', value: resource })
-    if (row.ip_addr) detail.push({ key: 'ip', value: row.ip_addr })
-    if (row.detail) detail.push({ key: 'detail', value: row.detail })
-
-    const summary =
-      row.action +
-      (row.resource_type ? ` ${row.resource_type}${row.resource_id ? ' ' + row.resource_id : ''}` : '') +
-      (row.detail ? ` — ${row.detail}` : '')
-
-    return {
-      id: `audit:${row.id}`,
-      at: toMillis(row.created_at),
-      category: 'audit',
-      severity: 'info',
-      actor: auditActor(row, t),
-      summary,
-      detail,
-      actions: [],
-    }
+    return genericAuditEntry(row, t)
   })
 }
 
@@ -172,12 +279,12 @@ function hitsSuffix(hits: number, t: TranslateFn): string {
 
 export function connectionLogToLogEntries(res: ConnectionLogResponse, t: TranslateFn): LogEntry[] {
   return res.entries.map((row): LogEntry => {
-    const detail: LogDetailField[] = [{ key: 'reason', value: row.reason }]
-    if (row.score != null) detail.push({ key: 'score', value: String(row.score) })
-    detail.push({ key: 'provider', value: row.provider })
-    if (row.country != null) detail.push({ key: 'country', value: row.country })
-    detail.push({ key: 'hits', value: String(row.hits) })
-    detail.push({ key: 'first_seen', value: row.first_seen })
+    const detail: LogDetailField[] = [{ label: t('pages.logsPage.fields.reason'), value: row.reason }]
+    if (row.score != null) detail.push({ label: t('pages.logsPage.fields.score'), value: String(row.score) })
+    detail.push({ label: t('pages.logsPage.fields.provider'), value: row.provider })
+    if (row.country != null) detail.push({ label: t('pages.logsPage.fields.country'), value: row.country })
+    detail.push({ label: t('pages.logsPage.fields.hits'), value: String(row.hits) })
+    detail.push({ label: t('pages.logsPage.fields.firstSeen'), value: row.first_seen })
 
     return {
       id: `firewall:${row.id}`,
@@ -188,6 +295,7 @@ export function connectionLogToLogEntries(res: ConnectionLogResponse, t: Transla
       summary: t('pages.logsPage.summary.firewallBlocked', { reason: row.reason }) + hitsSuffix(row.hits, t),
       detail,
       actions: [{ type: 'move-to-allowlist', ip: row.ip }],
+      searchText: '',
     }
   })
 }
@@ -208,12 +316,13 @@ export function honeypotToLogEntries(res: HoneypotListResponse, t: TranslateFn):
     actor: row.ip,
     summary: t('pages.logsPage.summary.honeypotTripped') + hitsSuffix(row.hits, t),
     detail: [
-      { key: 'user_agent', value: row.user_agent },
-      { key: 'hits', value: String(row.hits) },
-      { key: 'first_seen', value: formatUtcDateTime(row.first_seen) },
-      { key: 'last_seen', value: formatUtcDateTime(row.last_seen) },
+      { label: t('pages.logsPage.fields.userAgent'), value: row.user_agent },
+      { label: t('pages.logsPage.fields.hits'), value: String(row.hits) },
+      { label: t('pages.logsPage.fields.firstSeen'), value: formatUtcDateTime(row.first_seen) },
+      { label: t('pages.logsPage.fields.lastSeen'), value: formatUtcDateTime(row.last_seen) },
     ],
     actions: [{ type: 'unblock-honeypot', ip: row.ip }],
+    searchText: '',
   }))
 }
 
@@ -224,17 +333,17 @@ export function encodeToLogEntries(res: BaitaiJobsResponse, t: TranslateFn): Log
     .filter((job) => ENCODE_TERMINAL_STATUSES.has(job.status))
     .map((job): LogEntry => {
       const detail: LogDetailField[] = [
-        { key: 'kind', value: job.kind },
-        { key: 'status', value: job.status },
-        { key: 'attempts', value: String(job.attempts) },
+        { label: t('pages.logsPage.fields.kind'), value: job.kind },
+        { label: t('pages.logsPage.fields.status'), value: job.status },
+        { label: t('pages.logsPage.fields.attempts'), value: String(job.attempts) },
       ]
       // error_log is the per-attempt failure history; only its last entry
       // (the most recent attempt) is relevant to a terminal job's row.
       const errorLog = job.error_log
       const lastError = errorLog && errorLog.length > 0 ? errorLog[errorLog.length - 1] : undefined
       if (lastError) {
-        detail.push({ key: 'stage', value: lastError.stage })
-        detail.push({ key: 'summary', value: lastError.summary })
+        detail.push({ label: t('pages.logsPage.fields.stage'), value: lastError.stage })
+        detail.push({ label: t('pages.logsPage.fields.error'), value: lastError.summary })
       }
 
       return {
@@ -247,6 +356,7 @@ export function encodeToLogEntries(res: BaitaiJobsResponse, t: TranslateFn): Log
           + (job.status === 'failed' && job.last_error ? ` — ${job.last_error}` : ''),
         detail,
         actions: [{ type: 'link', label: t('pages.logsPage.summary.viewInEncoder'), to: '/admin/baitai' }],
+        searchText: '',
       }
     })
 }

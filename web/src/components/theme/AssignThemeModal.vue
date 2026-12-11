@@ -12,6 +12,7 @@ import type { SpaceInfo } from '@/api/types'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -103,7 +104,7 @@ async function toggle(scope: string) {
         </div>
       </template>
 
-      <p v-if="spaces.length === 0" class="text-xs text-admin-muted py-3 text-center">{{ t('theme.assignThemeModal.noSpaces') }}</p>
+      <EmptyState v-if="spaces.length === 0" compact>{{ t('theme.assignThemeModal.noSpaces') }}</EmptyState>
     </div>
     <template #footer>
       <button class="btn-secondary" @click="emit('close')">{{ t('theme.assignThemeModal.done') }}</button>

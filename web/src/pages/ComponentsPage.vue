@@ -8,6 +8,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useI18n } from 'vue-i18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 
@@ -63,17 +64,12 @@ const filtered = computed(() => {
               <div class="w-10 h-10 rounded-lg bg-admin-accent-soft flex items-center justify-center shrink-0">
                 <div :class="c.icon" class="text-admin-accent text-xl"></div>
               </div>
-              <div class="min-w-0">
-                <h3 class="text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
-                <span class="text-xs text-admin-muted font-mono">{{ c.name }}</span>
-              </div>
+              <h3 class="min-w-0 text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
             </div>
           </div>
         </div>
 
-        <p v-else class="text-sm text-admin-muted text-center py-12">
-          {{ t('pages.componentsPage.noMatch') }}
-        </p>
+        <EmptyState v-else compact>{{ t('pages.componentsPage.noMatch') }}</EmptyState>
       </template>
     </div>
   </div>

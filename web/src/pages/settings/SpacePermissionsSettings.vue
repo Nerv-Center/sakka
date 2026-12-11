@@ -9,6 +9,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SpacePermissionPolicy from './SpacePermissionPolicy.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
 const spaces = ref<Awaited<ReturnType<typeof listAdminSpaces>>>([])
@@ -33,7 +34,7 @@ const options = computed(() => spaces.value.map(space => ({ name: space.name, sl
       </SectionCard>
       <SpacePermissionPolicy v-if="selected" :key="selected" :space="selected" />
     </template>
-    <p v-else-if="!loading && !error" class="text-admin-muted">{{ t('settings.spacePermissions.empty') }}</p>
+    <EmptyState v-else-if="!loading && !error" icon="i-carbon-unlocked">{{ t('settings.spacePermissions.empty') }}</EmptyState>
   </div>
 </template>
 

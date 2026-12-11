@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
   expandedPlaceholder?: string
   /** Override the search wrapper's default width classes (e.g. "flex-1 max-w-xs") */
   searchClass?: string
+  /** `data-testid` of the search input, for pages whose tests address it. */
+  searchTestId?: string
 }>(), {
   compact: undefined,
   size: 'md',
@@ -118,6 +120,7 @@ const searchWrapClasses = computed(() => {
       <input
         v-model="search"
         type="text"
+        :data-testid="searchTestId"
         class="w-full rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"

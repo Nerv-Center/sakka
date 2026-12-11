@@ -62,6 +62,40 @@ describe('useEditorSave', () => {
     vi.clearAllMocks()
   })
 
+  describe('missingReason', () => {
+    it('is null for a complete form', () => {
+      const editor = useEditorSave(makeOpts())
+      expect(editor.missingReason.value).toBeNull()
+      expect(editor.canSave.value).toBe(true)
+    })
+
+    it('names the first missing thing: title, space, category, slug, then publication date', () => {
+      const slug = ref('')
+      const opts = makeOpts({
+        title: ref('  '), selectedSpace: ref(''), selectedCategory: ref(''),
+        effectiveSlug: computed(() => slug.value), date: ref('not a date'),
+      })
+      const editor = useEditorSave(opts)
+      const seen: Array<string | null> = [editor.missingReason.value]
+      opts.title.value = 'Title'; seen.push(editor.missingReason.value)
+      opts.selectedSpace.value = 'blog'; seen.push(editor.missingReason.value)
+      opts.selectedCategory.value = 'general'; seen.push(editor.missingReason.value)
+      slug.value = 'a-slug'; seen.push(editor.missingReason.value)
+      expect(seen).toEqual(['title', 'space', 'category', 'slug', 'date'])
+      expect(editor.canSave.value).toBe(false)
+    })
+
+    it('reports an invalid publication date once the rest is complete, and ignores loading and saving', () => {
+      const loaded = ref(false)
+      const editor = useEditorSave(makeOpts({ loaded, date: ref('not a date') }))
+      expect(editor.missingReason.value).toBe('date')
+      expect(editor.canSave.value).toBe(false)
+      const complete = useEditorSave(makeOpts({ loaded: ref(false) }))
+      expect(complete.missingReason.value).toBeNull()
+      expect(complete.canSave.value).toBe(false)
+    })
+  })
+
   describe('duplicate', () => {
     it('creates a separate private draft from current fields without changing the source', async () => {
       const opts = makeOpts({

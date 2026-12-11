@@ -33,6 +33,12 @@ describe('ToggleSwitch', () => {
     expect(labeled.find('button').attributes('aria-label')).toBe('Word wrap')
   })
 
+  it('is positioned so its phone hit area can extend past the drawn switch', () => {
+    const w = mount(ToggleSwitch, { props: { modelValue: false } })
+    expect(w.classes()).toContain('relative')
+    expect(w.classes()).toContain('toggle-switch')
+  })
+
   it('is not disabled by default', () => {
     const w = mount(ToggleSwitch, { props: { modelValue: false } })
     expect(w.find('button').attributes('disabled')).toBeUndefined()

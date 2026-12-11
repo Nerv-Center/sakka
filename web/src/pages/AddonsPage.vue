@@ -281,15 +281,15 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
               </EmptyState>
               <div v-else class="gallery">
                 <div v-for="tile in pickerTiles" :key="tile.id" class="tile-card">
-                  <!-- live mini-preview: the addon's hash-scoped CSS on a slot-shaped element -->
+                  <!-- live mini-preview: the addon's hash-scoped CSS on a slot-shaped element, with the live preview's sample site text -->
                   <div class="tile" :class="[tile.preview_class, `fx-tile--${tile.preview_slot || 'card'}`]">
                     <div class="tile-inner">
-                      <template v-if="tile.preview_slot === 'site-header'"><b>Test Blog</b><span class="tn">Wikis, Notes</span></template>
-                      <template v-else-if="tile.preview_slot === 'card'"><b>yest</b><span class="tn">8 notes</span></template>
+                      <template v-if="tile.preview_slot === 'site-header'"><b>{{ t('pages.addonsPage.sample.siteTitle') }}</b><span class="tn">{{ t('pages.addonsPage.sample.siteLinks') }}</span></template>
+                      <template v-else-if="tile.preview_slot === 'card'"><b>{{ t('pages.addonsPage.sample.cardTitle') }}</b><span class="tn">{{ t('pages.addonsPage.sample.cardCount') }}</span></template>
                       <template v-else-if="tile.preview_slot === 'page-background'"><span class="glyph">$ _</span></template>
-                      <template v-else-if="tile.preview_slot === 'masthead'"><b>Masthead</b></template>
-                      <template v-else-if="tile.preview_slot === 'site-footer'"><span class="tn">Powered by Sakka</span></template>
-                      <template v-else><b>Aa</b><span class="tn">content</span></template>
+                      <template v-else-if="tile.preview_slot === 'masthead'"><b>{{ t('pages.addonsPage.sample.masthead') }}</b></template>
+                      <template v-else-if="tile.preview_slot === 'site-footer'"><span class="tn">{{ t('pages.addonsPage.sample.footer') }}</span></template>
+                      <template v-else><b>Aa</b><span class="tn">{{ t('pages.addonsPage.sample.content') }}</span></template>
                     </div>
                   </div>
                   <div class="tile-meta">

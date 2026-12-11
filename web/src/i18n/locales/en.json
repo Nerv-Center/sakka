@@ -54,7 +54,14 @@
       "loading": "Loading…",
       "saving": "Saving…",
       "publishNow": "Publish now",
-      "schedule": "Schedule"
+      "schedule": "Schedule",
+      "missing": {
+        "title": "No title",
+        "space": "No space",
+        "category": "No category",
+        "slug": "No slug",
+        "date": "Publication date is not valid"
+      }
     },
     "toolbar": {
       "groups": {
@@ -119,7 +126,7 @@
         "changeParent": "Change parent…",
         "clearParent": "Clear parent",
         "searchParents": "Search to set a parent…",
-        "noParentCandidates": "No matching pages"
+        "noParentCandidates": "No matching pages."
       },
       "sharing": {
         "label": "Sharing"
@@ -179,11 +186,10 @@
       "title": "Outline",
       "collapse": "Collapse",
       "expand": "Expand",
-      "emptyTitle": "No headings yet",
+      "emptyTitle": "No headings yet.",
       "searchPlaceholder": "Filter headings…",
       "searchClear": "Clear filter",
-      "noMatches": "No matches",
-      "noMatchesHint": "No matches for \"{query}\""
+      "noMatches": "No matches."
     },
     "metaRail": {
       "backlinks": {
@@ -425,7 +431,7 @@
       "loading": "Loading...",
       "noModules": "No library modules.",
       "createOne": "Create one",
-      "noExports": "No exports",
+      "noExports": "No exports.",
       "insertImport": "Insert import and usage",
       "manageModules": "Manage modules"
     },
@@ -515,7 +521,7 @@
   "palette": {
     "label": "Command palette",
     "searchPlaceholder": "Search notes, commands, spaces… ( # for tag )",
-    "noResults": "No results",
+    "noResults": "No results.",
     "groups": {
       "navigation": "Navigation",
       "notes": "Notes",
@@ -651,12 +657,12 @@
     "noteCount": "{n} note | {n} notes",
     "searchPlaceholder": "Search notes…",
     "results": "{n} result | {n} results",
-    "noMatches": "No matches",
+    "noMatches": "No matches.",
     "recent": "Recent",
     "categories": "Categories",
     "pages": "Pages",
     "tags": "Tags",
-    "empty": "No notes yet",
+    "empty": "No notes yet.",
     "todaysNote": "Today's note",
     "tree": {
       "dropToTopLevel": "Drop here to make top-level",
@@ -1101,7 +1107,7 @@
         "notFound": "Not found",
         "addAPost": "Add a post…",
         "searchPosts": "Search posts…",
-        "noResults": "No matching posts",
+        "noResults": "No matching posts.",
         "titleLabel": "Section title",
         "titlePlaceholderRecent": "Recent posts (default)",
         "titlePlaceholderFeatured": "Featured (default)"
@@ -1153,9 +1159,9 @@
         "loading": "Loading…",
         "notFound": "Space not found, or you don't have access.",
         "backHome": "Back home",
-        "portalAccessDenied": "You need space-admin access to edit the landing page.",
-        "membersAccessDenied": "You need space-admin access to manage members.",
-        "invitationsAccessDenied": "You need space-admin access to manage invitations.",
+        "portalAccessDenied": "You need space admin access to edit the landing page.",
+        "membersAccessDenied": "You need space admin access to manage members.",
+        "invitationsAccessDenied": "You need space admin access to manage invitations.",
         "unknownView": "Unknown view."
       },
       "nav": {
@@ -1383,11 +1389,9 @@
         "title": "Identity",
         "positionLeft": "Left",
         "positionRight": "Right",
-        "positionDefault": "Default",
         "sizeSmall": "Small",
         "sizeMedium": "Medium",
         "sizeLarge": "Large",
-        "sizeDefault": "Default",
         "adminBarStyleFloating": "Floating",
         "adminBarStyleStrip": "Strip"
       },
@@ -1756,7 +1760,7 @@
           "options": {
             "public": "Public",
             "unlisted": "Unlisted",
-            "none": "Default"
+            "none": "Default (Public)"
           }
         },
         "show_license_footer": {
@@ -1857,7 +1861,7 @@
           "options": {
             "left": "Left",
             "right": "Right",
-            "none": "Default"
+            "none": "Default (Left)"
           }
         },
         "logo_size": {
@@ -1867,7 +1871,7 @@
             "small": "Small",
             "medium": "Medium",
             "large": "Large",
-            "none": "Default"
+            "none": "Default (Medium)"
           }
         },
         "show_title": {
@@ -1902,10 +1906,12 @@
           "label": "Block VPNs"
         },
         "abuseipdb_daily_quota": {
-          "label": "Daily check limit"
+          "label": "Daily check limit",
+          "description": "Default: free tier"
         },
         "getipintel_minute_quota": {
-          "label": "Checks per minute"
+          "label": "Checks per minute",
+          "description": "Default: free tier"
         }
       },
       "geoip": {
@@ -2301,7 +2307,7 @@
       "brightnessGrainHighlights": "More in highlights",
       "blendMode": "Blend mode",
       "visibility": "Visibility",
-      "noLayers": "No decoration layers",
+      "noLayers": "No decoration layers.",
       "addImageLayer": "Image layer",
       "addGrainLayer": "Grain layer"
     },
@@ -2447,7 +2453,16 @@
       "nothingAvailable": "No effects available for this region.",
       "add": "Add",
       "previewNote": "Live preview",
-      "loadFailed": "Could not load addons. Reload the page to try again."
+      "loadFailed": "Could not load addons. Reload the page to try again.",
+      "sample": {
+        "siteTitle": "Sample Site",
+        "siteLinks": "Blog, Knowledge Base",
+        "cardTitle": "Blog",
+        "cardCount": "12 posts",
+        "masthead": "Masthead",
+        "footer": "Powered by Sakka",
+        "content": "content"
+      }
     },
     "componentsPage": {
       "heading": "Components",
@@ -2543,8 +2558,8 @@
       "export": "Export",
       "delete": "Delete",
       "deleting": "Deleting...",
-      "noMatch": "No themes matching \"{search}\"",
-      "noThemesYet": "No themes yet",
+      "noMatch": "No themes matching \"{search}\".",
+      "noThemesYet": "No themes yet.",
       "createModal": {
         "title": "Create new theme",
         "labelName": "Name",
@@ -2615,8 +2630,8 @@
       "untitled": "Untitled",
       "duplicate": "Duplicate",
       "delete": "Delete",
-      "emptyAll": "No snippets yet",
-      "emptyType": "No {type} snippets yet",
+      "emptyAll": "No snippets yet.",
+      "emptyType": "No {type} snippets yet.",
       "addSnippet": "Add snippet",
       "addCss": "Add CSS snippet",
       "addJs": "Add JS snippet",
@@ -2653,7 +2668,6 @@
       "loadingPackages": "Loading...",
       "allCategories": "All categories",
       "noPackages": "No packages match your search.",
-      "noPackagesHint": "Try a different keyword or category.",
       "previous": "Previous",
       "next": "Next",
       "pageOf": "Page {page} of {total}"
@@ -2667,17 +2681,15 @@
       "tabDashboard": "Dashboard",
       "tabRules": "Rules",
       "tabAutomated": "Automated",
-      "hero": {
-        "protected": "Protected",
-        "off": "Off",
-        "notProtecting": "Not protecting",
-        "degraded": "Partly protecting"
-      },
-      "heroSubProtected": "Automated protection is judging every visitor",
-      "heroSubOff": "Automated protection paused. Your {n} rule remains enforced. | Automated protection paused. Your {n} rules remain enforced.",
-      "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet. Your {n} rule remains enforced. | Automated blocking is on, but no list or provider is set up yet. Your {n} rules remain enforced.",
-      "heroSubDegraded": "{n} layer is on but its list is empty, retrying. The rest still judge every visitor. | {n} layers are on but their lists are empty, retrying. The rest still judge every visitor.",
-      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying. Your {n} rule remains enforced. | Automated blocking is on, but no list has loaded yet, retrying. Your {n} rules remain enforced.",
+      "statusOff": "Off",
+      "statusNotSetUp": "Not set up",
+      "statusPartlyWorking": "Partly working",
+      "statusNotWorking": "Not working",
+      "statusSubWorking": "Checks every visitor.",
+      "statusSubOff": "Paused. Your {n} manual rule still applies. | Paused. Your {n} manual rules still apply.",
+      "statusSubNotSetUp": "No list or provider is set up. Your {n} manual rule still applies. | No list or provider is set up. Your {n} manual rules still apply.",
+      "statusSubPartlyWorking": "{n} layer's list is empty, retrying. The other layers check every visitor. | {n} layers' lists are empty, retrying. The other layers check every visitor.",
+      "statusSubListsUnavailable": "No list has loaded yet, retrying. Your {n} manual rule still applies. | No list has loaded yet, retrying. Your {n} manual rules still apply.",
       "masterTitle": "Automated blocking",
       "masterSwitchAriaLabel": "Automated blocking",
       "levelGroupLabel": "Reputation blocking level",
@@ -2718,7 +2730,7 @@
       "tickerGeo": "Country",
       "tickerVpn": "VPN",
       "liveNone": "No blocks recorded yet",
-      "liveLine": "{ip}, {reason}, {time}",
+      "liveRest": ", {reason}, {time}",
       "openLogs": "Open logs",
       "layersTitle": "Layers",
       "layerManual": "Manual",
@@ -2778,9 +2790,9 @@
         "verdictAriaLabel": "Verdict: {verdict}. Click to flip.",
         "removeLabel": "Remove rule",
         "loadedCount": "{loaded} of {total} loaded",
-        "empty": "No rules yet",
-        "emptyFiltered": "No rules match this filter",
-        "emptySearch": "No rules match your search",
+        "empty": "No rules yet.",
+        "emptyFiltered": "No rules match this filter.",
+        "emptySearch": "No rules match your search.",
         "modalTitle": "Add firewall rule",
         "modalIpHint": "Enter an IPv4 or IPv6 address. Use CIDR notation for a network range.",
         "modalOptional": "optional",
@@ -2808,8 +2820,6 @@
       "loading": "Loading logs...",
       "count": "{n} log entry | {n} log entries",
       "allCategories": "All",
-      "errorCount": "{n} error | {n} errors",
-      "filter": "Filter",
       "severity": "Severity",
       "allSeverities": "All severities",
       "severityInfo": "Info",
@@ -2825,6 +2835,78 @@
       "searchPlaceholder": "Search logs...",
       "userById": "User #{id}",
       "noRecordedUser": "No user recorded",
+      "scopeSite": "Entire site",
+      "scopeSpace": "Space: {space}",
+      "events": {
+        "post_create": "Created post {item}",
+        "post_update": "Edited post {item}",
+        "post_delete": "Deleted post {item}",
+        "post_publish": "Published post {item}",
+        "media_upload": "Uploaded {item}",
+        "media_delete": "Deleted {item}",
+        "user_login": "Signed in",
+        "user_logout": "Signed out",
+        "user_login_fail": "Sign-in failed",
+        "user_create": "Created user {item}",
+        "user_delete": "Deleted user {item}",
+        "user_role_change": "Changed the role of {item}",
+        "user_upload_allowance_change": "Changed the upload allowance of {item}",
+        "user_password_change": "Changed password",
+        "user_password_reset_by_admin": "Reset the password of {item}",
+        "user_totp_remove": "Removed two-factor authentication",
+        "passkey_add": "Added a passkey",
+        "passkey_delete": "Deleted a passkey",
+        "settings_update": "Changed settings",
+        "lib_update": "Changed library {item}",
+        "lib_delete": "Deleted library {item}",
+        "space_create": "Created space {item}",
+        "space_update": "Changed space {item}",
+        "space_role_ceiling_update": "Changed the role ceiling of space {item}",
+        "space_customization_policy_update": "Changed the customization policy of space {item}",
+        "category_create": "Created category {item}",
+        "category_update": "Changed category {item}",
+        "category_delete": "Deleted category {item}",
+        "theme_create": "Created theme {item}",
+        "theme_update": "Changed theme {item}",
+        "theme_delete": "Deleted theme {item}",
+        "theme_import": "Imported theme {item}",
+        "theme_export": "Exported theme {item}",
+        "git_sync": "Synced with Git",
+        "git_config": "Changed Git settings",
+        "invite_create": "Created an invitation",
+        "invite_redeem": "Accepted an invitation",
+        "crawler_observation": "Recorded a crawler observation",
+        "crawler_honeypot_hit": "Bot tripped honeypot"
+      },
+      "fields": {
+        "event": "Event",
+        "user": "User",
+        "item": "Item",
+        "role": "Role",
+        "scope": "Scope",
+        "ipAddress": "IP address",
+        "tokenHash": "Token hash",
+        "detail": "Detail",
+        "userAgent": "User agent",
+        "reason": "Reason",
+        "score": "Score",
+        "provider": "Provider",
+        "country": "Country",
+        "hits": "Hits",
+        "firstSeen": "First seen",
+        "lastSeen": "Last seen",
+        "kind": "Kind",
+        "status": "Status",
+        "attempts": "Attempts",
+        "stage": "Stage",
+        "error": "Error",
+        "requests": "Requests",
+        "documents": "Documents",
+        "data": "Data delivered",
+        "concurrent": "Concurrent responses",
+        "window": "Window",
+        "identity": "Identity"
+      },
       "categories": {
         "audit": "Audit",
         "firewall": "Firewall",
@@ -3184,7 +3266,7 @@
         "stale": "Could not refresh the queue. Showing the last available information; try Refresh.",
         "reconnecting": "Instant updates are reconnecting. Checking the queue every 15 seconds.",
         "loadFailed": "The encoding queue could not be loaded. Try Refresh.",
-        "emptyTitle": "No encoding jobs yet",
+        "emptyTitle": "No encoding jobs yet.",
         "openMedia": "Open media",
         "forMedia": "Jobs for",
         "clear": "Clear",
@@ -3282,6 +3364,15 @@
       "previewTitle": "{key} card preview",
       "defaultBadge": "default",
       "empty": "No card styles in this theme's catalog."
+    },
+    "encodingDefaults": {
+      "title": "Automatic encoding defaults",
+      "avif": "Automatic AVIF",
+      "jxl": "Automatic JPEG XL",
+      "video": "Automatic video",
+      "imageUnset": "Image conversion settings",
+      "videoUnset": "Video transcoding settings",
+      "presetLabel": "{label} preset"
     },
     "deleteCategoryModal": {
       "title": "Delete “{name}”",
@@ -3423,7 +3514,7 @@
     "searchSelect": {
       "clear": "Clear",
       "searchPlaceholder": "Search...",
-      "noResults": "No results"
+      "noResults": "No results."
     },
     "secretInput": {
       "configured": "Configured",

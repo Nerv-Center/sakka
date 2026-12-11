@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import { auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from './adapters'
+import { AUDIT_EVENT_KEYS, auditEventMessageKey, auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from './adapters'
 import type { LogEntry } from './logEntry'
 
 // Real EN messages: the summary/action assertions below double as a check
@@ -15,8 +15,8 @@ describe('auditToLogEntries', () => {
     const [e] = auditToLogEntries([{ id: 5, user_id: 3, action: 'role.update', resource_type: 'user', resource_id: '7', detail: 'editor', ip_addr: '1.2.3.4', created_at: 1_700_000_000 }], t) as [LogEntry]
     expect(e.at).toBe(1_700_000_000_000)
     expect(e.category).toBe('audit'); expect(e.severity).toBe('info')
-    expect(e.summary).toContain('role.update'); expect(e.id).toBe('audit:5')
-    expect(e.detail.some(d => d.key === 'resource' && d.value.includes('user'))).toBe(true)
+    expect(e.summary).toBe('role.update 7'); expect(e.id).toBe('audit:5')
+    expect(e.detail).toContainEqual({ label: 'Item', value: '7' })
   })
   it('shows when no user is recorded', () => {
     const [e] = auditToLogEntries([{ id: 1, user_id: null, action: 'x', created_at: 1 }], t) as [LogEntry]
@@ -37,9 +37,9 @@ describe('auditToLogEntries', () => {
     expect(entry.actor).toBe('203.0.113.9')
     expect(entry.actions).toEqual([])
     expect(entry.detail).toEqual(expect.arrayContaining([
-      { key: 'action', value: 'crawler.observation' },
-      { key: 'documents', value: '48 / 60' },
-      { key: 'identity', value: 'Verified (Google)' },
+      { label: 'Event', value: 'crawler.observation', mono: true },
+      { label: 'Documents', value: '48 / 60' },
+      { label: 'Identity', value: 'Verified (Google)' },
     ]))
   })
 
@@ -78,13 +78,90 @@ describe('auditToLogEntries', () => {
     ], t)
 
     expect(entries).toHaveLength(2)
-    expect(entries.every(entry => entry.detail.every(field => field.key !== 'documents'))).toBe(true)
+    expect(entries.every(entry => entry.detail.every(field => field.label !== 'Documents'))).toBe(true)
   })
 
   it('falls back to the generic audit rendering for invalid observation detail', () => {
     const raw = JSON.stringify({ reason: 'requests', legacy_count: 12 })
     const [entry] = auditToLogEntries([{ id: 11, action: 'crawler.observation', detail: raw, created_at: 1 }], t) as [LogEntry]
-    expect(entry.summary).toContain(raw)
+    expect(entry.summary).toBe('Recorded a crawler observation')
+    expect(entry.detail).toEqual([
+      { label: 'Event', value: 'crawler.observation', mono: true },
+      { label: 'Reason', value: 'requests' },
+      { label: 'Legacy count', value: '12' },
+    ])
+  })
+})
+
+describe('audit sentences', () => {
+  const TOKEN = '91bd6a6b16e947439f5b234e227db20557a6ca39d6d43f657d58cf9dc6ff8d9b'
+  const audit = (over: Partial<import('@/api/types').AuditEntry>) =>
+    auditToLogEntries([{ id: 1, action: 'x', created_at: 1, ...over }], t)[0]!
+
+  it('writes each known event as a sentence naming the last segment of its resource', () => {
+    expect(audit({ action: 'media.upload', resource_type: 'media', resource_id: 'example/review-image-3.png' }).summary)
+      .toBe('Uploaded review-image-3.png')
+    expect(audit({ action: 'user.create', resource_type: 'user', resource_id: 'a_really_long_username_for_layout_testing' }).summary)
+      .toBe('Created user a_really_long_username_for_layout_testing')
+    expect(audit({ action: 'post.create', resource_type: 'post', resource_id: 'kyoto/general/where-to-find-yuzu' }).summary)
+      .toBe('Created post where-to-find-yuzu')
+  })
+
+  it('names no item for an invitation and keeps its token hash and JSON out of the sentence', () => {
+    const entry = audit({
+      action: 'invite.redeem', resource_type: 'invitation', resource_id: TOKEN,
+      detail: JSON.stringify({ role: 'user', scope_type: 'site', scope_value: null }),
+    })
+    expect(entry.summary).toBe('Accepted an invitation')
+    expect(entry.summary).not.toContain(TOKEN)
+    expect(entry.summary).not.toContain('{')
+  })
+
+  it('shows an unknown event key with its item and never the detail JSON', () => {
+    const entry = audit({ action: 'widget.frobnicate', resource_type: 'widget', resource_id: 'shelf/blue-widget', detail: '{"colour":"blue"}' })
+    expect(entry.summary).toBe('widget.frobnicate blue-widget')
+  })
+
+  it('lists the opened fields of an invitation in order with sentence-case labels', () => {
+    const entry = audit({
+      action: 'invite.redeem', user_id: 14, username: 'a_really_long_username_for_layout_testing',
+      resource_type: 'invitation', resource_id: TOKEN,
+      detail: JSON.stringify({ role: 'user', scope_type: 'site', scope_value: null }),
+    })
+    expect(entry.detail).toEqual([
+      { label: 'Event', value: 'invite.redeem', mono: true },
+      { label: 'User', value: '@a_really_long_username_for_layout_testing' },
+      { label: 'Role', value: 'User' },
+      { label: 'Scope', value: 'Entire site' },
+      { label: 'Token hash', value: TOKEN, mono: true },
+    ])
+  })
+
+  it('labels a space scope, the IP address and the full resource as the item', () => {
+    const entry = audit({
+      action: 'invite.create', resource_type: 'invitation', resource_id: TOKEN, ip_addr: '192.0.2.44',
+      detail: JSON.stringify({ role: 'author', scope_type: 'space', scope_value: 'tech', note: 'for the review team' }),
+    })
+    expect(entry.detail.map(field => field.label)).toEqual(['Event', 'Role', 'Scope', 'IP address', 'Token hash', 'Note'])
+    expect(entry.detail).toContainEqual({ label: 'Scope', value: 'Space: tech' })
+    expect(audit({ action: 'post.create', resource_type: 'post', resource_id: 'kyoto/general/yuzu' }).detail)
+      .toContainEqual({ label: 'Item', value: 'kyoto/general/yuzu' })
+  })
+
+  it('shows a detail that is not JSON under Detail', () => {
+    const entry = audit({ action: 'space.role_ceiling_update', resource_type: 'space', resource_id: 'example', detail: 'role_ceiling set to space-admin' })
+    expect(entry.summary).toBe('Changed the role ceiling of space example')
+    expect(entry.detail).toContainEqual({ label: 'Detail', value: 'role_ceiling set to space-admin' })
+  })
+
+  it('keeps the event key searchable', () => {
+    expect(audit({ action: 'invite.redeem', resource_type: 'invitation', resource_id: TOKEN }).searchText).toContain('invite.redeem')
+  })
+
+  it('has an English sentence for every known event key', () => {
+    for (const key of AUDIT_EVENT_KEYS) {
+      expect(i18n.global.te(auditEventMessageKey(key)), key).toBe(true)
+    }
   })
 })
 
@@ -98,7 +175,8 @@ describe('connectionLogToLogEntries', () => {
     expect(e.actor).toBe('203.0.113.5')
     expect(e.summary).toBe('Blocked: tor, 47 hits')
     expect(e.actions).toEqual([{ type: 'move-to-allowlist', ip: '203.0.113.5' }])
-    expect(e.detail.some(d => d.key === 'score' && d.value === '92')).toBe(true)
+    expect(e.detail.map(d => d.label)).toEqual(['Reason', 'Score', 'Provider', 'Country', 'Hits', 'First seen'])
+    expect(e.detail).toContainEqual({ label: 'Score', value: '92' })
   })
   it('maps vpn->warning and geo->notice', () => {
     const mk = (reason: string) => connectionLogToLogEntries({ ...base, entries: [{ id: 1, ip: 'x', reason, provider: 'p', hits: 1, first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-01-01T00:00:00Z' }] }, t)[0]!
@@ -121,12 +199,12 @@ describe('honeypotToLogEntries', () => {
     expect(e.category).toBe('honeypot'); expect(e.severity).toBe('warning')
     expect(e.summary).toBe('Bot tripped honeypot, 12 hits')
     expect(e.at).toBe(1_700_000_500_000); expect(e.actor).toBe('185.220.101.44')
-    expect(e.detail.some(d => d.key === 'user_agent')).toBe(true)
-    // first_seen renders as a readable UTC datetime (matching the firewall
+    expect(e.detail.map(d => d.label)).toEqual(['User agent', 'Hits', 'First seen', 'Last seen'])
+    // First seen renders as a readable UTC datetime (matching the firewall
     // adapter's detail format), not the raw epoch integer.
-    expect(e.detail.some(d => d.key === 'first_seen' && d.value === '2023-11-14 22:13:20')).toBe(true)
-    expect(e.detail.some(d => d.key === 'first_seen' && d.value === '1700000000')).toBe(false)
-    expect(e.detail.some(d => d.key === 'last_seen' && d.value === '2023-11-14 22:21:40')).toBe(true)
+    expect(e.detail).toContainEqual({ label: 'First seen', value: '2023-11-14 22:13:20' })
+    expect(e.detail.some(d => d.value === '1700000000')).toBe(false)
+    expect(e.detail).toContainEqual({ label: 'Last seen', value: '2023-11-14 22:21:40' })
     expect(e.actions).toEqual([{ type: 'unblock-honeypot', ip: '185.220.101.44' }])
   })
 })
@@ -144,15 +222,16 @@ describe('encodeToLogEntries', () => {
     expect(e.severity).toBe('error'); expect(e.at).toBe(1_700_000_000_000)  // fell back to created_at
     expect(e.summary).toBe('Encode job #4 failed')
     expect(e.actions).toEqual([{ type: 'link', label: 'View in encoder queue', to: '/admin/baitai' }])
+    expect(e.detail.map(d => d.label)).toEqual(['Kind', 'Status', 'Attempts'])
   })
 })
 
 describe('audit user identity', () => {
-  it('shows the username and preserves the numeric ID in the details', () => {
+  it('shows the username as the actor and in the User field', () => {
     const row = { id: 1, user_id: 3, username: 'alice', action: 'settings.update', created_at: 1 }
     const [entry] = auditToLogEntries([row], t) as [LogEntry]
     expect(entry.actor).toBe('@alice')
-    expect(entry.detail).toContainEqual({ key: 'user_id', value: '3' })
+    expect(entry.detail).toContainEqual({ label: 'User', value: '@alice' })
   })
 
   it('labels an unresolved user ID rather than displaying a bare number', () => {

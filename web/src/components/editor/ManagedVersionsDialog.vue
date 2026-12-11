@@ -13,6 +13,7 @@ import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
 import PreviewFrame from './PreviewFrame.vue'
 import AnchoredPanel from '../ui/AnchoredPanel.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ postId: string; space: string; schedule: PostSchedule | null; busy?: boolean }>()
 const emit = defineEmits<{ close: []; restore: [source: { publishedVersion: number } | { draftSlot: number }] }>()
@@ -151,7 +152,8 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
     <div class="version-layout" :aria-busy="loading">
       <nav ref="list" :aria-label="t('versions.list')" :aria-busy="loadingOlder">
         <p v-if="listFailed" class="field-error" role="alert">{{ t('versions.loadFailed') }} <button type="button" @click="load">{{ t('versions.retry') }}</button></p>
-        <p v-else-if="!published.length && !drafts.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p>
+        <p v-else-if="!published.length && !drafts.length && loading">{{ t('versions.loadingList') }}</p>
+        <EmptyState v-else-if="!published.length && !drafts.length" compact>{{ t('versions.none') }}</EmptyState>
         <template v-if="published.length">
           <div class="version-group">{{ t('versions.published') }}</div>
           <button v-for="(item, index) in published" :key="`published-${item.version}`" type="button" class="version-row" :data-oldest-loaded="index === published.length - 1 ? '' : undefined" :aria-current="isSelected({ kind: 'published', item }) ? 'true' : undefined" @click="select({ kind: 'published', item })">

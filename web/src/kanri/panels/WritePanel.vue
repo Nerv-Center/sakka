@@ -13,6 +13,7 @@ import type { SpaceInfo, PostEntry } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { postStatus } from '@/utils/post-status'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{ space: SpaceInfo }>()
 
@@ -69,7 +70,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <section class="block">
       <div class="col-label">{{ t('kanri.panels.writePanel.recentlyPublished') }}</div>
       <div v-if="loading" class="muted">{{ t('kanri.panels.writePanel.loading') }}</div>
-      <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.writePanel.nothingPublishedYet') }}</div>
+      <EmptyState v-else-if="!recent.length" compact>{{ t('kanri.panels.writePanel.nothingPublishedYet') }}</EmptyState>
       <button v-for="p in recent" :key="`r-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
         <span class="row-main">
           <span class="row-title">{{ p.title || p.slug }}</span>

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, it, expect } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import EditorTabStrip from './EditorTabStrip.vue'
@@ -11,6 +11,8 @@ const i18n = createI18n({
   fallbackLocale: 'en',
   messages: { en },
 })
+
+enableAutoUnmount(afterEach)
 
 describe('EditorTabStrip', () => {
   it('keeps the compact pane switch beside functional Save actions', async () => {
@@ -83,6 +85,40 @@ describe('EditorTabStrip', () => {
     expect((button.element as HTMLButtonElement).disabled).toBe(true)
     await button.trigger('click')
     expect(w.emitted('save-draft')).toBeUndefined()
+  })
+
+  it.each([
+    ['title', 'No title'],
+    ['space', 'No space'],
+    ['category', 'No category'],
+    ['slug', 'No slug'],
+    ['date', 'Publication date is not valid'],
+  ] as const)('names a missing %s on Save draft and Publish now and sends nothing', async (missingReason, text) => {
+    const w = makeWrapper({ postStatus: 'draft', canSave: false, missingReason, saveState: 'dirty' })
+    for (const [testid, event] of [['tab-save-btn', 'save-draft'], ['tab-publish-btn', 'publish']] as const) {
+      const button = w.get(`[data-testid="${testid}"]`)
+      expect(button.attributes('aria-disabled')).toBe('true')
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('focus')
+      const tooltip = document.body.querySelector('[role="tooltip"]')
+      expect(tooltip?.textContent).toBe(text)
+      expect(button.attributes('aria-describedby')).toBe(tooltip!.id)
+      await button.trigger('click')
+      expect(w.emitted(event)).toBeUndefined()
+      await button.trigger('blur')
+      expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+    }
+  })
+
+  it.each(['saving', 'loading'] as const)('keeps both buttons natively disabled with no tooltip while %s', async (saveState) => {
+    const w = makeWrapper({ postStatus: 'draft', canSave: false, missingReason: 'title', saveState })
+    for (const testid of ['tab-save-btn', 'tab-publish-btn']) {
+      const button = w.get(`[data-testid="${testid}"]`)
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(button.attributes('aria-disabled')).toBeUndefined()
+      await button.trigger('focus')
+    }
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
   })
 
   it('renders all four tabs', () => {

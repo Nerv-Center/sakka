@@ -18,8 +18,10 @@ const initial = () => ({ slug: 'release', revision: 1, published_revision: null,
   title: 'Release', in_nav: false, nav_order: 0, document: { version: 1, theme: null, space: null, css: '', css_enabled: true, script: null, script_enabled: true,
     sections: [{ id: 'hero-1', name: 'Hero', type: 'hero', title: 'First', subtitle: '', cta_text: '', cta_url: '', hero_image: '', hero_style: 'split', css: '', css_enabled: true, script: null, script_enabled: true }] },
 } })
-async function render(sidebar = false) {
-  api.getPageEditor.mockResolvedValue(initial())
+async function render(sidebar = false, withoutSections = false) {
+  const first = initial()
+  if (withoutSections) first.draft.document.sections = []
+  api.getPageEditor.mockResolvedValue(first)
   api.getPageEditorCatalog.mockResolvedValue({ types: [{ name: 'hero', label: 'Hero', fields: [{ name: 'title', label: 'Heading', field_type: 'text', default: '' }] }],
     themes: [{ slug: 'vanilla-base', name: 'Vanilla' }], spaces: [], allow_custom_js: true,
     snippets: [{ id: 'script-1', name: 'Interaction', type: 'js', code: 'root.addEventListener("click", () => {})', enabled: true, placement: 'pages', sort_order: 0 }] })
@@ -144,6 +146,19 @@ describe('section composer', () => {
     expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.any(Object), false)
     wrapper.unmount()
   })
+})
+
+it('shows the shared empty state with an Add section button for a page without sections', async () => {
+  const wrapper = await render(false, true)
+  try {
+    expect(wrapper.text()).toContain('No sections.')
+    expect(wrapper.text()).not.toContain('Start your page')
+    const add = wrapper.get('.section-settings button.btn-secondary')
+    expect(add.text()).toBe('Add section')
+    expect(add.attributes('disabled')).toBeUndefined()
+    await add.trigger('click')
+    expect(wrapper.find('.type-picker').exists()).toBe(true)
+  } finally { wrapper.unmount() }
 })
 
 it('keeps section controls available when only the post inventory fails', async () => {

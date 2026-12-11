@@ -504,6 +504,18 @@ const liveCopy = computed(() => published.value || (postStatus.value?.state === 
   && (owner.value?.saved.value ? owner.value.saved.value.liveVersion : props.file?.status?.live?.version) != null))
 /** A published post with nothing new in its draft has nothing to publish. */
 const nothingToPublish = computed(() => published.value && !postStatus.value?.draftDiffers && !owner.value?.dirty.value)
+/**
+ * Why Save draft does nothing right now, for the header tooltip. Empty when it works, and when the header's own
+ * state (signed out, no draft loaded) already says so.
+ */
+const saveReason = computed(() => {
+  if (signedOut.value || !owner.value) return ''
+  if (owner.value.busy.value) return t('status.saving')
+  return operationBlocked.value ? t('header.reasonBusy') : ''
+})
+/** Why the publish button does nothing right now: the save reasons, then uploads, then nothing new to publish. */
+const publishReason = computed(() => saveReason.value
+  || (!owner.value || signedOut.value ? '' : uploading.value > 0 ? t('header.reasonUploads', uploading.value) : nothingToPublish.value ? t('header.reasonNoChanges') : ''))
 /** Resolves once no save of this document is running. */
 function saveSettled(current: VisualPostDocument) {
   if (!current.busy.value) return Promise.resolve()
@@ -673,7 +685,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <span class="rail-spacer"></span><span class="author-avatar" :class="{ 'signed-out': signedOut }" :aria-label="author" :title="signedOut ? signedOutState : author">{{ author.charAt(0).toUpperCase() }}<span v-if="signedOut" class="author-badge" aria-hidden="true"><span class="i-carbon-locked"></span></span></span>
     </aside>
     <section class="managed-shell">
-      <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || publishHeld || nothingToPublish" :blocked="!owner || blocked"
+      <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :save-reason="saveReason" :publish-reason="publishReason" :unavailable="!owner"
         :status="postStatus" :status-busy="operationBlocked" opens-signed-out-dialog @show-signed-out="signedOutDialog = true" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>

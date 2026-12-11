@@ -8,11 +8,11 @@ import Badge from '../ui/Badge.vue'
 import PostStatusSegments from './PostStatusSegments.vue'
 
 /**
- * A post's publication state. A published post shows one pill, with a second segment while its saved
- * draft differs from the live post; with `interactive` the pill opens what is live and the draft actions. `wrap` lets
- * a narrow pill wrap its segments instead of clipping them.
+ * A post's publication state. In a list a published post shows a Published badge, with a second badge while its saved
+ * draft differs from the live post. With `interactive` (the editor) it is one pill with a second segment, which opens
+ * what is live and the draft actions.
  */
-const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean; wrap?: boolean }>(), { interactive: false, busy: false, wrap: false })
+const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean }>(), { interactive: false, busy: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 /** Only a popover with something in it opens: a published file post not yet saved as a record has no live version, save time or difference. */
@@ -41,7 +41,11 @@ const opens = computed(() => props.interactive && (!!props.status.live || props.
         </div>
       </template>
     </AnchoredPanel>
-    <PostStatusSegments v-else :changes="status.draftDiffers" :wrap="wrap" />
+    <PostStatusSegments v-else-if="interactive" :changes="status.draftDiffers" />
+    <template v-else>
+      <Badge variant="published" dot>{{ t('postStatus.published') }}</Badge>
+      <Badge v-if="status.draftDiffers" variant="draft" dot>{{ t('postStatus.changes') }}</Badge>
+    </template>
   </template>
   <Badge v-else-if="status.state === 'invalidPublishAt'" variant="warning" dot :title="t('postStatus.storedValue', { value: status.invalidPublishAt ?? '' })">{{ t('postStatus.invalidPublishAt') }}</Badge>
   <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>

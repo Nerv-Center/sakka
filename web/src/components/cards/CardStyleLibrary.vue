@@ -8,6 +8,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { getCardStyles, type CardStyleInfo } from '@/api/client'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   /** The theme whose card-style catalog to show. */
@@ -91,9 +92,7 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
       </RouterLink>
     </div>
 
-    <p v-if="!styles.length && !loadError" class="csl-empty">
-      {{ t('cards.cardStyleLibrary.empty') }}
-    </p>
+    <EmptyState v-if="!styles.length && !loadError" compact>{{ t('cards.cardStyleLibrary.empty') }}</EmptyState>
   </div>
 </template>
 
@@ -186,5 +185,4 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
 .csl-new-icon { font-size: 1.25rem; color: var(--admin-accent); }
 .csl-new-label { font-size: 0.72rem; font-weight: 600; color: var(--admin-accent); }
 
-.csl-empty { font-size: 0.72rem; color: var(--admin-muted); margin-top: 0.25rem; }
 </style>

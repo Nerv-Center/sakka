@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { SidebarDraft, SidebarTargetChoice } from '@/api/sidebars'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
+import EmptyState from '@/components/ui/EmptyState.vue'
 const props = defineProps<{ modelValue: SidebarDraft['targets']; choices: SidebarTargetChoice[] }>()
 const emit = defineEmits<{ 'update:modelValue': [targets: SidebarDraft['targets']] }>()
 const { t } = usePageEditorI18n()
@@ -17,7 +18,7 @@ function toggle(choice: SidebarTargetChoice) {
 </script>
 <template>
   <fieldset class="assignments"><legend>{{ t('usedOn') }}</legend>
-    <p v-if="!rows.length">{{ t('noSidebarTargets') }}</p>
+    <EmptyState v-if="!rows.length" compact>{{ t('noSidebarTargets') }}</EmptyState>
     <label v-for="choice in rows" :key="`${choice.target.kind}:${choice.target.slug}`">
       <input type="checkbox" :checked="selected(choice)" :disabled="!selected(choice) && modelValue.length >= 64" @change="toggle(choice)">
       <span>{{ choice.name }}<small>{{ choice.available ? choice.target.kind === 'space' ? t('space') : t('page') : t('targetUnavailable') }}</small></span>

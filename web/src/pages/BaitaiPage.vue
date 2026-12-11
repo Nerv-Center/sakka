@@ -369,9 +369,9 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
         <p v-if="!connected && !statusUnavailable" class="text-xs text-admin-muted" role="status">{{ t('pages.baitaiPage.ux.reconnecting') }}</p>
 
         <EmptyState v-if="!lastSyncedAt" icon="i-carbon-warning-alt">{{ t('pages.baitaiPage.ux.loadFailed') }}</EmptyState>
-        <EmptyState v-else-if="jobs.length === 0" icon="i-carbon-media-library" class="rounded-xl border border-admin-border bg-admin-surface px-5">
-          <h2 class="text-base font-semibold text-admin-fg">{{ t('pages.baitaiPage.ux.emptyTitle') }}</h2>
-          <RouterLink to="/admin/media" class="encoding-button mt-3 text-admin-accent">{{ t('pages.baitaiPage.ux.openMedia') }}</RouterLink>
+        <EmptyState v-else-if="jobs.length === 0" icon="i-carbon-task">
+          {{ t('pages.baitaiPage.ux.emptyTitle') }}
+          <RouterLink to="/admin/media" class="encoding-button text-admin-accent">{{ t('pages.baitaiPage.ux.openMedia') }}</RouterLink>
         </EmptyState>
         <template v-else>
           <div v-if="mediaFilter" class="encoding-notice text-sm text-admin-fg">

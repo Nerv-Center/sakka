@@ -1,6 +1,6 @@
 // Firewall redesign e2e — three tabs (Dashboard/Rules/Automated) sharing one
 // page component, instant-apply everywhere (no SaveFooter), a three-state
-// hero (OFF / NOT PROTECTING / PROTECTED), and a lazily-loaded Rules list.
+// status panel (Off / Not set up / working), and a lazily-loaded Rules list.
 //
 // Every test sets its own preconditions via direct API calls before driving
 // the UI (rather than relying on a previous test's leftover mutation) so the
@@ -109,9 +109,9 @@ test.describe('Firewall', () => {
     await expect(page.getByTestId('fw-master-switch')).toBeVisible()
   })
 
-  // ── 2. Three-state hero ─────────────────────────────────────────────────
+  // ── 2. Three-state status ─────────────────────────────────────────────────
 
-  test('hero: OFF -> NOT PROTECTING -> PROTECTED as the master switch and a protection method turn on', async ({ page }) => {
+  test('status: Off -> Not set up -> no badge as the master switch and a protection method turn on', async ({ page }) => {
     // Explicit reset (not just "assume a fresh worker") so this test is also
     // safe under Playwright's own retry, which reruns the test body but not
     // beforeAll.
@@ -119,16 +119,13 @@ test.describe('Firewall', () => {
     await page.request.delete('/api/settings/instance/secrets/security.abuseipdb_key').catch(() => {})
 
     await page.goto(FW)
-    const hero = page.getByTestId('fw-hero')
-    // Hero state is asserted via DashboardTab.vue's own state-carrying CSS
-    // classes (ck-name--off / ck-name--not-protecting / neither for
-    // protected) rather than the rendered "Off"/"Not protecting"/"Protected"
-    // copy, so a future copy change can't break this test.
-    await expect(hero).toHaveClass(/\bck-name--off\b/)
+    // The state shows as a badge after the title; the working state has none.
+    const badge = page.getByTestId('fw-hero-badge')
+    await expect(badge).toHaveText('Off')
 
     await page.getByTestId('fw-hero-switch').click()
     await expect(page.getByTestId('fw-hero-switch')).toHaveAttribute('aria-checked', 'true')
-    await expect(hero).toHaveClass(/\bck-name--not-protecting\b/)
+    await expect(badge).toHaveText('Not set up')
 
     // Activate protection without a real network fetch. Enabling
     // security.block_tor or security.block_vpn instead would make
@@ -144,7 +141,7 @@ test.describe('Firewall', () => {
     expect(secretRes.ok()).toBe(true)
 
     await page.reload()
-    await expect(hero).not.toHaveClass(/\bck-name--(off|not-protecting)\b/)
+    await expect(badge).toHaveCount(0)
   })
 
   // ── 3. Instant apply + no SaveFooter ────────────────────────────────────

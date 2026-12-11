@@ -61,10 +61,11 @@ const variantClasses: Record<string, string> = {
 </template>
 
 <style scoped>
-.badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success); }
-.badge--draft     { background: color-mix(in srgb, var(--admin-warning) 18%, transparent); color: var(--admin-warning); }
+/* Published, draft and warning text use the status text tokens, which read at 4.5:1 or more on the admin surfaces. */
+.badge--published { background: color-mix(in srgb, var(--admin-success) 14%, transparent); color: var(--admin-success-text); }
+.badge--draft     { background: color-mix(in srgb, var(--admin-warning) 14%, transparent); color: var(--admin-warning-text); }
 .badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, transparent); color: var(--admin-accent);  }
-.badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, transparent); color: var(--admin-warning); }
+.badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, transparent); color: var(--admin-warning-text); }
 /* Firewall rule verdicts (RulesTab.vue) — same token-driven treatment as
    published/draft/scheduled above, so the allow/block pill reads correctly
    in both admin themes instead of the fixed light-only `red`/`emerald`
@@ -72,6 +73,8 @@ const variantClasses: Record<string, string> = {
 .badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success); }
 .badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger);  }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+[data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); }
 
 /* Dark mode: the named colour variants are light pills (bg-*-50 with
    text-*-600) that stay pastel on a dark surface. Give them a translucent

@@ -32,7 +32,7 @@ test('discarding changes returns the draft to the live text', async ({ page }) =
   expect((await bodyText(page)).trim()).toBe('The live text.')
   await expect(header.locator('.status-pill')).toHaveText('Published')
   await expect(header.locator('.status-pill .changes')).toHaveCount(0)
-  await expect(header.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled()
+  await expect(header.getByRole('button', { name: 'Publish changes', exact: true })).toHaveAttribute('aria-disabled', 'true')
 })
 
 test('View changes shows text typed a second earlier in the draft column', async ({ page }) => {
