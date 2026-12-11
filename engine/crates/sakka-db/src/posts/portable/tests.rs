@@ -200,6 +200,18 @@ async fn a_new_post_cannot_claim_a_case_alias_of_a_reserved_route() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    // The post moves away, so only its reservation still holds the route.
+    crate::test_support::move_record(
+        &pool,
+        &first.post_id,
+        &PostLocation {
+            space: "news".into(),
+            category: "other".into(),
+            slug: "moved".into(),
+        },
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         create_document(&pool, actor.grant(), request("general", "angstrom")).await,
         Err(DocumentError::AddressInUse)
