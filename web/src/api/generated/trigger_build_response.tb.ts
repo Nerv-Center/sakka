@@ -26,6 +26,28 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
       Type.Union([
         Type.Object(
           {
+            exports_kept: Type.Array(Type.String(), {
+              description:
+                "Owned export files (Portal, navigation, page) kept at their previous\nversion because they link to left-out content, relative to the content\ndirectory.",
+            }),
+            invalid_addresses: Type.Array(
+              Type.Object(
+                {
+                  address: Type.String({
+                    description:
+                      "The address as stored: `space`, `space/category` or\n`space/category/slug`.",
+                  }),
+                  reason: Type.String({
+                    description:
+                      'The rule its slug breaks, such as "slug must be at most 96 characters".',
+                  }),
+                },
+                {
+                  description:
+                    "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+                }
+              )
+            ),
             invalid_publish_times: Type.Array(
               Type.Object(
                 {
@@ -42,6 +64,10 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
                 }
               )
             ),
+            links_to_left_out: Type.Array(Type.String(), {
+              description:
+                "Addresses of left-out content that published menus, buttons or links\npointed at; those links were dropped from the site.",
+            }),
             theme_exclusions: Type.Array(
               Type.Object(
                 { reason: Type.String(), theme: Type.String() },
@@ -54,7 +80,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           },
           {
             description:
-              "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, and which posts the\nbuild hid because their `publish_at` is not a time.",
+              "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, which posts the\nbuild hid because their `publish_at` is not a time, and which spaces,\ncategories and posts it left out because their slug breaks the\nidentifier rule.",
           }
         ),
         Type.Null(),
@@ -72,9 +98,36 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
     $defs: {
       BuildReport: {
         description:
-          "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, and which posts the\nbuild hid because their `publish_at` is not a time.",
+          "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, which posts the\nbuild hid because their `publish_at` is not a time, and which spaces,\ncategories and posts it left out because their slug breaks the\nidentifier rule.",
         type: "object",
         properties: {
+          exports_kept: {
+            description:
+              "Owned export files (Portal, navigation, page) kept at their previous\nversion because they link to left-out content, relative to the content\ndirectory.",
+            type: "array",
+            items: { type: "string" },
+          },
+          invalid_addresses: {
+            type: "array",
+            items: {
+              description:
+                "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+              type: "object",
+              properties: {
+                address: {
+                  description:
+                    "The address as stored: `space`, `space/category` or\n`space/category/slug`.",
+                  type: "string",
+                },
+                reason: {
+                  description:
+                    'The rule its slug breaks, such as "slug must be at most 96 characters".',
+                  type: "string",
+                },
+              },
+              required: ["address", "reason"],
+            },
+          },
           invalid_publish_times: {
             type: "array",
             items: {
@@ -94,6 +147,12 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
               required: ["post", "publish_at"],
             },
           },
+          links_to_left_out: {
+            description:
+              "Addresses of left-out content that published menus, buttons or links\npointed at; those links were dropped from the site.",
+            type: "array",
+            items: { type: "string" },
+          },
           theme_exclusions: {
             type: "array",
             items: {
@@ -108,11 +167,35 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
             },
           },
         },
-        required: ["theme_exclusions", "invalid_publish_times"],
+        required: [
+          "theme_exclusions",
+          "invalid_publish_times",
+          "invalid_addresses",
+          "links_to_left_out",
+          "exports_kept",
+        ],
       },
       BuildStatus: {
         type: "string",
         enum: ["queued", "building", "succeeded", "failed"],
+      },
+      InvalidAddress: {
+        description:
+          "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+        type: "object",
+        properties: {
+          address: {
+            description:
+              "The address as stored: `space`, `space/category` or\n`space/category/slug`.",
+            type: "string",
+          },
+          reason: {
+            description:
+              'The rule its slug breaks, such as "slug must be at most 96 characters".',
+            type: "string",
+          },
+        },
+        required: ["address", "reason"],
       },
       InvalidPublishAt: {
         description:

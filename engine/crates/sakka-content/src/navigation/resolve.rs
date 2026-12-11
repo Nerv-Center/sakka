@@ -4,7 +4,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{Arc, Mutex},
 };
 
@@ -29,6 +29,12 @@ pub struct PublishedDestination {
 #[derive(Debug, Default, Clone)]
 pub struct PublishedDestinationIndex {
     entries: HashMap<ContentKey, PublishedDestination>,
+    /// Content the build left out because its stored names break the
+    /// identifier rule, by key, with its address.
+    left_out: HashMap<ContentKey, String>,
+    /// Addresses of left-out content that links pointed at. Clones share it,
+    /// so links resolved while rendering are recorded once for the build.
+    unlinked: Arc<Mutex<BTreeSet<String>>>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ResolvedLink {
@@ -71,6 +77,59 @@ impl PublishedDestinationIndex {
     }
     pub fn entries(&self) -> impl Iterator<Item = &PublishedDestination> {
         self.entries.values()
+    }
+
+    /// Record the content the build left out, by key, with its address.
+    pub fn set_left_out(&mut self, left_out: HashMap<ContentKey, String>) {
+        self.left_out = left_out;
+    }
+
+    /// Keys of the content the build left out.
+    pub fn left_out_keys(&self) -> std::collections::HashSet<ContentKey> {
+        self.left_out.keys().cloned().collect()
+    }
+
+    /// Addresses of left-out content that links pointed at, sorted.
+    pub fn unlinked(&self) -> Vec<String> {
+        self.unlinked
+            .lock()
+            .expect("left-out link lock")
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// [`Self::resolve`], except that a destination the build left out, or
+    /// one in a left-out space, gives `None` instead of an error and its
+    /// address is recorded, so the link is dropped and the build goes on.
+    pub fn resolve_published(
+        &self,
+        target: &Destination,
+        current: Option<&ContentKey>,
+        section: Option<&str>,
+    ) -> Result<Option<String>> {
+        let (scope, key) = match target {
+            Destination::Url { .. } => return self.resolve(target, current, section).map(Some),
+            Destination::Portal { scope } => (scope, None),
+            Destination::Page { scope, key }
+            | Destination::Category { scope, key }
+            | Destination::Post { scope, key } => (scope, Some(key)),
+        };
+        let owner = match scope {
+            SpaceSelector::ThisSpace {} => current,
+            SpaceSelector::Space { key } => Some(key),
+        };
+        let left_out = owner
+            .and_then(|owner| self.left_out.get(owner))
+            .or_else(|| key.and_then(|key| self.left_out.get(key)));
+        if let Some(address) = left_out {
+            self.unlinked
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Left-out link list lock is poisoned"))?
+                .insert(address.clone());
+            return Ok(None);
+        }
+        self.resolve(target, current, section).map(Some)
     }
 
     pub fn resolve(
@@ -134,9 +193,16 @@ impl PublishedDestinationIndex {
             .map(|(slot, items)| {
                 let links = items
                     .iter()
-                    .map(|item| {
-                        let href =
-                            self.resolve(&item.target, Some(owner), item.section_id.as_deref())?;
+                    .filter_map(|item| {
+                        let href = match self.resolve_published(
+                            &item.target,
+                            Some(owner),
+                            item.section_id.as_deref(),
+                        ) {
+                            Ok(Some(href)) => href,
+                            Ok(None) => return None,
+                            Err(error) => return Some(Err(error)),
+                        };
                         let active = href
                             .split('#')
                             .next()
@@ -147,14 +213,14 @@ impl PublishedDestinationIndex {
                                 .next()
                                 .unwrap_or(current_url)
                                 .trim_end_matches('/');
-                        Ok(ResolvedLink {
+                        Some(Ok(ResolvedLink {
                             id: item.id.clone(),
                             label: item.label.clone(),
                             href,
                             active,
                             new_tab: item.new_tab,
                             icon: item.icon.clone(),
-                        })
+                        }))
                     })
                     .collect::<Result<Vec<_>>>()?;
                 Ok((slot.clone(), links))
@@ -182,6 +248,7 @@ fn public_path(value: &str) -> Result<String> {
 const MARKER: &str = "#sakka-link-";
 
 /// Inert fragment markers live in authored HTML; sidecars carry their authority.
+/// A link to content the build left out keeps its text and loses its href.
 /// The HTML parser decodes attributes before the resolver sees them. Sanitizing
 /// and escaping happen before serialization, including new-tab rel protection.
 pub fn resolve_rich_text(
@@ -196,7 +263,7 @@ pub fn resolve_rich_text(
             (
                 id.clone(),
                 index
-                    .resolve(&link.target, owner, link.section_id.as_deref())
+                    .resolve_published(&link.target, owner, link.section_id.as_deref())
                     .map_err(|e| e.to_string()),
             )
         })
@@ -215,7 +282,7 @@ pub fn validate_rich_text_markers(
             (
                 id.clone(),
                 link.validate()
-                    .map(|_| "#".into())
+                    .map(|_| Some("#".into()))
                     .map_err(|e| e.to_string()),
             )
         })
@@ -226,7 +293,7 @@ pub fn validate_rich_text_markers(
 
 fn rewrite_rich_text(
     body: &str,
-    resolved: BTreeMap<String, std::result::Result<String, String>>,
+    resolved: BTreeMap<String, std::result::Result<Option<String>, String>>,
 ) -> Result<String> {
     let error = Arc::new(Mutex::new(None));
     let callback_error = Arc::clone(&error);
@@ -247,7 +314,9 @@ fn rewrite_rich_text(
                     Err("Invalid link marker".into())
                 };
                 return match result {
-                    Ok(url) => Some(Cow::Owned(url)),
+                    Ok(Some(url)) => Some(Cow::Owned(url)),
+                    // A link to left-out content keeps its text and loses its href.
+                    Ok(None) => None,
                     Err(e) => {
                         *callback_error.lock().expect("link validation lock") = Some(e);
                         None

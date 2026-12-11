@@ -207,7 +207,7 @@ async fn exports_follow_owner_renames_but_reject_a_different_owner_key() {
         revision: 1,
         draft: NavigationDraft::default(),
     });
-    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
     std::fs::rename(
         tmp.path().join("content/game"),
         tmp.path().join("content/renamed"),
@@ -229,14 +229,14 @@ async fn exports_follow_owner_renames_but_reject_a_different_owner_key() {
         .find(|r| r.kind == ContentKind::Space)
         .unwrap()
         .key = uuid::Uuid::new_v4().to_string().try_into().unwrap();
-    assert!(owned_exports::validate(tmp.path(), &foreign).is_err());
-    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    assert!(owned_exports::validate(tmp.path(), &foreign, &Default::default()).is_err());
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
     let portal: sakka_content::navigation::identity::PortalExport = serde_json::from_slice(
         &std::fs::read(tmp.path().join("content/renamed/_portal.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(portal.portal.space, "renamed");
-    owned_exports::validate(tmp.path(), &snapshots).unwrap();
+    owned_exports::validate(tmp.path(), &snapshots, &Default::default()).unwrap();
 }
 
 #[tokio::test]
@@ -314,4 +314,60 @@ async fn portal_receipt_recovers_the_captured_reference_metadata() {
             .status,
         "succeeded"
     );
+}
+
+#[tokio::test]
+async fn a_menu_linking_to_left_out_content_keeps_its_previous_export() {
+    use sakka_content::navigation::{
+        ContentKey, Destination, NavigationDraft, NavigationItem, NavigationSnapshot, SpaceSelector,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (_, mut snapshots) = prepare(tmp.path(), &pool).await;
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
+    let target = ContentKey::new();
+    let menu = |label: &str| NavigationSnapshot {
+        space: "game".into(),
+        revision: 1,
+        draft: NavigationDraft {
+            menus: [(
+                "header".into(),
+                vec![NavigationItem {
+                    id: "launch".into(),
+                    label: label.into(),
+                    target: Destination::Post {
+                        scope: SpaceSelector::ThisSpace {},
+                        key: target.clone(),
+                    },
+                    section_id: None,
+                    new_tab: false,
+                    icon: None,
+                }],
+            )]
+            .into(),
+            ..Default::default()
+        },
+    };
+    let export = tmp.path().join("content/game/_navigation.json");
+    snapshots.navigation.push(menu("Launch"));
+
+    // A key that is neither published nor left out is still an error.
+    let error = owned_exports::validate(tmp.path(), &snapshots, &Default::default()).unwrap_err();
+    assert_eq!(error.to_string(), "Exported destination is unavailable");
+
+    // Left out with no previous file: nothing is written for the menu.
+    let left_out = [target.clone()].into();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &left_out).unwrap();
+    assert!(!export.exists());
+
+    // An earlier export of the menu stays as it is.
+    let mut earlier = snapshots.clone();
+    earlier.navigation = vec![NavigationSnapshot {
+        draft: NavigationDraft::default(),
+        ..menu("Launch")
+    }];
+    owned_exports::finalize_snapshot(tmp.path(), &earlier, &Default::default()).unwrap();
+    let written = std::fs::read(&export).unwrap();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &left_out).unwrap();
+    assert_eq!(std::fs::read(&export).unwrap(), written);
 }

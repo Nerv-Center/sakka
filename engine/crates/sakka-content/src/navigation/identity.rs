@@ -6,6 +6,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -105,4 +106,49 @@ pub struct OwnedSnapshots {
     pub pages: Vec<SpacePageSnapshot>,
     pub navigation: Vec<NavigationSnapshot>,
     pub references: Vec<ReferenceAddress>,
+}
+
+/// The references a build leaves out, by key, with their stored address:
+/// those whose names break the identifier rule, and the categories, posts and
+/// pages of a space left out that way. Content loading leaves the same content
+/// out, so these references match nothing in a build.
+pub fn left_out(references: &[ReferenceAddress]) -> HashMap<ContentKey, String> {
+    let dropped: HashSet<&ContentKey> = references
+        .iter()
+        .filter(|r| !r.names_are_identifiers())
+        .map(|r| &r.key)
+        .collect();
+    let space_slugs: HashMap<&ContentKey, &str> = references
+        .iter()
+        .filter(|r| r.kind == ContentKind::Space)
+        .map(|r| (&r.key, r.slug.as_str()))
+        .collect();
+    references
+        .iter()
+        .filter(|r| {
+            dropped.contains(&r.key)
+                || r.owner_key
+                    .as_ref()
+                    .is_some_and(|owner| dropped.contains(owner))
+        })
+        .map(|r| (r.key.clone(), left_out_address(r, &space_slugs)))
+        .collect()
+}
+
+/// The stored address of a left-out reference: `space`, `space/category` or
+/// `space/category/slug`, with the space slug taken from its owner reference.
+fn left_out_address(
+    reference: &ReferenceAddress,
+    space_slugs: &HashMap<&ContentKey, &str>,
+) -> String {
+    let space = reference
+        .owner_key
+        .as_ref()
+        .and_then(|owner| space_slugs.get(owner).copied())
+        .unwrap_or("");
+    match reference.kind {
+        ContentKind::Space => reference.slug.clone(),
+        ContentKind::Post => format!("{space}/{}/{}", reference.category, reference.slug),
+        ContentKind::Category | ContentKind::Page => format!("{space}/{}", reference.slug),
+    }
 }

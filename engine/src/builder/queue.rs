@@ -41,12 +41,8 @@ impl Requests {
             // Logged here, not by callers, so builds that a write requested
             // report them too.
             Ok(report) => {
-                for left_out in &report.invalid_addresses {
-                    tracing::warn!(
-                        "Left out of the site: {}: {}",
-                        left_out.address,
-                        left_out.reason
-                    );
+                if let Some(summary) = report.left_out_summary() {
+                    tracing::warn!("{summary}");
                 }
             }
         }

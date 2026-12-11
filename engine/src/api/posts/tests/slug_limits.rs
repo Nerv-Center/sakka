@@ -21,7 +21,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 /// Longer than the 96 bytes the build accepts.
-const LONG_SLUG_LEN: usize = 135;
+pub(super) const LONG_SLUG_LEN: usize = 135;
 
 /// A title whose slug runs past the limit: sixteen five-letter words take 95
 /// bytes, then `last`.
@@ -34,17 +34,17 @@ fn cut_title_slug() -> String {
     ["words"; 16].join("-")
 }
 
-fn json(body: &str) -> serde_json::Value {
+pub(super) fn json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).unwrap_or_else(|_| panic!("not JSON: {body}"))
 }
 
-struct Author {
-    state: Arc<AppState>,
-    id: i64,
-    token: String,
+pub(super) struct Author {
+    pub(super) state: Arc<AppState>,
+    pub(super) id: i64,
+    pub(super) token: String,
 }
 
-async fn author(tmp: &TempDir) -> Author {
+pub(super) async fn author(tmp: &TempDir) -> Author {
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
     let (id, token) = create_test_user(&state.pool, "author", sakka_db::users::Role::User).await;
@@ -53,7 +53,12 @@ async fn author(tmp: &TempDir) -> Author {
 }
 
 impl Author {
-    async fn send(&self, method: &str, uri: &str, body: serde_json::Value) -> (StatusCode, String) {
+    pub(super) async fn send(
+        &self,
+        method: &str,
+        uri: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, String) {
         let response = crate::api::router(self.state.clone())
             .oneshot(
                 Request::builder()
@@ -73,7 +78,7 @@ impl Author {
 
     /// A site admin who is also space admin of `news`, for space and
     /// category writes.
-    async fn admin(&self) -> Author {
+    pub(super) async fn admin(&self) -> Author {
         let (id, token) =
             create_test_user(&self.state.pool, "admin", sakka_db::users::Role::Admin).await;
         grant_space_role(&self.state.pool, id, "news", "space-admin").await;
@@ -86,7 +91,7 @@ impl Author {
 
     /// The content step every build and page preview runs: load the site,
     /// then every active reference from the database.
-    async fn load_graph(&self) -> anyhow::Result<ContentGraph> {
+    pub(super) async fn load_graph(&self) -> anyhow::Result<ContentGraph> {
         let references = sakka_db::space_exports::references(&self.state.pool).await?;
         let config = SiteConfig::load(&self.state.project_dir)?;
         let mut graph =
@@ -110,11 +115,15 @@ impl Author {
         self.load_graph().await.map(drop)
     }
 
-    async fn create_record(&self, slug: &str) -> (StatusCode, String) {
+    pub(super) async fn create_record(&self, slug: &str) -> (StatusCode, String) {
         self.create_record_titled("Entry", Some(slug)).await
     }
 
-    async fn create_record_titled(&self, title: &str, slug: Option<&str>) -> (StatusCode, String) {
+    pub(super) async fn create_record_titled(
+        &self,
+        title: &str,
+        slug: Option<&str>,
+    ) -> (StatusCode, String) {
         let document = SourceEnvelope::parse(format!(
             "---\ntitle='{title}'\ndate='2026-11-13'\n---\nBody"
         ))
@@ -341,11 +350,13 @@ async fn a_stored_post_the_build_rejects_is_left_out_and_logged() {
     let author = author(&tmp).await;
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let long = "a".repeat(LONG_SLUG_LEN);
-    for slug in ["kept", long.as_str()] {
+    let other = "b".repeat(LONG_SLUG_LEN);
+    for slug in ["kept", long.as_str(), other.as_str()] {
         create_post_on_disk(tmp.path(), "news", "general", slug);
         create_post_in_db(&author.state.pool, "news", "general", slug, author.id).await;
     }
     let address = format!("news/general/{long}");
+    let other_address = format!("news/general/{other}");
 
     let logs = LogCapture::start();
     let report = author
@@ -355,16 +366,32 @@ async fn a_stored_post_the_build_rejects_is_left_out_and_logged() {
         .await
         .expect("the site builds");
     let logs = logs.text();
+    let reason = "slug must be at most 96 characters";
     assert_eq!(
         report.invalid_addresses,
-        [InvalidAddress {
-            address: address.clone(),
-            reason: "slug must be at most 96 characters".into(),
-        }]
+        [
+            InvalidAddress {
+                address: address.clone(),
+                reason: reason.into(),
+            },
+            InvalidAddress {
+                address: other_address.clone(),
+                reason: reason.into(),
+            },
+        ]
+    );
+    let warnings: Vec<&str> = logs
+        .lines()
+        .filter(|l| l.contains("WARN") && l.contains("left out"))
+        .collect();
+    assert_eq!(
+        warnings.len(),
+        1,
+        "the build logs one line for what it left out: {logs}"
     );
     assert!(
-        logs.contains("WARN") && logs.contains(&address),
-        "the build logs the post it left out: {logs}"
+        warnings[0].contains(&address) && warnings[0].contains(&other_address),
+        "{logs}"
     );
 
     let site = crate::publication::Snapshot::open(&tmp.path().join("public")).unwrap();
@@ -392,5 +419,5 @@ async fn a_stored_post_the_build_rejects_is_left_out_and_logged() {
 
     // Page and post previews run the same content step.
     let graph = author.load_graph().await.expect("previews load");
-    assert_eq!(graph.invalid_addresses().len(), 1);
+    assert_eq!(graph.invalid_addresses().len(), 2);
 }

@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     navigation::{
         ContentKey, NavigationSnapshot,
-        identity::{ContentKind, OwnedSnapshots, ReferenceAddress},
+        identity::{self, ContentKind, OwnedSnapshots, ReferenceAddress},
         resolve::{DestinationKind, PublishedDestination, PublishedDestinationIndex},
     },
     space_page::SpacePageSnapshot,
@@ -40,6 +40,16 @@ impl ContentGraph {
     }
     pub fn owner_key(&self, space: &str) -> Option<&ContentKey> {
         self.owned.owners.get(space)
+    }
+    /// Addresses of left-out content that published links pointed at. The
+    /// links were dropped; the list grows as pages render.
+    pub fn links_to_left_out(&self) -> Vec<String> {
+        self.owned.index.unlinked()
+    }
+    /// Keys of the references this build left out. Owned exports that link
+    /// to one keep their previous version.
+    pub fn left_out_keys(&self) -> HashSet<ContentKey> {
+        self.owned.index.left_out_keys()
     }
     pub fn reference_addresses(&self) -> &[ReferenceAddress] {
         &self.owned.snapshots.references
@@ -85,20 +95,12 @@ impl ContentGraph {
     pub fn set_owned_snapshots(&mut self, mut snapshots: OwnedSnapshots) -> Result<()> {
         // `load` leaves out content whose stored names break the identifier
         // rule, so their references match nothing. Drop them, and those of
-        // a dropped space's categories and posts, instead of failing.
-        let dropped: HashSet<ContentKey> = snapshots
+        // a dropped space's categories and posts, instead of failing. Links to
+        // them are dropped too, so keep each one's address for the report.
+        let left_out = identity::left_out(&snapshots.references);
+        snapshots
             .references
-            .iter()
-            .filter(|r| !r.names_are_identifiers())
-            .map(|r| r.key.clone())
-            .collect();
-        snapshots.references.retain(|r| {
-            !dropped.contains(&r.key)
-                && !r
-                    .owner_key
-                    .as_ref()
-                    .is_some_and(|owner| dropped.contains(owner))
-        });
+            .retain(|r| !left_out.contains_key(&r.key));
         let mut refs = HashMap::new();
         let mut addresses = std::collections::HashSet::new();
         for reference in &snapshots.references {
@@ -125,6 +127,7 @@ impl ContentGraph {
             .collect();
         let mut owners = HashMap::new();
         let mut index = PublishedDestinationIndex::default();
+        index.set_left_out(left_out);
         for reference in snapshots
             .references
             .iter()

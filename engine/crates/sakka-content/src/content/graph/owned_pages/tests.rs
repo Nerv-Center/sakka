@@ -1,6 +1,9 @@
 use super::*;
 use crate::{
-    navigation::{Destination, SpaceSelector, identity::SpacePageExport},
+    navigation::{
+        Destination, NavigationDraft, NavigationItem, NavigationSnapshot, SpaceSelector,
+        identity::SpacePageExport,
+    },
     space_page::SpacePageDraft,
 };
 
@@ -156,4 +159,82 @@ fn portal_alone_exports_portable_destinations_without_pages_or_menus() {
     );
     assert!(graph.owned_pages().is_empty());
     assert!(graph.owned_navigation().is_empty());
+}
+
+fn reference(
+    kind: ContentKind,
+    owner: Option<&ContentKey>,
+    category: &str,
+    slug: &str,
+) -> ReferenceAddress {
+    ReferenceAddress {
+        key: ContentKey::new(),
+        kind,
+        owner_key: owner.cloned(),
+        category: category.into(),
+        slug: slug.into(),
+    }
+}
+
+#[test]
+fn a_menu_linking_to_left_out_content_drops_the_item_and_records_the_address() {
+    let (dir, config, mut snapshots) = fixture();
+    let owner = snapshots.references[0].key.clone();
+    let long = "a".repeat(135);
+    let post = reference(ContentKind::Post, Some(&owner), "news", &long);
+    let target = Destination::Post {
+        scope: SpaceSelector::ThisSpace {},
+        key: post.key.clone(),
+    };
+    snapshots.references.push(post);
+    snapshots.navigation.push(NavigationSnapshot {
+        space: "game".into(),
+        draft: NavigationDraft {
+            menus: [(
+                "header".into(),
+                vec![NavigationItem {
+                    id: "launch".into(),
+                    label: "Launch".into(),
+                    target,
+                    section_id: None,
+                    new_tab: false,
+                    icon: None,
+                }],
+            )]
+            .into(),
+            ..Default::default()
+        },
+        revision: 1,
+    });
+    let mut graph = ContentGraph::load(&dir.path().join("content"), config, true, None).unwrap();
+    graph.set_owned_snapshots(snapshots).unwrap();
+    let navigation = graph.navigation_for("game").unwrap();
+    let menus = graph
+        .published_destinations()
+        .menus(&navigation.draft, graph.owner_key("game").unwrap(), "")
+        .unwrap();
+    assert!(menus["header"].is_empty());
+    assert_eq!(graph.links_to_left_out(), [format!("game/news/{long}")]);
+}
+
+#[test]
+fn a_dropped_space_takes_its_categories_and_posts_with_it() {
+    let (dir, config, mut snapshots) = fixture();
+    let long = "s".repeat(135);
+    let space = reference(ContentKind::Space, None, "", &long);
+    let category = reference(ContentKind::Category, Some(&space.key), "", "news");
+    let post = reference(ContentKind::Post, Some(&space.key), "news", "launch");
+    let keys = [space.key.clone(), category.key.clone(), post.key.clone()];
+    snapshots.references.extend([space, category, post]);
+    let mut graph = ContentGraph::load(&dir.path().join("content"), config, true, None).unwrap();
+    graph.set_owned_snapshots(snapshots).unwrap();
+    for key in &keys {
+        assert!(graph.published_destinations().get(key).is_none());
+    }
+    assert!(
+        graph
+            .reference_addresses()
+            .iter()
+            .all(|r| !keys.contains(&r.key))
+    );
 }

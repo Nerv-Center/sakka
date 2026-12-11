@@ -1,4 +1,6 @@
 //! Resolve authored destinations before passing ordinary URL fields to templates.
+//! A destination the build left out gives an empty URL: the template skips that
+//! button or CTA and draws that image or slide without a link.
 use super::*;
 use crate::navigation::{
     ContentKey,
@@ -16,7 +18,11 @@ pub(super) fn resolve(
      -> Result<Option<String>> {
         target
             .as_ref()
-            .map(|target| index.resolve(target, owner, section.as_deref()))
+            .map(|target| {
+                index
+                    .resolve_published(target, owner, section.as_deref())
+                    .map(Option::unwrap_or_default)
+            })
             .transpose()
     };
     match &section.props {
