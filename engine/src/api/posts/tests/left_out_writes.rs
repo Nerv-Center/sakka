@@ -3,6 +3,7 @@
 //! action that fixes it; renaming, moving, saving and deleting it stay
 //! allowed. No write may give a post a new address in a space or category the
 //! build leaves out.
+use super::left_out_trash::published_record_stored_at;
 use super::slug_limits::{Author, LONG_SLUG_LEN, author, json};
 use super::{create_post_in_db, create_post_on_disk};
 use axum::{
@@ -339,4 +340,41 @@ async fn a_record_post_stored_with_a_long_slug_can_be_moved_to_a_valid_slug() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(json(&body)["location"]["slug"], "short");
+}
+
+/// Whether the post's live version is an unpublished one.
+pub(super) async fn live_is_draft(author: &Author, post: &str) -> bool {
+    sqlx::query_scalar(sakka_db::sq(
+        "SELECT v.draft FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&author.state.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_published_record_post_stored_with_a_long_slug_can_be_unpublished() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let post = published_record_stored_at(&author, "general", &"a".repeat(LONG_SLUG_LEN)).await;
+    let (status, body) = author
+        .send(
+            "POST",
+            &format!("/post-documents/{post}/unpublish"),
+            serde_json::json!({
+                "expectedLiveVersion": 1,
+                "requestId": uuid::Uuid::new_v4().to_string(),
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "unpublish: {body}");
+    author
+        .state
+        .build_queue
+        .build()
+        .await
+        .expect("the site builds");
+    assert!(live_is_draft(&author, &post).await);
 }

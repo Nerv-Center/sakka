@@ -364,7 +364,6 @@ async fn admit_in(
     }
     let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT r.raw_post,r.source_hash,h.space,h.category,h.slug FROM post_document_revisions r JOIN post_document_heads h ON h.post_id=r.post_id WHERE r.post_id=$1 AND r.revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
     let (raw, source_hash, space, category, slug) = source.ok_or(DocumentError::Missing)?;
-    publishable(&space, &category, &slug)?;
     if hash(&raw) != source_hash {
         return Err(stored("Stored source hash mismatch"));
     }
@@ -373,6 +372,11 @@ async fn admit_in(
         CaptureForm::Publish => crate::post_documents::publish_form(&original)?,
         CaptureForm::AsIs => original,
     };
+    // Only a publication needs an address the build accepts; unpublishing a
+    // post the build leaves out stays allowed.
+    if !envelope.metadata().draft {
+        publishable(&space, &category, &slug)?;
+    }
     let input = PublishedPostInput::new(
         post.into(),
         expected.to_string(),

@@ -100,7 +100,11 @@ async fn post_key(author: &Author, category: &str, slug: &str) -> Option<String>
 /// address `category/slug`, as rows written before the slug limit are
 /// stored: the head, the post index row, its reference, its published source
 /// and its file move; revisions are immutable and keep their address.
-async fn published_record_stored_at(author: &Author, category: &str, slug: &str) -> String {
+pub(super) async fn published_record_stored_at(
+    author: &Author,
+    category: &str,
+    slug: &str,
+) -> String {
     let (status, body) = author.create_record("entry").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let created = json(&body);
