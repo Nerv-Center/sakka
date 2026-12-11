@@ -17,6 +17,13 @@ fn database_evidence(project: &Path) -> Result<bool> {
         .try_exists()?;
     Ok(local || runtime_journal || std::env::var_os("DATABASE_URL").is_some())
 }
+/// Print what the build left out once. A CLI build writes no export files,
+/// so its report is complete when rendering ends.
+fn print_left_out(report: &super::BuildReport) {
+    if let Some(summary) = report.left_out_summary() {
+        println!("{summary}");
+    }
+}
 pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
     let generation = crate::publication::BuildGeneration::begin(output)?;
     let _sources = crate::project_lock::source(project)?;
@@ -32,7 +39,7 @@ pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
             );
         }
     }
-    super::render::render_into(
+    let report = super::render::render_into(
         project,
         generation.path(),
         drafts,
@@ -47,6 +54,7 @@ pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
         &crate::media_read::NoMediaRows,
         Default::default(),
     )?;
+    print_left_out(&report);
     super::pipeline::finish(project, generation, true)
 }
 #[cfg(feature = "serve")]
@@ -83,7 +91,7 @@ fn managed(
         let revision=sakka_db::build_revision::read(&pool).await?;
         Ok::<_,anyhow::Error>((revision,preloaded(&pool,project).await?))
     }).map_err(|_|anyhow::anyhow!("Frozen publication inputs are unavailable or need recovery. Start the server and retry."))?;
-    super::render::render_into(
+    let report = super::render::render_into(
         project,
         generation.path(),
         drafts,
@@ -98,6 +106,7 @@ fn managed(
         &rows,
         Default::default(),
     )?;
+    print_left_out(&report);
     super::pipeline::prepare(project, &generation, true)?;
     let prepared = generation.prepare_publication()?;
     let guard = runtime.block_on(sakka_db::build_revision::guard(&pool, revision))?;

@@ -807,9 +807,6 @@ pub(super) fn render_with_portals(
         // Filled when the exports are applied.
         exports_kept: Vec::new(),
     };
-    if let Some(summary) = report.left_out_summary() {
-        println!("{summary}");
-    }
 
     Ok((
         report,

@@ -305,7 +305,8 @@ fn the_left_out_summary_names_the_first_addresses_and_counts_the_rest() {
         report.left_out_summary().as_deref(),
         Some(
             "5 addresses left out of the site because their slug breaks the identifier rule: \
-             a/b/one, a/b/two, a/b/three (and 2 more); links to 1 of them removed"
+             a/b/one, a/b/two, a/b/three (and 2 more); 1 linked address removed from menus \
+             and pages"
         )
     );
     report.invalid_addresses.truncate(1);
@@ -329,5 +330,17 @@ fn the_left_out_summary_names_the_first_addresses_and_counts_the_rest() {
             "1 export file(s) kept at their previous version because they link to content \
              left out of the site: a/_navigation.json"
         )
+    );
+}
+
+#[test]
+fn the_left_out_summary_reports_links_removed_with_nothing_else_left_out() {
+    let report = BuildReport {
+        links_to_left_out: vec!["a/b/one".into(), "a".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        report.left_out_summary().as_deref(),
+        Some("2 linked addresses removed from menus and pages")
     );
 }

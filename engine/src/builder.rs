@@ -76,54 +76,56 @@ pub struct BuildReport {
 }
 
 impl BuildReport {
-    /// One line for the log naming what the build left out: the count, the
-    /// first addresses and, when links pointed at them, how many were linked.
-    /// `None` when nothing was left out. The full list is in the report.
+    /// One line for the log naming what the build left out: the count and
+    /// the first addresses, how many linked addresses were removed from menus
+    /// and pages, and how many export files were kept. `None` when the build
+    /// left nothing out. The full lists are in the report.
     pub fn left_out_summary(&self) -> Option<String> {
         const NAMED: usize = 3;
+        let addresses = |count: usize| if count == 1 { "address" } else { "addresses" };
+        let mut parts = Vec::new();
         let count = self.invalid_addresses.len();
-        if count == 0 {
-            // A stored reference can break the rule with no file for the
-            // content step to leave out; its linking exports are still kept.
-            return (!self.exports_kept.is_empty()).then(|| {
+        if count > 0 {
+            let possessive = if count == 1 { "its" } else { "their" };
+            let named: Vec<&str> = self
+                .invalid_addresses
+                .iter()
+                .take(NAMED)
+                .map(|left_out| left_out.address.as_str())
+                .collect();
+            let mut part = format!(
+                "{count} {} left out of the site because {possessive} slug breaks the identifier rule: {}",
+                addresses(count),
+                named.join(", ")
+            );
+            if count > NAMED {
+                part.push_str(&format!(" (and {} more)", count - NAMED));
+            }
+            parts.push(part);
+        }
+        let links = self.links_to_left_out.len();
+        if links > 0 {
+            parts.push(format!(
+                "{links} linked {} removed from menus and pages",
+                addresses(links)
+            ));
+        }
+        if !self.exports_kept.is_empty() {
+            // Without an address to name, the kept files say what was left out.
+            parts.push(if count == 0 {
                 format!(
                     "{} export file(s) kept at their previous version because they link to content left out of the site: {}",
                     self.exports_kept.len(),
                     self.exports_kept.join(", ")
                 )
+            } else {
+                format!(
+                    "{} export file(s) kept at their previous version",
+                    self.exports_kept.len()
+                )
             });
         }
-        let (noun, possessive) = if count == 1 {
-            ("address", "its")
-        } else {
-            ("addresses", "their")
-        };
-        let named: Vec<&str> = self
-            .invalid_addresses
-            .iter()
-            .take(NAMED)
-            .map(|left_out| left_out.address.as_str())
-            .collect();
-        let mut line = format!(
-            "{count} {noun} left out of the site because {possessive} slug breaks the identifier rule: {}",
-            named.join(", ")
-        );
-        if count > NAMED {
-            line.push_str(&format!(" (and {} more)", count - NAMED));
-        }
-        if !self.links_to_left_out.is_empty() {
-            line.push_str(&format!(
-                "; links to {} of them removed",
-                self.links_to_left_out.len()
-            ));
-        }
-        if !self.exports_kept.is_empty() {
-            line.push_str(&format!(
-                "; {} export file(s) kept at their previous version",
-                self.exports_kept.len()
-            ));
-        }
-        Some(line)
+        (!parts.is_empty()).then(|| parts.join("; "))
     }
 }
 
