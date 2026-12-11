@@ -278,7 +278,7 @@ pub async fn create(
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        let slug = sakka_content::identifier::cut_slug(&slug::slugify(&payload.name)).to_owned();
+        let slug = sakka_content::identifier::slug_from_name(&payload.name);
         if slug.is_empty() {
             return Err(ApiError::bad_request(
                 "Name resolves to empty slug after sanitization",

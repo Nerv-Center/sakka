@@ -175,7 +175,7 @@ pub async fn create(
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
 
-        let slug = sakka_content::identifier::cut_slug(&slug::slugify(&payload.name)).to_owned();
+        let slug = sakka_content::identifier::slug_from_name(&payload.name);
         if slug.is_empty() {
             return Err(ApiError::bad_request(
                 "Name resolves to empty slug after sanitization",
@@ -311,7 +311,7 @@ pub async fn update(
         let new_slug = if slug == "general" {
             slug.clone()
         } else {
-            sakka_content::identifier::cut_slug(&slug::slugify(&row.name)).to_owned()
+            sakka_content::identifier::slug_from_name(&row.name)
         };
         if new_slug.is_empty() {
             return Err(ApiError::bad_request(

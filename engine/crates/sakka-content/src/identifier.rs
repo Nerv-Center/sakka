@@ -59,10 +59,16 @@ pub fn valid_identifier(value: &str) -> bool {
 }
 
 /// A slug made from a title or name, cut to [`MAX_IDENTIFIER_LEN`] at the last
-/// hyphen inside the limit so no word is split. A slug with no hyphen there is
-/// cut at the limit. Slugs within the limit come back unchanged.
+/// hyphen inside the limit so no word is split. A slug with no hyphen in the
+/// second half of the limit is cut at the limit. Slugs within the limit come
+/// back unchanged.
 pub fn cut_slug(slug: &str) -> &str {
     cut_slug_to(slug, MAX_IDENTIFIER_LEN)
+}
+
+/// The slug for a title or name: slugified, then cut with [`cut_slug`].
+pub fn slug_from_name(name: &str) -> String {
+    cut_slug(&slug::slugify(name)).to_owned()
 }
 
 /// [`cut_slug`] to `limit` bytes, for a slug that needs room for a suffix.
@@ -76,10 +82,17 @@ pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
     }
     let head = &slug[..end];
     // A hyphen just past the limit means the head already ends on a word.
+    // Cutting at the last hyphen inside the limit keeps whole words, but only
+    // while that keeps at least half the limit: a short first word followed by
+    // one long run, as names in scripts written without spaces slugify to,
+    // is cut at the limit instead.
     let words = if slug[end..].starts_with('-') {
         head
     } else {
-        head.rfind('-').map_or(head, |hyphen| &head[..hyphen])
+        match head.rfind('-') {
+            Some(hyphen) if hyphen >= limit / 2 => &head[..hyphen],
+            _ => head,
+        }
     };
     match words.trim_end_matches('-') {
         "" => head,
@@ -169,6 +182,31 @@ mod tests {
     fn a_slug_without_a_hyphen_inside_the_limit_is_cut_at_the_limit() {
         let slug = format!("{}-b", "a".repeat(120));
         assert_eq!(cut_slug(&slug), "a".repeat(MAX_IDENTIFIER_LEN));
+    }
+
+    #[test]
+    fn a_short_first_word_is_not_all_that_is_kept() {
+        let slug = format!("a-{}", "b".repeat(200));
+        assert_eq!(cut_slug(&slug), format!("a-{}", "b".repeat(94)));
+    }
+
+    #[test]
+    fn a_name_in_a_script_without_spaces_keeps_its_first_words() {
+        let name = format!("A {}", "ภาษาไทย".repeat(30));
+        let slug = slug_from_name(&name);
+        // slugify gives "a-" and then "phaasaaaithy" thirty times.
+        let expected = format!("a-{}", "phaasaaaithy".repeat(30));
+        assert_eq!(slug, expected[..MAX_IDENTIFIER_LEN]);
+    }
+
+    #[test]
+    fn a_cut_inside_a_character_moves_back_to_its_start() {
+        assert_eq!(cut_slug_to(&"é".repeat(10), 5), "éé");
+    }
+
+    #[test]
+    fn a_slug_of_only_hyphens_is_cut_at_the_limit() {
+        assert_eq!(cut_slug(&"-".repeat(100)), "-".repeat(MAX_IDENTIFIER_LEN));
     }
 
     #[test]

@@ -36,6 +36,8 @@ image        = { workspace = true, features = ["png", "jpeg", "webp"] }
 regex        = { workspace = true }
 ammonia      = "~4.1.9"
 schemars     = { workspace = true }
+# Makes slugs from titles and names, as the engine does.
+slug         = "0.1"
 
 # The sandboxed-CSS scanner, extracted into its own crate (lean lightningcss
 # tree, isolated test binary, clean security boundary).

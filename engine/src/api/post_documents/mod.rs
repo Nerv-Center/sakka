@@ -113,7 +113,7 @@ pub(crate) async fn create(
 /// way as the legacy create path so titles in any script and of any length
 /// produce an address.
 fn title_slug(title: &str) -> Result<String, AuthoringError> {
-    let slug = sakka_content::identifier::cut_slug(&slug::slugify(title)).to_owned();
+    let slug = sakka_content::identifier::slug_from_name(title);
     if slug.is_empty() {
         return Err(AuthoringError::invalid(
             "This title cannot be used as an address. Enter a slug in Settings.",

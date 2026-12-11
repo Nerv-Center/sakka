@@ -211,7 +211,7 @@ pub fn new(project_dir: &Path, kind: NewKind) -> Result<()> {
 /// The slug for a new space, category or post: `name` transliterated, cut to
 /// fit and checked against the rule the site build applies.
 fn name_slug(name: &str) -> Result<String> {
-    let slug = sakka_content::identifier::cut_slug(&slug::slugify(name)).to_owned();
+    let slug = sakka_content::identifier::slug_from_name(name);
     sakka_content::identifier::check_identifier(&slug)
         .map_err(|error| anyhow!("Slug made from '{name}' {error}"))?;
     Ok(slug)
