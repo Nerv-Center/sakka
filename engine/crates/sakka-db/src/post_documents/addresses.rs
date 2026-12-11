@@ -72,7 +72,8 @@ pub(crate) async fn free_address_in(
 /// Move a post leaving the trash whose slug alone breaks the identifier rule
 /// to its repaired slug, the way a location change moves it, so its post ID
 /// and reference key stay. Another post at the repaired slug makes it take
-/// the next numbered address. A post whose space or category breaks the rule,
+/// the next numbered address. A draft that follows its title keeps following
+/// it. A post whose space or category breaks the rule,
 /// or whose slug has nothing to keep, stays where it is.
 pub(crate) async fn repair_slug_in(tx: &mut Tx<'_>, head: &mut Head) -> Result<(), DocumentError> {
     use sakka_content::identifier::{repaired_slug, valid_identifier};
@@ -100,6 +101,17 @@ pub(crate) async fn repair_slug_in(tx: &mut Tx<'_>, head: &mut Head) -> Result<(
             Ok(error) => error,
             Err(error) => DocumentError::Storage(error),
         })?;
+    // A location change stops a post following its title. A draft that
+    // followed its title before the trash keeps following it.
+    if head.address_follows_title && head.never_published() {
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET address_follows_title=TRUE WHERE post_id=$1",
+        ))
+        .bind(&head.post_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(write_error)?;
+    }
     head.slug = location.slug;
     Ok(())
 }

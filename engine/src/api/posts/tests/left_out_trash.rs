@@ -468,3 +468,52 @@ async fn restoring_a_post_unpublished_before_the_trash_records_no_version() {
     assert_eq!(json(&body)["status"]["state"], "draft", "{body}");
     assert_eq!(version_count(&author, &post).await, before);
 }
+
+#[tokio::test]
+async fn a_draft_that_follows_its_title_still_follows_it_after_a_repaired_restore() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let (status, body) = author.create_record_titled("Entry", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let created = json(&body);
+    assert_eq!(created["addressFollowsTitle"], true, "{body}");
+    let post = created["postId"].as_str().unwrap().to_owned();
+    let long = "a".repeat(LONG_SLUG_LEN);
+    let key = sakka_content::navigation::routes::portable_key;
+    for query in [
+        "UPDATE post_document_heads SET slug=$1,slug_key=$2 WHERE post_id=$3",
+        "UPDATE posts SET slug=$1 WHERE space='news' AND category='general' AND slug='entry' AND $2<>'' AND $3<>''",
+        "UPDATE content_references SET slug=$1 WHERE kind='post' AND category='general' AND slug='entry' AND $2<>'' AND $3<>''",
+    ] {
+        sqlx::query(sakka_db::sq(query))
+            .bind(&long)
+            .bind(key(&long))
+            .bind(&post)
+            .execute(&author.state.pool)
+            .await
+            .unwrap();
+    }
+
+    let (status, body) = trash_and_restore_record(&author, &post).await;
+    assert_eq!(status, StatusCode::OK, "restore: {body}");
+    let restored = json(&body);
+    assert_eq!(restored["location"]["slug"], "a".repeat(96), "{body}");
+    assert_eq!(restored["addressFollowsTitle"], true, "{body}");
+
+    let mut document = restored["document"].clone();
+    document["metadata"]["title"] = "Other title".into();
+    let (status, body) = author
+        .send(
+            "PUT",
+            &format!("/post-documents/{post}"),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "expectedRevision": restored["draftRevision"],
+                "document": document,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "save: {body}");
+    assert_eq!(json(&body)["location"]["slug"], "other-title", "{body}");
+}
