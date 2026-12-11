@@ -67,8 +67,34 @@ mod tests {
         tracing::warn!("reached first on another thread");
     }
 
+    /// Set in the child process that runs the check alone.
+    const ALONE: &str = "SAKKA_LOG_CAPTURE_ALONE";
+
     #[test]
     fn an_event_first_reached_on_another_thread_is_still_collected() {
+        // A capture alive in a parallel test also makes tracing see more than
+        // one dispatcher, which hides the failure this checks, so the check
+        // runs alone in a child process.
+        if std::env::var_os(ALONE).is_none() {
+            let test = format!(
+                "{}::an_event_first_reached_on_another_thread_is_still_collected",
+                module_path!()
+                    .split_once("::")
+                    .map_or(module_path!(), |(_, path)| path)
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([test.as_str(), "--exact", "--test-threads=1"])
+                .env(ALONE, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "the check failed alone: {stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
         let capture = LogCapture::start();
         // The other thread has no subscriber of its own and reaches the
         // callsite first, so tracing caches the callsite's interest then.
