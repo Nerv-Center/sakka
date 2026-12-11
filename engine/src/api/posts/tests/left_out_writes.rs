@@ -380,6 +380,24 @@ async fn a_published_record_post_stored_with_a_long_slug_can_be_unpublished() {
 }
 
 #[tokio::test]
+async fn a_published_record_post_stored_with_a_long_slug_can_be_set_to_draft_by_the_post_list() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let long = "a".repeat(LONG_SLUG_LEN);
+    let post = published_record_stored_at(&author, "general", &long).await;
+    let (status, body) = author
+        .send(
+            "PUT",
+            &format!("/spaces/news/general/posts/{long}"),
+            serde_json::json!({"draft": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "draft edit: {body}");
+    assert!(live_is_draft(&author, &post).await);
+}
+
+#[tokio::test]
 async fn a_refused_category_is_named_in_the_error() {
     let tmp = TempDir::new().unwrap();
     let author = author(&tmp).await;
