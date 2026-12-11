@@ -679,6 +679,7 @@ pub use removal::{
     PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
 };
 pub use unpublish::enqueue_unpublish;
+pub(crate) use unpublish::unpublished_form;
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

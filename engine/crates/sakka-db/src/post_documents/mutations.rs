@@ -339,9 +339,11 @@ pub async fn restore_revision(
         // A post the site build still leaves out, because its space or
         // category breaks the rule, comes back unpublished: publishing it
         // would be refused, and it must still be able to leave the trash.
-        // Its live version becomes an unpublish, recorded as a finished
-        // unpublish records it, so it reads like a post unpublished before
-        // it was trashed.
+        // A published live version is followed by an unpublish of its own
+        // text, recorded as a finished unpublish records it, so the post
+        // reads like one unpublished before it was trashed and its draft
+        // edits stay unpublished changes. A live version that is already an
+        // unpublish is left as it is.
         let location = h.location();
         let publishable = crate::publications::posts::publishable(
             &location.space,
@@ -349,22 +351,40 @@ pub async fn restore_revision(
             &location.slug,
         )
         .is_ok();
-        if h.live_version.is_some() && !publishable {
-            crate::publications::posts::record_live_version_in(
-                &mut tx,
-                post,
-                h.draft_revision,
-                &private,
-                Some(actor.user_id()),
-                None,
-            )
-            .await?;
-            h.live_version = sqlx::query_scalar(sq(
-                "SELECT live_version FROM post_document_heads WHERE post_id=$1",
+        if let Some(version) = h.live_version.filter(|_| !publishable) {
+            let (raw, draft): (String, bool) = sqlx::query_as(sq(
+                "SELECT raw_post,draft FROM post_document_versions WHERE post_id=$1 AND version=$2",
             ))
             .bind(post)
+            .bind(version)
             .fetch_one(&mut **tx)
             .await?;
+            if !draft {
+                let unpublished =
+                    crate::publications::posts::unpublished_form(&SourceEnvelope::parse(raw)?)?;
+                let revision = allocate_revision_in(&mut tx, post).await?;
+                insert_revision_at(
+                    &mut tx,
+                    post,
+                    &location,
+                    revision,
+                    &unpublished,
+                    actor.user_id(),
+                    sakka_content::dates::now_seconds(),
+                )
+                .await?;
+                h.live_version = Some(
+                    crate::publications::posts::record_live_version_in(
+                        &mut tx,
+                        post,
+                        revision,
+                        &unpublished,
+                        Some(actor.user_id()),
+                        None,
+                    )
+                    .await?,
+                );
+            }
         }
         if let Some(version) = h.live_version.filter(|_| publishable) {
             let revision: Option<i64> = sqlx::query_scalar(sq(

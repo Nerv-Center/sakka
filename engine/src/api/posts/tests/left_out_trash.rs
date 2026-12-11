@@ -361,3 +361,110 @@ async fn a_published_legacy_post_in_a_left_out_category_leaves_the_trash_as_a_dr
     .unwrap();
     assert!(raw.contains("draft = true"), "{raw}");
 }
+
+/// The raw source of the post's live version.
+async fn live_raw(author: &Author, post: &str) -> String {
+    sqlx::query_scalar(sakka_db::sq(
+        "SELECT v.raw_post FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&author.state.pool)
+    .await
+    .unwrap()
+}
+
+/// How many versions the post has recorded.
+async fn version_count(author: &Author, post: &str) -> i64 {
+    sqlx::query_scalar(sakka_db::sq(
+        "SELECT COUNT(*) FROM post_document_versions WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&author.state.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_post_restored_unpublished_keeps_its_live_text_and_draft_edits() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let category = "c".repeat(LONG_SLUG_LEN);
+    stored_category(&author, &category).await;
+    let post = published_record_stored_at(&author, &category, "entry").await;
+    let live_before = live_raw(&author, &post).await;
+    let (status, body) = author
+        .send(
+            "GET",
+            &format!("/post-documents/{post}"),
+            serde_json::Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let current = json(&body);
+    let mut document = current["document"].clone();
+    document["body"] = "Edited body".into();
+    let (status, body) = author
+        .send(
+            "PUT",
+            &format!("/post-documents/{post}"),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "expectedRevision": current["draftRevision"],
+                "document": document,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "save: {body}");
+
+    let (status, body) = trash_and_restore_record(&author, &post).await;
+    assert_eq!(status, StatusCode::OK, "restore: {body}");
+    let restored = json(&body);
+    assert_eq!(restored["status"]["state"], "draft", "{body}");
+    assert_eq!(restored["document"]["body"], "Edited body", "{body}");
+    assert_eq!(
+        restored["status"]["draftDiffers"], true,
+        "the draft edits are still unpublished changes: {body}"
+    );
+    let live = live_raw(&author, &post).await;
+    assert!(!live.contains("Edited body"), "{live}");
+    let unpublished =
+        sakka_content::content::source_envelope::SourceEnvelope::parse(live_before.clone())
+            .unwrap();
+    let mut draft = unpublished.draft();
+    draft.metadata.draft = true;
+    draft.metadata.publish_at = None;
+    assert_eq!(live, unpublished.apply(&draft).unwrap().raw());
+}
+
+#[tokio::test]
+async fn restoring_a_post_unpublished_before_the_trash_records_no_version() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let category = "c".repeat(LONG_SLUG_LEN);
+    stored_category(&author, &category).await;
+    let post = published_record_stored_at(&author, &category, "entry").await;
+    let (status, body) = author
+        .send(
+            "POST",
+            &format!("/post-documents/{post}/unpublish"),
+            serde_json::json!({
+                "expectedLiveVersion": 1,
+                "requestId": uuid::Uuid::new_v4().to_string(),
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "unpublish: {body}");
+    author
+        .state
+        .build_queue
+        .build()
+        .await
+        .expect("the site builds");
+    let before = version_count(&author, &post).await;
+    let (status, body) = trash_and_restore_record(&author, &post).await;
+    assert_eq!(status, StatusCode::OK, "restore: {body}");
+    assert_eq!(json(&body)["status"]["state"], "draft", "{body}");
+    assert_eq!(version_count(&author, &post).await, before);
+}
