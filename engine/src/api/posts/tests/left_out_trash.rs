@@ -481,6 +481,10 @@ async fn a_post_restored_unpublished_keeps_its_live_text_and_draft_edits() {
         restored["status"]["draftDiffers"], true,
         "the draft edits are still unpublished changes: {body}"
     );
+    assert_eq!(
+        restored["status"]["liveChanged"], false,
+        "the live version is the one the restore recorded: {body}"
+    );
     let live = live_raw(&author, &post).await;
     assert!(!live.contains("Edited body"), "{live}");
     let unpublished =

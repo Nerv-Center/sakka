@@ -397,6 +397,8 @@ pub async fn restore_revision(
                     )
                     .await?,
                 );
+                // Recording the live version moved the stored base with it.
+                h.base_version = h.live_version;
             }
         }
         if let Some(version) = h.live_version.filter(|_| publishable) {
