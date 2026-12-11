@@ -44,6 +44,9 @@
   /* Amber for a status graphic, such as a spinner arc, on the surface colour. --admin-warning is 2.2:1 on the
      white surface, under the 3:1 a graphic needs; this is 4.5:1. Dark mode uses --admin-warning, 7.3:1. */
   --admin-warning-strong: #9a6f1e;
+  /* Status text, at 4.5:1 or more on the surfaces; useAdminTheme sets these from the palette. */
+  --admin-warning-text: #8a6318;
+  --admin-success-text: #367049;
 
   /* Editorial display font — serif by default, swappable via
      useAdminTheme().setFontDisplay() to a system sans stack. */
@@ -69,8 +72,10 @@
   --admin-accent-soft: #1c2342;
   --admin-accent-fg: #11111b;
 
-  /* Status colors stay constant, except the amber for status graphics */
+  /* Status colors stay constant, except the amber for status graphics and status text */
   --admin-warning-strong: #d4a64a;
+  --admin-warning-text: #d4a64a;
+  --admin-success-text: #6fb382;
 }
 
 }  /* end @layer admin-tokens */
