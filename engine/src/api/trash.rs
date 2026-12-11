@@ -273,7 +273,7 @@ pub async fn restore(
                     sakka_db::audit::actions::POST_UPDATE,
                     Some("post"),
                     Some(&format!("{space}/{category}/{restored_slug}")),
-                    None,
+                    Some(&format!("Restored from {space}/{category}/{slug}")),
                 )
                 .await?;
         }

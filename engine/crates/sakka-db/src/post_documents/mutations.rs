@@ -335,6 +335,7 @@ pub async fn restore_revision(
         .await
         .map_err(DocumentError::Storage)?;
         let mut operation = None;
+        let stored = format!("{}/{}/{}", h.space, h.category, h.slug);
         if crate::post_documents::addresses::repair_slug_in(&mut tx, &mut h).await? {
             let address = format!("{}/{}/{}", h.space, h.category, h.slug);
             crate::audit::log_in(
@@ -343,7 +344,7 @@ pub async fn restore_revision(
                 crate::audit::actions::POST_UPDATE,
                 Some("post"),
                 Some(&address),
-                None,
+                Some(&format!("Restored from {stored}")),
                 None,
             )
             .await
