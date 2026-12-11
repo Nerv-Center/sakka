@@ -278,6 +278,9 @@ pub async fn update(
                 ApiError::not_found(format!("Category '{}/{}' not found", space, slug))
             })?;
 
+        // Only a new name renames the category. Other edits keep the stored
+        // slug, including one made before slugs were cut to fit.
+        let name_changed = payload.name.as_ref().is_some_and(|name| *name != row.name);
         // Apply updates
         if let Some(ref name) = payload.name {
             row.name = name.clone();
@@ -308,7 +311,7 @@ pub async fn update(
             };
         }
 
-        let new_slug = if slug == "general" {
+        let new_slug = if slug == "general" || !name_changed {
             slug.clone()
         } else {
             sakka_content::identifier::slug_from_name(&row.name)
