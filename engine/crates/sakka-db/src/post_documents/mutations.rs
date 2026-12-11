@@ -339,7 +339,7 @@ pub async fn restore_revision(
             let address = format!("{}/{}/{}", h.space, h.category, h.slug);
             crate::audit::log_in(
                 &mut tx,
-                Some(actor.user_id()),
+                actor.account_id(),
                 crate::audit::actions::POST_UPDATE,
                 Some("post"),
                 Some(&address),
