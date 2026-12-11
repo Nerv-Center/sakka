@@ -82,7 +82,23 @@ impl ContentGraph {
         }
     }
 
-    pub fn set_owned_snapshots(&mut self, snapshots: OwnedSnapshots) -> Result<()> {
+    pub fn set_owned_snapshots(&mut self, mut snapshots: OwnedSnapshots) -> Result<()> {
+        // `load` leaves out content whose stored names break the identifier
+        // rule, so their references match nothing. Drop them, and those of
+        // a dropped space's categories and posts, instead of failing.
+        let dropped: HashSet<ContentKey> = snapshots
+            .references
+            .iter()
+            .filter(|r| !r.names_are_identifiers())
+            .map(|r| r.key.clone())
+            .collect();
+        snapshots.references.retain(|r| {
+            !dropped.contains(&r.key)
+                && !r
+                    .owner_key
+                    .as_ref()
+                    .is_some_and(|owner| dropped.contains(owner))
+        });
         let mut refs = HashMap::new();
         let mut addresses = std::collections::HashSet::new();
         for reference in &snapshots.references {

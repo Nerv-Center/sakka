@@ -26,6 +26,12 @@ pub struct ReferenceAddress {
     pub slug: String,
 }
 impl ReferenceAddress {
+    /// Whether the slug, and a post's category, pass the identifier rule.
+    pub fn names_are_identifiers(&self) -> bool {
+        valid_identifier(&self.slug)
+            && (self.kind != ContentKind::Post || valid_identifier(&self.category))
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(valid_identifier(&self.slug), "Invalid reference slug");
         ensure!(

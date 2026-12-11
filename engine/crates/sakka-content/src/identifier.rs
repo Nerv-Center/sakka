@@ -3,6 +3,8 @@
 //! it. The site build checks every space, category, post and page address
 //! against it when it loads, so every write that sets or changes an address
 //! checks it first. Callers get the reason a value fails, to name it in errors.
+//! Content stored before these checks that still breaks the rule is left out
+//! of the build and reported as an [`InvalidAddress`].
 
 /// The longest identifier, in bytes. Identifiers are ASCII, so this is also
 /// the longest in characters.
@@ -53,6 +55,26 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
 /// Whether `value` passes [`check_identifier`].
 pub fn valid_identifier(value: &str) -> bool {
     check_identifier(value).is_ok()
+}
+
+/// A stored space, category or post the site build left out because its slug
+/// breaks the identifier rule.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+pub struct InvalidAddress {
+    /// The address as stored: `space`, `space/category` or
+    /// `space/category/slug`.
+    pub address: String,
+    /// The rule its slug breaks, such as "slug must be at most 96 characters".
+    pub reason: String,
+}
+
+impl InvalidAddress {
+    pub fn new(address: String, error: IdentifierError) -> Self {
+        Self {
+            address,
+            reason: format!("slug {error}"),
+        }
+    }
 }
 
 #[cfg(test)]

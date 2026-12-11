@@ -1,8 +1,10 @@
-//! Post addresses the site build refuses must be refused when they are written.
-//! The build loads every active content reference and stops at the first slug
-//! it rejects, so one accepted long slug broke every later build and preview.
+//! Post addresses the site build refuses must be refused when they are written,
+//! and content stored before these checks is left out of the build instead of
+//! stopping it. One accepted long slug used to break every later build and
+//! preview.
 use super::{create_post_in_db, create_post_on_disk};
 use crate::api::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
+use crate::log_capture::LogCapture;
 use crate::serve::AppState;
 use axum::{
     body::{Body, to_bytes},
@@ -11,6 +13,7 @@ use axum::{
 use sakka_content::{
     config::SiteConfig,
     content::{graph::ContentGraph, source_envelope::SourceEnvelope},
+    identifier::InvalidAddress,
     navigation::identity::OwnedSnapshots,
 };
 use std::sync::Arc;
@@ -55,7 +58,7 @@ impl Author {
 
     /// The content step every build and page preview runs: load the site,
     /// then every active reference from the database.
-    async fn load_site(&self) -> anyhow::Result<()> {
+    async fn load_graph(&self) -> anyhow::Result<ContentGraph> {
         let references = sakka_db::space_exports::references(&self.state.pool).await?;
         let config = SiteConfig::load(&self.state.project_dir)?;
         let mut graph =
@@ -65,7 +68,18 @@ impl Author {
             pages: vec![],
             navigation: vec![],
             references,
-        })
+        })?;
+        Ok(graph)
+    }
+
+    /// [`Self::load_graph`], failing when a stored address breaks the rule
+    /// the build checks: such content would be left out of the site.
+    async fn load_site(&self) -> anyhow::Result<()> {
+        let references = sakka_db::space_exports::references(&self.state.pool).await?;
+        if let Some(stored) = references.iter().find(|r| !r.names_are_identifiers()) {
+            anyhow::bail!("Invalid reference slug: {}", stored.slug);
+        }
+        self.load_graph().await.map(drop)
     }
 
     async fn create_record(&self, slug: &str) -> (StatusCode, String) {
@@ -203,4 +217,64 @@ async fn record_move_refuses_a_slug_the_build_rejects() {
         .expect("the site still loads after the write");
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.contains("96"), "the error names the limit: {body}");
+}
+
+#[tokio::test]
+async fn a_stored_post_the_build_rejects_is_left_out_and_logged() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let long = "a".repeat(LONG_SLUG_LEN);
+    for slug in ["kept", long.as_str()] {
+        create_post_on_disk(tmp.path(), "news", "general", slug);
+        create_post_in_db(&author.state.pool, "news", "general", slug, author.id).await;
+    }
+    let address = format!("news/general/{long}");
+
+    let logs = LogCapture::start();
+    let report = author
+        .state
+        .build_queue
+        .build()
+        .await
+        .expect("the site builds");
+    let logs = logs.text();
+    assert_eq!(
+        report.invalid_addresses,
+        [InvalidAddress {
+            address: address.clone(),
+            reason: "slug must be at most 96 characters".into(),
+        }]
+    );
+    assert!(
+        logs.contains("WARN") && logs.contains(&address),
+        "the build logs the post it left out: {logs}"
+    );
+
+    let site = crate::publication::Snapshot::open(&tmp.path().join("public")).unwrap();
+    let files: Vec<String> = walkdir::WalkDir::new(site.path())
+        .into_iter()
+        .map(|entry| entry.unwrap().path().to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert!(
+        files
+            .iter()
+            .any(|file| file.ends_with("/general/kept/index.html")),
+        "the other post is published: {files:?}"
+    );
+    assert!(
+        !files.iter().any(|file| file.contains(&long)),
+        "the left-out post has no page: {files:?}"
+    );
+    for file in files
+        .iter()
+        .filter(|f| f.ends_with(".xml") || f.ends_with(".json"))
+    {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(!text.contains(&long), "{file} lists the left-out post");
+    }
+
+    // Page and post previews run the same content step.
+    let graph = author.load_graph().await.expect("previews load");
+    assert_eq!(graph.invalid_addresses().len(), 1);
 }

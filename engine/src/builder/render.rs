@@ -797,11 +797,22 @@ pub(super) fn render_with_portals(
             println!("  - {}: {:?}", post.post, post.publish_at);
         }
     }
+    let invalid_addresses = graph.invalid_addresses().to_vec();
+    if !invalid_addresses.is_empty() {
+        println!(
+            "{} address(es) left out of the site:",
+            invalid_addresses.len()
+        );
+        for left_out in &invalid_addresses {
+            println!("  - {}: {}", left_out.address, left_out.reason);
+        }
+    }
 
     Ok((
         BuildReport {
             theme_exclusions,
             invalid_publish_times,
+            invalid_addresses,
         },
         graph.public_owned_snapshots(),
     ))

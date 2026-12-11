@@ -9,6 +9,7 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 
 use crate::config::SiteConfig;
+use crate::identifier::{InvalidAddress, check_identifier};
 
 use super::category::CategoryConfig;
 use super::frontmatter::{Frontmatter, parse_frontmatter_file};
@@ -116,6 +117,9 @@ pub struct ContentGraph {
     structure_by_theme: HashMap<String, BTreeMap<String, String>>,
     /// Posts a public load left out because their `publish_at` is not a time.
     invalid_publish_times: Vec<InvalidPublishAt>,
+    /// Spaces, categories and posts left out because their slug breaks the
+    /// identifier rule.
+    invalid_addresses: Vec<InvalidAddress>,
 }
 
 /// Pre-loaded space/category metadata from DB.
@@ -161,6 +165,7 @@ impl ContentGraph {
             .unwrap_or_default();
 
         let mut invalid_publish_times = Vec::new();
+        let mut invalid_addresses = Vec::new();
 
         // Path → NodeIndex for ref resolution
         let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
@@ -179,6 +184,7 @@ impl ContentGraph {
                 space_slug_index: HashMap::new(),
                 structure_by_theme,
                 invalid_publish_times,
+                invalid_addresses,
             });
         }
 
@@ -193,6 +199,12 @@ impl ContentGraph {
                 .to_string();
 
             if slug.starts_with('.') {
+                continue;
+            }
+            // A name stored before writes checked the rule costs that space,
+            // not the build.
+            if let Err(error) = check_identifier(&slug) {
+                invalid_addresses.push(InvalidAddress::new(slug.clone(), error));
                 continue;
             }
 
@@ -275,6 +287,11 @@ impl ContentGraph {
                 if cat_slug.starts_with('.') || cat_slug.starts_with('_') {
                     continue;
                 }
+                if let Err(error) = check_identifier(&cat_slug) {
+                    invalid_addresses
+                        .push(InvalidAddress::new(format!("{slug}/{cat_slug}"), error));
+                    continue;
+                }
 
                 let cat_config: CategoryConfig = if let Some(pre) = preloaded {
                     pre.categories
@@ -318,6 +335,13 @@ impl ContentGraph {
                         .and_then(|n| n.to_str())
                         .ok_or_else(|| anyhow!("Invalid post filename"))?
                         .to_string();
+                    if let Err(error) = check_identifier(&post_slug) {
+                        invalid_addresses.push(InvalidAddress::new(
+                            format!("{slug}/{cat_slug}/{post_slug}"),
+                            error,
+                        ));
+                        continue;
+                    }
 
                     let (frontmatter, typst_body) = if let Some(index) = post_entry.captured {
                         let envelope = &selection.captured(index).envelope;
@@ -412,6 +436,7 @@ impl ContentGraph {
             space_slug_index: HashMap::new(),
             structure_by_theme,
             invalid_publish_times,
+            invalid_addresses,
         };
         cg.rebuild_slug_indexes();
         if preloaded.is_none() {
@@ -616,6 +641,12 @@ impl ContentGraph {
     /// time, in load order. A preview load leaves none out.
     pub fn invalid_publish_times(&self) -> &[InvalidPublishAt] {
         &self.invalid_publish_times
+    }
+
+    /// Spaces, categories and posts this load left out because their slug
+    /// breaks the identifier rule, in load order.
+    pub fn invalid_addresses(&self) -> &[InvalidAddress] {
+        &self.invalid_addresses
     }
 
     pub fn all_content(&self) -> Vec<(ContentId, SpaceId, CategoryId)> {
