@@ -135,6 +135,26 @@ pub(super) async fn published_record_stored_at(
             .await
             .unwrap();
     }
+    // A move rewrites the address inside the stored published input as well.
+    let stored: String = sqlx::query_scalar(sakka_db::sq(
+        "SELECT input_json FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&post)
+    .fetch_one(&author.state.pool)
+    .await
+    .unwrap();
+    let mut input: sakka_content::content::published_inputs::PublishedPostInput =
+        serde_json::from_str(&stored).unwrap();
+    input.location.category = category.into();
+    input.location.slug = slug.into();
+    sqlx::query(sakka_db::sq(
+        "UPDATE post_published_sources SET input_json=$1 WHERE post_id=$2",
+    ))
+    .bind(serde_json::to_string(&input).unwrap())
+    .bind(&post)
+    .execute(&author.state.pool)
+    .await
+    .unwrap();
     post
 }
 
