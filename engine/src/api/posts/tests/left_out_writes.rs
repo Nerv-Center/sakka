@@ -246,7 +246,10 @@ async fn no_write_gives_a_post_an_address_in_a_category_the_build_leaves_out() {
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "legacy move: {body}");
-    assert!(body.contains("96"), "{body}");
+    assert!(
+        body.contains("Category must be at most 96 characters"),
+        "{body}"
+    );
 
     let (status, body) = author.create_record("record").await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -395,6 +398,32 @@ async fn a_published_record_post_stored_with_a_long_slug_can_be_set_to_draft_by_
         .await;
     assert_eq!(status, StatusCode::OK, "draft edit: {body}");
     assert!(live_is_draft(&author, &post).await);
+}
+
+#[tokio::test]
+async fn a_move_to_a_refused_category_is_refused_and_names_it() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    let (status, body) = author.create_record("entry").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let created = json(&body);
+    let post = created["postId"].as_str().unwrap();
+    let (status, body) = author
+        .send(
+            "PUT",
+            &format!("/post-documents/{post}/location"),
+            serde_json::json!({
+                "expectedRevision": created["draftRevision"],
+                "category": "c".repeat(100),
+                "slug": "entry",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.contains("Category must be at most 96 characters"),
+        "{body}"
+    );
 }
 
 #[tokio::test]
