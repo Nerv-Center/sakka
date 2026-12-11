@@ -99,8 +99,10 @@ pub async fn create(
 ) -> Result<Json<PostInfo>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         require_content_creator(&auth_user)?;
-        validate_slug(&space)?;
-        validate_slug(&category)?;
+        // A new post in a space or category the build leaves out would be
+        // left out too.
+        validate_new_slug(&space)?;
+        validate_new_slug(&category)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
         crate::api::access::require_cover_allowed(
             &state,

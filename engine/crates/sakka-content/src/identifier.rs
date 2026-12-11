@@ -53,6 +53,32 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
     Ok(())
 }
 
+/// The part of a post address that breaks the identifier rule. `Display`
+/// names the part and the rule: "Category must be at most 96 characters".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddressError {
+    pub part: &'static str,
+    pub error: IdentifierError,
+}
+
+impl std::fmt::Display for AddressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.part, self.error)
+    }
+}
+
+impl std::error::Error for AddressError {}
+
+/// Check a post address the way the site build does: space, category and
+/// slug must each pass [`check_identifier`]. The first part that fails is
+/// reported.
+pub fn check_address(space: &str, category: &str, slug: &str) -> Result<(), AddressError> {
+    for (part, value) in [("Space", space), ("Category", category), ("Slug", slug)] {
+        check_identifier(value).map_err(|error| AddressError { part, error })?;
+    }
+    Ok(())
+}
+
 /// Whether `value` passes [`check_identifier`].
 pub fn valid_identifier(value: &str) -> bool {
     check_identifier(value).is_ok()
@@ -207,6 +233,22 @@ mod tests {
     #[test]
     fn a_slug_of_only_hyphens_is_cut_at_the_limit() {
         assert_eq!(cut_slug(&"-".repeat(100)), "-".repeat(MAX_IDENTIFIER_LEN));
+    }
+
+    #[test]
+    fn address_errors_name_the_first_part_that_fails() {
+        let long = "a".repeat(MAX_IDENTIFIER_LEN + 1);
+        assert_eq!(check_address("news", "general", "entry"), Ok(()));
+        assert_eq!(
+            check_address("news", &long, &long).unwrap_err().to_string(),
+            "Category must be at most 96 characters"
+        );
+        assert_eq!(
+            check_address("news", "general", "v1.0")
+                .unwrap_err()
+                .to_string(),
+            "Slug may contain only letters A-Z and a-z, digits, hyphens and underscores"
+        );
     }
 
     #[test]

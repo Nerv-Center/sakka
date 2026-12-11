@@ -146,13 +146,14 @@ pub(super) fn valid_location(l: &PostLocation) -> Result<(), DocumentError> {
         .map_err(|_| DocumentError::Invalid("Invalid document location".into()))?;
     Ok(())
 }
-/// A location a write sets or changes. Its slug must also pass the identifier
-/// rule the site build applies to every address it loads; writes that keep an
-/// existing address use [`valid_location`], so older rows stay editable.
+/// A location a write sets or changes. Its space, category and slug must also
+/// pass the identifier rule the site build applies to every address it loads;
+/// writes that keep an existing address use [`valid_location`], so older rows
+/// stay editable.
 pub(super) fn valid_new_location(l: &PostLocation) -> Result<(), DocumentError> {
     valid_location(l)?;
-    sakka_content::identifier::check_identifier(&l.slug)
-        .map_err(|error| DocumentError::Invalid(format!("Slug {error}")))
+    sakka_content::identifier::check_address(&l.space, &l.category, &l.slug)
+        .map_err(|error| DocumentError::Invalid(error.to_string()))
 }
 /// The shape reads ask for, so a stored row the renderer rejects stays reachable.
 pub(super) fn valid_stored_location(l: &PostLocation) -> Result<(), DocumentError> {

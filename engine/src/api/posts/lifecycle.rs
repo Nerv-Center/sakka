@@ -61,6 +61,10 @@ pub(crate) async fn move_post_core(
     if to.slug != from.slug {
         validate_new_slug(&to.slug)?;
     }
+    // The post gets a new address; one in a space or category the build
+    // leaves out would leave the post out too.
+    validate_new_slug(&to.space)?;
+    validate_new_slug(&to.category)?;
     to.route_key()
         .map_err(|_| ApiError::bad_request("Invalid document location"))?;
     managed::require_record_address(state, user, &from.space, &from.category, &from.slug).await?;

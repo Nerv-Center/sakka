@@ -74,9 +74,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
             edit_session: None,
         },
         space: "news".into(),
-        category: "RÄKOR".into(),
-        // A new slug must be an ASCII identifier. The category here and the
-        // moved slug below keep spellings that stored rows can still have.
+        category: "general".into(),
         slug: Some("ANGSTROM".into()),
         title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
@@ -86,19 +84,31 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     let first = create_document(&pool, actor.grant(), request())
         .await
         .unwrap();
+    // New addresses must be ASCII identifiers, so the post is moved to the
+    // Unicode spellings that stored rows written before that rule can have.
+    let stored = PostLocation {
+        space: "news".into(),
+        category: "RÄKOR".into(),
+        slug: "ANGSTROM".into(),
+    };
+    crate::test_support::move_record(&pool, &first.post_id, &stored)
+        .await
+        .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     crate::sidebars::lock_queue(&mut tx).await.unwrap();
-    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &first.location)
+    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &stored)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
+    // A new write cannot claim a case alias of the stored category: the
+    // category itself breaks the identifier rule.
     let mut alias = request();
     alias.category = "räkor".into();
     alias.slug = Some("angstrom".into());
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
-        Err(DocumentError::AddressInUse)
+        Err(DocumentError::Invalid(_))
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
