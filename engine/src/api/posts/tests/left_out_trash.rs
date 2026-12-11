@@ -359,6 +359,32 @@ async fn a_published_legacy_post_with_a_long_slug_leaves_the_trash_at_the_cut_sl
 }
 
 #[tokio::test]
+async fn a_legacy_restore_that_cuts_the_slug_commits_with_both_addresses() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&author.state.pool)
+        .await
+        .unwrap();
+    let slug = "a".repeat(LONG_SLUG_LEN);
+    let cut = "a".repeat(96);
+    stored_long_legacy(&author, &slug, false).await;
+    let (status, body) = trash_and_restore_legacy(&author, "general", &slug).await;
+    assert_eq!(status, StatusCode::OK, "restore: {body}");
+    let history = sakka_git::codename_file_history(
+        tmp.path(),
+        "mirror",
+        &format!("news/general/{cut}.typ"),
+        10,
+    )
+    .unwrap();
+    assert_eq!(
+        history.first().map(|entry| entry.message.trim_end()),
+        Some(format!("Restore news/general/{slug} as news/general/{cut}").as_str())
+    );
+}
+
+#[tokio::test]
 async fn a_legacy_restore_to_a_cut_slug_another_post_holds_is_refused() {
     let tmp = TempDir::new().unwrap();
     let author = author(&tmp).await;
