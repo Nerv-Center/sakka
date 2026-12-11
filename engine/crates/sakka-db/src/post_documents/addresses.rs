@@ -73,18 +73,21 @@ pub(crate) async fn free_address_in(
 /// to its repaired slug, the way a location change moves it, so its post ID
 /// and reference key stay. Another post at the repaired slug makes it take
 /// the next numbered address. A draft that follows its title keeps following
-/// it. A post whose space or category breaks the rule,
-/// or whose slug has nothing to keep, stays where it is.
-pub(crate) async fn repair_slug_in(tx: &mut Tx<'_>, head: &mut Head) -> Result<(), DocumentError> {
+/// it. A post whose space or category breaks the rule, or whose slug has
+/// nothing to keep, stays where it is. Returns whether the post moved.
+pub(crate) async fn repair_slug_in(
+    tx: &mut Tx<'_>,
+    head: &mut Head,
+) -> Result<bool, DocumentError> {
     use sakka_content::identifier::{repaired_slug, valid_identifier};
     if !valid_identifier(&head.space)
         || !valid_identifier(&head.category)
         || valid_identifier(&head.slug)
     {
-        return Ok(());
+        return Ok(false);
     }
     let Some(base) = repaired_slug(&head.slug) else {
-        return Ok(());
+        return Ok(false);
     };
     let old = head.location();
     let slug = free_address_in(tx, &old.space, &old.category, &base, Some(&head.post_id)).await?;
@@ -113,7 +116,7 @@ pub(crate) async fn repair_slug_in(tx: &mut Tx<'_>, head: &mut Head) -> Result<(
         .map_err(write_error)?;
     }
     head.slug = location.slug;
-    Ok(())
+    Ok(true)
 }
 
 pub(crate) fn draft_row(

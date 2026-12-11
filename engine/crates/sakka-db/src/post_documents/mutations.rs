@@ -335,7 +335,20 @@ pub async fn restore_revision(
         .await
         .map_err(DocumentError::Storage)?;
         let mut operation = None;
-        crate::post_documents::addresses::repair_slug_in(&mut tx, &mut h).await?;
+        if crate::post_documents::addresses::repair_slug_in(&mut tx, &mut h).await? {
+            let address = format!("{}/{}/{}", h.space, h.category, h.slug);
+            crate::audit::log_in(
+                &mut tx,
+                Some(actor.user_id()),
+                crate::audit::actions::POST_UPDATE,
+                Some("post"),
+                Some(&address),
+                None,
+                None,
+            )
+            .await
+            .map_err(DocumentError::Storage)?;
+        }
         // A post the site build still leaves out, because its space or
         // category breaks the rule, comes back unpublished: publishing it
         // would be refused, and it must still be able to leave the trash.

@@ -160,6 +160,17 @@ fn legacy_trash(
     Ok(legacy)
 }
 
+/// The commit message for a restore, naming the address the post was
+/// trashed from and, when restore repaired its slug, the one it is restored
+/// to.
+fn restore_commit_message(space: &str, category: &str, slug: &str, restored: &str) -> String {
+    if slug == restored {
+        format!("Restore {space}/{category}/{slug}")
+    } else {
+        format!("Restore {space}/{category}/{slug} as {space}/{category}/{restored}")
+    }
+}
+
 /// Restore a trashed post back to content/.
 pub async fn restore(
     State(state): State<Arc<AppState>>,
@@ -257,6 +268,14 @@ pub async fn restore(
                     },
                 );
             }
+            write
+                .audit(
+                    sakka_db::audit::actions::POST_UPDATE,
+                    Some("post"),
+                    Some(&format!("{space}/{category}/{restored_slug}")),
+                    None,
+                )
+                .await?;
         }
         operation
             .enlist(write.record_filesystem_mutation(operation.id()).await?)
@@ -280,7 +299,7 @@ pub async fn restore(
             &state,
             &space,
             vec![rel],
-            format!("Restore {}/{}/{}", space, category, restored_slug),
+            restore_commit_message(&space, &category, &slug, &restored_slug),
         )
         .await;
 
