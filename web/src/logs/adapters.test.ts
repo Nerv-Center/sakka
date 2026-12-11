@@ -154,6 +154,16 @@ describe('audit sentences', () => {
     expect(entry.detail).toContainEqual({ label: 'Detail', value: 'role_ceiling set to space-admin' })
   })
 
+  it('writes a move as a move and keeps the old name under Detail', () => {
+    const entry = audit({
+      action: 'media.move', resource_type: 'media', resource_id: 'example/review-image-3.png',
+      detail: 'moved from review-image-3.png',
+    })
+    expect(entry.summary).toBe('Moved review-image-3.png')
+    expect(entry.detail).toContainEqual({ label: 'Item', value: 'example/review-image-3.png' })
+    expect(entry.detail).toContainEqual({ label: 'Detail', value: 'moved from review-image-3.png' })
+  })
+
   it('keeps the event key searchable', () => {
     expect(audit({ action: 'invite.redeem', resource_type: 'invitation', resource_id: TOKEN }).searchText).toContain('invite.redeem')
   })

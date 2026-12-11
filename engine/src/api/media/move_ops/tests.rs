@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod audit;
 mod migrate_access;
 mod records;
 mod reference_access;

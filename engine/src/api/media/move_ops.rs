@@ -177,7 +177,7 @@ pub async fn move_file(
     sakka_db::audit::log_in(
         &mut tx,
         Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::MEDIA_DELETE, // reuse closest action
+        sakka_db::audit::actions::MEDIA_MOVE,
         Some("media"),
         Some(&body.to),
         Some(&format!("moved from {}", body.from)),
