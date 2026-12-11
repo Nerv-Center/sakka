@@ -158,3 +158,51 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     drop(conn);
     crate::test_support::cleanup(pool).await;
 }
+
+#[tokio::test]
+async fn a_new_post_cannot_claim_a_case_alias_of_a_reserved_route() {
+    let pool = crate::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let user = crate::users::create(&pool, "alias-owner", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, user, "news", "author")
+        .await
+        .unwrap();
+    let actor = crate::test_support::writer(&pool, user).await;
+    let document = sakka_content::content::source_envelope::SourceEnvelope::parse(
+        "---\ntitle = \"A\"\ndate = \"2026-01-01\"\n---\nA".into(),
+    )
+    .unwrap()
+    .draft();
+    let request = |category: &str, slug: &str| CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
+        space: "news".into(),
+        category: category.into(),
+        slug: Some(slug.into()),
+        title_slug: None,
+        request_id: uuid::Uuid::new_v4().to_string(),
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+        document: document.clone(),
+    };
+    let first = create_document(&pool, actor.grant(), request("General", "ANGSTROM"))
+        .await
+        .unwrap();
+    let mut tx = begin_write(&pool).await.unwrap();
+    crate::sidebars::lock_queue(&mut tx).await.unwrap();
+    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &first.location)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(
+        create_document(&pool, actor.grant(), request("general", "angstrom")).await,
+        Err(DocumentError::AddressInUse)
+    ));
+    crate::test_support::cleanup(pool).await;
+}
