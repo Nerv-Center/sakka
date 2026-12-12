@@ -53,6 +53,7 @@ async fn publication_sort_keys_backfill_existing_rows_on_initialization() {
         sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('dates','general',$1,'Batch','2026-01-01',0)")
             .bind(format!("batch-{index:03}")).execute(&pool).await.unwrap();
     }
+    let _hold = crate::test_support::hold_fixture(&pool).await;
     pool.close().await;
     let pool = crate::test_support::reopen(&pool, project.path()).await;
     let rows: Vec<(String, String, i64, i32)> = sqlx::query_as(

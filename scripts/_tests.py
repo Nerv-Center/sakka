@@ -11,7 +11,7 @@ Usage:
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
-database; `all` does not include it. editor-browser needs `just web install`
+database and a role that may create databases; `all` does not include it. editor-browser needs `just web install`
 and `just web image` (scripts/_editor_browser.py); `all` does not include it
 either.
 

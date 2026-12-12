@@ -1,6 +1,7 @@
 //! Isolated, migrated database fixtures for both supported backends.
-//! PostgreSQL tests require a disposable database; its owner removes any
-//! schemas left by a panic or tests that rely on database teardown.
+//! PostgreSQL tests require a disposable database on a server where the test
+//! role may create databases. Later fixtures drop the fixtures a panic or a
+//! test without teardown left behind.
 
 #![allow(
     clippy::unwrap_used,
@@ -24,6 +25,20 @@ pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
         template::content().await
+    }
+    #[cfg(feature = "postgres")]
+    {
+        postgres::content_database().await
+    }
+}
+
+/// A migrated content database that on PostgreSQL is a schema in the shared
+/// test database rather than a database of its own, for tests that move rows
+/// between fixtures in one transaction. On SQLite it is [`pool`].
+pub async fn shared_database_pool() -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        pool().await
     }
     #[cfg(feature = "postgres")]
     {
@@ -79,6 +94,18 @@ pub async fn firewall_pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
         template::firewall().await
+    }
+    #[cfg(feature = "postgres")]
+    {
+        postgres::firewall_database().await
+    }
+}
+
+/// [`shared_database_pool`] for the firewall database.
+pub async fn shared_database_firewall_pool() -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        firewall_pool().await
     }
     #[cfg(feature = "postgres")]
     {
@@ -156,6 +183,29 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
     }
 }
 
+/// Keeps the fixture a pool is on from being dropped as left behind while
+/// the test has no pool open on it. Take it before `pool.close()` and keep
+/// it until [`reopen`] has returned. On SQLite there is nothing to keep.
+pub struct FixtureHold {
+    #[cfg(feature = "postgres")]
+    _session: sqlx::postgres::PgConnection,
+}
+
+/// A [`FixtureHold`] on the fixture `pool` is on.
+pub async fn hold_fixture(pool: &crate::Pool) -> FixtureHold {
+    #[cfg(feature = "sqlite")]
+    {
+        let _ = pool;
+        FixtureHold {}
+    }
+    #[cfg(feature = "postgres")]
+    {
+        FixtureHold {
+            _session: postgres::hold_fixture(pool).await,
+        }
+    }
+}
+
 #[cfg(feature = "postgres")]
 pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
     let pool = schema_pool(FIXTURE_MAX_CONNECTIONS).await;
@@ -182,8 +232,8 @@ pub async fn empty_pool_with_one_connection() -> crate::Pool {
     schema_pool(1).await
 }
 
-/// A new pool on the fixture schema `pool` is on, set up as every fixture
-/// pool is. It runs no migrations.
+/// A new pool on the fixture `pool` is on, set up as every fixture pool is.
+/// It runs no migrations.
 #[cfg(feature = "postgres")]
 pub async fn reconnect(pool: &crate::Pool) -> crate::Pool {
     connect((*pool.connect_options()).clone(), FIXTURE_MAX_CONNECTIONS).await
@@ -538,21 +588,10 @@ pub async fn completed_video_after_history_prune(pool: &crate::Pool, filename: &
     video
 }
 
+/// Close `pool`; on PostgreSQL, drop the fixture it is on first.
 pub async fn cleanup(pool: crate::Pool) {
-    #[cfg(feature = "postgres")]
-    {
-        let schema: String = sqlx::query_scalar("SELECT current_schema()")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let suffix = schema
-            .strip_prefix("owned_test_")
-            .expect("isolated test schema");
-        assert!(suffix.len() == 32 && suffix.chars().all(|c| c.is_ascii_hexdigit()));
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
+    #[cfg(feature = "sqlite")]
     pool.close().await;
+    #[cfg(feature = "postgres")]
+    postgres::drop_fixture(pool).await;
 }

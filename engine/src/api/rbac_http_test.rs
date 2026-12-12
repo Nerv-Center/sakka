@@ -47,6 +47,17 @@ async fn create_test_operator(pool: &sakka_db::Pool, username: &str) -> (i64, St
 /// Also writes a minimal `sakka.toml` into `tmp` so that handlers calling
 /// `SiteConfig::load` don't fail with a 500 due to a missing config file.
 pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
+    let pool = sakka_db::test_support::pool().await;
+    let firewall_pool = sakka_db::test_support::firewall_pool().await;
+    make_state_on(tmp, pool, firewall_pool)
+}
+
+/// [`make_state`] over the given databases.
+pub(super) fn make_state_on(
+    tmp: &std::path::Path,
+    pool: sakka_db::Pool,
+    firewall_pool: sakka_db::Pool,
+) -> Arc<crate::serve::AppState> {
     // Write a minimal sakka.toml so SiteConfig::load doesn't fail.
     std::fs::write(
         tmp.join("sakka.toml"),
@@ -55,9 +66,6 @@ pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppSt
     .expect("write sakka.toml");
     // Create a content dir so ContentGraph::load doesn't fail on missing dir.
     std::fs::create_dir_all(tmp.join("content")).expect("create content dir");
-
-    let pool = sakka_db::test_support::pool().await;
-    let firewall_pool = sakka_db::test_support::firewall_pool().await;
     Arc::new(state_over(tmp, pool, firewall_pool, TOKEN_HASH.clone()))
 }
 
