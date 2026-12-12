@@ -103,7 +103,7 @@ const SCREENS: { name: string; visit: (page: Page, theme: AdminTheme, measure: M
     async visit(page, theme, measure) {
       await open(page, '/_kanri/admin/themes', theme)
       await expect(page.getByText('vanilla-base').first()).toBeVisible({ timeout: 10_000 })
-      await measure(page.locator(`${BADGES}, .theme-badge`))
+      await measure(page.locator(`${BADGES}, .badge-builtin`))
     },
   },
 ]
