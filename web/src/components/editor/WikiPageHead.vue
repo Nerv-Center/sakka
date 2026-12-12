@@ -276,7 +276,7 @@ function onAuthorClick() {
   min-height: 16px;
 }
 .crumbs.placeholder {
-  color: var(--admin-subtle, #9ca3af);
+  color: var(--admin-muted);
   font-style: italic;
   font-size: 11px;
 }
@@ -334,7 +334,7 @@ function onAuthorClick() {
   outline: none;
 }
 .title.placeholder {
-  color: #a8a496;
+  color: var(--admin-muted);
   font-style: italic;
 }
 .title-input {

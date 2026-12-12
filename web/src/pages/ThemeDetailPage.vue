@@ -409,7 +409,7 @@ async function doDelete() {
 .dev .tk { color: var(--admin-muted); }
 .dev .ar { color: var(--admin-muted); }
 .dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
-.dev .old { color: #b6bcc6; text-decoration: line-through; font-family: ui-monospace, monospace; }
+.dev .old { color: var(--admin-muted); text-decoration: line-through; font-family: ui-monospace, monospace; }
 .dev .new { color: var(--admin-fg); font-weight: 600; font-family: ui-monospace, monospace; }
 .chrome-panel { padding: 0.85rem 1.1rem; }
 .chrome-head { font-size: 0.82rem; color: var(--admin-fg); display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.5rem; }

@@ -175,7 +175,7 @@ function removeTag(tag: string) {
 .title:hover, .title:focus-visible {
   background: var(--admin-accent-soft); outline: none;
 }
-.title.placeholder { color: #a8a496; font-style: italic; }
+.title.placeholder { color: var(--admin-muted); font-style: italic; }
 .title-input {
   background: transparent;
   border: none;

@@ -223,7 +223,7 @@ const confirmLabel = computed(() =>
   gap: 10px;
   align-items: flex-start;
   font-size: 13px;
-  color: #4d4a3c;
+  color: var(--admin-fg);
   border-top: 1px solid var(--admin-border);
   padding: 16px 22px 6px;
   margin: 14px 0 0;

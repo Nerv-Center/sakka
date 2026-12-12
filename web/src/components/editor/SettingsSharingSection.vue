@@ -176,13 +176,13 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 <style scoped>
 .opt.highlighted { background: var(--admin-accent-soft); outline: 1px solid var(--admin-accent); outline-offset: -1px; }
 .sharing-section { padding: 4px 0; max-width: 460px; }
-.sec-title { font-size: 15px; font-weight: 600; color: var(--admin-text, #1a1a2e); margin-bottom: 4px; }
+.sec-title { font-size: 15px; font-weight: 600; color: var(--admin-fg); margin-bottom: 4px; }
 .sec-help { font-size: 12px; color: var(--admin-muted); line-height: 1.6; margin-bottom: 16px; }
 
 .add-row { position: relative; margin-bottom: 12px; }
 .add-input {
   width: 100%; border: 1px solid var(--admin-border); border-radius: 8px;
-  padding: 8px 12px; background: var(--admin-surface); color: var(--admin-text, inherit);
+  padding: 8px 12px; background: var(--admin-surface); color: var(--admin-fg);
   font-size: 13px; font-family: inherit;
 }
 .add-input:focus { outline: none; border-color: var(--admin-accent); box-shadow: 0 0 0 3px var(--admin-accent-soft); }
@@ -195,7 +195,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 .opt {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 7px 10px; border: none; background: transparent; border-radius: 6px;
-  font-size: 13px; color: var(--admin-text, inherit); cursor: pointer; text-align: left;
+  font-size: 13px; color: var(--admin-fg); cursor: pointer; text-align: left;
 }
 .opt:hover { background: var(--admin-accent-soft); }
 .opt-name { flex: 1; }
@@ -207,7 +207,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
   background: var(--admin-surface); border: 1px solid var(--admin-border);
   border-radius: 8px; font-size: 13px;
 }
-.shared-row .name { font-weight: 500; color: var(--admin-text, inherit); }
+.shared-row .name { font-weight: 500; color: var(--admin-fg); }
 .shared-row .role { font-size: 11px; color: var(--admin-muted); }
 .shared-row .remove {
   margin-left: auto; border: none; background: transparent; color: var(--admin-muted);
