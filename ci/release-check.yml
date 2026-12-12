@@ -58,7 +58,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - python3 scripts/_tests.py postgres --bin-tests other
     depends_on: [test-engine-postgres]
 
@@ -66,7 +66,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - python3 scripts/_tests.py postgres --bin-tests read-access-walk
     depends_on: [test-engine-postgres]
 
@@ -74,7 +74,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
     depends_on: [test-engine-postgres]
 

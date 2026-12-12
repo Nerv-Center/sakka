@@ -592,6 +592,20 @@ class PipelineTests(unittest.TestCase):
             f"@postgres:5432/{environment['POSTGRES_DB']}", url)
         self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', step['commands'])
 
+    def test_every_postgres_test_step_installs_psql(self):
+        # The postgres scope checks with psql that the test role may create
+        # databases, and stops before any build when psql is missing.
+        steps = {name: step for workflow in load_release_workflows().values()
+                 for name, step in workflow['steps'].items()}
+        postgres_steps = sorted(name for name, arguments in runner_arguments(steps).items()
+                                if arguments.scope == 'postgres')
+        self.assertEqual(['test-database-postgres', 'test-engine-postgres', 'test-engine-postgres-bins',
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'],
+                         postgres_steps)
+        for name in postgres_steps:
+            installs = [shlex.split(command) for command in steps[name]['commands'] if 'apt-get install' in command]
+            self.assertTrue(any('postgresql-client' in words for words in installs), name)
+
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.workflows)['steps']
         cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-engine-postgres',
