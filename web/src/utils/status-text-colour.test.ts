@@ -127,6 +127,79 @@ function accentOnTintClasses(classes: string): boolean {
 /** Static class attributes, and quoted strings in templates and scripts (bound classes). */
 const CLASS_STRINGS = /(?<![:\w-])class="([^"]*)"|'([^'\n]*)'|`([^`]*)`/g
 
+// Text in a fixed colour does not follow the admin theme: a Tailwind palette class or a literal CSS colour stays the
+// same in dark mode and high contrast, and no palette test measures it. Text uses the admin text tokens instead
+// (--admin-fg, --admin-muted and the status and accent -text tokens). Each exemption below draws on a fill the admin
+// theme does not set.
+const PALETTE_TEXT = /(?<![\w-])(?:[\w-]+:)*text-(?:red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange|stone|neutral|zinc|gray|slate)-\d{2,3}(?:\/\d+)?!?(?![\w-])/g
+
+const FIXED_TEXT_FILES: Record<string, string> = {
+  // Its named colour pills set their own dark and high contrast text; Badge.test.ts measures them.
+  'components/ui/Badge.vue': 'named colour badges',
+  // The post editor room stays light in every admin theme.
+  'pages/editor/EditorDocument.vue': 'light-only editor room',
+  // A dark tooltip with its own syntax colours.
+  'editor/codemirror-tooltip.css': 'fixed dark tooltip',
+  // The editor preview draws the site's own content.
+  'components/editor/preview.css': 'site preview',
+  // The space rail is always dark (#0d2240).
+  'kanri/HybridShell.vue': 'always-dark space rail',
+  // The sign-in pages take the site theme's colours, not the admin palette.
+  'components/auth/AuthShell.vue': 'site theme',
+  // The page default text colour. The admin shell and the shared dialogs set --admin-fg; the light-only editor room
+  // relies on this default.
+  'base.css': 'page default',
+}
+
+/** Class strings in fixed colours by design: the text and the fill under it never change. */
+const FIXED_TEXT_CLASSES = [
+  // Baitai's job log: a dark log pane, 12:1.
+  'bg-slate-900 text-slate-300',
+]
+
+/** Selectors whose literal colours draw content on a fixed fill rather than admin text. */
+const FIXED_TEXT_SELECTORS = [
+  /^\.fx-tile/, // AddonsPage effect preview tiles
+  /\.visual-youtube-/, // the visual editor's YouTube card, on its dark gradient
+]
+
+/** A literal colour in a `color` value; white and black on their own are allowed (text on a status or accent fill). */
+function literalTextColour(value: string): boolean {
+  const colour = value.replace(/\s*!important$/, '').trim()
+  if (/^(?:#fff|#ffffff|#000|#000000|white|black)$/i.test(colour) || colour.startsWith('var(')) return false
+  return /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(colour)
+}
+
+describe('fixed text colours', () => {
+  it('no component draws text in a Tailwind palette colour', () => {
+    const uses: string[] = []
+    for (const file of sourceFiles(SRC)) {
+      const name = relative(SRC, file).replaceAll('\\', '/')
+      if (FIXED_TEXT_FILES[name] || file.endsWith('.css')) continue
+      readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+        if (FIXED_TEXT_CLASSES.some(classes => line.includes(classes))) return
+        for (const match of line.matchAll(PALETTE_TEXT)) uses.push(`${name}:${index + 1} ${match[0]}`)
+      })
+    }
+    expect(uses).toEqual([])
+  })
+
+  it('no style rule draws text in a literal colour', () => {
+    const uses: string[] = []
+    for (const file of sourceFiles(SRC)) {
+      const name = relative(SRC, file).replaceAll('\\', '/')
+      if (FIXED_TEXT_FILES[name] || file.endsWith('.ts')) continue
+      for (const { selectors, declarations } of cssRules(cssOf(file, readFileSync(file, 'utf8')))) {
+        const colour = declarations.get('color')
+        if (colour === undefined || !literalTextColour(colour)) continue
+        const drawn = selectors.filter(selector => !FIXED_TEXT_SELECTORS.some(pattern => pattern.test(selector)))
+        if (drawn.length) uses.push(`${name} ${drawn.join(', ')}: ${colour}`)
+      }
+    }
+    expect(uses).toEqual([])
+  })
+})
+
 describe('accent text colour', () => {
   it('no component draws the plain accent as text on the accent tint', () => {
     const uses: string[] = []
