@@ -414,7 +414,7 @@ async function handleDeleteCategory(
                 <option value="unlisted">{{ t('pages.spaceEditorPage.visibilityUnlisted') }}</option>
                 <option value="private">{{ t('pages.spaceEditorPage.visibilityPrivate') }}</option>
               </select>
-              <p v-if="spaceVisibility === 'private'" class="text-xs text-amber-600 mt-1">
+              <p v-if="spaceVisibility === 'private'" class="text-xs text-admin-warning-text mt-1">
                 {{ t('pages.spaceEditorPage.privateWarning') }}
               </p>
             </div>

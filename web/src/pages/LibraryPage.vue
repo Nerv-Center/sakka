@@ -394,7 +394,7 @@ const categoryOptions = computed(() =>
           <!-- Recommended for Blogs -->
           <section class="mb-8">
             <div class="flex items-center gap-2 mb-4">
-              <div class="i-carbon-star-filled text-base text-amber-500"></div>
+              <div class="i-carbon-star-filled text-base text-admin-warning-text"></div>
               <h2 class="text-sm font-semibold text-admin-fg">{{ t('pages.libraryPage.recommendedTitle') }}</h2>
               <span class="text-xs text-admin-muted">{{ t('pages.libraryPage.curatedCount', { n: bundles.length }) }}</span>
             </div>

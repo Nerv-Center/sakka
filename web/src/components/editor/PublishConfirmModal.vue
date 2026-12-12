@@ -230,7 +230,7 @@ const confirmLabel = computed(() =>
 }
 .note-icon {
   font-size: 16px;
-  color: #d4a64a;
+  color: var(--admin-warning-text);
   flex-shrink: 0;
   margin-top: 1px;
 }

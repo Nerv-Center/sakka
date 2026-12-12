@@ -515,7 +515,7 @@ async function runMigration() {
             >
               {{ migrating ? t('settings.mediaSettings.migration.migrating') : t('settings.mediaSettings.migration.migrate') }}
             </button>
-            <span v-if="migrateSource === migrateDest && migrateSource" class="text-xs text-orange-400">
+            <span v-if="migrateSource === migrateDest && migrateSource" class="text-xs text-admin-warning-text">
               {{ t('settings.mediaSettings.migration.sameSrcDest') }}
             </span>
           </div>

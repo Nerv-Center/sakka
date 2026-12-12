@@ -295,7 +295,7 @@ function onCustomVideo(e: Event) {
 .src-over { background: #fdf3d8; color: #9a6700; }
 .src-reset {
   font-size: 0.65rem;
-  color: #b4540a;
+  color: var(--admin-warning-text);
   background: none;
   border: 1px solid currentColor;
   border-radius: 6px;
