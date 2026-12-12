@@ -172,11 +172,16 @@ pub(super) async fn schema_pool(max_connections: u32) -> crate::Pool {
 }
 
 /// One connection stays open for the pool's lifetime, so the fixture keeps a
-/// named session until the pool is dropped.
+/// named session until the pool is dropped. sqlx by default closes a
+/// connection after 10 minutes idle or 30 minutes open and only then opens
+/// its replacement, which would leave the fixture with no session for a
+/// moment; fixture pools turn both off.
 pub(super) async fn connect(options: PgConnectOptions, max_connections: u32) -> crate::Pool {
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(max_connections)
         .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(options)
         .await
         .unwrap()

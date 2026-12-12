@@ -417,6 +417,22 @@ async fn cleanup_drops_a_fixture_database_another_pool_is_on() {
     setup.close().await.unwrap();
 }
 
+/// Fixture pools, reopened ones included, never close a connection for being
+/// idle or old, which would leave the fixture with no session for a moment.
+#[tokio::test]
+async fn fixture_pools_keep_their_connections() {
+    let database = content_database().await;
+    let schema = shared_database_pool().await;
+    let reopened = crate::test_support::reopen(&database, std::path::Path::new(".")).await;
+    for pool in [&database, &schema, &reopened] {
+        assert_eq!(pool.options().get_idle_timeout(), None);
+        assert_eq!(pool.options().get_max_lifetime(), None);
+    }
+    reopened.close().await;
+    cleanup(database).await;
+    cleanup(schema).await;
+}
+
 /// A fixture older than the grace stays while a hold names it, also with
 /// every pool on it closed, and a later sweep drops it once the hold is gone.
 #[tokio::test]
