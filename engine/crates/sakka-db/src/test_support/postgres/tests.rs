@@ -320,7 +320,9 @@ async fn a_sweep_skips_an_orphan_another_sweeper_holds_and_waits_for_it() {
         .fetch_one(&mut sweeper)
         .await
         .unwrap();
-    let orphans = vec![Orphan::Schema(free.clone()), Orphan::Schema(held.clone())];
+    // The held orphan comes first, so a sweep that waits for each lock in
+    // turn never reaches the free one and fails below.
+    let orphans = vec![Orphan::Schema(held.clone()), Orphan::Schema(free.clone())];
     let sweep = tokio::spawn(async move {
         drop_each(&mut sweeper, &orphans).await;
         sweeper
