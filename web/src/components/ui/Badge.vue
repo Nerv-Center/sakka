@@ -27,20 +27,20 @@ const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 // palettes, not admin chrome: light pills (bg-*-50 + text-*-NNN) here, with
 // their dark-mode pills in <style> below.
 const variantClasses: Record<string, string> = {
-  pinned:   'bg-indigo-50 text-indigo-600',
+  pinned:   'bg-indigo-50 text-indigo-700',
   unlisted: 'bg-admin-accent-soft text-admin-muted',
-  wiki:     'bg-blue-50 text-blue-600',
-  notes:    'bg-amber-50 text-amber-600',
+  wiki:     'bg-blue-50 text-blue-700',
+  notes:    'bg-amber-50 text-amber-700',
   gray:     'bg-admin-accent-soft text-admin-muted',
-  indigo:   'bg-indigo-50 text-indigo-600',
+  indigo:   'bg-indigo-50 text-indigo-700',
   emerald:  'bg-emerald-50 text-emerald-700',
-  red:      'bg-red-50 text-red-600',
-  orange:   'bg-orange-50 text-orange-600',
-  purple:   'bg-purple-50 text-purple-600',
-  blue:     'bg-blue-50 text-blue-600',
-  rose:     'bg-rose-50 text-rose-600',
-  amber:    'bg-amber-50 text-amber-600',
-  violet:   'bg-violet-50 text-violet-600',
+  red:      'bg-red-50 text-red-700',
+  orange:   'bg-orange-50 text-orange-700',
+  purple:   'bg-purple-50 text-purple-700',
+  blue:     'bg-blue-50 text-blue-700',
+  rose:     'bg-rose-50 text-rose-700',
+  amber:    'bg-amber-50 text-amber-700',
+  violet:   'bg-violet-50 text-violet-700',
 }
 </script>
 
@@ -77,7 +77,7 @@ const variantClasses: Record<string, string> = {
 [data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); }
 
 /* Dark mode: the named colour variants are light pills (bg-*-50 with
-   text-*-600) that stay pastel on a dark surface. Give them a translucent
+   text-*-700) that stay pastel on a dark surface. Give them a translucent
    fill of their hue and its 300 shade as text, at least 5:1 on every dark
    admin surface. */
 [data-admin-theme="dark"] .badge--indigo,
@@ -92,4 +92,31 @@ const variantClasses: Record<string, string> = {
 [data-admin-theme="dark"] .badge--purple  { background: color-mix(in srgb, #a855f7 20%, transparent); color: #d8b4fe; }
 [data-admin-theme="dark"] .badge--rose    { background: color-mix(in srgb, #f43f5e 20%, transparent); color: #fda4af; }
 [data-admin-theme="dark"] .badge--violet  { background: color-mix(in srgb, #8b5cf6 20%, transparent); color: #c4b5fd; }
+
+/* High contrast: the 900 shade on the light pills and the 200 shade on the dark
+   ones, for 7:1 on the same fills. */
+[data-contrast="high"][data-admin-theme="light"] .badge--indigo,
+[data-contrast="high"][data-admin-theme="light"] .badge--pinned { color: #312e81; }
+[data-contrast="high"][data-admin-theme="light"] .badge--blue,
+[data-contrast="high"][data-admin-theme="light"] .badge--wiki { color: #1e3a8a; }
+[data-contrast="high"][data-admin-theme="light"] .badge--amber,
+[data-contrast="high"][data-admin-theme="light"] .badge--notes { color: #78350f; }
+[data-contrast="high"][data-admin-theme="light"] .badge--emerald { color: #064e3b; }
+[data-contrast="high"][data-admin-theme="light"] .badge--red { color: #7f1d1d; }
+[data-contrast="high"][data-admin-theme="light"] .badge--orange { color: #7c2d12; }
+[data-contrast="high"][data-admin-theme="light"] .badge--purple { color: #581c87; }
+[data-contrast="high"][data-admin-theme="light"] .badge--rose { color: #881337; }
+[data-contrast="high"][data-admin-theme="light"] .badge--violet { color: #4c1d95; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--indigo,
+[data-contrast="high"][data-admin-theme="dark"] .badge--pinned { color: #c7d2fe; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--blue,
+[data-contrast="high"][data-admin-theme="dark"] .badge--wiki { color: #bfdbfe; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--amber,
+[data-contrast="high"][data-admin-theme="dark"] .badge--notes { color: #fde68a; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--emerald { color: #a7f3d0; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--red { color: #fecaca; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--orange { color: #fed7aa; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--purple { color: #e9d5ff; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--rose { color: #fecdd3; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--violet { color: #ddd6fe; }
 </style>

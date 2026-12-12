@@ -16,7 +16,7 @@ describe('Badge', () => {
     const w = mount(Badge, { props: { variant: 'orange' }, slots: { default: 'restrictive' } })
     expect(w.text()).toBe('restrictive')
     expect(w.classes()).toContain('bg-orange-50')
-    expect(w.classes()).toContain('text-orange-600')
+    expect(w.classes()).toContain('text-orange-700')
   })
 
   it('tags the named colour variants with the badge--variant class that carries their dark style', () => {
@@ -28,7 +28,7 @@ describe('Badge', () => {
 
   it('keeps the light pill classes for the named colour variants', () => {
     const w = mount(Badge, { props: { variant: 'indigo' }, slots: { default: 'User' } })
-    expect(w.classes()).toEqual(expect.arrayContaining(['bg-indigo-50', 'text-indigo-600']))
+    expect(w.classes()).toEqual(expect.arrayContaining(['bg-indigo-50', 'text-indigo-700']))
   })
 
   it('renders the allow/block firewall-verdict variants via the token-driven classes', () => {
