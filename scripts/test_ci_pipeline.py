@@ -463,8 +463,9 @@ class ReleaseOrderTests(unittest.TestCase):
         return settings
 
     def test_the_test_database_does_not_wait_for_the_disk(self):
-        # Each PostgreSQL test migrates its own schema, and with the server's
-        # defaults every commit waits for a disk flush.
+        # PostgreSQL tests migrate templates and schemas and write all the
+        # time, and with the server's defaults every commit waits for a disk
+        # flush.
         settings = self.database_settings()
         settings.pop('max_connections', None)
         self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off',
@@ -472,17 +473,19 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_the_test_database_admits_every_connection_the_test_threads_hold(self):
         # A write_after_revocation fixture holds up to 21 connections (see
-        # engine/src/api/write_after_revocation/restore.rs) and the read access
-        # walk's shared world up to 8, for the whole run. PostgreSQL's default
-        # of 100 failed runs with "sorry, too many clients already". Every test
-        # step of a stage runs at the same time against the one server; the
-        # local check runs one step at a time.
+        # engine/src/api/write_after_revocation/restore.rs), the read access
+        # walk's shared world up to 8 for the whole run, and each test process
+        # one for each of its two template databases
+        # (engine/crates/sakka-db/src/test_support/postgres.rs). PostgreSQL's
+        # default of 100 failed runs with "sorry, too many clients already".
+        # Every test step of a stage runs at the same time against the one
+        # server; the local check runs one step at a time.
         settings = self.database_settings()
         at_once = max(len([name for name in stage
                            if 'SAKKA_TEST_DATABASE_URL' in self.postgres['steps'][name].get('environment', {})])
                       for stage in stages(self.postgres, 'tag'))
         self.assertEqual(2, at_once)
-        self.assertGreaterEqual(int(settings.get('max_connections', '100')), at_once * (MAX_WORKERS * 21 + 8))
+        self.assertGreaterEqual(int(settings.get('max_connections', '100')), at_once * (MAX_WORKERS * 21 + 8 + 2))
 
 
 class PipelineTests(unittest.TestCase):

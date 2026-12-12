@@ -30,21 +30,25 @@ when:
   - event: tag
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
 
-# Disposable database for the tests. Each test fixture migrates its own schema
-# and most leave it behind, so the container must not outlive the run. The
-# server does not flush to disk: with PostgreSQL's defaults each of the 122
-# migrations in each test waits for a flush, and the data is gone when the run
-# ends anyway. Dynamic shared memory goes to files in the data directory
-# instead of /dev/shm: a container's /dev/shm holds 64 MB, and with hundreds of
-# tests migrating at once PostgreSQL ran out of it ("could not resize shared
-# memory segment ... No space left on device"). The steps run up to eight test
-# threads, and a write_after_revocation fixture holds up to 21 connections
-# (engine/src/api/write_after_revocation/restore.rs), so eight of them at once
-# exceeded the default max_connections of 100 ("sorry, too many clients
-# already"). The read access walk's shared world holds 8 more for the whole
-# run: two pools of FIXTURE_MAX_CONNECTIONS (4) from
-# engine/crates/sakka-db/src/test_support.rs. Two test steps run at once
-# against this server, so it admits 2 * (8 * 21 + 8) = 352.
+# Disposable database for the tests. A test fixture is a database copied from
+# a template each test process migrates, or a schema migrated on its own, and
+# the fixtures still in use when a run ends stay behind, so the container must
+# not outlive the run. The server does not flush to disk: with PostgreSQL's
+# defaults every migration and every test write waits for a flush, and the
+# data is gone when the run ends anyway. Dynamic shared memory goes to files
+# in the data directory instead of /dev/shm: a container's /dev/shm holds
+# 64 MB, and with hundreds of tests migrating at once PostgreSQL ran out of it
+# ("could not resize shared memory segment ... No space left on device"). The
+# steps run up to eight test threads, and a write_after_revocation fixture
+# holds up to 21 connections (engine/src/api/write_after_revocation/restore.rs),
+# so eight of them at once exceeded the default max_connections of 100 ("sorry,
+# too many clients already"). The read access walk's shared world holds 8 more
+# for the whole run: two pools of FIXTURE_MAX_CONNECTIONS (4) from
+# engine/crates/sakka-db/src/test_support/postgres.rs. Each test process keeps
+# one connection open for each of its two template databases. Dropping or
+# holding a database fixture opens one more connection, but only in tests that
+# hold far fewer than 21. Two test steps run at once against this server, so
+# it needs 2 * (8 * 21 + 8 + 2) = 356 and admits 4 more to spare: 360.
 services:
   postgres:
     image: postgres:16
@@ -53,7 +57,7 @@ services:
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
     entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
-                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=352]
+                 -c, dynamic_shared_memory_type=mmap, -c, max_connections=360]
 
 # The two steps run side by side: test-engine-postgres builds every engine
 # test and runs those outside the binaries; test-database-postgres builds and

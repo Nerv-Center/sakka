@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::{
     cleanup, postgres_pool, reconnect, shared_database_firewall_pool, shared_database_pool,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Columns that record when and how long each migration ran.
@@ -24,7 +25,8 @@ const UPGRADE_TIME_COLUMNS: [(&str, &str); 1] = [("publication_queue_state", "la
 const STAMPED_SETTINGS: [&str; 2] = ["home.sections", "site.nav_links"];
 
 /// How far ahead of now the sweep tests date a fixture that has to stay
-/// recent: further than any test runs, so no sweep finds it old.
+/// recent, and the grace test sets its clock: further than any test runs, so
+/// no sweep finds such a fixture old.
 const RECENT_AHEAD_SECONDS: i64 = 3600;
 
 async fn exists(connection: &mut PgConnection, schema: &str) -> bool {
@@ -65,6 +67,19 @@ async fn wait_for_named_sessions(connection: &mut PgConnection, names: Vec<Strin
     .expect("sessions named after the released fixtures ended");
 }
 
+/// Create `schema` dated `created` in one transaction, so no sweep finds it
+/// undated.
+async fn create_dated_schema(connection: &mut PgConnection, schema: &str, created: i64) {
+    let mut dated = connection.begin().await.unwrap();
+    execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
+    execute(
+        &mut dated,
+        format!("COMMENT ON SCHEMA {schema} IS '{created}'"),
+    )
+    .await;
+    dated.commit().await.unwrap();
+}
+
 /// A new fixture drops schemas finished tests left behind: an old one no
 /// session names, and one with no creation time. A recent unnamed schema,
 /// which a test reopening its pool may own, and an old schema a live
@@ -90,14 +105,7 @@ async fn fixtures_drop_schemas_left_behind_and_keep_live_or_recent_ones() {
         (&recent, current + RECENT_AHEAD_SECONDS),
         (&held, old),
     ] {
-        let mut dated = setup.begin().await.unwrap();
-        execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
-        execute(
-            &mut dated,
-            format!("COMMENT ON SCHEMA {schema} IS '{created}'"),
-        )
-        .await;
-        dated.commit().await.unwrap();
+        create_dated_schema(&mut setup, schema, created).await;
     }
 
     let pool = postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await;
@@ -196,6 +204,98 @@ async fn fixtures_drop_databases_left_behind_and_keep_live_or_recent_ones() {
     cleanup(pool).await;
 }
 
+/// At a given time, an unnamed fixture a second old or a second inside the
+/// grace is kept, and one a second past the grace is an orphan, for schemas
+/// and databases alike. They are dated an hour ahead of the database clock,
+/// so sweeps in other tests find them all recent and leave them alone.
+#[tokio::test]
+async fn orphans_are_the_fixtures_older_than_the_grace_at_the_given_time() {
+    let mut setup = admin("fixture-grace-test").await;
+    let at = now(&mut setup).await + RECENT_AHEAD_SECONDS;
+    let dates = [
+        ("a second old", at - 1, false),
+        (
+            "a second inside the grace",
+            at - ORPHAN_GRACE_SECONDS + 1,
+            false,
+        ),
+        (
+            "a second past the grace",
+            at - ORPHAN_GRACE_SECONDS - 1,
+            true,
+        ),
+    ];
+    let mut schemas = Vec::new();
+    let mut databases = Vec::new();
+    for (age, created, orphaned) in dates {
+        let schema = fixture_name();
+        create_dated_schema(&mut setup, &schema, created).await;
+        schemas.push((schema, age, orphaned));
+        // A database cannot be created and dated in one transaction, so a
+        // session named after it exists until it is dated.
+        let database = fixture_name();
+        let mut holder = admin(&database).await;
+        execute(&mut holder, format!("CREATE DATABASE {database}")).await;
+        execute(
+            &mut holder,
+            format!("COMMENT ON DATABASE {database} IS '{created}'"),
+        )
+        .await;
+        holder.close().await.unwrap();
+        databases.push((database, age, orphaned));
+    }
+    let named: Vec<String> = databases.iter().map(|(name, ..)| name.clone()).collect();
+    wait_for_named_sessions(&mut setup, named, 0).await;
+
+    let found: Vec<String> = orphans(&mut setup, at)
+        .await
+        .iter()
+        .map(|orphan| orphan.name().to_owned())
+        .collect();
+    for (kind, fixtures) in [("schema", &schemas), ("database", &databases)] {
+        for (name, age, orphaned) in fixtures {
+            assert_eq!(
+                found.contains(name),
+                *orphaned,
+                "a {kind} {age} is {}",
+                if *orphaned { "an orphan" } else { "kept" }
+            );
+        }
+    }
+
+    for (schema, ..) in &schemas {
+        execute(&mut setup, format!("DROP SCHEMA {schema}")).await;
+    }
+    for (database, ..) in &databases {
+        execute(&mut setup, format!("DROP DATABASE {database}")).await;
+    }
+    setup.close().await.unwrap();
+}
+
+/// A sweep drops only names of the fixture form: a schema and a database
+/// whose names start like a fixture's but end otherwise stay, undated and
+/// unnamed as they are.
+#[tokio::test]
+async fn a_sweep_keeps_names_that_only_start_like_a_fixture() {
+    let name = format!("{FIXTURE_PREFIX}debug");
+    let mut setup = admin("fixture-name-test").await;
+    execute(&mut setup, format!("DROP SCHEMA IF EXISTS {name}")).await;
+    execute(&mut setup, format!("DROP DATABASE IF EXISTS {name}")).await;
+    execute(&mut setup, format!("CREATE SCHEMA {name}")).await;
+    execute(&mut setup, format!("CREATE DATABASE {name}")).await;
+
+    drop_orphans(&mut setup).await;
+
+    assert!(exists(&mut setup, &name).await, "the schema is kept");
+    assert!(
+        database_exists(&mut setup, &name).await,
+        "the database is kept"
+    );
+    execute(&mut setup, format!("DROP SCHEMA {name}")).await;
+    execute(&mut setup, format!("DROP DATABASE {name}")).await;
+    setup.close().await.unwrap();
+}
+
 /// A sweep leaves an orphan another sweeper holds the lock on, drops the
 /// others, then waits for that lock and drops the held orphan before it
 /// returns.
@@ -207,14 +307,7 @@ async fn a_sweep_skips_an_orphan_another_sweeper_holds_and_waits_for_it() {
     // Recent, so sweeps from fixtures in other tests leave both alone and
     // only the sweep below drops them.
     for schema in [&free, &held] {
-        let mut dated = setup.begin().await.unwrap();
-        execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
-        execute(
-            &mut dated,
-            format!("COMMENT ON SCHEMA {schema} IS '{recent}'"),
-        )
-        .await;
-        dated.commit().await.unwrap();
+        create_dated_schema(&mut setup, schema, recent).await;
     }
     let mut other = admin("fixture-sweep-test").await;
     sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
@@ -228,7 +321,9 @@ async fn a_sweep_skips_an_orphan_another_sweeper_holds_and_waits_for_it() {
         .fetch_one(&mut sweeper)
         .await
         .unwrap();
-    let orphans = vec![Orphan::Schema(free.clone()), Orphan::Schema(held.clone())];
+    // The held orphan comes first, so a sweep that waits for each lock in
+    // turn never reaches the free one and fails below.
+    let orphans = vec![Orphan::Schema(held.clone()), Orphan::Schema(free.clone())];
     let sweep = tokio::spawn(async move {
         drop_each(&mut sweeper, &orphans).await;
         sweeper
@@ -307,10 +402,88 @@ fn compared_value(table: &str, column: &str) -> String {
     }
 }
 
-/// Every table in the fixture's schema with the columns compared, and every
-/// row of those columns as text, sorted. Leaves out [`MIGRATION_RUN_COLUMNS`]
-/// and [`UPGRADE_TIME_COLUMNS`], and the `updated_at` of
-/// [`STAMPED_SETTINGS`].
+/// Definitions in the fixture's schema, one query each, every row one line:
+/// each column's type, nullability, default, identity and generation, and
+/// each constraint, index and trigger.
+const DEFINITIONS: [(&str, &str); 4] = [
+    (
+        "column",
+        "SELECT format('%s.%s %s not null %s default %s identity %s generated %s',
+                c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
+                a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity,
+                a.attgenerated)
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+         WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')
+           AND a.attnum > 0 AND NOT a.attisdropped",
+    ),
+    (
+        "constraint",
+        "SELECT format('%s %s %s', c.relname, con.conname, pg_get_constraintdef(con.oid))
+         FROM pg_constraint con
+         JOIN pg_namespace n ON n.oid = con.connamespace
+         LEFT JOIN pg_class c ON c.oid = con.conrelid
+         WHERE n.nspname = current_schema()",
+    ),
+    (
+        "index",
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()",
+    ),
+    (
+        "trigger",
+        "SELECT pg_get_triggerdef(t.oid)
+         FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = current_schema() AND NOT t.tgisinternal",
+    ),
+];
+
+/// [`DEFINITIONS`] and every sequence's definition and position, with the
+/// schema's name left out: a copy's schema is `public`, a schema fixture's
+/// is its own.
+async fn definitions(pool: &crate::Pool) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (kind, query) in DEFINITIONS {
+        let rows: Vec<String> = sqlx::query_scalar(query).fetch_all(pool).await.unwrap();
+        lines.extend(rows.into_iter().map(|row| format!("{kind} {row}")));
+    }
+    let sequences: Vec<(String, String)> = sqlx::query_as(
+        "SELECT sequencename::text,
+                format('%s start %s min %s max %s by %s cycle %s', data_type,
+                       start_value, min_value, max_value, increment_by, cycle)
+         FROM pg_sequences WHERE schemaname = current_schema()",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for (sequence, definition) in sequences {
+        let position: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT format('last %s called %s', last_value, is_called) FROM {}",
+            quoted(&sequence)
+        )))
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        lines.push(format!("sequence {sequence} {definition} {position}"));
+    }
+    let schema: String = sqlx::query_scalar("SELECT current_schema()::text")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let (quoted_prefix, prefix) = (format!("{}.", quoted(&schema)), format!("{schema}."));
+    lines
+        .into_iter()
+        .map(|line| line.replace(&quoted_prefix, "").replace(&prefix, ""))
+        .collect()
+}
+
+/// Every table in the fixture's schema with the columns compared, every row
+/// of those columns as text, and the [`definitions`], sorted. Leaves out the
+/// values of [`MIGRATION_RUN_COLUMNS`] and [`UPGRADE_TIME_COLUMNS`], and the
+/// `updated_at` of [`STAMPED_SETTINGS`].
 async fn contents(pool: &crate::Pool) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema()",
@@ -355,13 +528,15 @@ async fn contents(pool: &crate::Pool) -> Vec<String> {
         .unwrap();
         contents.extend(rows.into_iter().map(|row| format!("{table}: {row}")));
     }
+    contents.extend(definitions(pool).await);
     contents.sort();
     contents
 }
 
-/// A content database fixture holds what a schema fixture migrated and
-/// upgraded at least a second later holds, except when and how long each
-/// migration ran and the values stamped with the current time.
+/// A content database fixture holds the definitions and rows a schema
+/// fixture migrated and upgraded at least a second later holds, except when
+/// and how long each migration ran and the values stamped with the current
+/// time.
 #[tokio::test]
 async fn a_content_copy_matches_a_later_migration() {
     let copy = content_database().await;
@@ -372,8 +547,9 @@ async fn a_content_copy_matches_a_later_migration() {
     cleanup(fresh).await;
 }
 
-/// A firewall database fixture holds what a schema fixture migrated at least
-/// a second later holds, except when and how long each migration ran.
+/// A firewall database fixture holds the definitions and rows a schema
+/// fixture migrated at least a second later holds, except when and how long
+/// each migration ran.
 #[tokio::test]
 async fn a_firewall_copy_matches_a_later_migration() {
     let copy = firewall_database().await;
@@ -415,6 +591,39 @@ async fn cleanup_drops_a_fixture_database_another_pool_is_on() {
     assert!(!database_exists(&mut setup, &database).await);
     other.close().await;
     setup.close().await.unwrap();
+}
+
+/// A template build that fails runs once: every later fixture of that kind
+/// reports its error instead of building again.
+#[tokio::test]
+async fn a_failed_template_build_is_reported_without_building_again() {
+    static FAILING: Template = OnceCell::const_new();
+    static BUILDS: AtomicUsize = AtomicUsize::new(0);
+    for _ in 0..2 {
+        let attempt = tokio::spawn(template(&FAILING, async {
+            BUILDS.fetch_add(1, Ordering::SeqCst);
+            panic!("migration 7 failed")
+        }));
+        let message = panic_message(attempt.await.unwrap_err());
+        assert!(message.contains("migration 7 failed"), "{message}");
+    }
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1);
+}
+
+/// Fixture pools, reopened ones included, never close a connection for being
+/// idle or old, which would leave the fixture with no session for a moment.
+#[tokio::test]
+async fn fixture_pools_keep_their_connections() {
+    let database = content_database().await;
+    let schema = shared_database_pool().await;
+    let reopened = crate::test_support::reopen(&database, std::path::Path::new(".")).await;
+    for pool in [&database, &schema, &reopened] {
+        assert_eq!(pool.options().get_idle_timeout(), None);
+        assert_eq!(pool.options().get_max_lifetime(), None);
+    }
+    reopened.close().await;
+    cleanup(database).await;
+    cleanup(schema).await;
 }
 
 /// A fixture older than the grace stays while a hold names it, also with

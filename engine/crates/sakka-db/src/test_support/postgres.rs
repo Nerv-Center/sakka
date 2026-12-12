@@ -45,34 +45,65 @@ const ORPHAN_GRACE_SECONDS: i64 = 10;
 /// only one-key advisory locks, and those never conflict with two-key ones.
 const SWEEP_LOCKS: i32 = 0x5357_4550;
 
-static CONTENT_TEMPLATE: OnceCell<String> = OnceCell::const_new();
-static FIREWALL_TEMPLATE: OnceCell<String> = OnceCell::const_new();
+/// This process's templates, by name, or the error their build failed with.
+type Template = OnceCell<Result<String, String>>;
+
+static CONTENT_TEMPLATE: Template = OnceCell::const_new();
+static FIREWALL_TEMPLATE: Template = OnceCell::const_new();
 
 /// A pool on a new database copied from this process's content template,
 /// which ran the content migrations and the startup data upgrade.
 pub(super) async fn content_database() -> crate::Pool {
-    let template = CONTENT_TEMPLATE
-        .get_or_init(|| async {
-            let (name, pool) = new_template(sqlx::migrate!("./migrations-pg")).await;
-            crate::upgrade_data(&pool).await.unwrap();
-            pool.close().await;
-            name
-        })
-        .await;
+    let template = template(&CONTENT_TEMPLATE, async {
+        let (name, pool) = new_template(sqlx::migrate!("./migrations-pg")).await;
+        crate::upgrade_data(&pool).await.unwrap();
+        pool.close().await;
+        name
+    })
+    .await;
     database_pool(template).await
 }
 
 /// A pool on a new database copied from this process's firewall template,
 /// which ran the firewall migrations.
 pub(super) async fn firewall_database() -> crate::Pool {
-    let template = FIREWALL_TEMPLATE
-        .get_or_init(|| async {
-            let (name, pool) = new_template(sqlx::migrate!("./firewall-migrations-pg")).await;
-            pool.close().await;
-            name
-        })
-        .await;
+    let template = template(&FIREWALL_TEMPLATE, async {
+        let (name, pool) = new_template(sqlx::migrate!("./firewall-migrations-pg")).await;
+        pool.close().await;
+        name
+    })
+    .await;
     database_pool(template).await
+}
+
+/// The name of the template `cell` holds, which `build` makes the first
+/// time. A failed build is kept too, so every later test reports it at once
+/// instead of building again, which would leave one more half-built template
+/// and one more connection holding its name each time.
+async fn template(
+    cell: &'static Template,
+    build: impl Future<Output = String> + Send + 'static,
+) -> &'static str {
+    let built = cell
+        .get_or_init(|| async { tokio::spawn(build).await.map_err(panic_message) })
+        .await;
+    match built {
+        Ok(name) => name,
+        Err(message) => panic!("template database build failed: {message}"),
+    }
+}
+
+/// What a task that ended in a panic panicked with.
+fn panic_message(error: tokio::task::JoinError) -> String {
+    if !error.is_panic() {
+        return error.to_string();
+    }
+    let panic = error.into_panic();
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+        .unwrap_or_else(|| "the build panicked".to_owned())
 }
 
 /// A new database migrated with `migrations`, to copy fixtures from, and a
@@ -172,11 +203,16 @@ pub(super) async fn schema_pool(max_connections: u32) -> crate::Pool {
 }
 
 /// One connection stays open for the pool's lifetime, so the fixture keeps a
-/// named session until the pool is dropped.
+/// named session until the pool is dropped. sqlx by default closes a
+/// connection after 10 minutes idle or 30 minutes open and only then opens
+/// its replacement, which would leave the fixture with no session for a
+/// moment; fixture pools turn both off.
 pub(super) async fn connect(options: PgConnectOptions, max_connections: u32) -> crate::Pool {
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(max_connections)
         .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(options)
         .await
         .unwrap()
@@ -279,12 +315,22 @@ impl Orphan {
     }
 }
 
-/// Drop the fixture schemas in the shared test database and the fixture
-/// databases that no live session names and that are older than the grace
-/// period, or carry no creation time at all. A dropped pool closes its
-/// connections but cannot drop its fixture, so each new fixture removes
-/// those left by finished tests and earlier test processes.
+/// Drop the fixtures finished tests left behind, as [`orphans`] finds them
+/// on the database clock. A dropped pool closes its connections but cannot
+/// drop its fixture, so each new fixture removes those left by finished
+/// tests and earlier test processes.
 async fn drop_orphans(connection: &mut PgConnection) {
+    let clock = now(connection).await;
+    let orphans = orphans(connection, clock).await;
+    drop_each(connection, &orphans).await;
+}
+
+/// The fixture schemas in the shared test database and the fixture
+/// databases that no live session names and that, at `now` in whole seconds,
+/// are older than the grace period or carry no creation time at all. A
+/// fixture is what [`is_fixture_name`] accepts; the queries only narrow the
+/// catalogue to names with the prefix.
+async fn orphans(connection: &mut PgConnection, now: i64) -> Vec<Orphan> {
     let schemas: Vec<String> = sqlx::query_scalar(
         "SELECT nspname FROM pg_namespace n
          WHERE starts_with(nspname, $1)
@@ -293,11 +339,11 @@ async fn drop_orphans(connection: &mut PgConnection) {
                WHERE application_name IS NOT NULL)
            AND NOT COALESCE(
                obj_description(n.oid, 'pg_namespace') ~ '^[0-9]{1,18}$'
-               AND obj_description(n.oid, 'pg_namespace')::BIGINT
-                   > EXTRACT(EPOCH FROM now())::BIGINT - $2,
+               AND obj_description(n.oid, 'pg_namespace')::BIGINT > $2 - $3,
                false)",
     )
     .bind(FIXTURE_PREFIX)
+    .bind(now)
     .bind(ORPHAN_GRACE_SECONDS)
     .fetch_all(&mut *connection)
     .await
@@ -310,31 +356,21 @@ async fn drop_orphans(connection: &mut PgConnection) {
                WHERE application_name IS NOT NULL)
            AND NOT COALESCE(
                shobj_description(d.oid, 'pg_database') ~ '^[0-9]{1,18}$'
-               AND shobj_description(d.oid, 'pg_database')::BIGINT
-                   > EXTRACT(EPOCH FROM now())::BIGINT - $2,
+               AND shobj_description(d.oid, 'pg_database')::BIGINT > $2 - $3,
                false)",
     )
     .bind(FIXTURE_PREFIX)
+    .bind(now)
     .bind(ORPHAN_GRACE_SECONDS)
     .fetch_all(&mut *connection)
     .await
     .unwrap();
-    let orphans: Vec<Orphan> = schemas
+    schemas
         .into_iter()
         .map(Orphan::Schema)
         .chain(databases.into_iter().map(Orphan::Database))
-        .filter(|orphan| {
-            orphan
-                .name()
-                .strip_prefix(FIXTURE_PREFIX)
-                .is_some_and(|suffix| {
-                    suffix
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-                })
-        })
-        .collect();
-    drop_each(connection, &orphans).await;
+        .filter(|orphan| is_fixture_name(orphan.name()))
+        .collect()
 }
 
 /// Drop each of `orphans`. Fixtures created at the same time find the same

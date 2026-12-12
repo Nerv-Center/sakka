@@ -167,12 +167,7 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
     #[cfg(feature = "postgres")]
     {
         let _ = project_dir;
-        let reopened = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(4)
-            .min_connections(1)
-            .connect_with((*pool.connect_options()).clone())
-            .await
-            .unwrap();
+        let reopened = connect((*pool.connect_options()).clone(), FIXTURE_MAX_CONNECTIONS).await;
         sqlx::migrate!("./migrations-pg")
             .set_locking(false)
             .run(&reopened)

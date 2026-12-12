@@ -20,15 +20,23 @@ PROBE_ARTIFACT = json.dumps({"reason": "compiler-artifact", "executable": PROBE,
 # What `cargo test -- --list --format terse` prints for one selected test.
 LISTING = "api::read_access_walk::existence::hidden: test\n"
 SKIPPED = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
+PSQL = "/usr/bin/psql"
 
 
 class TestPostgresScope(unittest.TestCase):
     def run_scope(self, env: dict[str, str], failing: int | None = None, part: tuple[str, ...] = (),
-                  probe_output: str = PROBE_ARTIFACT, listing: str = LISTING) -> tuple[int, list[list[str]], str]:
+                  probe_output: str = PROBE_ARTIFACT, listing: str = LISTING, role: str = "t\n",
+                  psql: str | None = PSQL, psql_failure: str = "") -> tuple[int, list[list[str]], str]:
+        """Run the scope with every command faked; psql's role check is kept apart from the rest."""
         commands: list[list[str]] = []
+        self.role_checks: list[list[str]] = []
         self.environments: list[dict[str, str] | None] = []
 
         def run(command, cwd=None, env=None, **_):
+            if command[0] == PSQL:
+                self.role_checks.append(list(command))
+                return subprocess.CompletedProcess(command, 2 if psql_failure else 0, stdout=role,
+                                                   stderr=psql_failure)
             commands.append(list(command))
             self.environments.append(env)
             failed = failing is not None and len(commands) == failing
@@ -37,6 +45,7 @@ class TestPostgresScope(unittest.TestCase):
 
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(_tests.subprocess, "run", side_effect=run), \
+                mock.patch.object(_tests.shutil, "which", return_value=psql), \
                 mock.patch.object(_tests, "select_test_workers", return_value=(3, "fixed")), \
                 mock.patch.object(sys, "argv", ["_tests.py", "postgres", *part]), \
                 mock.patch("builtins.print") as printed:
@@ -53,6 +62,31 @@ class TestPostgresScope(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(commands, [])
         self.assertIn("SAKKA_TEST_DATABASE_URL", output)
+
+    def test_checks_the_role_may_create_databases_before_any_test(self):
+        code, _, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"})
+        self.assertEqual(code, 0)
+        self.assertEqual(self.role_checks, [[PSQL, "postgres://test", "-XtAc", _tests.TEST_ROLE_QUERY]])
+
+    def test_a_role_that_may_not_create_databases_stops_before_any_test(self):
+        code, commands, output = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, role="f\n")
+        self.assertEqual(code, 2)
+        self.assertEqual(commands, [])
+        self.assertIn("may not create databases; grant it CREATEDB", output)
+
+    def test_a_failed_role_check_stops_before_any_test(self):
+        code, commands, output = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"},
+                                                psql_failure="psql: error: connection refused\n")
+        self.assertEqual(code, 2)
+        self.assertEqual(commands, [])
+        self.assertIn("could not check the PostgreSQL test role: psql: error: connection refused", output)
+
+    def test_without_psql_the_scope_stops_before_any_test(self):
+        code, commands, output = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, psql=None)
+        self.assertEqual(code, 2)
+        self.assertEqual(commands, [])
+        self.assertEqual(self.role_checks, [])
+        self.assertIn("psql is needed", output)
 
     def test_runs_database_crate_then_engine_in_both_passes(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"})
