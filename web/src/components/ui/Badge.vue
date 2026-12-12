@@ -20,7 +20,7 @@ const props = defineProps<{
 // base), so `bg-admin-warning/15` would draw the fill at full opacity,
 // the same colour as the warning text on it. color-mix() is the only way
 // to get real translucency out of these tokens.
-const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block'])
+const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block', 'private'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
 // theme-palette-file: the remaining named variants are content/colour
@@ -29,7 +29,6 @@ const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 const variantClasses: Record<string, string> = {
   pinned:   'bg-indigo-50 text-indigo-600',
   unlisted: 'bg-admin-accent-soft text-admin-muted',
-  private:  'bg-admin-border text-admin-fg',
   wiki:     'bg-blue-50 text-blue-600',
   notes:    'bg-amber-50 text-amber-600',
   gray:     'bg-admin-accent-soft text-admin-muted',
@@ -71,6 +70,8 @@ const variantClasses: Record<string, string> = {
    variants, which are deliberately non-adapting content palettes. */
 .badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success-text); }
 .badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger-text);  }
+/* Private takes a tint of the text colour; the border colour it used to sit on is the text colour in high contrast. */
+.badge--private   { background: color-mix(in srgb, var(--admin-fg) 10%, transparent); color: var(--admin-fg); }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
 [data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); }
