@@ -323,6 +323,7 @@ fn a_permit_wait_ends_on_shutdown_and_cancel() {
         assert!(waited < Duration::from_secs(5), "{end}: waited {waited:?}");
         assert_eq!(queued(&service), 0, "{end}");
         drop(permits);
+        assert_eq!(active(&service), 0, "{end}");
     }
 }
 
@@ -335,6 +336,11 @@ fn fill(service: &CompilerService) -> Vec<CompilePermit> {
 
 fn queued(service: &CompilerService) -> usize {
     service.0.lock_admission().waiting.len()
+}
+
+/// The permits of `service` in use.
+fn active(service: &CompilerService) -> usize {
+    service.0.lock_admission().active
 }
 
 /// Starts a waiter on its own thread and returns once `position` callers,
@@ -386,6 +392,9 @@ fn a_queued_waiter_gets_a_freed_permit_while_others_keep_asking() {
                     if let Ok(permit) = service.try_reserve() {
                         taken.fetch_add(1, Ordering::AcqRel);
                         drop(permit);
+                    } else {
+                        // Leaves the core to other tests' threads.
+                        std::thread::yield_now();
                     }
                 }
             })
@@ -463,6 +472,29 @@ fn a_cancelled_waiter_does_not_block_the_one_behind_it() {
     let permit = join_within(next, "the waiter behind a cancelled one was not served").unwrap();
     assert_eq!(queued(&service), 0);
     drop((permit, permits));
+    assert_eq!(active(&service), 0);
+}
+
+#[test]
+fn a_permit_freed_as_the_oldest_waiter_cancels_goes_to_the_next() {
+    let service = CompilerService::standalone_cards();
+    let mut permits = fill(&service);
+    let cancel = CancelSignal::default();
+    let cancelled = queue_waiter(&service, &cancel, 1);
+    let next = queue_waiter(&service, &CancelSignal::default(), 2);
+    cancel.cancel();
+    drop(permits.pop());
+    let result = join_within(cancelled, "the cancelled waiter kept waiting");
+    assert!(
+        matches!(result, Err(CompileError::Cancelled)),
+        "{:?}",
+        result.err()
+    );
+    let permit = join_within(next, "the next waiter was not served").unwrap();
+    assert_eq!(queued(&service), 0);
+    assert_eq!(active(&service), service.0.capacity);
+    drop((permit, permits));
+    assert_eq!(active(&service), 0);
 }
 
 #[test]
