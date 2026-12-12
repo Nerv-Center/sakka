@@ -45,34 +45,65 @@ const ORPHAN_GRACE_SECONDS: i64 = 10;
 /// only one-key advisory locks, and those never conflict with two-key ones.
 const SWEEP_LOCKS: i32 = 0x5357_4550;
 
-static CONTENT_TEMPLATE: OnceCell<String> = OnceCell::const_new();
-static FIREWALL_TEMPLATE: OnceCell<String> = OnceCell::const_new();
+/// This process's templates, by name, or the error their build failed with.
+type Template = OnceCell<Result<String, String>>;
+
+static CONTENT_TEMPLATE: Template = OnceCell::const_new();
+static FIREWALL_TEMPLATE: Template = OnceCell::const_new();
 
 /// A pool on a new database copied from this process's content template,
 /// which ran the content migrations and the startup data upgrade.
 pub(super) async fn content_database() -> crate::Pool {
-    let template = CONTENT_TEMPLATE
-        .get_or_init(|| async {
-            let (name, pool) = new_template(sqlx::migrate!("./migrations-pg")).await;
-            crate::upgrade_data(&pool).await.unwrap();
-            pool.close().await;
-            name
-        })
-        .await;
+    let template = template(&CONTENT_TEMPLATE, async {
+        let (name, pool) = new_template(sqlx::migrate!("./migrations-pg")).await;
+        crate::upgrade_data(&pool).await.unwrap();
+        pool.close().await;
+        name
+    })
+    .await;
     database_pool(template).await
 }
 
 /// A pool on a new database copied from this process's firewall template,
 /// which ran the firewall migrations.
 pub(super) async fn firewall_database() -> crate::Pool {
-    let template = FIREWALL_TEMPLATE
-        .get_or_init(|| async {
-            let (name, pool) = new_template(sqlx::migrate!("./firewall-migrations-pg")).await;
-            pool.close().await;
-            name
-        })
-        .await;
+    let template = template(&FIREWALL_TEMPLATE, async {
+        let (name, pool) = new_template(sqlx::migrate!("./firewall-migrations-pg")).await;
+        pool.close().await;
+        name
+    })
+    .await;
     database_pool(template).await
+}
+
+/// The name of the template `cell` holds, which `build` makes the first
+/// time. A failed build is kept too, so every later test reports it at once
+/// instead of building again, which would leave one more half-built template
+/// and one more connection holding its name each time.
+async fn template(
+    cell: &'static Template,
+    build: impl Future<Output = String> + Send + 'static,
+) -> &'static str {
+    let built = cell
+        .get_or_init(|| async { tokio::spawn(build).await.map_err(panic_message) })
+        .await;
+    match built {
+        Ok(name) => name,
+        Err(message) => panic!("template database build failed: {message}"),
+    }
+}
+
+/// What a task that ended in a panic panicked with.
+fn panic_message(error: tokio::task::JoinError) -> String {
+    if !error.is_panic() {
+        return error.to_string();
+    }
+    let panic = error.into_panic();
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+        .unwrap_or_else(|| "the build panicked".to_owned())
 }
 
 /// A new database migrated with `migrations`, to copy fixtures from, and a

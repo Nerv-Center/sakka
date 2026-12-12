@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::{
     cleanup, postgres_pool, reconnect, shared_database_firewall_pool, shared_database_pool,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Columns that record when and how long each migration ran.
@@ -509,6 +510,23 @@ async fn cleanup_drops_a_fixture_database_another_pool_is_on() {
     assert!(!database_exists(&mut setup, &database).await);
     other.close().await;
     setup.close().await.unwrap();
+}
+
+/// A template build that fails runs once: every later fixture of that kind
+/// reports its error instead of building again.
+#[tokio::test]
+async fn a_failed_template_build_is_reported_without_building_again() {
+    static FAILING: Template = OnceCell::const_new();
+    static BUILDS: AtomicUsize = AtomicUsize::new(0);
+    for _ in 0..2 {
+        let attempt = tokio::spawn(template(&FAILING, async {
+            BUILDS.fetch_add(1, Ordering::SeqCst);
+            panic!("migration 7 failed")
+        }));
+        let message = panic_message(attempt.await.unwrap_err());
+        assert!(message.contains("migration 7 failed"), "{message}");
+    }
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1);
 }
 
 /// Fixture pools, reopened ones included, never close a connection for being
