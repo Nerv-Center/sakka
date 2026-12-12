@@ -22,7 +22,7 @@ const POSTS = [
 /** Every Badge component; its root carries the class `badge--<variant>`. */
 const BADGES = '[class*="badge--"]'
 
-type Measure = (elements: Locator, opts?: { mayBeEmpty?: boolean }) => Promise<void>
+type Measure = (elements: Locator, opts?: { mayBeEmpty?: boolean; where?: string }) => Promise<void>
 
 async function open(page: Page, path: string, theme: AdminTheme) {
   await page.goto(path)
@@ -42,6 +42,12 @@ const SCREENS: { name: string; visit: (page: Page, theme: AdminTheme, measure: M
         await expect(page.locator(`.badge--${variant}`).first()).toBeVisible()
       }
       await measure(page.locator(BADGES))
+      // A hovered, selected or editing row is drawn in the accent tint.
+      for (const post of POSTS) {
+        const row = page.locator('.post-row', { hasText: post.title })
+        await row.hover()
+        await measure(row.locator(BADGES), { where: 'hovered row' })
+      }
       const tag = page.locator('td button.post-tag', { hasText: 'intro' }).first()
       await tag.click()
       await expect(tag).toHaveAttribute('aria-pressed', 'true')
@@ -147,13 +153,14 @@ for (const theme of ADMIN_THEMES) {
     for (const screen of SCREENS) {
       const measure: Measure = async (elements, opts = {}) => {
         const found = await elements.all()
-        if (found.length === 0 && !opts.mayBeEmpty) failures.push(`${screen.name}: no badge or chip found`)
+        const where = opts.where ? `${screen.name}, ${opts.where}` : screen.name
+        if (found.length === 0 && !opts.mayBeEmpty) failures.push(`${where}: no badge or chip found`)
         for (const element of found) {
           if (!await element.isVisible()) continue
           const drawn = await drawnText(element)
           if (drawn.ratio < requiredContrast(theme)) {
             const label = (await element.innerText()).trim()
-            failures.push(`${screen.name}: "${label}" ${drawn.text} on ${drawn.fill} is ${drawn.ratio.toFixed(2)}:1`)
+            failures.push(`${where}: "${label}" ${drawn.text} on ${drawn.fill} is ${drawn.ratio.toFixed(2)}:1`)
           }
         }
       }
