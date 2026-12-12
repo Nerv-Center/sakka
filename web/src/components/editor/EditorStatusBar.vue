@@ -36,7 +36,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex items-center gap-2.5 px-3 py-0.5 bg-admin-surface border-t border-admin-border text-[11px] text-admin-muted shrink-0 select-none">
+  <div data-testid="editor-status-bar" class="flex items-center gap-2.5 px-3 py-0.5 bg-admin-surface border-t border-admin-border text-[11px] text-admin-muted shrink-0 select-none">
     <!-- Save status -->
     <span v-if="saveStatus === 'saved' && !isDirty" class="flex items-center gap-1">
       <span class="inline-block w-1.5 h-1.5 rounded-full bg-admin-success"></span>

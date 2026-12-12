@@ -48,7 +48,7 @@ async function expectEditorLoaded(page: Page) {
   await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 }
 
-const STATUS_BAR = '.bg-\\[\\#1e1e2e\\]'
+const STATUS_BAR = '[data-testid="editor-status-bar"]'
 
 /**
  * Notes save themselves after a typing pause. Push that pause out of reach
