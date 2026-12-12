@@ -402,10 +402,88 @@ fn compared_value(table: &str, column: &str) -> String {
     }
 }
 
-/// Every table in the fixture's schema with the columns compared, and every
-/// row of those columns as text, sorted. Leaves out [`MIGRATION_RUN_COLUMNS`]
-/// and [`UPGRADE_TIME_COLUMNS`], and the `updated_at` of
-/// [`STAMPED_SETTINGS`].
+/// Definitions in the fixture's schema, one query each, every row one line:
+/// each column's type, nullability, default, identity and generation, and
+/// each constraint, index and trigger.
+const DEFINITIONS: [(&str, &str); 4] = [
+    (
+        "column",
+        "SELECT format('%s.%s %s not null %s default %s identity %s generated %s',
+                c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
+                a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity,
+                a.attgenerated)
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+         WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')
+           AND a.attnum > 0 AND NOT a.attisdropped",
+    ),
+    (
+        "constraint",
+        "SELECT format('%s %s %s', c.relname, con.conname, pg_get_constraintdef(con.oid))
+         FROM pg_constraint con
+         JOIN pg_namespace n ON n.oid = con.connamespace
+         LEFT JOIN pg_class c ON c.oid = con.conrelid
+         WHERE n.nspname = current_schema()",
+    ),
+    (
+        "index",
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()",
+    ),
+    (
+        "trigger",
+        "SELECT pg_get_triggerdef(t.oid)
+         FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = current_schema() AND NOT t.tgisinternal",
+    ),
+];
+
+/// [`DEFINITIONS`] and every sequence's definition and position, with the
+/// schema's name left out: a copy's schema is `public`, a schema fixture's
+/// is its own.
+async fn definitions(pool: &crate::Pool) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (kind, query) in DEFINITIONS {
+        let rows: Vec<String> = sqlx::query_scalar(query).fetch_all(pool).await.unwrap();
+        lines.extend(rows.into_iter().map(|row| format!("{kind} {row}")));
+    }
+    let sequences: Vec<(String, String)> = sqlx::query_as(
+        "SELECT sequencename::text,
+                format('%s start %s min %s max %s by %s cycle %s', data_type,
+                       start_value, min_value, max_value, increment_by, cycle)
+         FROM pg_sequences WHERE schemaname = current_schema()",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for (sequence, definition) in sequences {
+        let position: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT format('last %s called %s', last_value, is_called) FROM {}",
+            quoted(&sequence)
+        )))
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        lines.push(format!("sequence {sequence} {definition} {position}"));
+    }
+    let schema: String = sqlx::query_scalar("SELECT current_schema()::text")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let (quoted_prefix, prefix) = (format!("{}.", quoted(&schema)), format!("{schema}."));
+    lines
+        .into_iter()
+        .map(|line| line.replace(&quoted_prefix, "").replace(&prefix, ""))
+        .collect()
+}
+
+/// Every table in the fixture's schema with the columns compared, every row
+/// of those columns as text, and the [`definitions`], sorted. Leaves out the
+/// values of [`MIGRATION_RUN_COLUMNS`] and [`UPGRADE_TIME_COLUMNS`], and the
+/// `updated_at` of [`STAMPED_SETTINGS`].
 async fn contents(pool: &crate::Pool) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema()",
@@ -450,13 +528,15 @@ async fn contents(pool: &crate::Pool) -> Vec<String> {
         .unwrap();
         contents.extend(rows.into_iter().map(|row| format!("{table}: {row}")));
     }
+    contents.extend(definitions(pool).await);
     contents.sort();
     contents
 }
 
-/// A content database fixture holds what a schema fixture migrated and
-/// upgraded at least a second later holds, except when and how long each
-/// migration ran and the values stamped with the current time.
+/// A content database fixture holds the definitions and rows a schema
+/// fixture migrated and upgraded at least a second later holds, except when
+/// and how long each migration ran and the values stamped with the current
+/// time.
 #[tokio::test]
 async fn a_content_copy_matches_a_later_migration() {
     let copy = content_database().await;
@@ -467,8 +547,9 @@ async fn a_content_copy_matches_a_later_migration() {
     cleanup(fresh).await;
 }
 
-/// A firewall database fixture holds what a schema fixture migrated at least
-/// a second later holds, except when and how long each migration ran.
+/// A firewall database fixture holds the definitions and rows a schema
+/// fixture migrated at least a second later holds, except when and how long
+/// each migration ran.
 #[tokio::test]
 async fn a_firewall_copy_matches_a_later_migration() {
     let copy = firewall_database().await;
