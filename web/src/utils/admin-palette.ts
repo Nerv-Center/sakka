@@ -74,9 +74,9 @@ function mapToAdminTokens(
   // in dark mode we use card-bg (slightly lighter than bg).
   const surface = generic['card-bg'] ?? generic['bg']!
 
-  // muted: the generic muted is derived at L=40 in light and L=53 in dark,
-  // which should comfortably clear AA-large (3:1) against bg in both modes.
-  // Use it directly; the fallback to fg is a last-resort only.
+  // muted: the generic muted is derived at L=40 in light and L=53 in dark;
+  // surfaceRelativeTokens moves it where needed to keep 4.5:1 on the page,
+  // the surface and the accent tint. The fallback to fg is a last resort.
   const muted = generic['muted'] ?? generic['fg']!
 
   const bg = generic['bg']!
@@ -88,7 +88,6 @@ function mapToAdminTokens(
     'admin-rail-bg':     RAIL_BG_DARK,
     'admin-rail-fg':     RAIL_FG_LIGHT,
     'admin-fg':          generic['fg']!,
-    'admin-muted':       muted,
     'admin-border':      border,
     'admin-accent':      accent,
     'admin-accent-fg':   accentFg,
@@ -98,13 +97,15 @@ function mapToAdminTokens(
     'admin-warning-text': STATUS_TEXT[mode].warning,
     'admin-success-text': STATUS_TEXT[mode].success,
     'admin-danger-text': STATUS_TEXT[mode].danger,
-    ...surfaceRelativeTokens(mode, accent, { bg, surface, border }),
+    ...surfaceRelativeTokens(mode, { accent, muted }, { bg, surface, border }),
   }
 }
 
 /** Contrast the dark-mode accent tint keeps against the surface under it.
  *  Text drawn on the tint (accent labels, muted badge text) loses the same
- *  factor of contrast, so a stronger tint would take that text below 3:1. */
+ *  factor of contrast; admin-accent-text and admin-muted are lightened to make
+ *  up for it, so a stronger tint would move them further from the accent and
+ *  the muted colour. */
 const DARK_TINT_CONTRAST = 1.3
 
 /** Contrast a control's boundary keeps against what it sits on in dark mode
@@ -140,18 +141,23 @@ export interface AdminNeutrals {
  * admin-accent-text is the accent, or the shade of it nearest to the accent
  * that keeps TEXT_CONTRAST on the page, the surface, the accent tint and
  * accent badge fills: darker in light mode, lighter in dark mode.
+ *
+ * admin-muted is the muted colour, or the shade of it nearest to it that keeps
+ * TEXT_CONTRAST on the page, the surface and the accent tint, where grey
+ * badges and table headers draw it.
  */
 export function surfaceRelativeTokens(
   mode: 'light' | 'dark',
-  accent: string,
+  { accent, muted }: { accent: string; muted: string },
   neutrals: AdminNeutrals,
-): Pick<AdminPalette, 'admin-accent-soft' | 'admin-control-border' | 'admin-accent-text'> {
+): Pick<AdminPalette, 'admin-accent-soft' | 'admin-control-border' | 'admin-accent-text' | 'admin-muted'> {
   const accentSoft = mode === 'light' ? adjustLightness(accent, 92) : darkAccentTint(accent, neutrals.surface)
   const accentFills = [neutrals.bg, neutrals.surface].map(under => mixHex(accent, under, ACCENT_BADGE_FILL))
   return {
     'admin-accent-soft': accentSoft,
     'admin-control-border': mode === 'light' ? neutrals.border : darkControlBorder(neutrals),
     'admin-accent-text': textShade(accent, [neutrals.bg, neutrals.surface, accentSoft, ...accentFills], mode),
+    'admin-muted': textShade(muted, [neutrals.bg, neutrals.surface, accentSoft], mode),
   }
 }
 
