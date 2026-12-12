@@ -24,7 +24,7 @@ pub(super) async fn schema_pool(max_connections: u32) -> crate::Pool {
     let mut admin = sqlx::postgres::PgConnection::connect_with(&options)
         .await
         .unwrap();
-    drop_orphaned_schemas(&mut admin).await;
+    drop_orphans(&mut admin).await;
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&mut admin)
         .await
@@ -70,11 +70,16 @@ const FIXTURE_SCHEMA_PREFIX: &str = "owned_test_";
 /// open another on the same schema, leaving it briefly without a session.
 const ORPHAN_GRACE_SECONDS: i64 = 120;
 
+/// First key of the advisory lock a sweeper takes on an orphan; the second is
+/// the hash of the orphan's name. Any fixed value works: product code takes
+/// only one-key advisory locks, and those never conflict with two-key ones.
+const SWEEP_LOCKS: i32 = 0x5357_4550;
+
 /// Drop fixture schemas that no live session names and that are older than
 /// the grace period, or carry no creation time at all. A dropped pool closes
 /// its connections but cannot drop its schema, so each new fixture removes
 /// those left by finished tests and earlier test processes.
-async fn drop_orphaned_schemas(connection: &mut sqlx::postgres::PgConnection) {
+async fn drop_orphans(connection: &mut sqlx::postgres::PgConnection) {
     let orphans: Vec<String> = sqlx::query_scalar(
         "SELECT nspname FROM pg_namespace n
          WHERE starts_with(nspname, $1)
@@ -92,24 +97,69 @@ async fn drop_orphaned_schemas(connection: &mut sqlx::postgres::PgConnection) {
     .fetch_all(&mut *connection)
     .await
     .unwrap();
+    let valid: Vec<String> = orphans
+        .into_iter()
+        .filter(|orphan| {
+            orphan
+                .strip_prefix(FIXTURE_SCHEMA_PREFIX)
+                .is_some_and(|suffix| {
+                    suffix
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                })
+        })
+        .collect();
+    drop_each(connection, &valid).await;
+}
+
+/// Drop each of `orphans`. Fixtures created at the same time find the same
+/// orphans; each orphan is dropped by the sweeper that takes its lock first.
+/// The others go on to the next orphan, and once their own drops are done
+/// wait for each lock they skipped and find that orphan gone. So a sweep
+/// returns only after every orphan it found was dropped or failed to drop,
+/// and concurrent sweepers split the drops instead of each waiting through
+/// all of them.
+async fn drop_each(connection: &mut sqlx::postgres::PgConnection, orphans: &[String]) {
+    let mut skipped = Vec::new();
     for orphan in orphans {
-        let valid = orphan
-            .strip_prefix(FIXTURE_SCHEMA_PREFIX)
-            .is_some_and(|suffix| {
-                suffix
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            });
-        if !valid {
-            continue;
+        let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1, hashtext($2))")
+            .bind(SWEEP_LOCKS)
+            .bind(orphan)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
+        if taken {
+            drop_and_unlock(connection, orphan).await;
+        } else {
+            skipped.push(orphan);
         }
-        // Another test process may drop the same orphan first.
-        let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP SCHEMA IF EXISTS {orphan} CASCADE"
-        )))
-        .execute(&mut *connection)
-        .await;
     }
+    for orphan in skipped {
+        sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
+            .bind(SWEEP_LOCKS)
+            .bind(orphan)
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+        drop_and_unlock(connection, orphan).await;
+    }
+}
+
+/// Drop `orphan`, which this connection holds the sweep lock on, and release
+/// the lock.
+async fn drop_and_unlock(connection: &mut sqlx::postgres::PgConnection, orphan: &str) {
+    // A sweeper that took the lock earlier may have dropped it already.
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA IF EXISTS {orphan} CASCADE"
+    )))
+    .execute(&mut *connection)
+    .await;
+    sqlx::query("SELECT pg_advisory_unlock($1, hashtext($2))")
+        .bind(SWEEP_LOCKS)
+        .bind(orphan)
+        .execute(&mut *connection)
+        .await
+        .unwrap();
 }
 
 #[cfg(test)]
