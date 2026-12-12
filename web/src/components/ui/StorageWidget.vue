@@ -185,7 +185,7 @@ const headlineSize = computed(() => {
         </div>
         <div
           class="font-bold"
-          :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
+          :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-admin-danger-text' : warning === 'warning' ? 'text-amber-600' : '']"
         >
           {{ headlineSize }}
           <span class="text-sm font-normal text-admin-muted" v-if="filteredSeg">
@@ -342,7 +342,7 @@ const headlineSize = computed(() => {
       <div class="i-carbon-warning text-sm"></div>
       {{ t('ui.storageWidget.warningMessage') }}
     </div>
-    <div v-if="warning === 'critical'" class="mt-3 text-xs text-red-600 flex items-center gap-1">
+    <div v-if="warning === 'critical'" class="mt-3 text-xs text-admin-danger-text flex items-center gap-1">
       <div class="i-carbon-warning-filled text-sm"></div>
       {{ t('ui.storageWidget.criticalMessage') }}
     </div>

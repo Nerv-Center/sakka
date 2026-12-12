@@ -274,7 +274,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           </div>
         </div>
 
-        <div v-if="remoteSyncMessage" class="text-sm mt-2" :class="remoteSyncMessage.includes('failed') ? 'text-red-500' : 'text-emerald-600'">
+        <div v-if="remoteSyncMessage" class="text-sm mt-2" :class="remoteSyncMessage.includes('failed') ? 'text-admin-danger-text' : 'text-emerald-600'">
           {{ remoteSyncMessage }}
         </div>
 
@@ -412,7 +412,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
         </button>
 
         <span v-if="syncMessage" class="text-sm text-emerald-600">{{ syncMessage }}</span>
-        <span v-if="syncError" class="text-sm text-red-500">{{ syncError }}</span>
+        <span v-if="syncError" class="text-sm text-admin-danger-text">{{ syncError }}</span>
       </div>
     </div>
 

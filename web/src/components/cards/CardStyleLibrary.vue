@@ -98,7 +98,7 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
 
 <style scoped>
 .csl { display: flex; flex-direction: column; gap: 0.5rem; }
-.csl-error { font-size: 0.75rem; color: #b91c1c; }
+.csl-error { font-size: 0.75rem; color: var(--admin-danger-text); }
 
 .csl-grid {
   display: grid;

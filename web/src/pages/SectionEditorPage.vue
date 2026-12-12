@@ -163,7 +163,7 @@ const {
           <span v-else class="font-mono text-admin-fg font-medium">{{ keyParam }}</span>
         </nav>
 
-        <span v-if="isNew && newKey.trim() && keyError" class="text-xs text-red-600">{{ keyError }}</span>
+        <span v-if="isNew && newKey.trim() && keyError" class="text-xs text-admin-danger-text">{{ keyError }}</span>
       </template>
 
       <!-- Config: Structure / Effects (Style lives in the wide split below) -->
