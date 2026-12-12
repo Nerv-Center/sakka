@@ -68,7 +68,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
       <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-emerald-600" />
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
       <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-amber-600" />
-      <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-strong" />
+      <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-text" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 

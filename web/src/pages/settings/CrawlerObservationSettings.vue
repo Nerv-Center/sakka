@@ -95,7 +95,7 @@ onMounted(loadStatus)
             buckets: status.observation.tracked_buckets,
             queued: status.observation.queued_events,
           }) }}</p>
-          <p v-if="status.observation.dropped_events || status.observation.untracked_buckets" class="text-admin-warning">
+          <p v-if="status.observation.dropped_events || status.observation.untracked_buckets" class="text-admin-warning-text">
             {{ t('settings.crawlerObservation.capacitySummary', {
               dropped: status.observation.dropped_events,
               untracked: status.observation.untracked_buckets,

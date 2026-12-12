@@ -120,7 +120,7 @@ function handleNewPostConfirm(space: string, category: string) {
 .row-title { font-size: 14px; color: var(--admin-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-sub { font-size: 12px; color: var(--admin-muted); }
 .draft-tag {
-  font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--admin-warning);
+  font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--admin-warning-text);
   border: 1px solid var(--admin-border); border-radius: 999px; padding: 2px 9px; flex-shrink: 0;
 }
 .row-edit { color: var(--admin-muted); flex-shrink: 0; }

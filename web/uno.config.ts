@@ -399,8 +399,12 @@ export default defineConfig({
         warning: {
           DEFAULT: 'var(--admin-warning)',
           strong: 'var(--admin-warning-strong)',
+          text: 'var(--admin-warning-text)',
         },
-        success: 'var(--admin-success)',
+        success: {
+          DEFAULT: 'var(--admin-success)',
+          text: 'var(--admin-success-text)',
+        },
       },
     },
   },

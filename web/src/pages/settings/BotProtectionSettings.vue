@@ -202,7 +202,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
 .policy-option input:checked { border: 4px solid var(--admin-accent); background: var(--admin-accent-fg); }
 .policy-option input:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .policy-options:disabled .policy-option { cursor: not-allowed; opacity: .6; }
-.setting-warning { color: var(--admin-warning); background: color-mix(in srgb, var(--admin-warning) 10%, var(--admin-surface)); }
+.setting-warning { color: var(--admin-warning-text); background: color-mix(in srgb, var(--admin-warning) 10%, var(--admin-surface)); }
 .flag-control { cursor: pointer; }
 @container (max-width: 42rem) { .policy-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (max-width: 28rem) { .policy-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } .policy-option:last-child { grid-column: 1 / -1; } }

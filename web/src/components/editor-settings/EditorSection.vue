@@ -150,7 +150,7 @@ function handleClearAll() {
           <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.previewCacheDesc') }}</div>
         </div>
         <div class="flex items-center gap-2.5">
-          <span v-if="cleared" class="text-xs text-admin-success">{{ t('editor.editorSettingsDialog.cacheCleared') }}</span>
+          <span v-if="cleared" class="text-xs text-admin-success-text">{{ t('editor.editorSettingsDialog.cacheCleared') }}</span>
           <button
             type="button"
             class="px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"

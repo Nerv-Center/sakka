@@ -193,7 +193,7 @@ button span[class^='i-'] { display: inline-block; flex: none; width: 14px; heigh
 .post-actions button { display: inline-flex; align-items: center; gap: 8px; }
 .post-actions button span[class^='i-'] { width: 15px; height: 15px; }
 .managed-dialog .post-actions .warn { border-color: var(--admin-warning); }
-.post-actions .warn span[class^='i-'] { color: var(--admin-warning); }
+.post-actions .warn span[class^='i-'] { color: var(--admin-warning-text); }
 .managed-dialog .post-actions .danger { border-color: var(--admin-danger); background: var(--admin-danger); color: #fff; }
 @media (max-width: 700px) {
   .managed-dialog button.small, .licence :deep(.select-trigger) { min-height: 44px; }

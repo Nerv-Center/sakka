@@ -40,11 +40,11 @@ onBeforeUnmount(() => {
     <!-- Save status -->
     <span v-if="saveStatus === 'saved' && !isDirty" class="flex items-center gap-1">
       <span class="inline-block w-1.5 h-1.5 rounded-full bg-admin-success"></span>
-      <span class="text-admin-success">{{ savedAgo ? t('editor.editorStatusBar.savedAgo', { ago: savedAgo }) : t('editor.editorStatusBar.saved') }}</span>
+      <span class="text-admin-success-text">{{ savedAgo ? t('editor.editorStatusBar.savedAgo', { ago: savedAgo }) : t('editor.editorStatusBar.saved') }}</span>
     </span>
     <span v-else-if="isDirty" class="flex items-center gap-1">
       <span class="inline-block w-1.5 h-1.5 rounded-full bg-admin-warning-strong"></span>
-      <span class="text-admin-warning-strong">{{ t('editor.editorStatusBar.unsaved') }}</span>
+      <span class="text-admin-warning-text">{{ t('editor.editorStatusBar.unsaved') }}</span>
     </span>
 
     <div class="flex-1"></div>

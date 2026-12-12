@@ -150,7 +150,7 @@ async function copyText() {
 .managed-dialog dl.signed-out-figures > div + div { border-left: 1px solid var(--admin-border); }
 .signed-out-figures dt { font-size: 11px; }
 .managed-dialog .signed-out-figures dd { margin-top: 2px; font: 600 17px/1.3 var(--admin-font-display); }
-.signed-out-figures .added { color: var(--admin-success); }
+.signed-out-figures .added { color: var(--admin-success-text); }
 .signed-out-figures .removed { margin-left: 8px; color: var(--signed-out-text); }
 .signed-out-figures .unit { margin-left: 4px; color: var(--admin-muted); font: 400 12px ui-sans-serif, system-ui, sans-serif; }
 .signed-out-figures .missing dd { color: var(--signed-out-text); }
@@ -165,7 +165,7 @@ async function copyText() {
 .signed-out-setting .was { background: color-mix(in srgb, var(--admin-danger) 14%, transparent); }
 .signed-out-setting .was::before { content: '−'; content: '−' / ''; color: var(--admin-danger); }
 .signed-out-setting .now { background: color-mix(in srgb, var(--admin-success) 16%, transparent); }
-.signed-out-setting .now::before { content: '+'; content: '+' / ''; color: var(--admin-success); }
+.signed-out-setting .now::before { content: '+'; content: '+' / ''; color: var(--admin-success-text); }
 .signed-out-setting .empty { color: var(--admin-muted); font-style: italic; }
 /* The switch only shows a value here; at the faded disabled look its off state is lost against the removed line. */
 .signed-out-setting .toggle-switch:disabled { justify-self: start; opacity: 1; cursor: default; }

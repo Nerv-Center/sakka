@@ -70,7 +70,7 @@ const variantClasses: Record<string, string> = {
    published/draft/scheduled above, so the allow/block pill reads correctly
    in both admin themes instead of the fixed light-only `red`/`emerald`
    variants, which are deliberately non-adapting content palettes. */
-.badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success); }
+.badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success-text); }
 .badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger);  }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
