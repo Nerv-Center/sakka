@@ -11,9 +11,10 @@ Usage:
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
-database and a role that may create databases; `all` does not include it. editor-browser needs `just web install`
-and `just web image` (scripts/_editor_browser.py); `all` does not include it
-either.
+database, a role there that may create databases, and psql, with which it
+checks the role first; `all` does not include it. editor-browser needs
+`just web install` and `just web image` (scripts/_editor_browser.py); `all`
+does not include it either.
 
 engine and postgres can run in parts. --no-bin-tests builds every test and
 runs all except the unit tests of binary targets; --bin-tests then runs only
@@ -35,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -62,6 +64,9 @@ ISOLATED_FILTERS = (
 )
 
 
+# Whether the role the tests connect as may create databases: every
+# PostgreSQL fixture of the content and firewall kinds is a new database.
+TEST_ROLE_QUERY = "SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user"
 # The two crates that open a database, built for PostgreSQL in place of SQLite.
 POSTGRES_DATABASE = ("-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support")
 POSTGRES_ENGINE = ("-p", "sakka", "--no-default-features", "--features", "serve,postgres")
@@ -217,6 +222,19 @@ def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str,
     return run_rust_tests(threads, selection, env)
 
 
+def check_test_role(url: str) -> str | None:
+    """Why the role `url` connects as cannot run the PostgreSQL tests, or None if it can."""
+    psql = shutil.which("psql")
+    if psql is None:
+        return "psql is needed to check the PostgreSQL test role; install the PostgreSQL client"
+    result = subprocess.run([psql, url, "-XtAc", TEST_ROLE_QUERY], capture_output=True, text=True)
+    if result.returncode != 0:
+        return f"psql could not check the PostgreSQL test role: {result.stderr.strip()}"
+    if result.stdout.strip() != "t":
+        return "the PostgreSQL test role may not create databases; grant it CREATEDB"
+    return None
+
+
 def run_postgres_tests(threads: int, part: str, group: str = ALL_BIN_TESTS) -> int:
     """Run a part of the PostgreSQL tests; only `all` and `database` include the database tests."""
     database = ["cargo", "test", *POSTGRES_DATABASE, "--locked"]
@@ -264,8 +282,13 @@ def main() -> None:
     failed: list[str] = []
 
     if scope == "postgres":
-        if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
+        url = os.environ.get("SAKKA_TEST_DATABASE_URL")
+        if not url:
             print("SAKKA_TEST_DATABASE_URL must name a disposable PostgreSQL database", file=sys.stderr)
+            sys.exit(2)
+        problem = check_test_role(url)
+        if problem is not None:
+            print(problem, file=sys.stderr)
             sys.exit(2)
         if run_postgres_tests(select_workers(), args.part, args.bin_group or ALL_BIN_TESTS) != 0:
             failed.append("postgres")
