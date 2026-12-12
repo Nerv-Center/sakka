@@ -296,7 +296,9 @@ async fn drop_orphans(connection: &mut PgConnection) {
 
 /// The fixture schemas in the shared test database and the fixture
 /// databases that no live session names and that, at `now` in whole seconds,
-/// are older than the grace period or carry no creation time at all.
+/// are older than the grace period or carry no creation time at all. A
+/// fixture is what [`is_fixture_name`] accepts; the queries only narrow the
+/// catalogue to names with the prefix.
 async fn orphans(connection: &mut PgConnection, now: i64) -> Vec<Orphan> {
     let schemas: Vec<String> = sqlx::query_scalar(
         "SELECT nspname FROM pg_namespace n
@@ -336,16 +338,7 @@ async fn orphans(connection: &mut PgConnection, now: i64) -> Vec<Orphan> {
         .into_iter()
         .map(Orphan::Schema)
         .chain(databases.into_iter().map(Orphan::Database))
-        .filter(|orphan| {
-            orphan
-                .name()
-                .strip_prefix(FIXTURE_PREFIX)
-                .is_some_and(|suffix| {
-                    suffix
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-                })
-        })
+        .filter(|orphan| is_fixture_name(orphan.name()))
         .collect()
 }
 

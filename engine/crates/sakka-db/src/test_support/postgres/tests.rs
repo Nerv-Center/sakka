@@ -271,6 +271,30 @@ async fn orphans_are_the_fixtures_older_than_the_grace_at_the_given_time() {
     setup.close().await.unwrap();
 }
 
+/// A sweep drops only names of the fixture form: a schema and a database
+/// whose names start like a fixture's but end otherwise stay, undated and
+/// unnamed as they are.
+#[tokio::test]
+async fn a_sweep_keeps_names_that_only_start_like_a_fixture() {
+    let name = format!("{FIXTURE_PREFIX}debug");
+    let mut setup = admin("fixture-name-test").await;
+    execute(&mut setup, format!("DROP SCHEMA IF EXISTS {name}")).await;
+    execute(&mut setup, format!("DROP DATABASE IF EXISTS {name}")).await;
+    execute(&mut setup, format!("CREATE SCHEMA {name}")).await;
+    execute(&mut setup, format!("CREATE DATABASE {name}")).await;
+
+    drop_orphans(&mut setup).await;
+
+    assert!(exists(&mut setup, &name).await, "the schema is kept");
+    assert!(
+        database_exists(&mut setup, &name).await,
+        "the database is kept"
+    );
+    execute(&mut setup, format!("DROP SCHEMA {name}")).await;
+    execute(&mut setup, format!("DROP DATABASE {name}")).await;
+    setup.close().await.unwrap();
+}
+
 /// A sweep leaves an orphan another sweeper holds the lock on, drops the
 /// others, then waits for that lock and drops the held orphan before it
 /// returns.
