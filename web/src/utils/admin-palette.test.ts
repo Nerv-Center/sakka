@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { generateAdminPalette, contrastRatio } from './admin-palette'
 import { ADMIN_TOKEN_NAMES, DEFAULT_SEED, HIGH_CONTRAST_PALETTE, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
+import { badgeContrastFailures } from './badge-test-fixtures'
 
 describe('generateAdminPalette', () => {
   it('returns both light and dark palettes', () => {
@@ -129,27 +130,20 @@ describe('generateAdminPalette', () => {
     expect(palette['admin-control-border']).toBe(palette['admin-border'])
   })
 
-  // --- Status text ---
-  // Badge text and the editor's status line use the status text tokens, at 4.5:1 or more on the page and the surface;
-  // the high-contrast palette keeps its own 7:1 shades.
-  const STATUS_TEXT_TOKENS = ['admin-warning-text', 'admin-success-text'] as const
-  it.each(TEST_SEEDS)('status text keeps 4.5:1 against bg and surface in both modes for seed %s', (seed) => {
-    const pair = generateAdminPalette(seed)
-    for (const [mode, palette] of [['light', pair.light], ['dark', pair.dark]] as const) {
-      for (const text of STATUS_TEXT_TOKENS) {
-        for (const under of ['admin-bg', 'admin-surface'] as const) {
-          expect(contrastRatio(palette[text], palette[under]), `${mode} ${text} on ${under}`).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
-        }
-      }
-    }
+  // --- Badge, chip and status text ---
+  // Badges draw their text on a fill mixed from a token and the surface under it, or on the accent tint; status text
+  // sits on the page and the surface. badge-test-fixtures.ts lists the pairs. Each needs 4.5:1 in normal contrast and
+  // 7:1 in high contrast.
+  it.each(TEST_SEEDS)('light: badge, chip and status text keep 4.5:1 for seed %s', (seed) => {
+    expect(badgeContrastFailures(generateAdminPalette(seed).light, WCAG_AA_NORMAL)).toEqual([])
   })
 
-  it('high contrast: status text keeps 7:1 against the surface', () => {
-    for (const palette of [HIGH_CONTRAST_PALETTE.light, HIGH_CONTRAST_PALETTE.dark]) {
-      for (const text of STATUS_TEXT_TOKENS) {
-        expect(contrastRatio(palette[text], palette['admin-surface']), text).toBeGreaterThanOrEqual(7)
-      }
-    }
+  it.each(TEST_SEEDS)('dark: badge, chip and status text keep 4.5:1 for seed %s', (seed) => {
+    expect(badgeContrastFailures(generateAdminPalette(seed).dark, WCAG_AA_NORMAL)).toEqual([])
+  })
+
+  it.each(['light', 'dark'] as const)('high contrast %s: badge, chip and status text keep 7:1', (mode) => {
+    expect(badgeContrastFailures(HIGH_CONTRAST_PALETTE[mode], 7)).toEqual([])
   })
 
   it('high contrast: admin-control-border keeps 3:1 against the surface', () => {

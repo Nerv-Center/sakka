@@ -180,8 +180,8 @@ function darkAccentTint(accent: string, surface: string): string {
   return mixHex(accent, surface, hi)
 }
 
-/** Mix `a` into `b` by `t` (0 to 1) per sRGB channel. */
-function mixHex(a: string, b: string, t: number): string {
+/** Mix `a` into `b` by `t` (0 to 1) per sRGB channel, as `color-mix(in srgb, a t, b)` does. */
+export function mixHex(a: string, b: string, t: number): string {
   const ca = hexToRgb(a)
   const cb = hexToRgb(b)
   return '#' + ca
