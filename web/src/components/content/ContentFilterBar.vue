@@ -98,9 +98,9 @@ function clearAllFilters() {
         v-if="showType"
         v-model="filterType"
         :options="[
-          { label: t('content.filterBar.typeBlog'), value: 'blog', color: 'bg-admin-surface text-admin-fg' },
-          { label: t('content.filterBar.typeWiki'), value: 'wiki', color: 'bg-blue-50 text-blue-700' }, /* theme-token-allow: content-type palette */
-          { label: t('content.filterBar.typeNotes'), value: 'notes', color: 'bg-amber-50 text-amber-700' },
+          { label: t('content.filterBar.typeBlog'), value: 'blog' },
+          { label: t('content.filterBar.typeWiki'), value: 'wiki' },
+          { label: t('content.filterBar.typeNotes'), value: 'notes' },
         ]"
         :placeholder="t('content.filterBar.type')"
         label-key="label"
