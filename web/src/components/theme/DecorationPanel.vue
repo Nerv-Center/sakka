@@ -641,7 +641,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 .deco-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .deco-seg-active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 500;
 }
 
@@ -711,7 +711,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 }
 .deco-add-btn:hover {
   border-color: var(--admin-accent);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   background: var(--admin-accent-soft);
 }
 </style>

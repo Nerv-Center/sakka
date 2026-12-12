@@ -10,6 +10,7 @@ import OptionSelect from '@/components/ui/OptionSelect.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import Badge from '@/components/ui/Badge.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ManifestField, { type ManifestFieldSpec } from '@/components/theme/ManifestField.vue'
@@ -119,6 +120,7 @@ function scanState(p: AddonPlacement): 'ok' | 'warn' | 'rej' {
   return p.scan.findings.some(f => f.severity === 'warn') ? 'warn' : 'ok'
 }
 const warnCount = (p: AddonPlacement) => p.scan.findings.filter(f => f.severity === 'warn').length
+const SCAN_BADGE = { ok: 'published', warn: 'warning', rej: 'block' } as const
 
 // ── live preview wiring ──────────────────────────────────────────────────────
 function effectiveParams(p: AddonPlacement): Record<string, unknown> {
@@ -225,12 +227,12 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
                 <span class="ename">{{ displayName(p.addon_id) }}</span>
                 <span class="eon">{{ t('pages.addonsPage.on') }} <b>{{ slotLabel(p.slot_id) }}</b></span>
                 <div class="effect-actions">
-                  <span class="scan" :class="scanState(p)">
+                  <Badge class="scan" :variant="SCAN_BADGE[scanState(p)]">
                     <span v-if="scanState(p) === 'ok'" class="i-carbon-checkmark-filled"></span>
                     <span v-else-if="scanState(p) === 'warn'" class="i-carbon-warning-alt-filled"></span>
                     <span v-else class="i-carbon-close-filled"></span>
                     {{ scanState(p) === 'ok' ? t('pages.addonsPage.scanClean') : scanState(p) === 'warn' ? t('pages.addonsPage.scanWarnings', { n: warnCount(p) }) : t('pages.addonsPage.scanRejected') }}
-                  </span>
+                  </Badge>
                   <IconButton :icon="expanded === key(p.slot_id, p.addon_id) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
                     :label="t('pages.addonsPage.configure')" size="sm"
                     @click="expanded = expanded === key(p.slot_id, p.addon_id) ? null : key(p.slot_id, p.addon_id)" />
@@ -338,10 +340,6 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .ename { font-weight: 600; font-size: .92rem; }
 .eon { font-size: .73rem; color: var(--admin-muted); } .eon b { color: var(--admin-muted); font-weight: 600; }
 .effect-actions { display: flex; align-items: center; gap: .6rem; margin-left: auto; }
-.scan { display: inline-flex; align-items: center; gap: .35rem; font-size: .74rem; font-weight: 600; padding: .22rem .55rem; border-radius: 999px; }
-.scan.ok { background: #ecfdf5; color: #047857; }
-.scan.warn { background: #fffbeb; color: #b45309; }
-.scan.rej { background: #fef2f2; color: #b91c1c; }
 .drawer { padding: .9rem 1.1rem 1.1rem; background: var(--admin-surface); border-top: 1px dashed var(--admin-border); display: grid; gap: .8rem; }
 .field { display: flex; flex-direction: column; gap: .3rem; }
 .field > label { font-size: .78rem; font-weight: 600; color: var(--admin-fg); }

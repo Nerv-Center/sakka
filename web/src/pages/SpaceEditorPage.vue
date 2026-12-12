@@ -613,7 +613,7 @@ async function handleDeleteCategory(
               <option value="author">{{ t('pages.spaceEditorPage.roleAuthor') }}</option>
             </select>
             <button
-              class="px-2 py-1 text-xs bg-admin-accent-soft text-admin-accent rounded-md hover:bg-admin-accent-soft border border-admin-accent"
+              class="px-2 py-1 text-xs bg-admin-accent-soft text-admin-accent-text rounded-md hover:bg-admin-accent-soft border border-admin-accent"
               :disabled="!newPermUserId"
               @click="handleGrantPermission"
             >{{ t('pages.spaceEditorPage.grant') }}</button>

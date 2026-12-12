@@ -131,7 +131,7 @@ onBeforeUnmount(() => { requestVersion += 1 })
       <div
         v-else-if="error"
         role="alert"
-        class="rounded-md border border-admin-danger bg-admin-surface px-3 py-2 text-sm text-admin-danger"
+        class="rounded-md border border-admin-danger bg-admin-surface px-3 py-2 text-sm text-admin-danger-text"
       >
         {{ error }}
       </div>
@@ -149,10 +149,10 @@ onBeforeUnmount(() => { requestVersion += 1 })
             {{ t('settings.botProtectionSettings.canary.fingerprint') }}:
             <code class="rounded bg-admin-accent-soft px-1 py-0.5 font-mono">{{ result.fingerprint }}</code>
           </div>
-          <div v-if="result.verified === true" class="mt-1 text-xs font-medium text-admin-success">
+          <div v-if="result.verified === true" class="mt-1 text-xs font-medium text-admin-success-text">
             {{ t('settings.botProtectionSettings.canary.verified', { path: resultPath }) }}
           </div>
-          <div v-else-if="result.verified === false" class="mt-1 text-xs font-medium text-admin-warning">
+          <div v-else-if="result.verified === false" class="mt-1 text-xs font-medium text-admin-warning-text">
             {{ t('settings.botProtectionSettings.canary.mismatch') }}
           </div>
           <div v-else class="mt-1 text-xs text-admin-muted">

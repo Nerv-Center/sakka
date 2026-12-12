@@ -706,7 +706,7 @@ const TreeNode: Component = defineComponent({
 }
 .nav-item.active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   border-left-color: var(--admin-accent);
   font-weight: 500;
 }
@@ -828,7 +828,7 @@ const TreeNode: Component = defineComponent({
 }
 .nav-tree-label:hover { color: var(--admin-fg); }
 .nav-tree-row.is-current .nav-tree-label {
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 500;
 }
 .nav-tree-leaf-dot {
@@ -863,7 +863,7 @@ const TreeNode: Component = defineComponent({
 .nav-tree-toplevel-zone.is-drop-target {
   background: var(--admin-accent-soft);
   border-color: var(--admin-accent);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
 }
 .toplevel-label {
   pointer-events: none;  /* let drops register on the parent <li> */

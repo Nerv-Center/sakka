@@ -161,7 +161,7 @@ function applyEffect(value: CardEffectName | '') {
   font-size: 8.5px;
   font-weight: 700;
   text-transform: uppercase;
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   background: var(--admin-accent-soft);
   padding: 1px 6px;
   border-radius: 999px;

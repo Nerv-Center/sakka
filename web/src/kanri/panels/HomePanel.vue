@@ -118,7 +118,7 @@ function handleNewPostConfirm(space: string, category: string) {
 .sc-glyph {
   width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0;
   background: var(--admin-accent-soft); border: 1px solid var(--admin-border);
-  color: var(--admin-accent); font-weight: 600;
+  color: var(--admin-accent-text); font-weight: 600;
   display: flex; align-items: center; justify-content: center; font-size: 15px;
 }
 .sc-text { display: flex; flex-direction: column; min-width: 0; }

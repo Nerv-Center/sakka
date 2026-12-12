@@ -111,7 +111,7 @@ onMounted(async () => {
   width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   background: var(--admin-accent-soft); border: 1px solid var(--admin-border);
-  color: var(--admin-accent); font-weight: 600; font-size: 17px;
+  color: var(--admin-accent-text); font-weight: 600; font-size: 17px;
 }
 .menu-scope-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .menu-scope-name { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -129,6 +129,6 @@ onMounted(async () => {
   color: var(--admin-fg); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
 }
 .menu-row:hover { background: var(--admin-accent-soft); }
-.menu-row.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
+.menu-row.on { background: var(--admin-accent-soft); color: var(--admin-accent-text); font-weight: 600; }
 .menu-foot { flex-shrink: 0; border-top: 1px solid var(--admin-border); padding: 6px 0; }
 </style>

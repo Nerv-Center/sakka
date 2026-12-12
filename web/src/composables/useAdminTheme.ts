@@ -194,7 +194,7 @@ function applyPalette() {
     html.style.setProperty('--admin-bg', triple.bg)
     html.style.setProperty('--admin-surface', triple.surface)
     html.style.setProperty('--admin-border', triple.border)
-    const derived = surfaceRelativeTokens(resolvedMode.value, palette['admin-accent'], triple)
+    const derived = surfaceRelativeTokens(resolvedMode.value, { accent: palette['admin-accent'], muted: palette['admin-muted'] }, triple)
     for (const [name, value] of Object.entries(derived)) {
       html.style.setProperty(`--${name}`, value)
     }

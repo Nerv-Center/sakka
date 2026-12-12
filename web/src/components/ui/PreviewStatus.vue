@@ -35,7 +35,7 @@ const { t } = useI18n()
   border-bottom: 1px solid var(--admin-border);
   font-size: .8125rem;
 }
-.preview-warning { color: var(--admin-danger); flex-shrink: 0; font-size: 1.125rem; }
+.preview-warning { color: var(--admin-danger-text); flex-shrink: 0; font-size: 1.125rem; }
 .preview-message { display: flex; flex: 1; flex-direction: column; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
 .preview-message strong { font-weight: 600; }
 .preview-message span, .preview-loading { color: var(--admin-muted); }

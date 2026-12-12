@@ -360,7 +360,7 @@ onUnmounted(() => {
 .csp-badge {
   align-self: flex-start;
   font-size: 0.58rem; font-weight: 600; padding: 0.05rem 0.34rem; border-radius: 999px;
-  background: var(--admin-accent-soft); color: var(--admin-accent); text-transform: uppercase; letter-spacing: 0.02em;
+  background: var(--admin-accent-soft); color: var(--admin-accent-text); text-transform: uppercase; letter-spacing: 0.02em;
 }
 .csp-check { margin-left: auto; color: var(--admin-accent); flex: none; }
 

@@ -108,7 +108,7 @@ async function _handleSave() {
 .link-actions { display: flex; margin-left: auto; }
 .link-action { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; color: var(--admin-muted); background: transparent; border: 0; border-radius: .375rem; cursor: pointer; }
 .link-action:hover:not(:disabled) { color: var(--admin-fg); background: var(--admin-bg); }
-.remove-link:hover:not(:disabled) { color: var(--admin-danger); }
+.remove-link:hover:not(:disabled) { color: var(--admin-danger-text); }
 .link-action:disabled { opacity: .35; cursor: default; }
 .navigation-actions, .save-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .save-actions { margin-left: auto; }

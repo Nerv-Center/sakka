@@ -83,7 +83,7 @@ onMounted(loadStatus)
         <p v-if="statusLoading" role="status" class="text-xs text-admin-muted">
           {{ t('settings.crawlerObservation.loadingStatus') }}
         </p>
-        <div v-else-if="statusError" role="alert" data-testid="observation-status-error" class="text-xs text-admin-danger space-y-2">
+        <div v-else-if="statusError" role="alert" data-testid="observation-status-error" class="text-xs text-admin-danger-text space-y-2">
           <p>{{ statusError }}</p>
           <button type="button" class="link-inline" data-testid="observation-status-retry" @click="loadStatus">
             {{ t('settings.row.retry') }}
@@ -95,7 +95,7 @@ onMounted(loadStatus)
             buckets: status.observation.tracked_buckets,
             queued: status.observation.queued_events,
           }) }}</p>
-          <p v-if="status.observation.dropped_events || status.observation.untracked_buckets" class="text-admin-warning">
+          <p v-if="status.observation.dropped_events || status.observation.untracked_buckets" class="text-admin-warning-text">
             {{ t('settings.crawlerObservation.capacitySummary', {
               dropped: status.observation.dropped_events,
               untracked: status.observation.untracked_buckets,

@@ -311,7 +311,7 @@ const refBars = computed(() => {
   font-size: 0.7rem; transition: all 0.1s;
   flex-shrink: 0; padding: 0;
 }
-.rs-reset:hover { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.rs-reset:hover { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .rs-reset-visible { color: var(--admin-accent); }
 .rs-reset-hidden { visibility: hidden; }
 

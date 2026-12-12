@@ -154,7 +154,7 @@ onMounted(() => titleInput.value?.focus())
 .quick-actions { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .quick-actions a { color: var(--admin-accent); text-decoration: none; margin-right: auto; }
 .quick-actions a:hover { text-decoration: underline; }
-.quick-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--admin-danger); border-radius: 6px; color: var(--admin-danger); margin-top: 14px; }
+.quick-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--admin-danger); border-radius: 6px; color: var(--admin-danger-text); margin-top: 14px; }
 .quick-edit-form :focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 @container post-table (max-width: 660px) {
   .quick-edit-row, .quick-edit-row > td { display: block; width: 100%; }

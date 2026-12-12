@@ -185,7 +185,7 @@ const confirmLabel = computed(() =>
   background: var(--admin-accent-soft);
   padding: 7px 11px;
   border-radius: 4px;
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   align-self: flex-start;
   max-width: 100%;
   overflow-x: auto;

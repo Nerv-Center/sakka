@@ -120,7 +120,7 @@ async function handleCreateCategory() {
             <label class="text-xs font-medium text-admin-muted">{{ t('ui.newPostModal.category') }}</label>
             <button
               v-if="selectedSpace && !showNewCategory"
-              class="p-0.5 text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
+              class="p-0.5 text-admin-muted hover:text-admin-accent-text bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
               :title="t('ui.newPostModal.newCategory')"
               @click="showNewCategory = true"
             >

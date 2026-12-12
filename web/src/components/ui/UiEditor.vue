@@ -454,7 +454,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
   transition: color 0.15s, background 0.15s;
 }
 .panel-reopen:hover {
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   background: var(--admin-accent-soft);
 }
 
@@ -495,7 +495,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
   transition: color 0.15s, background 0.15s;
 }
 .bottom-panel-toggle:hover {
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   background: var(--admin-accent-soft);
 }
 

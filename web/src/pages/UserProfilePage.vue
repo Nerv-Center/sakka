@@ -97,11 +97,11 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
 .user-profile-page { max-width: 720px; margin: 0 auto; padding: 24px; }
 .not-found { padding: 32px; text-align: center; color: var(--admin-muted); }
 .profile-state { padding: 32px; text-align: center; color: var(--admin-muted); }
-.profile-state.error { color: var(--admin-danger); }
+.profile-state.error { color: var(--admin-danger-text); }
 .profile-header { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
 .avatar {
   width: 64px; height: 64px; border-radius: 50%;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
   display: flex; align-items: center; justify-content: center;
   font-size: 22px; font-weight: 600;
 }

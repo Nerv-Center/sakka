@@ -99,7 +99,7 @@ function choose(url: string) {
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12px; }
 .field input, .field textarea, .field select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 14px; }
 .field textarea { resize: vertical; }
-.field-error { margin: -6px 0 12px; font-size: 12px; color: var(--admin-danger); }
+.field-error { margin: -6px 0 12px; font-size: 12px; color: var(--admin-danger-text); }
 .row-actions, .media-field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .row-actions strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .media-field img { width: 64px; height: 64px; object-fit: contain; background: var(--admin-bg); }

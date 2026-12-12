@@ -62,7 +62,7 @@ function chooseStyle(event: Event) {
 .writing-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 54px; padding: 7px 27px; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); }
 .format-controls, .view-actions { display: flex; align-items: center; gap: 3px; }
 button, select { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; min-height: 34px; padding: 5px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
-button:hover, button[aria-pressed='true'], select:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+button:hover, button[aria-pressed='true'], select:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 button:disabled, select:disabled { opacity: .5; cursor: default; }
 button span[class^='i-'] { display: inline-block; width: 16px; height: 16px; }

@@ -144,7 +144,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--admin-ac
 .preview-scroll table { width: 100%; border-collapse: collapse; }
 .preview-scroll td { min-width: 70px; max-width: 200px; padding: 4px 6px; border: 1px solid var(--admin-border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .import-status { color: var(--admin-muted); }
-.field-error { margin: 15px 0 0; color: var(--admin-danger); font-size: 12px; }
+.field-error { margin: 15px 0 0; color: var(--admin-danger-text); font-size: 12px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 25px; padding-top: 20px; border-top: 1px solid var(--admin-border); }
 .primary { border-color: var(--admin-accent); background: var(--admin-accent); color: var(--admin-accent-fg); }
 @media (max-width: 700px) {

@@ -36,6 +36,8 @@
   --admin-accent: #1e3d6f;
   --admin-accent-soft: #f5f3ec;
   --admin-accent-fg: #ffffff;
+  /* Accent text, at 4.5:1 or more on the surfaces and accent fills; useAdminTheme sets it from the palette. */
+  --admin-accent-text: #1e3d6f;
 
   /* Status — mode-independent constants */
   --admin-danger: #a04848;
@@ -45,8 +47,9 @@
      white surface, under the 3:1 a graphic needs; this is 4.5:1. Dark mode uses --admin-warning, 7.3:1. */
   --admin-warning-strong: #9a6f1e;
   /* Status text, at 4.5:1 or more on the surfaces; useAdminTheme sets these from the palette. */
-  --admin-warning-text: #8a6318;
-  --admin-success-text: #367049;
+  --admin-warning-text: #835e17;
+  --admin-success-text: #346d47;
+  --admin-danger-text: #964343;
 
   /* Editorial display font — serif by default, swappable via
      useAdminTheme().setFontDisplay() to a system sans stack. */
@@ -71,11 +74,13 @@
   --admin-accent: #89b4fa;
   --admin-accent-soft: #1c2342;
   --admin-accent-fg: #11111b;
+  --admin-accent-text: #89b4fa;
 
   /* Status colors stay constant, except the amber for status graphics and status text */
   --admin-warning-strong: #d4a64a;
   --admin-warning-text: #d4a64a;
   --admin-success-text: #6fb382;
+  --admin-danger-text: #c57e7e;
 }
 
 }  /* end @layer admin-tokens */

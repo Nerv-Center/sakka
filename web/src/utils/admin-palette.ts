@@ -74,9 +74,9 @@ function mapToAdminTokens(
   // in dark mode we use card-bg (slightly lighter than bg).
   const surface = generic['card-bg'] ?? generic['bg']!
 
-  // muted: the generic muted is derived at L=40 in light and L=53 in dark,
-  // which should comfortably clear AA-large (3:1) against bg in both modes.
-  // Use it directly; the fallback to fg is a last-resort only.
+  // muted: the generic muted is derived at L=40 in light and L=53 in dark;
+  // surfaceRelativeTokens moves it where needed to keep 4.5:1 on the page,
+  // the surface and the accent tint. The fallback to fg is a last resort.
   const muted = generic['muted'] ?? generic['fg']!
 
   const bg = generic['bg']!
@@ -88,7 +88,6 @@ function mapToAdminTokens(
     'admin-rail-bg':     RAIL_BG_DARK,
     'admin-rail-fg':     RAIL_FG_LIGHT,
     'admin-fg':          generic['fg']!,
-    'admin-muted':       muted,
     'admin-border':      border,
     'admin-accent':      accent,
     'admin-accent-fg':   accentFg,
@@ -97,18 +96,27 @@ function mapToAdminTokens(
     'admin-success':     STATUS_SUCCESS,
     'admin-warning-text': STATUS_TEXT[mode].warning,
     'admin-success-text': STATUS_TEXT[mode].success,
-    ...surfaceRelativeTokens(mode, accent, { bg, surface, border }),
+    'admin-danger-text': STATUS_TEXT[mode].danger,
+    ...surfaceRelativeTokens(mode, { accent, muted }, { bg, surface, border }),
   }
 }
 
 /** Contrast the dark-mode accent tint keeps against the surface under it.
  *  Text drawn on the tint (accent labels, muted badge text) loses the same
- *  factor of contrast, so a stronger tint would take that text below 3:1. */
+ *  factor of contrast; admin-accent-text and admin-muted are lightened to make
+ *  up for it, so a stronger tint would move them further from the accent and
+ *  the muted colour. */
 const DARK_TINT_CONTRAST = 1.3
 
 /** Contrast a control's boundary keeps against what it sits on in dark mode
  *  (WCAG 1.4.11 non-text contrast). */
 const CONTROL_BORDER_CONTRAST = 3
+
+/** Contrast text keeps against what it sits on (WCAG 1.4.3). */
+const TEXT_CONTRAST = 4.5
+
+/** The share of the accent in the fill of accent badges, such as Scheduled in Badge.vue. */
+const ACCENT_BADGE_FILL = 0.16
 
 /** The page, surface and border colours a palette or background preset sets. */
 export interface AdminNeutrals {
@@ -129,22 +137,46 @@ export interface AdminNeutrals {
  * In light mode it is the border colour. In dark mode the border colour is too
  * close to the surface to show an empty input, so it is the darkest shade of
  * the surface that keeps 3:1 against the page and the surface.
+ *
+ * admin-accent-text is the accent, or the shade of it nearest to the accent
+ * that keeps TEXT_CONTRAST on the page, the surface, the accent tint and
+ * accent badge fills: darker in light mode, lighter in dark mode.
+ *
+ * admin-muted is the muted colour, or the shade of it nearest to it that keeps
+ * TEXT_CONTRAST on the page, the surface and the accent tint, where grey
+ * badges and table headers draw it.
  */
 export function surfaceRelativeTokens(
   mode: 'light' | 'dark',
-  accent: string,
+  { accent, muted }: { accent: string; muted: string },
   neutrals: AdminNeutrals,
-): Pick<AdminPalette, 'admin-accent-soft' | 'admin-control-border'> {
-  if (mode === 'light') {
-    return {
-      'admin-accent-soft': adjustLightness(accent, 92),
-      'admin-control-border': neutrals.border,
-    }
-  }
+): Pick<AdminPalette, 'admin-accent-soft' | 'admin-control-border' | 'admin-accent-text' | 'admin-muted'> {
+  const accentSoft = mode === 'light' ? adjustLightness(accent, 92) : darkAccentTint(accent, neutrals.surface)
+  const accentFills = [neutrals.bg, neutrals.surface].map(under => mixHex(accent, under, ACCENT_BADGE_FILL))
   return {
-    'admin-accent-soft': darkAccentTint(accent, neutrals.surface),
-    'admin-control-border': darkControlBorder(neutrals),
+    'admin-accent-soft': accentSoft,
+    'admin-control-border': mode === 'light' ? neutrals.border : darkControlBorder(neutrals),
+    'admin-accent-text': textShade(accent, [neutrals.bg, neutrals.surface, accentSoft, ...accentFills], mode),
+    'admin-muted': textShade(muted, [neutrals.bg, neutrals.surface, accentSoft], mode),
   }
+}
+
+/**
+ * `color` if it keeps TEXT_CONTRAST against every colour in `under`;
+ * otherwise the shade of it (same hue and saturation) nearest to it that
+ * does, darker in light mode and lighter in dark mode.
+ */
+function textShade(color: string, under: string[], mode: 'light' | 'dark'): string {
+  const reaches = (shade: string) => under.every(u => contrastRatio(shade, u) >= TEXT_CONTRAST)
+  if (reaches(color)) return color
+  let near = hexToHsl(color)[2] * 100
+  let far = mode === 'light' ? 0 : 100
+  for (let i = 0; i < 24; i++) {
+    const mid = (near + far) / 2
+    if (reaches(adjustLightness(color, mid))) far = mid
+    else near = mid
+  }
+  return adjustLightness(color, far)
 }
 
 /**
@@ -180,8 +212,8 @@ function darkAccentTint(accent: string, surface: string): string {
   return mixHex(accent, surface, hi)
 }
 
-/** Mix `a` into `b` by `t` (0 to 1) per sRGB channel. */
-function mixHex(a: string, b: string, t: number): string {
+/** Mix `a` into `b` by `t` (0 to 1) per sRGB channel, as `color-mix(in srgb, a t, b)` does. */
+export function mixHex(a: string, b: string, t: number): string {
   const ca = hexToRgb(a)
   const cb = hexToRgb(b)
   return '#' + ca
@@ -204,25 +236,7 @@ function contrastingFg(bgHex: string): string {
  * Hue and saturation are preserved.
  */
 function adjustLightness(hex: string, targetL: number): string {
-  hex = hex.replace('#', '')
-  if (hex.length === 3) hex = hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!
-  const n = parseInt(hex, 16)
-  const r = (n >> 16) & 255
-  const g = (n >> 8) & 255
-  const b = n & 255
-
-  // rgb -> hsl
-  const rn = r / 255, gn = g / 255, bn = b / 255
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn)
-  const l = (max + min) / 2
-  let h = 0, s = 0
-  if (max !== min) {
-    const d = max - min
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6
-    else if (max === gn) h = ((bn - rn) / d + 2) / 6
-    else h = ((rn - gn) / d + 4) / 6
-  }
+  const [h, s] = hexToHsl(hex)
 
   // hsl -> rgb with new lightness
   const nl = Math.min(Math.max(targetL / 100, 0), 1)
@@ -246,6 +260,22 @@ function adjustLightness(hex: string, targetL: number): string {
     Math.round(hue2rgb(p2, q2, h - 1 / 3) * 255),
   ]
   return '#' + out.map(x => Math.min(255, Math.max(0, x)).toString(16).padStart(2, '0')).join('')
+}
+
+/** Hue, saturation and lightness of a hex colour, each 0 to 1. */
+function hexToHsl(hex: string): [number, number, number] {
+  const [rn, gn, bn] = hexToRgb(hex).map(v => v / 255) as [number, number, number]
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn)
+  const l = (max + min) / 2
+  let h = 0, s = 0
+  if (max !== min) {
+    const d = max - min
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6
+    else if (max === gn) h = ((bn - rn) / d + 2) / 6
+    else h = ((rn - gn) / d + 4) / 6
+  }
+  return [h, s, l]
 }
 
 // --- WCAG contrast math ---

@@ -364,7 +364,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 .role-policy { border-top: 1px solid var(--admin-border); padding: .5rem 0; }
 .role-summary { font-size: .6875rem; line-height: 1.4; text-align: right; color: var(--admin-muted); }
 .policy-warning { display: flex; align-items: flex-start; gap: .5rem; padding: .75rem; margin: .25rem 0 .5rem; border-radius: .375rem; background: color-mix(in srgb, var(--admin-warning) 10%, var(--admin-surface)); color: var(--admin-fg); font-size: .75rem; line-height: 1.6; }
-.policy-warning > :first-child { margin-top: .2rem; color: var(--admin-warning); }
+.policy-warning > :first-child { margin-top: .2rem; color: var(--admin-warning-text); }
 .override-policy { padding: .75rem 0; border-top: 1px solid var(--admin-border); }
 .override-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .override-heading h3 { color: var(--admin-fg); font-size: .8125rem; overflow-wrap: anywhere; min-width: 0; }

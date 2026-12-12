@@ -158,7 +158,7 @@ const sz = computed(() => {
         type="button"
         class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="isSelected(opt.value)
-          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent font-medium'
+          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent-text font-medium'
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         :aria-pressed="isSelected(opt.value)"
         :disabled="disabled"
@@ -211,7 +211,7 @@ const sz = computed(() => {
             :class="[
               sz.optionPad,
               i === highlightIndex
-                ? 'bg-admin-accent-soft text-admin-accent'
+                ? 'bg-admin-accent-soft text-admin-accent-text'
                 : 'text-admin-fg hover:bg-admin-accent-soft',
             ]"
             @mousedown.prevent

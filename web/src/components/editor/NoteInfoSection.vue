@@ -94,7 +94,7 @@ code.value {
   border-radius: 4px;
   cursor: pointer;
   font-size: 11px;
-  color: var(--admin-danger);
+  color: var(--admin-danger-text);
   padding: 5px 10px;
 }
 .danger-btn:hover {

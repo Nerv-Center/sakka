@@ -388,7 +388,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
           <div class="flex flex-wrap gap-1" role="group" :aria-label="t('pages.baitaiPage.ariaFilterByStatus')">
             <button v-for="s in (['all', 'pending', 'processing', 'done', 'failed', 'canceled'] as const)" :key="s"
               class="min-h-9 px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2"
-              :class="statusFilter === s ? 'bg-admin-accent-soft text-admin-accent' : 'text-admin-muted hover:bg-admin-hover hover:text-admin-fg'"
+              :class="statusFilter === s ? 'bg-admin-accent-soft text-admin-accent-text' : 'text-admin-muted hover:bg-admin-hover hover:text-admin-fg'"
               :aria-pressed="statusFilter === s" @click="statusFilter = s">
               {{ statusFilterLabel(s) }} <span class="tabular-nums">{{ counts[s] }}</span>
             </button>
@@ -719,7 +719,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
 .encoding-notice { display: flex; align-items: center; gap: .75rem; padding: .875rem 1rem; border: 1px solid var(--admin-border); border-radius: .75rem; }
 .encoding-button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.25rem; min-width: 2.25rem; padding: .375rem .75rem; border: 1px solid var(--admin-border); border-radius: .5rem; font-size: .75rem; font-weight: 500; color: var(--admin-fg); }
 .encoding-button:hover { background: var(--admin-hover); }
-.encoding-button[aria-pressed="true"] { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.encoding-button[aria-pressed="true"] { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .encoding-button[aria-disabled="true"], .encoding-button:disabled { opacity: .6; cursor: default; }
 .encoding-file { min-height: 2rem; }
 .encoding-file:hover { text-decoration: underline; }

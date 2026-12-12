@@ -28,7 +28,7 @@ onMounted(() => { loadRestartPending(getInstanceSettings).catch(() => {}) })
     <PageHeader :title="headerTitle" />
     <div ref="root" class="flex-1 overflow-y-auto">
       <div class="p-4 md:p-8 max-w-5xl">
-        <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
+        <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning-text text-sm flex items-center justify-between">
           {{ t('settings.restartNotice', { keys: restartLabels }, restartPending.length) }}
           <button class="icon-btn" :aria-label="t('common.close')" @click="restartPending = []"><span class="i-carbon-close" /></button>
         </div>
@@ -42,7 +42,7 @@ onMounted(() => { loadRestartPending(getInstanceSettings).catch(() => {}) })
 /* UnoCSS's `/NN` opacity suffix is a no-op on admin-warning (a bare
    var(--admin-warning) string, not an alpha-decomposable value) — see
    Badge.vue's TOKEN_DRIVEN comment. color-mix() is the real translucent
-   wash; text-admin-warning (no suffix) already renders at correct full
+   wash; text-admin-warning-text (no suffix) already renders at correct full
    opacity so it's left as a plain utility class. */
 .restart-notice { background: color-mix(in srgb, var(--admin-warning) 10%, transparent); }
 </style>

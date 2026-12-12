@@ -394,13 +394,21 @@ export default defineConfig({
           DEFAULT: 'var(--admin-accent)',
           soft: 'var(--admin-accent-soft)',
           fg: 'var(--admin-accent-fg)',
+          text: 'var(--admin-accent-text)',
         },
-        danger: 'var(--admin-danger)',
+        danger: {
+          DEFAULT: 'var(--admin-danger)',
+          text: 'var(--admin-danger-text)',
+        },
         warning: {
           DEFAULT: 'var(--admin-warning)',
           strong: 'var(--admin-warning-strong)',
+          text: 'var(--admin-warning-text)',
         },
-        success: 'var(--admin-success)',
+        success: {
+          DEFAULT: 'var(--admin-success)',
+          text: 'var(--admin-success-text)',
+        },
       },
     },
   },

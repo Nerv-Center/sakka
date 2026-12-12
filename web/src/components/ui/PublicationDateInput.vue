@@ -47,6 +47,6 @@ function update(date: string, time: string) {
 label { display: block; color: var(--admin-muted); font-size: 12px; margin-bottom: 6px; }
 input { width: 100%; min-width: 0; min-height: 38px; }
 .timezone { color: var(--admin-muted); font-size: 12px; margin: 6px 0 0; }
-.date-error { color: var(--admin-danger); font-size: 12px; margin: 6px 0 0; }
+.date-error { color: var(--admin-danger-text); font-size: 12px; margin: 6px 0 0; }
 @media (max-width: 660px) { input { min-height: 44px; font-size: 16px; } }
 </style>

@@ -371,9 +371,9 @@ async function doDelete() {
 .ident-main { flex: 1; min-width: 0; }
 .ident-name { font-size: 1.5rem; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; overflow-wrap: anywhere; }
 .badge { font-size: 0.58rem; font-weight: 600; padding: 0.12rem 0.45rem; border-radius: 10px; }
-.badge.token { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.badge.token { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .badge.builtin { color: var(--admin-muted); background: var(--admin-bg); }
-.badge.default { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.badge.default { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .site-default { text-decoration: none; }
 .site-default:hover { text-decoration: underline; }
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
@@ -389,7 +389,7 @@ async function doDelete() {
 
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
-.assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent-text); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .assign-btn:hover { background: #e0e7ff; }
 
 .row { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.4rem; border-top: 1px solid var(--admin-border); }
@@ -397,7 +397,7 @@ async function doDelete() {
 .row.base { background: var(--admin-accent-soft); }
 .row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
 .ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
-.ico.site { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.ico.site { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 .ico.homepage { background: #ecfeff; color: #0891b2; }
 .ico.space { background: var(--admin-bg); color: var(--admin-muted); }
 .row-nm { font-size: 0.85rem; font-weight: 600; color: var(--admin-fg); }
@@ -432,7 +432,7 @@ async function doDelete() {
 .inherits .ar2 { color: #22c55e; font-style: normal; }
 
 .row-actions { display: flex; align-items: center; gap: 0.4rem; }
-.count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
+.count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent-text); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
 .count.zero { color: var(--admin-muted); background: var(--admin-bg); }
 .edit { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; border: none; background: var(--admin-accent); color: #fff; display: inline-flex; align-items: center; gap: 0.3rem; }
 .ghost { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.7rem; cursor: pointer; background: var(--admin-surface); border: 1px solid var(--admin-border); color: var(--admin-muted); }

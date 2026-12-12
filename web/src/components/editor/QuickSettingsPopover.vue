@@ -99,7 +99,7 @@ function reportClose(event: ToggleEvent) {
     @beforetoggle="reportClose"
   >
     <h4 class="text-[10.5px] font-semibold tracking-[0.14em] uppercase text-admin-muted mb-2.5">{{ t('editor.quickSettings.heading') }}</h4>
-    <p v-if="saveError" class="text-xs text-admin-danger mb-2" role="alert">{{ saveError }}</p>
+    <p v-if="saveError" class="text-xs text-admin-danger-text mb-2" role="alert">{{ saveError }}</p>
 
     <div class="flex items-center justify-between gap-2.5 py-1.5 text-[13px] text-admin-fg">
       <span>{{ t('editor.editorSettingsDialog.si.previewLayout.label') }}</span>

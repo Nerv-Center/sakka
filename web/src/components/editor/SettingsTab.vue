@@ -120,16 +120,16 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 13px;
 }
-.nav-item:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.nav-item:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 .nav-item.active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   border-left-color: var(--admin-accent);
   font-weight: 600;
 }
-.nav-item.danger { color: var(--admin-danger); }
-.nav-item.danger:hover { background: #fef2f2; color: var(--admin-danger); }
-.nav-item.danger.active { background: #fef2f2; border-left-color: var(--admin-danger); color: var(--admin-danger); }
+.nav-item.danger { color: var(--admin-danger-text); }
+.nav-item.danger:hover { background: color-mix(in srgb, var(--admin-danger) 12%, transparent); color: var(--admin-danger-text); }
+.nav-item.danger.active { background: color-mix(in srgb, var(--admin-danger) 12%, transparent); border-left-color: var(--admin-danger); color: var(--admin-danger-text); }
 .nav-divider {
   height: 1px;
   background: var(--admin-border);

@@ -168,7 +168,7 @@ function apply() {
 .address-error { margin: 6px 0 0; }
 .managed-dialog button.small { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 11px; font-size: 12px; }
 button span[class^='i-'] { display: inline-block; flex: none; width: 14px; height: 14px; }
-.danger-text { color: var(--admin-danger); }
+.danger-text { color: var(--admin-danger-text); }
 .cover-thumb { height: 128px; overflow: hidden; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-bg); }
 .cover-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cover-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -193,7 +193,7 @@ button span[class^='i-'] { display: inline-block; flex: none; width: 14px; heigh
 .post-actions button { display: inline-flex; align-items: center; gap: 8px; }
 .post-actions button span[class^='i-'] { width: 15px; height: 15px; }
 .managed-dialog .post-actions .warn { border-color: var(--admin-warning); }
-.post-actions .warn span[class^='i-'] { color: var(--admin-warning); }
+.post-actions .warn span[class^='i-'] { color: var(--admin-warning-text); }
 .managed-dialog .post-actions .danger { border-color: var(--admin-danger); background: var(--admin-danger); color: #fff; }
 @media (max-width: 700px) {
   .managed-dialog button.small, .licence :deep(.select-trigger) { min-height: 44px; }

@@ -354,7 +354,7 @@ const categoryOptions = computed(() =>
                 <div v-else class="text-xs text-admin-muted mt-0.5">{{ t('pages.libraryPage.noExports') }}</div>
               </router-link>
 
-              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-admin-accent-soft text-admin-accent font-medium shrink-0">
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-admin-accent-soft text-admin-accent-text font-medium shrink-0">
                 {{ t('pages.libraryPage.exportCount', { n: m.exports.length }) }}
               </span>
 

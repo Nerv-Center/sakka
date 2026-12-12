@@ -219,24 +219,24 @@ const headlineSize = computed(() => {
       <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors focus-visible:-outline-offset-2"
-          :class="sizeMode === 'total' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="sizeMode === 'total' ? 'bg-admin-accent-soft text-admin-accent-text' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('total')"
         >{{ t('ui.storageWidget.total') }}</button>
         <button
           class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors focus-visible:-outline-offset-2"
-          :class="sizeMode === 'current' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="sizeMode === 'current' ? 'bg-admin-accent-soft text-admin-accent-text' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('current')"
         >{{ t('ui.storageWidget.current') }}</button>
       </div>
       <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors focus-visible:-outline-offset-2"
-          :class="groupMode === 'location' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="groupMode === 'location' ? 'bg-admin-accent-soft text-admin-accent-text' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('location')"
         >{{ t('ui.storageWidget.byLocation') }}</button>
         <button
           class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors focus-visible:-outline-offset-2"
-          :class="groupMode === 'type' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="groupMode === 'type' ? 'bg-admin-accent-soft text-admin-accent-text' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('type')"
         >{{ t('ui.storageWidget.byType') }}</button>
       </div>

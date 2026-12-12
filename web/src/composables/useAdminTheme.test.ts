@@ -10,8 +10,9 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useAdminTheme, syncAdminThemeFromApi } from './useAdminTheme'
-import { BG_PRESETS, DEFAULT_SEED } from '@/utils/admin-tokens'
+import { ADMIN_TOKEN_NAMES, BG_PRESETS, DEFAULT_SEED, type AdminPalette } from '@/utils/admin-tokens'
 import { contrastRatio } from '@/utils/admin-palette'
+import { badgeContrastFailures } from '@/utils/badge-test-fixtures'
 import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
@@ -178,6 +179,27 @@ describe('useAdminTheme', () => {
     for (const under of [bg, surface]) {
       expect(contrastRatio(controlBorder, under)).toBeGreaterThanOrEqual(3)
     }
+  })
+
+  /** The palette applyPalette wrote to the document. */
+  function appliedPalette(): AdminPalette {
+    const style = document.documentElement.style
+    return Object.fromEntries(ADMIN_TOKEN_NAMES.map(name => [name, style.getPropertyValue(`--${name}`)])) as AdminPalette
+  }
+
+  it.each((['paper', 'slate', 'white', 'sepia'] as const).flatMap(preset => (['light', 'dark'] as const).map(mode => [preset, mode] as const)))(
+    'badge, chip and status text keep 4.5:1 on the %s background preset in %s mode', (preset, mode) => {
+      const { setMode, setBgPreset } = useAdminTheme()
+      setMode(mode)
+      setBgPreset(preset)
+      expect(badgeContrastFailures(appliedPalette(), 4.5)).toEqual([])
+    })
+
+  it.each(['light', 'dark'] as const)('badge, chip and status text keep 7:1 in high contrast %s mode', (mode) => {
+    const { setMode, setContrast } = useAdminTheme()
+    setMode(mode)
+    setContrast('high')
+    expect(badgeContrastFailures(appliedPalette(), 7)).toEqual([])
   })
 
   it('control border is the preset border in light mode', () => {

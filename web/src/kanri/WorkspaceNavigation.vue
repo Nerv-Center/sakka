@@ -89,7 +89,7 @@ watchPostEffect(() => {
 .kanri-subnav-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .kanri-subnav-item > span { flex-shrink: 0; }
 .kanri-subnav-item:hover { background: var(--admin-accent-soft); }
-.kanri-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
+.kanri-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent-text); font-weight: 600; }
 .kanri-subnav-item:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: -2px; }
 .workspace-layout--horizontal { flex-direction: column; }
 .workspace-layout--horizontal .kanri-subnav { display: flex; align-items: center; width: auto; flex: 0 0 auto; padding: 6px 8px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--admin-border); }

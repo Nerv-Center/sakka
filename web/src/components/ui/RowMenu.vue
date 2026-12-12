@@ -41,6 +41,6 @@ useMenuButton(buttonEl, menuEl, () => ({
 .panel-option:hover { background: var(--admin-accent-soft); }
 .panel-option:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .panel-option > span { flex: none; width: 15px; height: 15px; }
-.panel-danger { color: var(--admin-danger); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }
+.panel-danger { color: var(--admin-danger-text); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }
 @media (pointer: coarse) { .panel-option { min-height: 44px; } }
 </style>

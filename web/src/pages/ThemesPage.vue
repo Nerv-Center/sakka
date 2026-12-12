@@ -6,6 +6,7 @@ export const BUILD_WAIT_MS = 120_000
 
 <script setup lang="ts">
 import EmptyState from '@/components/ui/EmptyState.vue'
+import Badge from '@/components/ui/Badge.vue'
 import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -285,9 +286,9 @@ const themeFromOptions = computed(() => [
 
               <!-- Badges -->
               <div class="theme-badges">
-                <span v-if="building.has(thm.slug)" class="theme-badge badge-inuse">{{ t('pages.themesPage.building') }}</span>
+                <Badge v-if="building.has(thm.slug)" class="theme-badge" variant="warning" size="xs">{{ t('pages.themesPage.building') }}</Badge>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
-                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
+                <Badge v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :variant="chip === 'Homepage' ? 'published' : 'warning'" size="xs">{{ chip }}</Badge>
               </div>
             </div>
 
@@ -462,15 +463,14 @@ const themeFromOptions = computed(() => [
   display: flex;
   gap: 0.2rem;
 }
-.theme-badge {
-  font-size: 0.58rem;
-  font-weight: 600;
-  padding: 0.1rem 0.4rem;
+.badge-builtin {
   border-radius: 99px;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 6px;
+  background: var(--admin-bg);
+  color: var(--admin-muted);
 }
-.badge-builtin { background: var(--admin-bg); color: var(--admin-muted); }
-.badge-homepage { background: #ecfdf5; color: #059669; }
-.badge-inuse { background: #fef3c7; color: #d97706; }
 
 /* ── Card body + footer ──────────────────────────────────────── */
 .theme-body { padding: 0.625rem 0.875rem; }

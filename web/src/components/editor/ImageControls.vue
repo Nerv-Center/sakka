@@ -136,14 +136,14 @@ function handleKeydown(event: KeyboardEvent) {
 .image-controls-row > span { color: var(--admin-muted); }
 .image-controls-row :deep(.seg) { border-radius: 6px; }
 .image-controls-row :deep(.seg-btn) { display: inline-flex; align-items: center; padding: 4px 10px; font-size: 10px; }
-.image-controls-row :deep(.seg-btn-active) { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 500; }
+.image-controls-row :deep(.seg-btn-active) { background: var(--admin-accent-soft); color: var(--admin-accent-text); font-weight: 500; }
 .image-controls-row :deep(.seg-btn span) { width: 13px; height: 13px; }
 .image-controls :deep(.rs-compact .rs-label) { color: var(--admin-muted); font-size: 12px; font-weight: 400; letter-spacing: normal; text-transform: none; }
 .image-controls-field { display: grid; gap: 4px; color: var(--admin-muted); }
 .image-controls-field input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; }
 .image-controls-actions { display: flex; gap: 8px; padding-top: 10px; border-top: 1px solid var(--admin-border); }
 .image-controls-actions button { display: inline-flex; flex: 1; align-items: center; justify-content: center; min-height: 32px; padding: 4px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; cursor: pointer; }
-.image-controls-actions .danger-text { color: var(--admin-danger); }
+.image-controls-actions .danger-text { color: var(--admin-danger-text); }
 .image-controls button:focus-visible, .image-controls input:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 @media (max-width: 700px) {
   .image-controls-actions button, .image-controls-field input { min-height: 44px; }

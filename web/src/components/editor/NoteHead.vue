@@ -209,7 +209,7 @@ function removeTag(tag: string) {
   display: inline-flex;
   align-items: center;
   font-size: 11px;
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   background: var(--admin-accent-soft);
   padding: 1.5px 8px;
   border-radius: 10px;
@@ -228,7 +228,7 @@ function removeTag(tag: string) {
   padding: 0;
   line-height: 1;
 }
-.tag-remove:hover { color: var(--admin-danger); }
+.tag-remove:hover { color: var(--admin-danger-text); }
 .tag-add {
   display: inline-flex; align-items: center; gap: 3px;
   background: transparent;

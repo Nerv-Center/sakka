@@ -45,7 +45,7 @@ function formatAge(ts: number): string {
       <div class="min-w-0">
         <h3 class="text-sm font-semibold text-admin-fg truncate">{{ pkg.name }}</h3>
         <div class="flex items-center gap-2 mt-0.5 flex-wrap">
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent font-mono font-medium">
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent-text font-mono font-medium">
             v{{ pkg.version }}
           </span>
           <span v-if="pkg.license" class="text-[10px] text-admin-muted">{{ pkg.license }}</span>

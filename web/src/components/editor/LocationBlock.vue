@@ -87,7 +87,7 @@ async function handleCreateCategory() {
         </template>
         <button
           v-else
-          class="p-1 text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
+          class="p-1 text-admin-muted hover:text-admin-accent-text bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
           :title="t('editor.locationBlock.newCategory')"
           @click="showNewCategory = true"
         >

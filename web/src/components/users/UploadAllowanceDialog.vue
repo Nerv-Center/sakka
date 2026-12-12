@@ -123,10 +123,10 @@ async function handleSave() {
             @update:model-value="onCustomBytes"
             @update:invalid="customInvalid = $event"
           />
-          <div v-if="inputError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger">{{ error }}</div>
+          <div v-if="inputError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger-text">{{ error }}</div>
         </div>
       </fieldset>
-      <div v-if="groupError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger">{{ error }}</div>
+      <div v-if="groupError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger-text">{{ error }}</div>
     </div>
     <template #footer>
       <button type="button" class="btn-secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</button>

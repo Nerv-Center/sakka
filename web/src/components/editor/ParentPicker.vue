@@ -227,14 +227,14 @@ onBeforeUnmount(() => {
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 10px;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
   border-radius: 12px; font-size: 12px;
 }
 .chip-clear {
   background: transparent; border: none; cursor: pointer;
   color: var(--admin-muted); padding: 0 2px; font-size: 14px; line-height: 1;
 }
-.chip-clear:hover { color: var(--admin-danger); }
+.chip-clear:hover { color: var(--admin-danger-text); }
 .empty-placeholder {
   font-size: 12px; color: var(--admin-muted); font-style: italic;
 }

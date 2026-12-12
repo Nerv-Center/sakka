@@ -115,14 +115,14 @@ describe('FormField hint state', () => {
     const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
     const hint = w.get('[role="alert"]')
     expect(hint.text()).toBe('Not found')
-    expect(hint.classes()).toContain('text-admin-danger')
+    expect(hint.classes()).toContain('text-admin-danger-text')
   })
 
   it.each(['row', 'stacked'] as const)('shows a plain hint without alert or danger colour (%s layout)', layout => {
     const w = mount(FormField, { props: { label: 'User ID', hint: 'Digits only', layout }, slots: { default: slot } })
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(w.text()).toContain('Digits only')
-    expect(w.html()).not.toContain('text-admin-danger')
+    expect(w.html()).not.toContain('text-admin-danger-text')
   })
 
   it.each(['row', 'stacked'] as const)('gives the hint the id the slot receives (%s layout)', layout => {

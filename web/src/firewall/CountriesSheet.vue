@@ -263,7 +263,7 @@ function removeAllowed(code: string) {
 }
 .cf-error {
   font-size: 0.66rem;
-  color: var(--admin-danger);
+  color: var(--admin-danger-text);
   margin-top: 4px;
 }
 </style>

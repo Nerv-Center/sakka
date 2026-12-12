@@ -357,7 +357,7 @@ defineExpose({ composing, run, link,
 .visual-body :deep(.visual-data-table[data-style='striped'] tr:nth-child(even) td) { background: var(--admin-accent-soft); }
 .visual-body :deep(.visual-data-table .selectedCell::after) { position: absolute; inset: 0; pointer-events: none; content: ''; background: var(--admin-accent-soft); outline: 2px solid var(--admin-accent); outline-offset: -2px; }
 .visual-body :deep(.visual-table-foot) { margin-top: 8px; color: var(--admin-muted); font-size: 11px; }
-.visual-body :deep(.visual-table-error) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--admin-danger); font-size: 13px; }
+.visual-body :deep(.visual-table-error) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--admin-danger-text); font-size: 13px; }
 
 .visual-body :deep(.visual-media) { margin: 28px 0; white-space: normal; cursor: default; }
 .visual-body :deep(.visual-media-frame) { position: relative; box-sizing: border-box; max-width: 100%; border-radius: 3px; overflow: hidden; background: var(--admin-accent-soft); }
@@ -405,7 +405,7 @@ defineExpose({ composing, run, link,
 .visual-body :deep(.visual-upload-progress progress::-webkit-progress-value) { background: var(--admin-accent); }
 .visual-body :deep(.visual-upload-progress progress::-moz-progress-bar) { background: var(--admin-accent); }
 .visual-body :deep(.visual-upload-failed) { border-color: var(--admin-danger); background: color-mix(in srgb, var(--admin-danger) 8%, transparent); }
-.visual-body :deep(.visual-upload-message) { color: var(--admin-danger); }
+.visual-body :deep(.visual-upload-message) { color: var(--admin-danger-text); }
 .visual-body :deep(.visual-upload-actions) { display: flex; gap: 8px; }
 .visual-body :deep(.visual-upload-actions button) { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
 

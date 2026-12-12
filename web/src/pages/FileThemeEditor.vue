@@ -672,14 +672,14 @@ function resetAll() {
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'select'
-                ? 'bg-admin-accent-soft text-admin-accent font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'select'"
             >{{ t('pages.fileThemeEditor.tabSelect') }}</button>
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'manage'
-                ? 'bg-admin-accent-soft text-admin-accent font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'manage'"
             >
@@ -744,7 +744,7 @@ function resetAll() {
 
         <!-- Override / inherit indicator (background panel, non-default scope only) -->
         <div v-if="activeGroup === 'background' && currentScope !== 'default'">
-          <div v-if="hasBgOverride" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
+          <div v-if="hasBgOverride" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent-text">
             <span class="flex items-center gap-1.5">
               <div class="w-1.5 h-1.5 rounded-full bg-admin-accent" />
               {{ t('pages.fileThemeEditor.scopeOverride', { scope: tscope.options.value.find(o => o.value === currentScope)?.label }) }}

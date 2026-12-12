@@ -393,7 +393,7 @@ watch(activeIdx, async () => {
 .item.active {
   border-left-color: var(--admin-accent);
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
 }
 /* Active-path emphasis — ancestor headings of the active item get a
    subtle accent tint so the cursor's place in the hierarchy reads at

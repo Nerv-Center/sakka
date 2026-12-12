@@ -156,7 +156,7 @@ const sz = computed(() => {
         type="button"
         class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="opt.value === modelValue
-          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent font-medium'
+          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent-text font-medium'
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         :aria-pressed="opt.value === modelValue"
         :disabled="disabled"
@@ -230,5 +230,5 @@ const sz = computed(() => {
 .has-clear { padding-right: 2rem; }
 .os-list { margin: 0; }
 .os-option[aria-disabled="true"] { opacity: .5; cursor: default; }
-.os-option[data-active] { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.os-option[data-active] { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 </style>

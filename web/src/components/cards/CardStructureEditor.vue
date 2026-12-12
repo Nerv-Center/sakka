@@ -308,7 +308,7 @@ function addZone(region: CardRegion) {
 .pill-on {
   background: var(--admin-accent-soft);
   border-color: var(--admin-accent);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 600;
 }
 .zone-add {
@@ -316,7 +316,7 @@ function addZone(region: CardRegion) {
   border: 1px dashed var(--admin-border);
   border-radius: 9px;
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 600;
   font-size: 12.5px;
   cursor: pointer;

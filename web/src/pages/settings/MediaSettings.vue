@@ -343,7 +343,7 @@ async function runMigration() {
           </span>
           <span
             v-if="b.name === config.default_backend"
-            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent uppercase tracking-wide"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent-text uppercase tracking-wide"
           >
             {{ t('settings.mediaSettings.backends.defaultLabel') }}
           </span>
@@ -457,7 +457,7 @@ async function runMigration() {
                 :aria-busy="controlAttrs['aria-busy']"
                 @update:model-value="commitUploadLimit(key, $event, commit)"
               />
-              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger">
+              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger-text">
                 {{ t('pages.usersPage.allowanceDialog.minimum') }}
               </p>
               <p v-if="key === 'media.upload.site_cap_bytes' && uploadUsage?.site_used_bytes != null" class="text-xs text-admin-muted">
