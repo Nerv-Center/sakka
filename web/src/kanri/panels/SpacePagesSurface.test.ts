@@ -87,3 +87,13 @@ it('gives the new page path a pattern the browser can compile and apply', async 
     expect(path.test('release/notes')).toBe(false)
   } finally { wrapper.unmount() }
 })
+
+it('draws a published page with the Published badge', async () => {
+  api.listSpacePages.mockResolvedValue({ items: [{ ...row, status: 'published' }], total: 1 })
+  const wrapper = render()
+  try {
+    await flushPromises()
+    const badge = wrapper.findAll('span').find(span => span.text() === 'Published')!
+    expect(badge.classes()).toContain('badge--published')
+  } finally { wrapper.unmount() }
+})
