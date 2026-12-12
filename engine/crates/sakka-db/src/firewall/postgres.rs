@@ -119,6 +119,7 @@ mod tests {
             .execute(&legacy)
             .await
             .unwrap();
+        let _hold = test_support::hold_fixture(&legacy).await;
         legacy.close().await;
         let upgraded = connect(options, None).await.unwrap();
         let entries = firewall::allow_list_paginated(&upgraded, 10, 0)
