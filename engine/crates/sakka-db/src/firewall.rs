@@ -53,20 +53,25 @@ pub use postgres::init;
 /// In-memory firewall pool for unit tests.
 #[cfg(feature = "sqlite")]
 pub async fn init_in_memory() -> Result<Pool> {
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-
-    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
-
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await?;
-
+    let pool = open_in_memory().await?;
     sqlx::migrate!("./firewall-migrations-sqlite")
         .run(&pool)
         .await?;
 
     Ok(pool)
+}
+
+/// An empty in-memory firewall database on one connection, opened as
+/// [`init_in_memory`] opens it.
+#[cfg(feature = "sqlite")]
+pub(crate) async fn open_in_memory() -> Result<Pool> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
+    Ok(SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?)
 }
 
 // ── In-memory cache ─────────────────────────────────────────────────────────

@@ -260,17 +260,23 @@ pub fn disk_bytes(project_dir: &Path) -> Option<u64> {
 /// Public so external test crates can use it.
 #[cfg(feature = "sqlite")]
 pub async fn init_in_memory() -> Result<Pool> {
-    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
-
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await?;
-
+    let pool = open_in_memory().await?;
     sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
     upgrade_data(&pool).await?;
 
     Ok(pool)
+}
+
+/// An empty in-memory database on one connection, opened as
+/// [`init_in_memory`] opens it. An in-memory database lives only on the
+/// connection that opened it.
+#[cfg(feature = "sqlite")]
+pub(crate) async fn open_in_memory() -> Result<Pool> {
+    let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
+    Ok(SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?)
 }
 
 /// With memory statistics on, every SQLite allocation in the process takes

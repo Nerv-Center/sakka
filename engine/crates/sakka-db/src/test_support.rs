@@ -9,6 +9,8 @@
 
 pub mod baitai_jobs;
 mod credentials;
+#[cfg(feature = "sqlite")]
+mod template;
 pub use credentials::{
     api_token_by_hash, create_api_token, create_api_token_with_factor, create_session,
     create_session_with_factor, create_user,
@@ -17,7 +19,7 @@ pub use credentials::{
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
-        crate::init_in_memory().await.unwrap()
+        template::content().await
     }
     #[cfg(feature = "postgres")]
     {
@@ -33,12 +35,7 @@ pub async fn pool() -> crate::Pool {
 pub(crate) async fn pool_at_version(version: i64) -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
-        let options = sqlx::sqlite::SqliteConnectOptions::new().pragma("foreign_keys", "ON");
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .unwrap();
+        let pool = crate::open_in_memory().await.unwrap();
         sqlx::migrate!("./migrations-sqlite")
             .run_to(version, &pool)
             .await
@@ -77,7 +74,7 @@ pub(crate) async fn finish_migrations(pool: &crate::Pool) {
 pub async fn firewall_pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
-        crate::firewall::init_in_memory().await.unwrap()
+        template::firewall().await
     }
     #[cfg(feature = "postgres")]
     {
