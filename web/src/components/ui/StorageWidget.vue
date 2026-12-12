@@ -167,7 +167,7 @@ const headlineSize = computed(() => {
       </div>
       <div class="w-px h-8 bg-admin-border hidden sm:block"></div>
       <div class="text-center">
-        <div class="text-lg font-bold" :class="diskFree === null ? 'text-admin-muted' : 'text-emerald-600'">{{ sizeLabel(diskFree) }}</div>
+        <div class="text-lg font-bold" :class="diskFree === null ? 'text-admin-muted' : 'text-admin-success-text'">{{ sizeLabel(diskFree) }}</div>
         <div class="text-[11px] text-admin-muted">{{ t('ui.storageWidget.free') }}</div>
       </div>
       <div class="flex-1"></div>

@@ -73,7 +73,7 @@ defineEmits<{
         >
           {{ installing ? t('library.bundleCard.updating') : t('library.bundleCard.update') }}
         </button>
-        <span v-else class="text-xs text-emerald-600 font-medium flex items-center gap-1">
+        <span v-else class="text-xs text-admin-success-text font-medium flex items-center gap-1">
           <div class="i-carbon-checkmark text-[10px]"></div>
           {{ bundle.frozen ? t('library.bundleCard.frozen') : t('library.bundleCard.installed') }}
         </span>

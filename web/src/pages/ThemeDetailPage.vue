@@ -429,7 +429,7 @@ async function doDelete() {
 }
 .tool:hover { color: var(--admin-accent, #4f46e5); border-color: var(--admin-accent, #4f46e5); }
 .inherits { font-size: 0.72rem; color: var(--admin-muted); font-style: italic; display: flex; align-items: center; gap: 0.4rem; }
-.inherits .ar2 { color: #22c55e; font-style: normal; }
+.inherits .ar2 { color: var(--admin-success-text); font-style: normal; }
 
 .row-actions { display: flex; align-items: center; gap: 0.4rem; }
 .count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent-text); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }

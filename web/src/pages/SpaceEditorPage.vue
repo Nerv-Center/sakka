@@ -363,7 +363,7 @@ async function handleDeleteCategory(
       <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
         {{ saving ? t('pages.spaceEditorPage.saving') : t('pages.spaceEditorPage.save') }}
       </button>
-      <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">{{ t('pages.spaceEditorPage.saved') }}</span>
+      <span v-if="saveStatus === 'saved'" class="text-sm text-admin-success-text">{{ t('pages.spaceEditorPage.saved') }}</span>
     </template>
   </PageHeader>
 

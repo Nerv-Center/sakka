@@ -204,7 +204,7 @@ void loadCatalog()
               </button>
               <button class="text-xs text-admin-muted" :disabled="saving || submitting" @click="showSavePreset = false">Cancel</button>
             </div>
-            <p v-if="savedName" class="text-xs text-emerald-600 mt-2">Saved as {{ savedName }}. Instance defaults were not changed.</p>
+            <p v-if="savedName" class="text-xs text-admin-success-text mt-2">Saved as {{ savedName }}. Instance defaults were not changed.</p>
           </div>
         </div>
       </div>
