@@ -6,7 +6,7 @@
 use super::restore::Pools;
 use super::snapshot::Source;
 use crate::api::rbac_http_test::{
-    create_test_user, grant_space_role, make_state, seed_post_with_file, seed_space,
+    create_test_user, grant_space_role, make_state_on, seed_post_with_file, seed_space,
 };
 use crate::serve::AppState;
 use axum::Router;
@@ -142,7 +142,12 @@ impl World {
     pub(super) async fn build() -> Self {
         let directory = TempDir::new().expect("project directory");
         let project = directory.path();
-        let mut state = Arc::try_unwrap(make_state(project).await)
+        // Restores copy rows between this world's databases and captured
+        // ones in one transaction, so on PostgreSQL every world is a set of
+        // schemas in one database.
+        let pool = sakka_db::test_support::shared_database_pool().await;
+        let firewall_pool = sakka_db::test_support::shared_database_firewall_pool().await;
+        let mut state = Arc::try_unwrap(make_state_on(project, pool, firewall_pool))
             .unwrap_or_else(|_| panic!("fresh state has one owner"));
         add_other_backend(&mut state);
         let state = Arc::new(state);

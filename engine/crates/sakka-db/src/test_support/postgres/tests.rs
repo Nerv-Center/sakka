@@ -1,0 +1,462 @@
+use super::*;
+use crate::test_support::{
+    cleanup, postgres_pool, reconnect, shared_database_firewall_pool, shared_database_pool,
+};
+use std::time::Duration;
+
+/// Columns that record when and how long each migration ran.
+const MIGRATION_RUN_COLUMNS: [(&str, &str); 2] = [
+    ("_sqlx_migrations", "installed_on"),
+    ("_sqlx_migrations", "execution_time"),
+];
+
+/// Columns the startup data upgrade stamps with the current time, which a
+/// copy keeps from when the template was made. The publication queue clock
+/// only moves to the larger of itself plus one and the current time
+/// (`sidebars::lock_queue`), so an older value gives the same next value.
+const UPGRADE_TIME_COLUMNS: [(&str, &str); 1] = [("publication_queue_state", "last_created_at")];
+
+/// Settings rows migration 0062 inserts with `updated_at` set to the current
+/// time, which a copy keeps from when the template was made. `updated_at` is
+/// only ever compared with 0, the placeholder of the rows the migrations
+/// seed for `settings::seed_site_settings`, so an older value behaves the
+/// same.
+const STAMPED_SETTINGS: [&str; 2] = ["home.sections", "site.nav_links"];
+
+/// How far ahead of now the sweep tests date a fixture that has to stay
+/// recent: further than any test runs, so no sweep finds it old.
+const RECENT_AHEAD_SECONDS: i64 = 3600;
+
+async fn exists(connection: &mut PgConnection, schema: &str) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)")
+        .bind(schema)
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap()
+}
+
+async fn database_exists(connection: &mut PgConnection, database: &str) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+        .bind(database)
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap()
+}
+
+/// Wait until `sessions` sessions are named after any of `names`. A closed
+/// connection's server process ends a moment after the client lets go.
+async fn wait_for_named_sessions(connection: &mut PgConnection, names: Vec<String>, sessions: i64) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let named: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ANY($1)",
+            )
+            .bind(&names)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
+            if named == sessions {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("sessions named after the released fixtures ended");
+}
+
+/// A new fixture drops schemas finished tests left behind: an old one no
+/// session names, and one with no creation time. A recent unnamed schema,
+/// which a test reopening its pool may own, and an old schema a live
+/// session names stay.
+#[tokio::test]
+async fn fixtures_drop_schemas_left_behind_and_keep_live_or_recent_ones() {
+    let (stale, undated, recent, held) = (
+        fixture_name(),
+        fixture_name(),
+        fixture_name(),
+        fixture_name(),
+    );
+    let mut setup = admin("fixture-schema-test").await;
+    let current = now(&mut setup).await;
+    // Fixtures in other tests sweep schemas at any moment. Each schema
+    // appears already dated, and `held` already has its session, so any
+    // sweep finds each one as this test describes it.
+    let holder = admin(&held).await;
+    let old = current - 2 * ORPHAN_GRACE_SECONDS;
+    execute(&mut setup, format!("CREATE SCHEMA {undated}")).await;
+    for (schema, created) in [
+        (&stale, old),
+        (&recent, current + RECENT_AHEAD_SECONDS),
+        (&held, old),
+    ] {
+        let mut dated = setup.begin().await.unwrap();
+        execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
+        execute(
+            &mut dated,
+            format!("COMMENT ON SCHEMA {schema} IS '{created}'"),
+        )
+        .await;
+        dated.commit().await.unwrap();
+    }
+
+    let pool = postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await;
+
+    assert!(
+        !exists(&mut setup, &stale).await,
+        "an old unnamed schema is dropped"
+    );
+    assert!(
+        !exists(&mut setup, &undated).await,
+        "an undated schema is dropped"
+    );
+    assert!(exists(&mut setup, &recent).await, "a recent schema is kept");
+    assert!(
+        exists(&mut setup, &held).await,
+        "a schema with a live session is kept"
+    );
+
+    for schema in [&recent, &held] {
+        execute(&mut setup, format!("DROP SCHEMA {schema} CASCADE")).await;
+    }
+    holder.close().await.unwrap();
+    setup.close().await.unwrap();
+    cleanup(pool).await;
+}
+
+/// A new fixture drops databases finished tests left behind, by the rules
+/// it drops schemas by.
+#[tokio::test]
+async fn fixtures_drop_databases_left_behind_and_keep_live_or_recent_ones() {
+    let (stale, undated, recent, held) = (
+        fixture_name(),
+        fixture_name(),
+        fixture_name(),
+        fixture_name(),
+    );
+    let mut setup = admin("fixture-database-test").await;
+    let current = now(&mut setup).await;
+    let old = current - 2 * ORPHAN_GRACE_SECONDS;
+    // A database cannot be created and dated in one transaction. A session
+    // named after each one exists from before the database does until it is
+    // dated, so any sweep finds each one as this test describes it.
+    let mut holders = Vec::new();
+    for (database, created) in [
+        (&stale, Some(old)),
+        (&undated, None),
+        (&recent, Some(current + RECENT_AHEAD_SECONDS)),
+        (&held, Some(old)),
+    ] {
+        let mut holder = admin(database).await;
+        execute(&mut holder, format!("CREATE DATABASE {database}")).await;
+        if let Some(created) = created {
+            execute(
+                &mut holder,
+                format!("COMMENT ON DATABASE {database} IS '{created}'"),
+            )
+            .await;
+        }
+        holders.push(holder);
+    }
+    let holder = holders.pop().unwrap();
+    for released in holders {
+        released.close().await.unwrap();
+    }
+    wait_for_named_sessions(
+        &mut setup,
+        vec![stale.clone(), undated.clone(), recent.clone()],
+        0,
+    )
+    .await;
+
+    let pool = firewall_database().await;
+
+    assert!(
+        !database_exists(&mut setup, &stale).await,
+        "an old unnamed database is dropped"
+    );
+    assert!(
+        !database_exists(&mut setup, &undated).await,
+        "an undated database is dropped"
+    );
+    assert!(
+        database_exists(&mut setup, &recent).await,
+        "a recent database is kept"
+    );
+    assert!(
+        database_exists(&mut setup, &held).await,
+        "a database with a live session is kept"
+    );
+
+    for database in [&recent, &held] {
+        execute(&mut setup, format!("DROP DATABASE {database}")).await;
+    }
+    holder.close().await.unwrap();
+    setup.close().await.unwrap();
+    cleanup(pool).await;
+}
+
+/// A sweep leaves an orphan another sweeper holds the lock on, drops the
+/// others, then waits for that lock and drops the held orphan before it
+/// returns.
+#[tokio::test]
+async fn a_sweep_skips_an_orphan_another_sweeper_holds_and_waits_for_it() {
+    let (free, held) = (fixture_name(), fixture_name());
+    let mut setup = admin("fixture-sweep-test").await;
+    let recent = now(&mut setup).await + RECENT_AHEAD_SECONDS;
+    // Recent, so sweeps from fixtures in other tests leave both alone and
+    // only the sweep below drops them.
+    for schema in [&free, &held] {
+        let mut dated = setup.begin().await.unwrap();
+        execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
+        execute(
+            &mut dated,
+            format!("COMMENT ON SCHEMA {schema} IS '{recent}'"),
+        )
+        .await;
+        dated.commit().await.unwrap();
+    }
+    let mut other = admin("fixture-sweep-test").await;
+    sqlx::query("SELECT pg_advisory_lock($1, hashtext($2))")
+        .bind(SWEEP_LOCKS)
+        .bind(&held)
+        .execute(&mut other)
+        .await
+        .unwrap();
+    let mut sweeper = admin("fixture-sweep-test").await;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut sweeper)
+        .await
+        .unwrap();
+    let orphans = vec![Orphan::Schema(free.clone()), Orphan::Schema(held.clone())];
+    let sweep = tokio::spawn(async move {
+        drop_each(&mut sweeper, &orphans).await;
+        sweeper
+    });
+
+    let waiting = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks
+                 WHERE locktype = 'advisory' AND pid = $1 AND NOT granted
+                   AND classid = $2::oid AND objid = hashtext($3)::oid AND objsubid = 2)",
+            )
+            .bind(pid)
+            .bind(SWEEP_LOCKS)
+            .bind(&held)
+            .fetch_one(&mut setup)
+            .await
+            .unwrap();
+            if waiting {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        waiting.is_ok(),
+        "the sweep never waited for the held orphan"
+    );
+    assert!(
+        !exists(&mut setup, &free).await,
+        "the free orphan is dropped"
+    );
+    assert!(exists(&mut setup, &held).await, "the held orphan is left");
+    assert!(!sweep.is_finished(), "the sweep waits for the held orphan");
+
+    sqlx::query("SELECT pg_advisory_unlock($1, hashtext($2))")
+        .bind(SWEEP_LOCKS)
+        .bind(&held)
+        .execute(&mut other)
+        .await
+        .unwrap();
+    let sweeper = sweep.await.unwrap();
+    assert!(
+        !exists(&mut setup, &held).await,
+        "the held orphan is dropped once its lock is free"
+    );
+
+    sweeper.close().await.unwrap();
+    other.close().await.unwrap();
+    setup.close().await.unwrap();
+}
+
+/// Wait until the database clock is a second past now. The migrations store
+/// the current time in whole seconds, rounded, so each such value a
+/// migration stores after this differs from every one stored before.
+async fn one_second_later(pool: &crate::Pool) {
+    sqlx::query("SELECT pg_sleep_until(clock_timestamp() + interval '1 second')")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+fn quoted(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+/// The value `column` of `table` is compared by: NULL for the `updated_at`
+/// of [`STAMPED_SETTINGS`], the column itself otherwise.
+fn compared_value(table: &str, column: &str) -> String {
+    if (table, column) == ("settings", "updated_at") {
+        let keys = STAMPED_SETTINGS.map(|key| format!("'{key}'")).join(", ");
+        format!("CASE WHEN \"key\" IN ({keys}) THEN NULL ELSE \"updated_at\" END")
+    } else {
+        quoted(column)
+    }
+}
+
+/// Every table in the fixture's schema with the columns compared, and every
+/// row of those columns as text, sorted. Leaves out [`MIGRATION_RUN_COLUMNS`]
+/// and [`UPGRADE_TIME_COLUMNS`], and the `updated_at` of
+/// [`STAMPED_SETTINGS`].
+async fn contents(pool: &crate::Pool) -> Vec<String> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema()",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut contents = Vec::new();
+    for table in tables {
+        let columns: Vec<String> = sqlx::query_scalar(
+            "SELECT column_name::text FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = $1
+             ORDER BY ordinal_position",
+        )
+        .bind(&table)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        let compared: Vec<&String> = columns
+            .iter()
+            .filter(|column| {
+                let column = (table.as_str(), column.as_str());
+                !MIGRATION_RUN_COLUMNS.contains(&column) && !UPGRADE_TIME_COLUMNS.contains(&column)
+            })
+            .collect();
+        let names: Vec<String> = compared.iter().map(|column| quoted(column)).collect();
+        contents.push(format!("{table} ({})", names.join(", ")));
+        if compared.is_empty() {
+            continue;
+        }
+        let values: Vec<String> = compared
+            .iter()
+            .map(|column| compared_value(&table, column))
+            .collect();
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT ROW({})::text FROM {}",
+            values.join(", "),
+            quoted(&table)
+        )))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        contents.extend(rows.into_iter().map(|row| format!("{table}: {row}")));
+    }
+    contents.sort();
+    contents
+}
+
+/// A content database fixture holds what a schema fixture migrated and
+/// upgraded at least a second later holds, except when and how long each
+/// migration ran and the values stamped with the current time.
+#[tokio::test]
+async fn a_content_copy_matches_a_later_migration() {
+    let copy = content_database().await;
+    one_second_later(&copy).await;
+    let fresh = shared_database_pool().await;
+    assert_eq!(contents(&copy).await, contents(&fresh).await);
+    cleanup(copy).await;
+    cleanup(fresh).await;
+}
+
+/// A firewall database fixture holds what a schema fixture migrated at least
+/// a second later holds, except when and how long each migration ran.
+#[tokio::test]
+async fn a_firewall_copy_matches_a_later_migration() {
+    let copy = firewall_database().await;
+    one_second_later(&copy).await;
+    let fresh = shared_database_firewall_pool().await;
+    assert_eq!(contents(&copy).await, contents(&fresh).await);
+    cleanup(copy).await;
+    cleanup(fresh).await;
+}
+
+#[tokio::test]
+async fn content_copies_are_separate_databases() {
+    let (first, second) = (content_database().await, content_database().await);
+    sqlx::query("INSERT INTO settings (key, value, updated_at) VALUES ('test.copy', 'first', 0)")
+        .execute(&first)
+        .await
+        .unwrap();
+    let seen: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM settings WHERE key = 'test.copy'")
+        .fetch_one(&second)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0, "a write to one copy shows in another");
+    cleanup(first).await;
+    cleanup(second).await;
+}
+
+/// Cleanup drops a fixture database while another pool the test opened on
+/// it is still connected, as it drops a fixture schema.
+#[tokio::test]
+async fn cleanup_drops_a_fixture_database_another_pool_is_on() {
+    let pool = content_database().await;
+    let other = reconnect(&pool).await;
+    let database: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    cleanup(pool).await;
+    let mut setup = admin("fixture-cleanup-test").await;
+    assert!(!database_exists(&mut setup, &database).await);
+    other.close().await;
+    setup.close().await.unwrap();
+}
+
+/// A fixture older than the grace stays while a hold names it, also with
+/// every pool on it closed, and a later sweep drops it once the hold is gone.
+#[tokio::test]
+async fn a_held_fixture_survives_a_sweep_while_its_pools_are_closed() {
+    let pool = content_database().await;
+    let database = pool
+        .connect_options()
+        .get_application_name()
+        .unwrap()
+        .to_owned();
+    let mut setup = admin("fixture-hold-test").await;
+    let old = now(&mut setup).await - 2 * ORPHAN_GRACE_SECONDS;
+    execute(
+        &mut setup,
+        format!("COMMENT ON DATABASE {database} IS '{old}'"),
+    )
+    .await;
+
+    let hold = crate::test_support::hold_fixture(&pool).await;
+    pool.close().await;
+    wait_for_named_sessions(&mut setup, vec![database.clone()], 1).await;
+    drop_orphans(&mut setup).await;
+    assert!(
+        database_exists(&mut setup, &database).await,
+        "a held fixture is kept"
+    );
+    let reopened = reconnect(&pool).await;
+    let reached: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&reopened)
+        .await
+        .unwrap();
+    assert_eq!(reached, database);
+
+    reopened.close().await;
+    drop(hold);
+    wait_for_named_sessions(&mut setup, vec![database.clone()], 0).await;
+    drop_orphans(&mut setup).await;
+    assert!(
+        !database_exists(&mut setup, &database).await,
+        "an old fixture nothing names is dropped"
+    );
+    setup.close().await.unwrap();
+}

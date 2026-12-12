@@ -3,9 +3,14 @@
 use super::*;
 
 // Rule writes in these tests each run under their own instance-token
-// settings writer on a separate content database.
+// settings writer. The `*_on` helpers take the content database the writer
+// holds settings authority on; the others open a new one for each write.
 async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
-    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    allow_add_on(&crate::test_support::pool().await, pool, ip, note).await
+}
+
+async fn allow_add_on(content: &Pool, pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
+    let mut writer = crate::test_support::rule_writer(content).await;
     let result = super::allow_add(&mut writer, pool, ip, note).await;
     writer.commit().await?;
     result
@@ -19,7 +24,16 @@ async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
 }
 
 async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistEntry> {
-    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    block_add_on(&crate::test_support::pool().await, pool, ip, reason).await
+}
+
+async fn block_add_on(
+    content: &Pool,
+    pool: &Pool,
+    ip: &str,
+    reason: &str,
+) -> Result<BlocklistEntry> {
+    let mut writer = crate::test_support::rule_writer(content).await;
     let result = super::block_add(&mut writer, pool, ip, reason).await;
     writer.commit().await?;
     result
@@ -250,11 +264,12 @@ async fn invalid_ip_rejected() {
 #[tokio::test]
 async fn allow_and_block_lists_enforce_limit_and_report_total() {
     let pool = crate::test_support::firewall_pool().await;
+    let content = crate::test_support::pool().await;
 
     // More rows than a single page holds.
     for i in 0..150u32 {
         let ip = format!("10.0.{}.{}", i / 256, i % 256);
-        allow_add(&pool, &ip, "bulk").await.unwrap();
+        allow_add_on(&content, &pool, &ip, "bulk").await.unwrap();
     }
 
     // A page returns at most `limit` rows, never the whole table...
@@ -271,7 +286,7 @@ async fn allow_and_block_lists_enforce_limit_and_report_total() {
     // Same guarantees for the blocklist, a separate table/query pair.
     for i in 0..150u32 {
         let ip = format!("172.16.{}.{}", i / 256, i % 256);
-        block_add(&pool, &ip, "bulk").await.unwrap();
+        block_add_on(&content, &pool, &ip, "bulk").await.unwrap();
     }
 
     let page = block_list_paginated(&pool, 100, 0).await.unwrap();

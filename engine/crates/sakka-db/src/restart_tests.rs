@@ -53,6 +53,7 @@ async fn reopened_database_keeps_rows_and_continues_identities() {
     crate::posts::upsert(&pool, &post("unfinished", true, &["rust"]))
         .await
         .unwrap();
+    let _hold = test_support::hold_fixture(&pool).await;
     pool.close().await;
 
     let reopened = test_support::reopen(&pool, project.path()).await;

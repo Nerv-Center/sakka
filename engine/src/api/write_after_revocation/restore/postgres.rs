@@ -322,8 +322,8 @@ mod tests {
 
     async fn world_pools() -> Pools {
         Pools {
-            main: sakka_db::test_support::pool().await,
-            firewall: sakka_db::test_support::firewall_pool().await,
+            main: sakka_db::test_support::shared_database_pool().await,
+            firewall: sakka_db::test_support::shared_database_firewall_pool().await,
         }
     }
 

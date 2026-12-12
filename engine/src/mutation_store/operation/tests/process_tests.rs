@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 const DIRECTORY: &str = "SAKKA_TEST_MUTATION_CHILD_DIR";
 const PHASE: &str = "SAKKA_TEST_MUTATION_CHILD_PHASE";
 #[cfg(feature = "postgres")]
+const DATABASE: &str = "SAKKA_TEST_MUTATION_CHILD_DATABASE";
+#[cfg(feature = "postgres")]
 const SCHEMA: &str = "SAKKA_TEST_MUTATION_CHILD_SCHEMA";
 
 async fn child_command(project: &Path, _pool: &Pool, phase: &str) -> tokio::process::Command {
@@ -27,11 +29,12 @@ async fn child_command(project: &Path, _pool: &Pool, phase: &str) -> tokio::proc
         .kill_on_drop(true);
     #[cfg(feature = "postgres")]
     {
-        let schema: String = sqlx::query_scalar("SELECT current_schema()")
-            .fetch_one(_pool)
-            .await
-            .unwrap();
-        command.env(SCHEMA, schema);
+        let (database, schema): (String, String) =
+            sqlx::query_as("SELECT current_database(), current_schema()")
+                .fetch_one(_pool)
+                .await
+                .unwrap();
+        command.env(DATABASE, database).env(SCHEMA, schema);
     }
     #[cfg(windows)]
     command.creation_flags(0x08000000);
@@ -46,17 +49,21 @@ async fn existing_pool(project: &Path) -> Pool {
     #[cfg(feature = "postgres")]
     {
         let _ = project;
+        let database = std::env::var(DATABASE).unwrap();
         let schema = std::env::var(SCHEMA).unwrap();
+        let identifier = |name: &str| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        // The parent's fixture is a database of its own or a schema in the
+        // shared test database.
         assert!(
-            schema.starts_with("owned_test_")
-                && schema
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            identifier(&database)
+                && identifier(&schema)
+                && (database.starts_with("owned_test_") || schema.starts_with("owned_test_"))
         );
         let options = std::env::var("SAKKA_TEST_DATABASE_URL")
             .unwrap()
             .parse::<sqlx::postgres::PgConnectOptions>()
             .unwrap()
+            .database(&database)
             .options([("search_path", schema.as_str())]);
         sqlx::postgres::PgPoolOptions::new()
             .max_connections(4)
