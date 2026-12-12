@@ -371,9 +371,9 @@ async function doDelete() {
 .ident-main { flex: 1; min-width: 0; }
 .ident-name { font-size: 1.5rem; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; overflow-wrap: anywhere; }
 .badge { font-size: 0.58rem; font-weight: 600; padding: 0.12rem 0.45rem; border-radius: 10px; }
-.badge.token { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.badge.token { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .badge.builtin { color: var(--admin-muted); background: var(--admin-bg); }
-.badge.default { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.badge.default { color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .site-default { text-decoration: none; }
 .site-default:hover { text-decoration: underline; }
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
@@ -432,7 +432,7 @@ async function doDelete() {
 .inherits .ar2 { color: #22c55e; font-style: normal; }
 
 .row-actions { display: flex; align-items: center; gap: 0.4rem; }
-.count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
+.count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent-text); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
 .count.zero { color: var(--admin-muted); background: var(--admin-bg); }
 .edit { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; border: none; background: var(--admin-accent); color: #fff; display: inline-flex; align-items: center; gap: 0.3rem; }
 .ghost { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.7rem; cursor: pointer; background: var(--admin-surface); border: 1px solid var(--admin-border); color: var(--admin-muted); }

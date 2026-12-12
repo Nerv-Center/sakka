@@ -418,7 +418,7 @@ input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 1
 .tree-toggle { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; min-height: 24px; border: 0; border-radius: 4px; background: none; color: var(--admin-muted); cursor: pointer; }
 .post-mobile-tools, .mobile-label, .mobile-category, .mobile-type, .mobile-heading, .column-hidden { display: none; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-.post-tag { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; padding: 2px 8px 2px 7px; border-radius: 6px; font-size: 11.5px; line-height: 1.4; cursor: pointer; background: var(--admin-accent-soft); color: var(--admin-accent); border: 1px solid color-mix(in srgb, var(--admin-accent) 22%, transparent); }
+.post-tag { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; padding: 2px 8px 2px 7px; border-radius: 6px; font-size: 11.5px; line-height: 1.4; cursor: pointer; background: var(--admin-accent-soft); color: var(--admin-accent-text); border: 1px solid color-mix(in srgb, var(--admin-accent) 22%, transparent); }
 .post-tag::before { content: "#"; opacity: .65; margin-right: 1px; }
 .post-tag:hover { border-color: var(--admin-accent); }
 .post-tag--inc { background: color-mix(in srgb, var(--admin-success) 16%, transparent); color: var(--admin-success-text); border-color: color-mix(in srgb, var(--admin-success) 40%, transparent); }

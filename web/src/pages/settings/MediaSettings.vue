@@ -343,7 +343,7 @@ async function runMigration() {
           </span>
           <span
             v-if="b.name === config.default_backend"
-            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent uppercase tracking-wide"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent-text uppercase tracking-wide"
           >
             {{ t('settings.mediaSettings.backends.defaultLabel') }}
           </span>

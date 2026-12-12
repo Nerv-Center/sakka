@@ -63,7 +63,7 @@ const variantClasses: Record<string, string> = {
 /* Published, draft and warning text use the status text tokens, which read at 4.5:1 or more on the admin surfaces. */
 .badge--published { background: color-mix(in srgb, var(--admin-success) 14%, transparent); color: var(--admin-success-text); }
 .badge--draft     { background: color-mix(in srgb, var(--admin-warning) 14%, transparent); color: var(--admin-warning-text); }
-.badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, transparent); color: var(--admin-accent);  }
+.badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, transparent); color: var(--admin-accent-text);  }
 .badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, transparent); color: var(--admin-warning-text); }
 /* Firewall rule verdicts (RulesTab.vue) — same token-driven treatment as
    published/draft/scheduled above, so the allow/block pill reads correctly

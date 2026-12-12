@@ -744,7 +744,7 @@ function resetAll() {
 
         <!-- Override / inherit indicator (background panel, non-default scope only) -->
         <div v-if="activeGroup === 'background' && currentScope !== 'default'">
-          <div v-if="hasBgOverride" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
+          <div v-if="hasBgOverride" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent-text">
             <span class="flex items-center gap-1.5">
               <div class="w-1.5 h-1.5 rounded-full bg-admin-accent" />
               {{ t('pages.fileThemeEditor.scopeOverride', { scope: tscope.options.value.find(o => o.value === currentScope)?.label }) }}

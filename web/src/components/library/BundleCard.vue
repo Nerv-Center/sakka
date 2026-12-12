@@ -36,7 +36,7 @@ defineEmits<{
             </span>
             <span
               v-if="bundle.update_available && !bundle.frozen"
-              class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent font-medium"
+              class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent-text font-medium"
             >
               {{ t('library.bundleCard.versionAvailable', { version: bundle.version }) }}
             </span>

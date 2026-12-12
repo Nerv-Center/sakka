@@ -469,7 +469,7 @@ const sz = computed(() => {
         <span
           v-for="(tag, i) in (modelValue as string[])"
           :key="tag"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-admin-accent-soft text-admin-accent font-medium"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-admin-accent-soft text-admin-accent-text font-medium"
           data-testid="tag-chip"
         >
           {{ tag }}

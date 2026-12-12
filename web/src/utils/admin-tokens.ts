@@ -23,6 +23,8 @@ export const ADMIN_TOKEN_NAMES = [
   'admin-accent',
   'admin-accent-soft',
   'admin-accent-fg',
+  // Accent text on the page, the surface and accent fills, at 4.5:1 or more (per seed and background)
+  'admin-accent-text',
   // Status (mode-independent constants)
   'admin-danger',
   'admin-warning',
@@ -133,6 +135,7 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-accent':       '#0050b0',
     'admin-accent-soft':  '#e6eef9',
     'admin-accent-fg':    '#ffffff',
+    'admin-accent-text':  '#004597',
     'admin-danger':       '#a00020',
     'admin-warning':      '#6a4400',
     'admin-success':      '#1a5a20',
@@ -152,6 +155,7 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-accent':       '#7fd5ff',
     'admin-accent-soft':  '#0e2738',
     'admin-accent-fg':    '#000000',
+    'admin-accent-text':  '#7fd5ff',
     'admin-danger':       '#ff8585',
     'admin-warning':      '#ffd54f',
     'admin-success':      '#7fde90',

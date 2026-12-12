@@ -36,6 +36,8 @@
   --admin-accent: #1e3d6f;
   --admin-accent-soft: #f5f3ec;
   --admin-accent-fg: #ffffff;
+  /* Accent text, at 4.5:1 or more on the surfaces and accent fills; useAdminTheme sets it from the palette. */
+  --admin-accent-text: #1e3d6f;
 
   /* Status — mode-independent constants */
   --admin-danger: #a04848;
@@ -72,6 +74,7 @@
   --admin-accent: #89b4fa;
   --admin-accent-soft: #1c2342;
   --admin-accent-fg: #11111b;
+  --admin-accent-text: #89b4fa;
 
   /* Status colors stay constant, except the amber for status graphics and status text */
   --admin-warning-strong: #d4a64a;

@@ -143,7 +143,7 @@ void load()
             <div class="font-semibold text-sm text-admin-fg truncate">{{ preset.name }}</div>
             <div class="text-[11px] uppercase tracking-wide text-admin-muted mt-1">{{ preset.recipe.kind }}, revision {{ preset.revision }}</div>
           </div>
-          <span v-if="isDefault(preset)" class="text-[10px] rounded bg-admin-accent-soft px-2 py-0.5 text-admin-accent">Default</span>
+          <span v-if="isDefault(preset)" class="text-[10px] rounded bg-admin-accent-soft px-2 py-0.5 text-admin-accent-text">Default</span>
         </div>
         <div class="flex gap-2 mt-4">
           <button :data-testid="`edit-preset-${preset.id}`" class="btn-secondary text-xs" @click="openEdit(preset)">Edit</button>
