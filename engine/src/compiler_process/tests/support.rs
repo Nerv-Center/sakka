@@ -32,12 +32,38 @@ pub(crate) const WORKER_FAILURE_WAIT: Duration = Duration::from_secs(60);
 
 /// Wall-clock cap for [`answer_from_full_pool`].
 ///
-/// A full pool's Busy answer only takes the admission lock. The supervisor's
-/// own permit waits (`COMPILE_TIMEOUT`, `CARD_ADMISSION_TIMEOUT`) are longer
-/// than this cap, so a call that waits for a permit is still waiting when it
+/// A full pool's Busy answer only takes the admission lock. A call that waits
+/// for a permit waits until one is free, so it is still waiting when this cap
 /// runs out. The cap only stops such a call; it does not measure how fast
 /// Busy comes back.
 const BUSY_ANSWER_WAIT: Duration = Duration::from_secs(10);
+
+/// How long a test keeps a pool full while a build's call waits for a permit.
+///
+/// A build can wait behind other builds' workers, each allowed 30 s, so its
+/// wait can outlast one worker's whole time limit. Tests hold the permits
+/// longer than that limit.
+pub(crate) const LONG_PERMIT_WAIT: Duration = Duration::from_secs(31);
+
+/// Wall-clock cap for a test thread that waits for a permit to finish once
+/// it can: to be served after a permit is released, or to stop after a
+/// cancellation or shutdown.
+///
+/// On a loaded machine starting a confined worker can take seconds. The cap
+/// only stops a wait that never ends, so the test fails instead of hanging.
+pub(crate) const PERMIT_WAITER_WAIT: Duration = Duration::from_secs(60);
+
+/// The result of `thread` once it ends; panics with `stuck` if it has not
+/// ended within [`PERMIT_WAITER_WAIT`].
+#[track_caller]
+pub(crate) fn join_within<T>(thread: std::thread::JoinHandle<T>, stuck: &str) -> T {
+    let deadline = Instant::now() + PERMIT_WAITER_WAIT;
+    while !thread.is_finished() {
+        assert!(Instant::now() < deadline, "{stuck}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    thread.join().unwrap()
+}
 
 /// Runs `call` on its own thread while `permits` fill its pool, and returns
 /// its answer. The permits are held until the answer arrives, so a call that

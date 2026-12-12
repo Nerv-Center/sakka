@@ -29,9 +29,6 @@ const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(any(feature = "serve", test))]
 const SVG_TIMEOUT: Duration = Duration::from_secs(10);
 const RASTER_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a card waits for a free permit before it fails with
-/// [`CompileError::Busy`].
-const CARD_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub(crate) struct CancelSignal(Arc<AtomicBool>);
@@ -245,22 +242,23 @@ impl CompilerService {
         *active += 1;
         Ok(CompilePermit(self.0.clone()))
     }
+    /// Compiles a build's `request` in a confined worker, waiting for a free
+    /// permit as [`Self::reserve_waiting`] does.
     pub fn compile(
         &self,
         request: CompileRequest,
         cancel: CancelSignal,
     ) -> Result<String, CompileError> {
         protocol::validate_request(&request)?;
-        let permit = self.reserve_waiting(Instant::now() + COMPILE_TIMEOUT, &cancel)?;
+        let permit = self.reserve_waiting(&cancel)?;
         self.compile_reserved(permit, request, cancel)
     }
-    /// Waits for a free permit until `deadline`, then answers
-    /// [`CompileError::Busy`]. Cancellation and shutdown end the wait.
-    fn reserve_waiting(
-        &self,
-        deadline: Instant,
-        cancel: &CancelSignal,
-    ) -> Result<CompilePermit, CompileError> {
+    /// Waits for a free permit for as long as the pool stays full; only
+    /// cancellation and shutdown end the wait. Each permit holder's worker has
+    /// its own time limit, so permits keep coming free. Builds wait here
+    /// instead of failing with [`CompileError::Busy`]; requests a person
+    /// waits on take [`Self::try_reserve`], which answers Busy at once.
+    fn reserve_waiting(&self, cancel: &CancelSignal) -> Result<CompilePermit, CompileError> {
         loop {
             if cancel.is_cancelled() {
                 return Err(CompileError::Cancelled);
@@ -268,9 +266,6 @@ impl CompilerService {
             match self.try_reserve() {
                 Ok(permit) => return Ok(permit),
                 Err(CompileError::Busy) => {
-                    if Instant::now() >= deadline {
-                        return Err(CompileError::Busy);
-                    }
                     let active = self.0.active.lock().map_err(|_| {
                         CompileError::WorkerFailed("Compiler admission failed".into())
                     })?;
@@ -516,16 +511,16 @@ impl CompilerService {
         }
         Ok(outcome)
     }
-    /// Draws a social card in a confined worker, waiting up to
-    /// [`CARD_ADMISSION_TIMEOUT`] for a free permit. A card that is not a PNG
-    /// of the social card size is a [`CompileError::Protocol`].
+    /// Draws a build's social card in a confined worker, waiting for a free
+    /// permit as [`Self::reserve_waiting`] does. A card that is not a PNG of
+    /// the social card size is a [`CompileError::Protocol`].
     pub fn render_card(
         &self,
         request: CardRequest,
         cancel: CancelSignal,
     ) -> Result<CardOutcome, CompileError> {
         raster::check_card_request(&request)?;
-        let permit = self.reserve_waiting(Instant::now() + CARD_ADMISSION_TIMEOUT, &cancel)?;
+        let permit = self.reserve_waiting(&cancel)?;
         let deadline = Instant::now() + self.0.timeout;
         let outcome = self.exchange(
             &permit,

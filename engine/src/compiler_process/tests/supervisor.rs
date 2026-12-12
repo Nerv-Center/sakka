@@ -1,5 +1,7 @@
 use super::*;
-use crate::compiler_process::tests::support::{WORKER_FAILURE_WAIT, assert_child_gone, probe_path};
+use crate::compiler_process::tests::support::{
+    LONG_PERMIT_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, join_within, probe_path,
+};
 use std::time::Instant;
 
 fn request() -> CompileRequest {
@@ -282,34 +284,52 @@ fn isolated_compiler_consumes_only_its_captured_csv_snapshot() {
 /// and the time it took.
 fn wait_on_full_pool(
     service: &CompilerService,
-    budget: Duration,
     cancel: &CancelSignal,
 ) -> std::thread::JoinHandle<(Result<(), CompileError>, Duration)> {
     let waiting = service.clone();
     let cancel = cancel.clone();
     std::thread::spawn(move || {
         let start = Instant::now();
-        let result = waiting.reserve_waiting(start + budget, &cancel).map(drop);
+        let result = waiting.reserve_waiting(&cancel).map(drop);
         (result, start.elapsed())
     })
 }
 
 #[test]
-fn a_permit_wait_ends_on_shutdown_cancel_and_deadline() {
+fn a_build_compile_waits_for_a_free_permit_past_a_worker_time_limit() {
+    let service = CompilerService::standalone();
+    let permits: Vec<_> = (0..service.0.capacity)
+        .map(|_| service.try_reserve().unwrap())
+        .collect();
+    let caller = service.clone();
+    let compile = std::thread::spawn(move || caller.compile(request(), CancelSignal::default()));
+    std::thread::sleep(LONG_PERMIT_WAIT);
+    assert_eq!(service.launches(), 0);
+    drop(permits);
+    let result = join_within(compile, "the compile never got a permit");
+    assert!(
+        result.as_ref().is_ok_and(|html| html.contains("Recovered")),
+        "{result:?}"
+    );
+    assert_child_gone(&service);
+}
+
+#[test]
+fn a_permit_wait_ends_on_shutdown_and_cancel() {
     for end in ["shutdown", "cancel"] {
         let service = CompilerService::standalone_cards();
         let permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
             .map(|_| service.try_reserve().unwrap())
             .collect();
         let cancel = CancelSignal::default();
-        let waiter = wait_on_full_pool(&service, Duration::from_secs(20), &cancel);
+        let waiter = wait_on_full_pool(&service, &cancel);
         std::thread::sleep(Duration::from_millis(100));
         if end == "shutdown" {
             service.shutdown();
         } else {
             cancel.cancel();
         }
-        let (result, waited) = waiter.join().unwrap();
+        let (result, waited) = join_within(waiter, &format!("{end}: the wait did not end"));
         assert!(
             matches!(result, Err(CompileError::Cancelled)),
             "{end}: {result:?}"
@@ -317,18 +337,4 @@ fn a_permit_wait_ends_on_shutdown_cancel_and_deadline() {
         assert!(waited < Duration::from_secs(5), "{end}: waited {waited:?}");
         drop(permits);
     }
-
-    let service = CompilerService::standalone_cards();
-    let permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
-        .map(|_| service.try_reserve().unwrap())
-        .collect();
-    let waiter = wait_on_full_pool(
-        &service,
-        Duration::from_millis(200),
-        &CancelSignal::default(),
-    );
-    let (result, waited) = waiter.join().unwrap();
-    assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
-    assert!(waited >= Duration::from_millis(200), "waited {waited:?}");
-    drop(permits);
 }
