@@ -286,9 +286,9 @@ const themeFromOptions = computed(() => [
 
               <!-- Badges -->
               <div class="theme-badges">
-                <span v-if="building.has(thm.slug)" class="theme-badge"><Badge variant="warning" size="xs">{{ t('pages.themesPage.building') }}</Badge></span>
+                <Badge v-if="building.has(thm.slug)" class="theme-badge" variant="warning" size="xs">{{ t('pages.themesPage.building') }}</Badge>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
-                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge"><Badge :variant="chip === 'Homepage' ? 'published' : 'warning'" size="xs">{{ chip }}</Badge></span>
+                <Badge v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :variant="chip === 'Homepage' ? 'published' : 'warning'" size="xs">{{ chip }}</Badge>
               </div>
             </div>
 
@@ -463,14 +463,8 @@ const themeFromOptions = computed(() => [
   display: flex;
   gap: 0.2rem;
 }
-/* The badges sit on the thumbnail; the surface behind them draws their fills
-   as on the rest of the admin. */
-.theme-badge {
-  display: inline-flex;
-  border-radius: 99px;
-  background: var(--admin-surface);
-}
 .badge-builtin {
+  border-radius: 99px;
   font-size: 10px;
   font-weight: 500;
   padding: 2px 6px;

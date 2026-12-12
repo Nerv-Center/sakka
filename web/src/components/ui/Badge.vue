@@ -18,8 +18,9 @@ const props = defineProps<{
 // `bg-admin-accent/90` and `border-admin-accent/40` elsewhere — those just
 // happen to be low-impact since they degrade to their own full-opacity
 // base), so `bg-admin-warning/15` would draw the fill at full opacity,
-// the same colour as the warning text on it. color-mix() is the only way
-// to get real translucency out of these tokens.
+// the same colour as the warning text on it. color-mix() mixes these tokens
+// into the surface colour instead, an opaque fill that looks the same on a
+// hovered or selected row as on a plain one.
 const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block', 'private'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
@@ -60,38 +61,37 @@ const variantClasses: Record<string, string> = {
 
 <style scoped>
 /* Published, draft and warning text use the status text tokens, which read at 4.5:1 or more on the admin surfaces. */
-.badge--published { background: color-mix(in srgb, var(--admin-success) 14%, transparent); color: var(--admin-success-text); }
-.badge--draft     { background: color-mix(in srgb, var(--admin-warning) 14%, transparent); color: var(--admin-warning-text); }
-.badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, transparent); color: var(--admin-accent-text);  }
-.badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, transparent); color: var(--admin-warning-text); }
+.badge--published { background: color-mix(in srgb, var(--admin-success) 14%, var(--admin-surface)); color: var(--admin-success-text); }
+.badge--draft     { background: color-mix(in srgb, var(--admin-warning) 14%, var(--admin-surface)); color: var(--admin-warning-text); }
+.badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, var(--admin-surface)); color: var(--admin-accent-text);  }
+.badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, var(--admin-surface)); color: var(--admin-warning-text); }
 /* Firewall rule verdicts (RulesTab.vue) — same token-driven treatment as
    published/draft/scheduled above, so the allow/block pill reads correctly
    in both admin themes instead of the fixed light-only `red`/`emerald`
    variants, which are deliberately non-adapting content palettes. */
-.badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success-text); }
-.badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger-text);  }
+.badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, var(--admin-surface)); color: var(--admin-success-text); }
+.badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, var(--admin-surface)); color: var(--admin-danger-text);  }
 /* Private takes a tint of the text colour; the border colour it used to sit on is the text colour in high contrast. */
-.badge--private   { background: color-mix(in srgb, var(--admin-fg) 10%, transparent); color: var(--admin-fg); }
+.badge--private   { background: color-mix(in srgb, var(--admin-fg) 10%, var(--admin-surface)); color: var(--admin-fg); }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
-[data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); }
+[data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, var(--admin-surface)); }
 
 /* Dark mode: the named colour variants are light pills (bg-*-50 with
-   text-*-700) that stay pastel on a dark surface. Give them a translucent
-   fill of their hue and its 300 shade as text, at least 5:1 on every dark
-   admin surface. */
+   text-*-700) that stay pastel on a dark surface. Give them their hue mixed
+   into the surface as the fill and its 300 shade as text. */
 [data-admin-theme="dark"] .badge--indigo,
-[data-admin-theme="dark"] .badge--pinned  { background: color-mix(in srgb, #6366f1 20%, transparent); color: #a5b4fc; }
+[data-admin-theme="dark"] .badge--pinned  { background: color-mix(in srgb, #6366f1 20%, var(--admin-surface)); color: #a5b4fc; }
 [data-admin-theme="dark"] .badge--blue,
-[data-admin-theme="dark"] .badge--wiki    { background: color-mix(in srgb, #3b82f6 20%, transparent); color: #93c5fd; }
+[data-admin-theme="dark"] .badge--wiki    { background: color-mix(in srgb, #3b82f6 20%, var(--admin-surface)); color: #93c5fd; }
 [data-admin-theme="dark"] .badge--amber,
-[data-admin-theme="dark"] .badge--notes   { background: color-mix(in srgb, #f59e0b 20%, transparent); color: #fcd34d; }
-[data-admin-theme="dark"] .badge--emerald { background: color-mix(in srgb, #10b981 20%, transparent); color: #6ee7b7; }
-[data-admin-theme="dark"] .badge--red     { background: color-mix(in srgb, #ef4444 20%, transparent); color: #fca5a5; }
-[data-admin-theme="dark"] .badge--orange  { background: color-mix(in srgb, #f97316 20%, transparent); color: #fdba74; }
-[data-admin-theme="dark"] .badge--purple  { background: color-mix(in srgb, #a855f7 20%, transparent); color: #d8b4fe; }
-[data-admin-theme="dark"] .badge--rose    { background: color-mix(in srgb, #f43f5e 20%, transparent); color: #fda4af; }
-[data-admin-theme="dark"] .badge--violet  { background: color-mix(in srgb, #8b5cf6 20%, transparent); color: #c4b5fd; }
+[data-admin-theme="dark"] .badge--notes   { background: color-mix(in srgb, #f59e0b 20%, var(--admin-surface)); color: #fcd34d; }
+[data-admin-theme="dark"] .badge--emerald { background: color-mix(in srgb, #10b981 20%, var(--admin-surface)); color: #6ee7b7; }
+[data-admin-theme="dark"] .badge--red     { background: color-mix(in srgb, #ef4444 20%, var(--admin-surface)); color: #fca5a5; }
+[data-admin-theme="dark"] .badge--orange  { background: color-mix(in srgb, #f97316 20%, var(--admin-surface)); color: #fdba74; }
+[data-admin-theme="dark"] .badge--purple  { background: color-mix(in srgb, #a855f7 20%, var(--admin-surface)); color: #d8b4fe; }
+[data-admin-theme="dark"] .badge--rose    { background: color-mix(in srgb, #f43f5e 20%, var(--admin-surface)); color: #fda4af; }
+[data-admin-theme="dark"] .badge--violet  { background: color-mix(in srgb, #8b5cf6 20%, var(--admin-surface)); color: #c4b5fd; }
 
 /* High contrast: the 900 shade on the light pills and the 200 shade on the dark
    ones, for 7:1 on the same fills. */

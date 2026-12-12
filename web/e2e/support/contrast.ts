@@ -1,5 +1,5 @@
 // Measures text contrast as the browser draws it: the computed text colour against the colour under it, with
-// translucent fills (badge tints are color-mix() with transparent) composited over the first opaque ancestor.
+// translucent fills composited over the first opaque ancestor.
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { contrastRatio } from '../../src/utils/admin-palette'
 
