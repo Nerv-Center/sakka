@@ -233,6 +233,21 @@ async fn quick_edit_of_a_published_record_with_unpublished_changes_keeps_the_dra
 }
 
 #[tokio::test]
+async fn quick_edit_to_draft_of_a_published_record_unpublishes_the_live_copy() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _owner, token, first) = fixture(&tmp, "public", true).await;
+    let response = quick_edit(&state, &token, serde_json::json!({"draft":true})).await;
+    let status = response.status();
+    assert_eq!(status, StatusCode::OK, "{}", json(response).await);
+    assert!(
+        SourceEnvelope::parse(live(&state, &first.post_id).await.0)
+            .unwrap()
+            .metadata()
+            .draft
+    );
+}
+
+#[tokio::test]
 async fn quick_edit_keeps_a_records_table_bindings() {
     use sakka_content::content::table_sources::{
         BindingResolution, CsvDelimiter, TableBindingV1, TableMappingV1, canonicalize_rows,

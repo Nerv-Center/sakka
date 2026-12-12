@@ -10,6 +10,7 @@ use crate::api::auth::AuthUser;
 use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
+use sakka_content::identifier::{repaired_slug, valid_identifier};
 
 use super::post_documents::PrivateJson;
 use super::responses::DeletedName;
@@ -159,6 +160,17 @@ fn legacy_trash(
     Ok(legacy)
 }
 
+/// The commit message for a restore, naming the address the post was
+/// trashed from and, when restore repaired its slug, the one it is restored
+/// to.
+fn restore_commit_message(space: &str, category: &str, slug: &str, restored: &str) -> String {
+    if slug == restored {
+        format!("Restore {space}/{category}/{slug}")
+    } else {
+        format!("Restore {space}/{category}/{slug} as {space}/{category}/{restored}")
+    }
+}
+
 /// Restore a trashed post back to content/.
 pub async fn restore(
     State(state): State<Arc<AppState>>,
@@ -198,18 +210,34 @@ pub async fn restore(
             )));
         }
 
-        let target_path = target_cat_dir.join(format!("{}.typ", slug));
-        if target_path.exists() {
-            return Err(ApiError::conflict(format!(
+        // A slug that alone breaks the identifier rule is repaired, so the
+        // post comes back with a page.
+        let restored_slug = if valid_identifier(&space) && valid_identifier(&category) {
+            repaired_slug(&slug).filter(|_| !valid_identifier(&slug))
+        } else {
+            None
+        }
+        .unwrap_or_else(|| slug.clone());
+        let occupied = || {
+            ApiError::conflict(format!(
                 "A post already exists at {}/{}/{}",
-                space, category, slug
-            )));
+                space, category, restored_slug
+            ))
+        };
+        let target_path = target_cat_dir.join(format!("{}.typ", restored_slug));
+        if target_path.exists() {
+            return Err(occupied());
         }
 
         // Read, strip deleted_at, write to content/
         let raw = tokio::fs::read_to_string(&trash_path).await?;
         let (mut fm, body) = parse_frontmatter(&raw)?;
         fm.deleted_at = None;
+        // A post the site build still leaves out comes back as a draft, so it
+        // is not listed as published while it has no page.
+        if sakka_content::identifier::check_address(&space, &category, &restored_slug).is_err() {
+            fm.draft = true;
+        }
 
         let content = fm
             .serialize_with_body(&body)
@@ -219,6 +247,36 @@ pub async fn restore(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
         )
         .await?;
+        if restored_slug != slug {
+            let row = sakka_db::posts::row_from_fm(
+                &space,
+                &category,
+                &restored_slug,
+                &fm,
+                &target_path,
+                None,
+            );
+            if let Err(error) =
+                sakka_db::posts::relocate_authorized(&mut write, &space, &category, &slug, &row)
+                    .await
+            {
+                return Err(
+                    match error.downcast::<sakka_db::post_documents::DocumentError>() {
+                        Ok(sakka_db::post_documents::DocumentError::AddressInUse) => occupied(),
+                        Ok(error) => ApiError::from(anyhow::Error::new(error)),
+                        Err(error) => ApiError::from(error),
+                    },
+                );
+            }
+            write
+                .audit(
+                    sakka_db::audit::actions::POST_UPDATE,
+                    Some("post"),
+                    Some(&format!("{space}/{category}/{restored_slug}")),
+                    Some(&format!("Restored from {space}/{category}/{slug}")),
+                )
+                .await?;
+        }
         operation
             .enlist(write.record_filesystem_mutation(operation.id()).await?)
             .await?;
@@ -228,7 +286,7 @@ pub async fn restore(
             &mut write,
             &space,
             &category,
-            &slug,
+            &restored_slug,
             sakka_db::posts::file_mtime_ms(&target_path)?,
         )
         .await?;
@@ -236,19 +294,19 @@ pub async fn restore(
         clean_empty_parents(&operation, &trash_root, &trash_path).await?;
         operation.finish(write.commit().await).await?;
 
-        let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+        let rel = format!("content/{}/{}/{}.typ", space, category, restored_slug);
         super::commit_for_space(
             &state,
             &space,
             vec![rel],
-            format!("Restore {}/{}/{}", space, category, slug),
+            restore_commit_message(&space, &category, &slug, &restored_slug),
         )
         .await;
 
         state.build_queue.build_background();
 
         Ok(Json(TrashedPost {
-            slug,
+            slug: restored_slug,
             title: fm.title,
             date: fm.date,
             tags: fm.tags,

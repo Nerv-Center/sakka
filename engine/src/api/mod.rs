@@ -228,6 +228,22 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Refuse a slug the site build would reject. Every write that sets or
+/// changes an address calls this; requests naming an address that already
+/// exists keep [`validate_slug`], so content stored before this check can
+/// still be edited, renamed and deleted.
+pub(crate) fn validate_new_slug(s: &str) -> Result<(), ApiError> {
+    validate_new_address_part("Slug", s)
+}
+
+/// [`validate_new_slug`] for any part of a new address, named in the error:
+/// "Category must be at most 96 characters".
+pub(crate) fn validate_new_address_part(part: &'static str, s: &str) -> Result<(), ApiError> {
+    validate_slug(s)?;
+    sakka_content::identifier::check_identifier(s)
+        .map_err(|error| ApiError::bad_request(format!("{part} {error}")))
+}
+
 #[cfg(test)]
 mod tests;
 

@@ -9,7 +9,7 @@ async fn activated_owned_exports_roll_back_when_recovery_commit_fails() {
     publications::start(&pool, &op.id, generation.id())
         .await
         .unwrap();
-    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots, &Default::default())
         .await
         .unwrap();
     std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
@@ -97,7 +97,7 @@ async fn activated_owned_page_exports_captured_revision_and_recovers_after_resta
     publications::start(&pool, &op.id, generation.id())
         .await
         .unwrap();
-    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots, &Default::default())
         .await
         .unwrap();
     std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
@@ -153,7 +153,7 @@ async fn owned_export_conflict_is_recoverable_and_never_overwrites_user_file() {
     publications::start(&pool, &op.id, generation.id())
         .await
         .unwrap();
-    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots, &Default::default())
         .await
         .unwrap();
     std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
@@ -207,7 +207,7 @@ async fn exports_follow_owner_renames_but_reject_a_different_owner_key() {
         revision: 1,
         draft: NavigationDraft::default(),
     });
-    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
     std::fs::rename(
         tmp.path().join("content/game"),
         tmp.path().join("content/renamed"),
@@ -229,14 +229,14 @@ async fn exports_follow_owner_renames_but_reject_a_different_owner_key() {
         .find(|r| r.kind == ContentKind::Space)
         .unwrap()
         .key = uuid::Uuid::new_v4().to_string().try_into().unwrap();
-    assert!(owned_exports::validate(tmp.path(), &foreign).is_err());
-    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    assert!(owned_exports::validate(tmp.path(), &foreign, &Default::default()).is_err());
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
     let portal: sakka_content::navigation::identity::PortalExport = serde_json::from_slice(
         &std::fs::read(tmp.path().join("content/renamed/_portal.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(portal.portal.space, "renamed");
-    owned_exports::validate(tmp.path(), &snapshots).unwrap();
+    owned_exports::validate(tmp.path(), &snapshots, &Default::default()).unwrap();
 }
 
 #[tokio::test]
@@ -275,7 +275,7 @@ async fn portal_receipt_recovers_the_captured_reference_metadata() {
     publications::start(&pool, &op.id, stage.id())
         .await
         .unwrap();
-    sakka_db::space_exports::capture(&pool, stage.id(), &snapshots)
+    sakka_db::space_exports::capture(&pool, stage.id(), &snapshots, &Default::default())
         .await
         .unwrap();
     std::fs::write(stage.path().join("index.html"), "Captured").unwrap();
@@ -305,6 +305,122 @@ async fn portal_receipt_recovers_the_captured_reference_metadata() {
             .document
             .css,
         "& {color:blue}"
+    );
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+}
+
+#[tokio::test]
+async fn a_menu_linking_to_left_out_content_keeps_its_previous_export() {
+    use sakka_content::navigation::{
+        ContentKey, Destination, NavigationDraft, NavigationItem, NavigationSnapshot, SpaceSelector,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (_, mut snapshots) = prepare(tmp.path(), &pool).await;
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &Default::default()).unwrap();
+    let target = ContentKey::new();
+    let menu = |label: &str| NavigationSnapshot {
+        space: "game".into(),
+        revision: 1,
+        draft: NavigationDraft {
+            menus: [(
+                "header".into(),
+                vec![NavigationItem {
+                    id: "launch".into(),
+                    label: label.into(),
+                    target: Destination::Post {
+                        scope: SpaceSelector::ThisSpace {},
+                        key: target.clone(),
+                    },
+                    section_id: None,
+                    new_tab: false,
+                    icon: None,
+                }],
+            )]
+            .into(),
+            ..Default::default()
+        },
+    };
+    let export = tmp.path().join("content/game/_navigation.json");
+    snapshots.navigation.push(menu("Launch"));
+
+    // A key that is neither published nor left out is still an error.
+    let error = owned_exports::validate(tmp.path(), &snapshots, &Default::default()).unwrap_err();
+    assert_eq!(error.to_string(), "Exported destination is unavailable");
+
+    // Left out with no previous file: nothing is written for the menu.
+    let left_out = [target.clone()].into();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &left_out).unwrap();
+    assert!(!export.exists());
+
+    // An earlier export of the menu stays as it is.
+    let mut earlier = snapshots.clone();
+    earlier.navigation = vec![NavigationSnapshot {
+        draft: NavigationDraft::default(),
+        ..menu("Launch")
+    }];
+    owned_exports::finalize_snapshot(tmp.path(), &earlier, &Default::default()).unwrap();
+    let written = std::fs::read(&export).unwrap();
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots, &left_out).unwrap();
+    assert_eq!(std::fs::read(&export).unwrap(), written);
+}
+
+#[tokio::test]
+async fn recovery_keeps_the_exports_the_build_kept_for_left_out_content() {
+    use sakka_content::navigation::{
+        ContentKey, Destination, NavigationDraft, NavigationItem, NavigationSnapshot, SpaceSelector,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (op, mut snapshots) = prepare(tmp.path(), &pool).await;
+    // The build left this post out; its key is not left out any more when
+    // recovery runs, as after the post is moved to a valid address.
+    let target = ContentKey::new();
+    snapshots.navigation.push(NavigationSnapshot {
+        space: "game".into(),
+        revision: 1,
+        draft: NavigationDraft {
+            menus: [(
+                "header".into(),
+                vec![NavigationItem {
+                    id: "launch".into(),
+                    label: "Launch".into(),
+                    target: Destination::Post {
+                        scope: SpaceSelector::ThisSpace {},
+                        key: target.clone(),
+                    },
+                    section_id: None,
+                    new_tab: false,
+                    icon: None,
+                }],
+            )]
+            .into(),
+            ..Default::default()
+        },
+    });
+    let generation = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    publications::start(&pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots, &[target].into())
+        .await
+        .unwrap();
+    std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
+    assert!(
+        !tmp.path().join("content/game/_navigation.json").exists(),
+        "the menu export is kept as the build kept it"
     );
     assert_eq!(
         publications::get(&pool, &op.id)

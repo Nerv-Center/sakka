@@ -173,3 +173,98 @@ fn rich_text_markers_are_parsed_structurally_and_unknown_markers_are_errors() {
     );
     assert!(resolve_rich_text(html, &links, &index, None).is_err());
 }
+
+#[test]
+fn links_to_left_out_content_resolve_to_nothing_and_are_recorded() {
+    let (mut index, owner, _, page) = fixture();
+    let left_out = ContentKey::new();
+    let left_out_space = ContentKey::new();
+    index.set_left_out(
+        [
+            (left_out.clone(), "game/news/long".to_string()),
+            (left_out_space.clone(), "long-space".to_string()),
+        ]
+        .into(),
+    );
+    let post = Destination::Post {
+        scope: SpaceSelector::ThisSpace {},
+        key: left_out.clone(),
+    };
+    assert_eq!(
+        index.resolve_published(&post, Some(&owner), None).unwrap(),
+        None
+    );
+    let in_left_out_space = Destination::Portal {
+        scope: SpaceSelector::Space {
+            key: left_out_space,
+        },
+    };
+    assert_eq!(
+        index
+            .resolve_published(&in_left_out_space, Some(&owner), None)
+            .unwrap(),
+        None
+    );
+    let to_page = Destination::Page {
+        scope: SpaceSelector::ThisSpace {},
+        key: page,
+    };
+    assert_eq!(
+        index
+            .resolve_published(&to_page, Some(&owner), None)
+            .unwrap(),
+        Some("https://site.test/base/blogs/game/characters/".into())
+    );
+    // A destination that is simply missing still fails.
+    let missing = Destination::Post {
+        scope: SpaceSelector::ThisSpace {},
+        key: ContentKey::new(),
+    };
+    assert!(
+        index
+            .resolve_published(&missing, Some(&owner), None)
+            .is_err()
+    );
+
+    let item = |id: &str, target: Destination| NavigationItem {
+        id: id.into(),
+        label: id.into(),
+        target,
+        section_id: None,
+        new_tab: false,
+        icon: None,
+    };
+    let draft = NavigationDraft {
+        menus: [(
+            "header".into(),
+            vec![item("cast", to_page), item("launch", post.clone())],
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let menus = index.menus(&draft, &owner, "").unwrap();
+    let ids: Vec<_> = menus["header"].iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, ["cast"]);
+
+    let links = [(
+        "launch".into(),
+        LinkDestination {
+            target: post,
+            section_id: None,
+        },
+    )]
+    .into();
+    let html = resolve_rich_text(
+        "<p><a href='#sakka-link-launch'>Launch notes</a></p>",
+        &links,
+        &index,
+        Some(&owner),
+    )
+    .unwrap();
+    assert!(html.contains("Launch notes"), "{html}");
+    assert!(!html.contains("href"), "{html}");
+
+    // Clones share the record, as the renderer works on clones of the index.
+    let clone = index.clone();
+    assert_eq!(clone.unlinked(), ["game/news/long", "long-space"]);
+}

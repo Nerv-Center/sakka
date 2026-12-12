@@ -74,8 +74,8 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
             edit_session: None,
         },
         space: "news".into(),
-        category: "RÄKOR".into(),
-        slug: Some("ÅNGSTRÖM".into()),
+        category: "general".into(),
+        slug: Some("ANGSTROM".into()),
         title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -84,23 +84,35 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     let first = create_document(&pool, actor.grant(), request())
         .await
         .unwrap();
+    // New addresses must be ASCII identifiers, so the post is moved to the
+    // Unicode spellings that stored rows written before that rule can have.
+    let stored = PostLocation {
+        space: "news".into(),
+        category: "RÄKOR".into(),
+        slug: "ANGSTROM".into(),
+    };
+    crate::test_support::move_record(&pool, &first.post_id, &stored)
+        .await
+        .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     crate::sidebars::lock_queue(&mut tx).await.unwrap();
-    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &first.location)
+    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &stored)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
+    // A new write cannot claim a case alias of the stored category: the
+    // category itself breaks the identifier rule.
     let mut alias = request();
     alias.category = "räkor".into();
-    alias.slug = Some("ångström".into());
+    alias.slug = Some("angstrom".into());
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
-        Err(DocumentError::AddressInUse)
+        Err(DocumentError::Invalid(_))
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
-        crate::posts::managed_at_in(&mut conn, "news", "räkor", "ångström")
+        crate::posts::managed_at_in(&mut conn, "news", "räkor", "angstrom")
             .await
             .unwrap()
             .as_deref(),
@@ -127,7 +139,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         Some(first.post_id.as_str())
     );
     assert_eq!(
-        crate::posts::managed_at_in(&mut conn, "news", "räkor", "ångström")
+        crate::posts::managed_at_in(&mut conn, "news", "räkor", "angstrom")
             .await
             .unwrap()
             .as_deref(),
@@ -144,5 +156,65 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
             .is_err()
     );
     drop(conn);
+    crate::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_new_post_cannot_claim_a_case_alias_of_a_reserved_route() {
+    let pool = crate::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let user = crate::users::create(&pool, "alias-owner", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, user, "news", "author")
+        .await
+        .unwrap();
+    let actor = crate::test_support::writer(&pool, user).await;
+    let document = sakka_content::content::source_envelope::SourceEnvelope::parse(
+        "---\ntitle = \"A\"\ndate = \"2026-01-01\"\n---\nA".into(),
+    )
+    .unwrap()
+    .draft();
+    let request = |category: &str, slug: &str| CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
+        space: "news".into(),
+        category: category.into(),
+        slug: Some(slug.into()),
+        title_slug: None,
+        request_id: uuid::Uuid::new_v4().to_string(),
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+        document: document.clone(),
+    };
+    let first = create_document(&pool, actor.grant(), request("General", "ANGSTROM"))
+        .await
+        .unwrap();
+    let mut tx = begin_write(&pool).await.unwrap();
+    crate::sidebars::lock_queue(&mut tx).await.unwrap();
+    crate::publications::posts::reserve_route(&mut tx, &first.post_id, &first.location)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The post moves away, so only its reservation still holds the route.
+    crate::test_support::move_record(
+        &pool,
+        &first.post_id,
+        &PostLocation {
+            space: "news".into(),
+            category: "other".into(),
+            slug: "moved".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        create_document(&pool, actor.grant(), request("general", "angstrom")).await,
+        Err(DocumentError::AddressInUse)
+    ));
     crate::test_support::cleanup(pool).await;
 }

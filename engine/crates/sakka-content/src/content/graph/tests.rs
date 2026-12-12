@@ -506,6 +506,7 @@ pub(crate) fn build_test_graph() -> ContentGraph {
         structure_by_theme: HashMap::new(),
         portals: HashMap::new(),
         invalid_publish_times: Vec::new(),
+        invalid_addresses: Vec::new(),
     };
     cg.rebuild_slug_indexes();
     cg
@@ -666,6 +667,7 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
         structure_by_theme: HashMap::new(),
         portals: HashMap::new(),
         invalid_publish_times: Vec::new(),
+        invalid_addresses: Vec::new(),
     };
     cg.rebuild_slug_indexes();
     cg

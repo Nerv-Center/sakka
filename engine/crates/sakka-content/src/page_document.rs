@@ -303,14 +303,7 @@ pub enum SnippetPlacement {
     Pages,
 }
 
-/// Names safe for an unescaped CSS ID selector and a single path component.
-pub fn valid_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 96
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
+pub use crate::identifier::valid_identifier;
 
 /// Validate before persistence and again before rendering. Disabled CSS is
 /// checked too, so enabling it later cannot reveal an unvalidated payload.

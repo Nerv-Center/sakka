@@ -92,7 +92,22 @@ pub(super) async fn reconcile(
                 .await?;
             }
             if let Some(owned) = owned {
-                owned_exports::apply_snapshot(&operation, &source_project, owned).await?;
+                // The keys the build that took the snapshot left out, so
+                // recovery keeps the export files that build kept.
+                let kept = owned_exports::apply_snapshot(
+                    &operation,
+                    &source_project,
+                    owned.snapshots,
+                    owned.left_out,
+                )
+                .await?;
+                if !kept.is_empty() {
+                    tracing::warn!(
+                        "{} export file(s) kept at their previous version because they link to content left out of the site: {}",
+                        kept.len(),
+                        kept.join(", ")
+                    );
+                }
             }
             for (path, bytes) in portals {
                 operation

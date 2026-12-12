@@ -11,7 +11,7 @@ use crate::serve::AppState;
 use axum::http::HeaderMap;
 use sakka_db::categories::CategoryRow;
 
-use super::{ApiError, validate_media_filename, validate_slug};
+use super::{ApiError, validate_media_filename, validate_new_slug, validate_slug};
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CategoryInfo {
@@ -175,13 +175,13 @@ pub async fn create(
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
 
-        let slug = slug::slugify(&payload.name);
+        let slug = sakka_content::identifier::slug_from_name(&payload.name);
         if slug.is_empty() {
             return Err(ApiError::bad_request(
                 "Name resolves to empty slug after sanitization",
             ));
         }
-        validate_slug(&slug)?;
+        validate_new_slug(&slug)?;
 
         if !sakka_db::spaces::exists(&state.pool, &space).await? {
             return Err(ApiError::not_found(format!("Space '{}' not found", space)));
@@ -278,6 +278,9 @@ pub async fn update(
                 ApiError::not_found(format!("Category '{}/{}' not found", space, slug))
             })?;
 
+        // Only a new name renames the category. Other edits keep the stored
+        // slug, including one made before slugs were cut to fit.
+        let name_changed = payload.name.as_ref().is_some_and(|name| *name != row.name);
         // Apply updates
         if let Some(ref name) = payload.name {
             row.name = name.clone();
@@ -308,17 +311,21 @@ pub async fn update(
             };
         }
 
-        let new_slug = if slug == "general" {
+        let new_slug = if slug == "general" || !name_changed {
             slug.clone()
         } else {
-            slug::slugify(&row.name)
+            sakka_content::identifier::slug_from_name(&row.name)
         };
         if new_slug.is_empty() {
             return Err(ApiError::bad_request(
                 "Name resolves to empty slug after sanitization",
             ));
         }
-        validate_slug(&new_slug)?;
+        if new_slug == slug {
+            validate_slug(&new_slug)?;
+        } else {
+            validate_new_slug(&new_slug)?;
+        }
         let space_dir = state.project_dir.join("content").join(&space);
         let old_dir = space_dir.join(&slug);
         let new_dir = space_dir.join(&new_slug);

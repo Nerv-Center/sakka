@@ -109,10 +109,11 @@ pub(crate) async fn create(
     }
     Ok(PrivateJson(document))
 }
-/// The slug a first save without one gets, transliterated the same way as the
-/// legacy create path so titles in any script produce an address.
+/// The slug a first save without one gets, transliterated and cut the same
+/// way as the legacy create path so titles in any script and of any length
+/// produce an address.
 fn title_slug(title: &str) -> Result<String, AuthoringError> {
-    let slug = slug::slugify(title);
+    let slug = sakka_content::identifier::slug_from_name(title);
     if slug.is_empty() {
         return Err(AuthoringError::invalid(
             "This title cannot be used as an address. Enter a slug in Settings.",

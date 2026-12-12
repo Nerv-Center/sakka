@@ -551,3 +551,15 @@ mod theme_migrate_tests {
         theme_migrate(tmp.path(), true).unwrap();
     }
 }
+
+/// `sakka new` names longer than the site build accepts are cut at a word;
+/// names that leave no slug are refused.
+#[test]
+fn new_names_get_a_slug_the_site_build_accepts() {
+    assert_eq!(
+        name_slug(&["words"; 19].join(" ")).unwrap(),
+        ["words"; 16].join("-")
+    );
+    let error = name_slug("!!!").unwrap_err().to_string();
+    assert!(error.contains("must not be empty"), "{error}");
+}

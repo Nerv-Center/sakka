@@ -88,6 +88,9 @@ pub(crate) async fn preview(
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
     let credential = writer(&state, &user, &headers)?;
     let saved = store::get_document(&state.pool, &reader(&user), &post).await?;
+    if body.page {
+        preview_page::check_location(&saved.location)?;
+    }
     let space = saved.location.space.clone();
     render(
         state,

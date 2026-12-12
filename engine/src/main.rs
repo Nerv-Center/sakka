@@ -20,6 +20,8 @@ mod font_metadata;
 mod http2_regression;
 #[cfg(feature = "serve")]
 mod layout_cascade;
+#[cfg(test)]
+mod log_capture;
 #[cfg(feature = "serve")]
 mod maintenance;
 mod media_read;

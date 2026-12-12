@@ -38,7 +38,7 @@ pub async fn create_document(
             })?,
     };
     if !address_follows_title {
-        valid_location(&location)?;
+        valid_new_location(&location)?;
     }
     let request_hash =
         hash(&serde_json::to_vec(&request).map_err(|e| DocumentError::Storage(e.into()))?);
@@ -335,7 +335,74 @@ pub async fn restore_revision(
         .await
         .map_err(DocumentError::Storage)?;
         let mut operation = None;
-        if let Some(version) = h.live_version {
+        let stored = format!("{}/{}/{}", h.space, h.category, h.slug);
+        if crate::post_documents::addresses::repair_slug_in(&mut tx, &mut h).await? {
+            let address = format!("{}/{}/{}", h.space, h.category, h.slug);
+            crate::audit::log_in(
+                &mut tx,
+                actor.account_id(),
+                crate::audit::actions::POST_UPDATE,
+                Some("post"),
+                Some(&address),
+                Some(&format!("Restored from {stored}")),
+                None,
+            )
+            .await
+            .map_err(DocumentError::Storage)?;
+        }
+        // A post the site build still leaves out, because its space or
+        // category breaks the rule, comes back unpublished: publishing it
+        // would be refused, and it must still be able to leave the trash.
+        // A published live version is followed by an unpublish of its own
+        // text, recorded as a finished unpublish records it, so the post
+        // reads like one unpublished before it was trashed and its draft
+        // edits stay unpublished changes. A live version that is already an
+        // unpublish is left as it is.
+        let location = h.location();
+        let publishable = crate::publications::posts::publishable(
+            &location.space,
+            &location.category,
+            &location.slug,
+        )
+        .is_ok();
+        if let Some(version) = h.live_version.filter(|_| !publishable) {
+            let (raw, draft): (String, bool) = sqlx::query_as(sq(
+                "SELECT raw_post,draft FROM post_document_versions WHERE post_id=$1 AND version=$2",
+            ))
+            .bind(post)
+            .bind(version)
+            .fetch_one(&mut **tx)
+            .await?;
+            if !draft {
+                let unpublished =
+                    crate::publications::posts::unpublished_form(&SourceEnvelope::parse(raw)?)?;
+                let revision = allocate_revision_in(&mut tx, post).await?;
+                insert_revision_at(
+                    &mut tx,
+                    post,
+                    &location,
+                    revision,
+                    &unpublished,
+                    actor.user_id(),
+                    sakka_content::dates::now_seconds(),
+                )
+                .await?;
+                h.live_version = Some(
+                    crate::publications::posts::record_live_version_in(
+                        &mut tx,
+                        post,
+                        revision,
+                        &unpublished,
+                        Some(actor.user_id()),
+                        None,
+                    )
+                    .await?,
+                );
+                // Recording the live version moved the stored base with it.
+                h.base_version = h.live_version;
+            }
+        }
+        if let Some(version) = h.live_version.filter(|_| publishable) {
             let revision: Option<i64> = sqlx::query_scalar(sq(
                 "SELECT revision FROM post_document_versions WHERE post_id=$1 AND version=$2 AND draft=FALSE",
             ))

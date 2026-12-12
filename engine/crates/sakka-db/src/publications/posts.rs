@@ -248,6 +248,48 @@ pub(crate) async fn republish_in(
     Ok(operation)
 }
 
+/// Refuse to publish a post the site build would leave out because a part of
+/// its stored address breaks the identifier rule. Moving it fixes that.
+pub(crate) fn publishable(space: &str, category: &str, slug: &str) -> Result<(), DocumentError> {
+    sakka_content::identifier::check_address(space, category, slug).map_err(|error| {
+        DocumentError::Invalid(format!(
+            "{error}. Move the post to a new address before publishing."
+        ))
+    })
+}
+
+/// Record `envelope` as the post's live version, as a finished publication
+/// does: a draft envelope records an unpublish, any other a publish.
+pub(crate) async fn record_live_version_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    revision: i64,
+    envelope: &SourceEnvelope,
+    by: Option<i64>,
+    note: Option<&str>,
+) -> Result<i64, DocumentError> {
+    let draft = envelope.metadata().draft;
+    crate::post_documents::versions::record_version_in(
+        tx,
+        crate::post_documents::NewVersion {
+            post,
+            revision,
+            raw: envelope.raw(),
+            origin: if draft {
+                crate::post_documents::VersionOrigin::Unpublish
+            } else {
+                crate::post_documents::VersionOrigin::Editor
+            },
+            draft,
+            note,
+            by,
+            now: sakka_content::dates::now_seconds(),
+            moves_base: true,
+        },
+    )
+    .await
+}
+
 async fn admit_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
@@ -330,6 +372,11 @@ async fn admit_in(
         CaptureForm::Publish => crate::post_documents::publish_form(&original)?,
         CaptureForm::AsIs => original,
     };
+    // Only a publication needs an address the build accepts; unpublishing a
+    // post the build leaves out stays allowed.
+    if !envelope.metadata().draft {
+        publishable(&space, &category, &slug)?;
+    }
     let input = PublishedPostInput::new(
         post.into(),
         expected.to_string(),
@@ -583,23 +630,13 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
     .fetch_one(&mut **tx)
     .await?;
     let draft = input.envelope.metadata().draft;
-    crate::post_documents::versions::record_version_in(
+    record_live_version_in(
         tx,
-        crate::post_documents::NewVersion {
-            post: &input.post_id,
-            revision: op.revision,
-            raw: input.envelope.raw(),
-            origin: if draft {
-                crate::post_documents::VersionOrigin::Unpublish
-            } else {
-                crate::post_documents::VersionOrigin::Editor
-            },
-            draft,
-            note: note.as_deref(),
-            by: Some(by),
-            now: sakka_content::dates::now_seconds(),
-            moves_base: true,
-        },
+        &input.post_id,
+        op.revision,
+        &input.envelope,
+        Some(by),
+        note.as_deref(),
     )
     .await?;
     let changed = sqlx::query(sq(
@@ -642,6 +679,7 @@ pub use removal::{
     PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
 };
 pub use unpublish::enqueue_unpublish;
+pub(crate) use unpublish::unpublished_form;
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

@@ -36,8 +36,15 @@ impl Requests {
     }
 
     fn complete(&mut self, through: u64, result: Completion) -> bool {
-        if let Err(error) = &result {
-            tracing::error!("Rebuild failed: {error}");
+        match &result {
+            Err(error) => tracing::error!("Rebuild failed: {error}"),
+            // Logged here, not by callers, so builds that a write requested
+            // report them too.
+            Ok(report) => {
+                if let Some(summary) = report.left_out_summary() {
+                    tracing::warn!("{summary}");
+                }
+            }
         }
         self.jobs.complete(through, &result);
         let pending = self

@@ -357,3 +357,15 @@ async fn held_trash_restore_serializes_password_change() {
 async fn held_trash_destroy_serializes_password_change() {
     held_trash_operation_serializes_password_change(TrashOperation::Destroy).await;
 }
+
+#[test]
+fn a_restore_that_repairs_the_slug_names_both_addresses_in_its_commit() {
+    assert_eq!(
+        restore_commit_message("news", "general", "entry", "entry"),
+        "Restore news/general/entry"
+    );
+    assert_eq!(
+        restore_commit_message("news", "general", "v1.0", "v1-0"),
+        "Restore news/general/v1.0 as news/general/v1-0"
+    );
+}

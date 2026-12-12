@@ -15,7 +15,7 @@ use sakka_content::content::space::{Section, validate_sections};
 use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_db::spaces::SpaceRow;
 
-use super::{ApiError, validate_media_filename, validate_slug};
+use super::{ApiError, validate_media_filename, validate_new_slug, validate_slug};
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceInfo {
@@ -278,13 +278,13 @@ pub async fn create(
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        let slug = slug::slugify(&payload.name);
+        let slug = sakka_content::identifier::slug_from_name(&payload.name);
         if slug.is_empty() {
             return Err(ApiError::bad_request(
                 "Name resolves to empty slug after sanitization",
             ));
         }
-        validate_slug(&slug)?;
+        validate_new_slug(&slug)?;
 
         if sakka_db::spaces::exists(&state.pool, &slug).await? {
             return Err(ApiError::conflict(format!(

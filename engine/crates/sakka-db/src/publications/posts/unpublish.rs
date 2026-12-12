@@ -12,6 +12,15 @@ use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
 };
 
+/// The live text an unpublish records: the live source with `draft = true`
+/// and no `publish_at`.
+pub(crate) fn unpublished_form(live: &SourceEnvelope) -> Result<SourceEnvelope, DocumentError> {
+    let mut draft = live.draft();
+    draft.metadata.draft = true;
+    draft.metadata.publish_at = None;
+    Ok(live.apply(&draft)?)
+}
+
 pub async fn enqueue_unpublish(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -74,11 +83,7 @@ pub async fn enqueue_unpublish(
     if publishing_in(&mut tx, post).await? {
         return Err(DocumentError::PublishingInProgress);
     }
-    let live = SourceEnvelope::parse(raw)?;
-    let mut draft = live.draft();
-    draft.metadata.draft = true;
-    draft.metadata.publish_at = None;
-    let envelope = live.apply(&draft)?;
+    let envelope = unpublished_form(&SourceEnvelope::parse(raw)?)?;
     let (space, category, slug): (String, String, String) = sqlx::query_as(sq(
         "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
     ))

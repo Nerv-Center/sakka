@@ -3,6 +3,7 @@ use crate::{
     api::{
         auth::AuthUser,
         pages_handler::editor::{catalog, preview},
+        post_documents::errors::AuthoringError,
         preview_handler::{section_preview_script_sources, store_section_preview_html},
     },
     mutation_store::ReadGate,
@@ -20,6 +21,17 @@ use sakka_content::{
 };
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
+
+/// Refuse a page preview of a post the site build leaves out because a part of
+/// its stored address breaks the identifier rule: its page cannot be built.
+pub(crate) fn check_location(location: &PostLocation) -> Result<(), AuthoringError> {
+    sakka_content::identifier::check_address(&location.space, &location.category, &location.slug)
+        .map_err(|error| {
+            AuthoringError::invalid(format!(
+                "{error}. Move the post to a new address to preview it."
+            ))
+        })
+}
 
 pub(crate) async fn render_page(
     state: &Arc<AppState>,

@@ -337,7 +337,13 @@ async fn moving_a_record_to_a_name_the_renderer_rejects_is_refused() {
     let tmp = TempDir::new().unwrap();
     let (state, _, token, first) = fixture(&tmp, "public", false).await;
     let router = crate::api::router(state.clone());
-    for slug in ["s".repeat(252), "a:b".into(), "CON".into()] {
+    for slug in [
+        "s".repeat(252),
+        "s".repeat(97),
+        "a:b".into(),
+        "v1.0".into(),
+        "CON".into(),
+    ] {
         let response = router
             .clone()
             .oneshot(location_request(&token, &first, &slug))
@@ -346,7 +352,7 @@ async fn moving_a_record_to_a_name_the_renderer_rejects_is_refused() {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{slug}");
         assert_address(&state, &first, &first.location, false).await;
     }
-    let slug = "s".repeat(251);
+    let slug = "s".repeat(96);
     let response = router
         .oneshot(location_request(&token, &first, &slug))
         .await

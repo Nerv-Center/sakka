@@ -99,8 +99,10 @@ pub async fn create(
 ) -> Result<Json<PostInfo>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         require_content_creator(&auth_user)?;
-        validate_slug(&space)?;
-        validate_slug(&category)?;
+        // A new post in a space or category the build leaves out would be
+        // left out too.
+        crate::api::validate_new_address_part("Space", &space)?;
+        crate::api::validate_new_address_part("Category", &category)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
         crate::api::access::require_cover_allowed(
             &state,
@@ -121,9 +123,11 @@ pub async fn create(
                 }
                 s
             }
-            _ => slug::slugify(&payload.title),
+            // A typed slug is checked as typed; one made from the title is
+            // cut to fit.
+            _ => sakka_content::identifier::slug_from_name(&payload.title),
         };
-        validate_slug(&slug)?;
+        validate_new_slug(&slug)?;
         managed::require_free_address(&state, &space, &category, &slug).await?;
 
         let cat_dir = state
@@ -399,6 +403,17 @@ pub async fn update(
 
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
         let new_slug = requested_slug(&payload, &slug)?;
+        // The site build leaves out a post whose address breaks the identifier
+        // rule, so publishing it would report success for a page never built.
+        if changes.contains(&"publish") {
+            sakka_content::identifier::check_address(&space, &category, &new_slug).map_err(
+                |error| {
+                    ApiError::bad_request(format!(
+                        "{error}. Move the post to a new address before publishing."
+                    ))
+                },
+            )?;
+        }
         if record.is_some() && new_slug != slug {
             return Err(ApiError::conflict(
                 "Managed post requires the document editor",
@@ -776,6 +791,9 @@ pub(super) fn apply_update(
     Ok(changes)
 }
 
+/// The slug an update leaves the post at. Only a changed slug must pass the
+/// site build's identifier rule, so a post stored before that rule can still
+/// be edited without renaming it.
 pub(super) fn requested_slug(payload: &UpdatePost, current: &str) -> Result<String, ApiError> {
     Ok(if let Some(ref req) = payload.slug {
         let s = slug::slugify(req);
@@ -784,7 +802,11 @@ pub(super) fn requested_slug(payload: &UpdatePost, current: &str) -> Result<Stri
                 "Slug resolves to empty after sanitization",
             ));
         }
-        validate_slug(&s)?;
+        if s == current {
+            validate_slug(&s)?;
+        } else {
+            validate_new_slug(&s)?;
+        }
         s
     } else {
         current.to_owned()

@@ -1,0 +1,297 @@
+//! The identifier rule: a name safe as an unescaped CSS ID selector and as a
+//! single path segment. Section IDs, style keys and content addresses all use
+//! it. The site build checks every space, category, post and page address
+//! against it when it loads, so every write that sets or changes an address
+//! checks it first. Callers get the reason a value fails, to name it in errors.
+//! Slugs made from titles and names are cut to fit with [`cut_slug`]. Content
+//! stored before these checks that still breaks the rule is left out of the
+//! build and reported as an [`InvalidAddress`].
+
+/// The longest identifier, in bytes. Identifiers are ASCII, so this is also
+/// the longest in characters.
+pub const MAX_IDENTIFIER_LEN: usize = 96;
+
+/// Why a value is not an identifier. `Display` gives the rule it broke, worded
+/// to follow a field name: "Slug must be at most 96 characters".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentifierError {
+    Empty,
+    InvalidCharacter,
+    TooLong,
+}
+
+impl std::fmt::Display for IdentifierError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("must not be empty"),
+            Self::InvalidCharacter => {
+                f.write_str("may contain only letters A-Z and a-z, digits, hyphens and underscores")
+            }
+            Self::TooLong => write!(f, "must be at most {MAX_IDENTIFIER_LEN} characters"),
+        }
+    }
+}
+
+impl std::error::Error for IdentifierError {}
+
+/// Check `value` against the identifier rule. Characters are checked before
+/// length, so a value with a non-ASCII letter is reported for that letter
+/// rather than for a byte count the writer cannot see.
+pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
+    if value.is_empty() {
+        return Err(IdentifierError::Empty);
+    }
+    if !value
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(IdentifierError::InvalidCharacter);
+    }
+    if value.len() > MAX_IDENTIFIER_LEN {
+        return Err(IdentifierError::TooLong);
+    }
+    Ok(())
+}
+
+/// The part of a post address that breaks the identifier rule. `Display`
+/// names the part and the rule: "Category must be at most 96 characters".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddressError {
+    pub part: &'static str,
+    pub error: IdentifierError,
+}
+
+impl std::fmt::Display for AddressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.part, self.error)
+    }
+}
+
+impl std::error::Error for AddressError {}
+
+/// Check a post address the way the site build does: space, category and
+/// slug must each pass [`check_identifier`]. The first part that fails is
+/// reported.
+pub fn check_address(space: &str, category: &str, slug: &str) -> Result<(), AddressError> {
+    for (part, value) in [("Space", space), ("Category", category), ("Slug", slug)] {
+        check_identifier(value).map_err(|error| AddressError { part, error })?;
+    }
+    Ok(())
+}
+
+/// Whether `value` passes [`check_identifier`].
+pub fn valid_identifier(value: &str) -> bool {
+    check_identifier(value).is_ok()
+}
+
+/// A slug made from a title or name, cut to [`MAX_IDENTIFIER_LEN`] at the last
+/// hyphen inside the limit so no word is split. A slug with no hyphen in the
+/// second half of the limit is cut at the limit. Slugs within the limit come
+/// back unchanged.
+pub fn cut_slug(slug: &str) -> &str {
+    cut_slug_to(slug, MAX_IDENTIFIER_LEN)
+}
+
+/// The slug for a title or name: slugified, then cut with [`cut_slug`].
+pub fn slug_from_name(name: &str) -> String {
+    cut_slug(&slug::slugify(name)).to_owned()
+}
+
+/// The slug that replaces a stored `slug` breaking the rule: cut with
+/// [`cut_slug`] when every character is allowed, so its case is kept, and
+/// made with [`slug_from_name`] otherwise. `None` when nothing is left.
+pub fn repaired_slug(slug: &str) -> Option<String> {
+    let repaired = if slug
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        cut_slug(slug).to_owned()
+    } else {
+        slug_from_name(slug)
+    };
+    (!repaired.is_empty()).then_some(repaired)
+}
+
+/// [`cut_slug`] to `limit` bytes, for a slug that needs room for a suffix.
+pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
+    if slug.len() <= limit {
+        return slug;
+    }
+    let mut end = limit;
+    while !slug.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = &slug[..end];
+    // A hyphen just past the limit means the head already ends on a word.
+    // Cutting at the last hyphen inside the limit keeps whole words, but only
+    // while that keeps at least half the limit: a short first word followed by
+    // one long run, as names in scripts written without spaces slugify to,
+    // is cut at the limit instead.
+    let words = if slug[end..].starts_with('-') {
+        head
+    } else {
+        match head.rfind('-') {
+            Some(hyphen) if hyphen >= limit / 2 => &head[..hyphen],
+            _ => head,
+        }
+    };
+    match words.trim_end_matches('-') {
+        "" => head,
+        cut => cut,
+    }
+}
+
+/// A stored space, category or post the site build left out because its slug
+/// breaks the identifier rule.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+pub struct InvalidAddress {
+    /// The address as stored: `space`, `space/category` or
+    /// `space/category/slug`.
+    pub address: String,
+    /// The rule its slug breaks, such as "slug must be at most 96 characters".
+    pub reason: String,
+}
+
+impl InvalidAddress {
+    pub fn new(address: String, error: IdentifierError) -> Self {
+        Self {
+            address,
+            reason: format!("slug {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_slug_is_repaired_by_cutting_it() {
+        let long = format!("{}-{}", "a".repeat(90), "b".repeat(44));
+        assert_eq!(long.len(), 135);
+        assert_eq!(repaired_slug(&long).as_deref(), Some(cut_slug(&long)));
+        assert_eq!(repaired_slug(&long).unwrap().len(), 90);
+        let upper = "A".repeat(135);
+        assert_eq!(repaired_slug(&upper), Some("A".repeat(96)));
+    }
+
+    #[test]
+    fn a_slug_with_other_characters_is_slugified() {
+        assert_eq!(repaired_slug("v1.0").as_deref(), Some("v1-0"));
+        assert_eq!(repaired_slug("ÅNGSTRÖM").as_deref(), Some("angstrom"));
+    }
+
+    #[test]
+    fn a_slug_with_nothing_to_keep_has_no_repair() {
+        assert_eq!(repaired_slug("!!!"), None);
+    }
+
+    #[test]
+    fn accepts_the_longest_identifier() {
+        assert_eq!(check_identifier(&"a".repeat(MAX_IDENTIFIER_LEN)), Ok(()));
+        assert_eq!(check_identifier("Release_notes-2"), Ok(()));
+    }
+
+    #[test]
+    fn refuses_one_byte_over_the_limit() {
+        assert_eq!(
+            check_identifier(&"a".repeat(MAX_IDENTIFIER_LEN + 1)),
+            Err(IdentifierError::TooLong)
+        );
+    }
+
+    #[test]
+    fn refuses_empty_values_and_other_characters() {
+        assert_eq!(check_identifier(""), Err(IdentifierError::Empty));
+        for value in ["v1.0", "my post", "café", "a/b", "a\\b", ".."] {
+            assert_eq!(
+                check_identifier(value),
+                Err(IdentifierError::InvalidCharacter),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn reports_characters_before_length() {
+        assert_eq!(
+            check_identifier(&"é".repeat(MAX_IDENTIFIER_LEN)),
+            Err(IdentifierError::InvalidCharacter)
+        );
+    }
+
+    #[test]
+    fn a_slug_within_the_limit_is_not_cut() {
+        assert_eq!(cut_slug("my-trip"), "my-trip");
+        let longest = "a".repeat(MAX_IDENTIFIER_LEN);
+        assert_eq!(cut_slug(&longest), longest);
+    }
+
+    #[test]
+    fn a_long_slug_is_cut_at_the_last_hyphen_within_the_limit() {
+        // Sixteen words end at byte 95; the seventeenth would end at 101.
+        let slug = ["words"; 19].join("-");
+        assert_eq!(cut_slug(&slug), ["words"; 16].join("-"));
+    }
+
+    #[test]
+    fn a_word_ending_at_the_limit_is_kept() {
+        let word = "a".repeat(MAX_IDENTIFIER_LEN - 2);
+        assert_eq!(cut_slug(&format!("b-{word}-c")), format!("b-{word}"));
+    }
+
+    #[test]
+    fn a_slug_without_a_hyphen_inside_the_limit_is_cut_at_the_limit() {
+        let slug = format!("{}-b", "a".repeat(120));
+        assert_eq!(cut_slug(&slug), "a".repeat(MAX_IDENTIFIER_LEN));
+    }
+
+    #[test]
+    fn a_short_first_word_is_not_all_that_is_kept() {
+        let slug = format!("a-{}", "b".repeat(200));
+        assert_eq!(cut_slug(&slug), format!("a-{}", "b".repeat(94)));
+    }
+
+    #[test]
+    fn a_name_in_a_script_without_spaces_keeps_its_first_words() {
+        let name = format!("A {}", "ภาษาไทย".repeat(30));
+        let slug = slug_from_name(&name);
+        // slugify gives "a-" and then "phaasaaaithy" thirty times.
+        let expected = format!("a-{}", "phaasaaaithy".repeat(30));
+        assert_eq!(slug, expected[..MAX_IDENTIFIER_LEN]);
+    }
+
+    #[test]
+    fn a_cut_inside_a_character_moves_back_to_its_start() {
+        assert_eq!(cut_slug_to(&"é".repeat(10), 5), "éé");
+    }
+
+    #[test]
+    fn a_slug_of_only_hyphens_is_cut_at_the_limit() {
+        assert_eq!(cut_slug(&"-".repeat(100)), "-".repeat(MAX_IDENTIFIER_LEN));
+    }
+
+    #[test]
+    fn address_errors_name_the_first_part_that_fails() {
+        let long = "a".repeat(MAX_IDENTIFIER_LEN + 1);
+        assert_eq!(check_address("news", "general", "entry"), Ok(()));
+        assert_eq!(
+            check_address("news", &long, &long).unwrap_err().to_string(),
+            "Category must be at most 96 characters"
+        );
+        assert_eq!(
+            check_address("news", "general", "v1.0")
+                .unwrap_err()
+                .to_string(),
+            "Slug may contain only letters A-Z and a-z, digits, hyphens and underscores"
+        );
+    }
+
+    #[test]
+    fn errors_name_the_rule() {
+        assert_eq!(
+            IdentifierError::TooLong.to_string(),
+            "must be at most 96 characters"
+        );
+    }
+}

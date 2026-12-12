@@ -57,12 +57,76 @@ pub struct ThemeExclusion {
 }
 
 /// Outcome of a build beyond plain success/failure: which themes (if any)
-/// were silently excluded and fell back to the default, and which posts the
-/// build hid because their `publish_at` is not a time.
+/// were silently excluded and fell back to the default, which posts the
+/// build hid because their `publish_at` is not a time, and which spaces,
+/// categories and posts it left out because their slug breaks the
+/// identifier rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct BuildReport {
     pub theme_exclusions: Vec<ThemeExclusion>,
     pub invalid_publish_times: Vec<sakka_content::content::publish_at::InvalidPublishAt>,
+    pub invalid_addresses: Vec<sakka_content::identifier::InvalidAddress>,
+    /// Addresses of left-out content that published menus, buttons or links
+    /// pointed at; those links were dropped from the site.
+    pub links_to_left_out: Vec<String>,
+    /// Owned export files (Portal, navigation, page) kept at their previous
+    /// version because they link to left-out content, relative to the content
+    /// directory.
+    pub exports_kept: Vec<String>,
+}
+
+impl BuildReport {
+    /// One line for the log naming what the build left out: the count and
+    /// the first addresses, how many linked addresses were removed from menus
+    /// and pages, and how many export files were kept. `None` when the build
+    /// left nothing out. The full lists are in the report.
+    pub fn left_out_summary(&self) -> Option<String> {
+        const NAMED: usize = 3;
+        let addresses = |count: usize| if count == 1 { "address" } else { "addresses" };
+        let mut parts = Vec::new();
+        let count = self.invalid_addresses.len();
+        if count > 0 {
+            let possessive = if count == 1 { "its" } else { "their" };
+            let named: Vec<&str> = self
+                .invalid_addresses
+                .iter()
+                .take(NAMED)
+                .map(|left_out| left_out.address.as_str())
+                .collect();
+            let mut part = format!(
+                "{count} {} left out of the site because {possessive} slug breaks the identifier rule: {}",
+                addresses(count),
+                named.join(", ")
+            );
+            if count > NAMED {
+                part.push_str(&format!(" (and {} more)", count - NAMED));
+            }
+            parts.push(part);
+        }
+        let links = self.links_to_left_out.len();
+        if links > 0 {
+            parts.push(format!(
+                "{links} linked {} removed from menus and pages",
+                addresses(links)
+            ));
+        }
+        if !self.exports_kept.is_empty() {
+            // Without an address to name, the kept files say what was left out.
+            parts.push(if count == 0 {
+                format!(
+                    "{} export file(s) kept at their previous version because they link to content left out of the site: {}",
+                    self.exports_kept.len(),
+                    self.exports_kept.join(", ")
+                )
+            } else {
+                format!(
+                    "{} export file(s) kept at their previous version",
+                    self.exports_kept.len()
+                )
+            });
+        }
+        (!parts.is_empty()).then(|| parts.join("; "))
+    }
 }
 
 /// Build one theme's editor assets outside the public output generation.
