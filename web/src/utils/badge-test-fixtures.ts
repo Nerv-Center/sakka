@@ -34,10 +34,12 @@ export const BADGE_FILLS: readonly BadgeFill[] = [
   { badge: 'danger tab', text: 'admin-danger-text', fill: 'admin-danger', percents: [12], over: ['admin-bg', 'admin-surface'] },
 ]
 
-/** Text drawn on the accent tint: grey badges and chips, and accent labels. */
+/** Text drawn on the accent tint: grey badges and chips, accent labels, and success text in hovered rows. Danger text
+ *  measures 3.9:1 on the dark tint, so danger hovers use the danger fill instead. */
 export const TINT_TEXT: readonly { badge: string; text: AdminTokenName }[] = [
   { badge: 'grey badge', text: 'admin-muted' },
   { badge: 'accent label', text: 'admin-accent-text' },
+  { badge: 'success text', text: 'admin-success-text' },
 ]
 
 /** Status text drawn straight on the page or the surface. */
