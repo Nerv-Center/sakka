@@ -69,19 +69,21 @@ mod tests {
     #[tokio::test]
     async fn shared_database_keeps_migration_histories_separate_on_restart() {
         let main = test_support::pool().await;
+        // The firewall schema goes into the content fixture's database, and
+        // its connections carry that database's name as the content pool's
+        // do. Sweeps look only at schemas in the shared test database, so
+        // they never see this one. Its name has the fixture form, so cleanup
+        // drops it as a fixture schema and leaves the database to `main`.
         let options = (*main.connect_options()).clone();
         let schema = format!("owned_test_{}", uuid::Uuid::new_v4().simple());
-        // Connections to a fixture schema carry its name, so other tests
-        // never take it for one left behind.
-        let options = options.application_name(&schema);
         let firewall = connect(options.clone(), Some(&schema)).await.unwrap();
         let mut writer = test_support::rule_writer(&main).await;
         firewall::allow_add(&mut writer, &firewall, "192.0.2.1", "persisted")
             .await
             .unwrap();
         writer.commit().await.unwrap();
-        // The restarted pool opens before the first closes, so the schema,
-        // which carries no fixture creation time, never lacks a session.
+        // A restarted server opens a new pool on the same schema; the rule
+        // written through the first one must still be there.
         let reopened = connect(options, Some(&schema)).await.unwrap();
         firewall.close().await;
         assert!(
