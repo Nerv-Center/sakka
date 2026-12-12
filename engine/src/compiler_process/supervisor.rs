@@ -61,7 +61,7 @@ struct Admission {
 }
 
 impl Admission {
-    /// Takes a permit for a caller that does not wait: only while nobody
+    /// Takes a permit for a caller that has not queued: only while nobody
     /// waits, so a freed permit always goes to the oldest waiter.
     fn take_unqueued(&mut self, capacity: usize) -> bool {
         let free = self.active < capacity && self.waiting.is_empty();
@@ -92,6 +92,37 @@ impl Admission {
     }
 }
 
+/// A waiting caller's ticket. Dropped before the caller is served, on
+/// cancellation, shutdown or a panic, it takes the ticket out of the queue
+/// and wakes the other waiters, since the next one may now be the oldest.
+struct QueuedTicket {
+    shared: Arc<Shared>,
+    ticket: u64,
+    served: bool,
+}
+
+impl QueuedTicket {
+    /// Puts a caller at the back of `shared`'s queue. `admission` is
+    /// `shared`'s locked counts, and the lock must be released before the
+    /// ticket drops, since dropping it takes the lock.
+    fn join(shared: &Arc<Shared>, admission: &mut Admission) -> Self {
+        Self {
+            shared: shared.clone(),
+            ticket: admission.join_queue(),
+            served: false,
+        }
+    }
+}
+
+impl Drop for QueuedTicket {
+    fn drop(&mut self) {
+        if !self.served {
+            self.shared.lock_admission().leave_queue(self.ticket);
+            self.shared.changed.notify_all();
+        }
+    }
+}
+
 struct Shared {
     admission: Mutex<Admission>,
     changed: Condvar,
@@ -109,10 +140,10 @@ struct Shared {
 }
 
 impl Shared {
-    /// The admission counts. Every change made under this lock is a single
-    /// step on plain counts, so a panic elsewhere never leaves them half
-    /// changed, and a poisoned lock is used as it is: a queued ticket must
-    /// still be served or removed, and a freed permit must still be counted.
+    /// The admission counts. No change made under this lock can panic
+    /// partway through, so a poisoned lock still holds consistent counts and
+    /// is used as it is: a queued ticket must still be served or removed,
+    /// and a freed permit must still be counted.
     fn lock_admission(&self) -> MutexGuard<'_, Admission> {
         self.admission
             .lock()
@@ -312,19 +343,22 @@ impl CompilerService {
         if stopped() {
             return Err(CompileError::Cancelled);
         }
+        let mut queued = {
+            let mut admission = self.0.lock_admission();
+            if admission.take_unqueued(self.0.capacity) {
+                return Ok(CompilePermit(self.0.clone()));
+            }
+            QueuedTicket::join(&self.0, &mut admission)
+        };
+        // Locked after `queued` exists, so on every way out of this function
+        // the lock is released before `queued` drops and takes it.
         let mut admission = self.0.lock_admission();
-        if admission.take_unqueued(self.0.capacity) {
-            return Ok(CompilePermit(self.0.clone()));
-        }
-        let ticket = admission.join_queue();
         loop {
             if stopped() {
-                admission.leave_queue(ticket);
-                // The next waiter may now be the oldest.
-                self.0.changed.notify_all();
                 return Err(CompileError::Cancelled);
             }
-            if admission.take_queued(ticket, self.0.capacity) {
+            if admission.take_queued(queued.ticket, self.0.capacity) {
+                queued.served = true;
                 // A second free permit belongs to the next waiter.
                 self.0.changed.notify_all();
                 return Ok(CompilePermit(self.0.clone()));

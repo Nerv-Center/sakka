@@ -464,3 +464,18 @@ fn a_cancelled_waiter_does_not_block_the_one_behind_it() {
     assert_eq!(queued(&service), 0);
     drop((permit, permits));
 }
+
+#[test]
+fn a_waiter_that_panics_while_queued_leaves_the_queue() {
+    let service = CompilerService::standalone_cards();
+    let permits = fill(&service);
+    let shared = service.0.clone();
+    let waiter = std::thread::spawn(move || {
+        let _queued = QueuedTicket::join(&shared, &mut shared.lock_admission());
+        panic!("a queued waiter panicked");
+    });
+    assert!(waiter.join().is_err());
+    assert_eq!(queued(&service), 0);
+    drop(permits);
+    assert!(service.try_reserve().is_ok());
+}
