@@ -160,5 +160,5 @@ function resetAppearance() {
   cursor: pointer;
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
-.reset-btn:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.reset-btn:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 </style>

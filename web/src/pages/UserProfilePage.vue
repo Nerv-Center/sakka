@@ -101,7 +101,7 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
 .profile-header { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
 .avatar {
   width: 64px; height: 64px; border-radius: 50%;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
   display: flex; align-items: center; justify-content: center;
   font-size: 22px; font-weight: 600;
 }

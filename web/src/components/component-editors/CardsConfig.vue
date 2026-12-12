@@ -56,7 +56,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
         :key="d.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.depth ?? 'subtle') === d.value
-          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent-text'
           : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'depth', d.value)"
       >
@@ -72,7 +72,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
         :key="b.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.borders ?? 'hairline') === b.value
-          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent-text'
           : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'borders', b.value)"
       >
@@ -89,7 +89,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
         :key="s.key"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.image_style ?? imageStyles[0]?.key) === s.key
-          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent-text'
           : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'image_style', s.key)"
       >

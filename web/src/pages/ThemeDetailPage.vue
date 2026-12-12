@@ -389,7 +389,7 @@ async function doDelete() {
 
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
-.assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent-text); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .assign-btn:hover { background: #e0e7ff; }
 
 .row { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.4rem; border-top: 1px solid var(--admin-border); }
@@ -397,7 +397,7 @@ async function doDelete() {
 .row.base { background: var(--admin-accent-soft); }
 .row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
 .ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
-.ico.site { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.ico.site { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 .ico.homepage { background: #ecfeff; color: #0891b2; }
 .ico.space { background: var(--admin-bg); color: var(--admin-muted); }
 .row-nm { font-size: 0.85rem; font-weight: 600; color: var(--admin-fg); }

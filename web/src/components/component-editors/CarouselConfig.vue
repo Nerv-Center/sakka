@@ -46,7 +46,7 @@ const fitOptions = [
           :key="opt.value"
           class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
           :class="(config.object_fit ?? 'contain') === opt.value
-            ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+            ? 'bg-admin-accent-soft border-admin-accent text-admin-accent-text'
             : 'bg-admin-surface border-admin-border text-admin-muted hover:border-admin-muted hover:text-admin-fg'"
           @click="emit('update', 'object_fit', opt.value)"
         >

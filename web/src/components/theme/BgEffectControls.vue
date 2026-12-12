@@ -394,7 +394,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 .bgfx-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bgfx-seg-active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 500;
 }
 </style>

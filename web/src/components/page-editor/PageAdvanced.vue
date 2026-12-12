@@ -91,7 +91,7 @@ button:disabled { opacity: .5; cursor: default; } .primary { background: var(--a
 select, textarea { width: 100%; min-width: 0; border: 1px solid var(--admin-border); border-radius: 5px; padding: 9px 10px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 14px; }
 textarea { font-family: monospace; resize: vertical; }
 .base-values { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; font-size: 12px; margin: 16px 0; }.base-values dt { color: var(--admin-muted); }.base-values dd { margin: 0; overflow-wrap: anywhere; }
-.tabs { display: flex; gap: 6px; margin: 18px 0; }.tabs button { flex: 1; }.selected { background: var(--admin-accent-soft); border-color: var(--admin-accent); color: var(--admin-accent); }
+.tabs { display: flex; gap: 6px; margin: 18px 0; }.tabs button { flex: 1; }.selected { background: var(--admin-accent-soft); border-color: var(--admin-accent); color: var(--admin-accent-text); }
 .check { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 15px; }.check input { width: 16px; height: 16px; }
 .message { font-size: 12px; color: var(--admin-muted); line-height: 1.5; margin: 12px 0; }.problem { font-size: 12px; color: var(--admin-danger, #b91c1c); }.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
 .source { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--admin-border); padding-top: 14px; font-size: 12px; color: var(--admin-muted); margin-top: 18px; }

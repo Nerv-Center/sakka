@@ -217,7 +217,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 
 .avatar {
   width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
 }
 

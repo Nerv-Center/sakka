@@ -674,7 +674,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   :key="tab.key"
                   class="w-full flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors border-0 bg-transparent text-left"
                   :class="activeSpace === tab.key
-                    ? 'bg-admin-accent-soft text-admin-accent font-medium'
+                    ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
                     : 'text-admin-fg hover:bg-admin-surface'"
                   @click="selectSpace(tab.key)"
                 >
@@ -730,7 +730,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <button
           class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
           :class="activeBackend === 'all'
-            ? 'bg-admin-accent-soft text-admin-accent border-admin-accent'
+            ? 'bg-admin-accent-soft text-admin-accent-text border-admin-accent'
             : 'bg-admin-surface text-admin-muted border-admin-border hover:border-admin-accent'"
           @click="activeBackend = 'all'"
         >
@@ -770,7 +770,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <button
         class="px-2.5 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
         :class="selectMode
-          ? 'bg-admin-accent-soft text-admin-accent border-admin-accent'
+          ? 'bg-admin-accent-soft text-admin-accent-text border-admin-accent'
           : 'bg-admin-surface text-admin-muted border-admin-border hover:text-admin-muted'"
         @click="toggleSelectMode"
       >

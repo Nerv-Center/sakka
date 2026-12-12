@@ -135,7 +135,7 @@ const searchWrapClasses = computed(() => {
         :class="[
           sz.lock,
           searchLocked
-            ? 'text-admin-accent bg-admin-accent-soft'
+            ? 'text-admin-accent-text bg-admin-accent-soft'
             : 'text-admin-muted bg-transparent hover:text-admin-fg hover:bg-admin-accent-soft'
         ]"
         :title="searchLocked ? t('ui.filterBar.unlockSearch') : t('ui.filterBar.lockSearch')"

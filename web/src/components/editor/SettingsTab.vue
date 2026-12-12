@@ -120,10 +120,10 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 13px;
 }
-.nav-item:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.nav-item:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 .nav-item.active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   border-left-color: var(--admin-accent);
   font-weight: 600;
 }

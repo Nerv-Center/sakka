@@ -89,7 +89,7 @@ const dateInput = 'flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-
         type="button"
         class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="opt.value === preset
-          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent font-medium'
+          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent-text font-medium'
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         :aria-pressed="opt.value === preset"
         @click="chooseChip(opt.value)"
@@ -161,5 +161,5 @@ const dateInput = 'flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-
 <style scoped>
 .has-clear { padding-right: 2rem; }
 .dfs-panel { margin: 0; }
-.dfs-option[data-active] { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.dfs-option[data-active] { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 </style>

@@ -70,7 +70,7 @@ const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof wind
           <button v-for="a in ['left', 'center', 'right']" :key="a"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              align === a ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              align === a ? 'bg-admin-accent-soft text-admin-accent-text font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
               a !== 'left' ? 'border-l border-admin-border' : '',
             ]"
             @click="align = a"
@@ -85,7 +85,7 @@ const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof wind
           <button v-for="f in ['cover', 'contain', 'stretch']" :key="f"
             class="px-2 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              fit === f ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              fit === f ? 'bg-admin-accent-soft text-admin-accent-text font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
               f !== 'cover' ? 'border-l border-admin-border' : '',
             ]"
             @click="fit = f"
@@ -120,7 +120,7 @@ const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof wind
           <button v-for="s in ['smooth', 'pixelated']" :key="s"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              scaling === s ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              scaling === s ? 'bg-admin-accent-soft text-admin-accent-text font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
               s !== 'smooth' ? 'border-l border-admin-border' : '',
             ]"
             @click="scaling = s"

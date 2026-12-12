@@ -275,7 +275,7 @@ function isSelected(url: string) {
         <div class="flex rounded border border-admin-border overflow-hidden">
           <button v-for="f in ['cover', 'contain', 'stretch', 'original']" :key="f"
             class="px-2 py-0.5 text-[10px] border-none cursor-pointer transition-colors capitalize"
-            :class="carouselFit === f ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+            :class="carouselFit === f ? 'bg-admin-accent-soft text-admin-accent-text font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
             @click="carouselFit = f"
           >{{ f }}</button>
         </div>

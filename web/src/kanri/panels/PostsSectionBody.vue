@@ -440,7 +440,7 @@ function onTitleChange(raw: string) {
   background: transparent; border: none; border-radius: 5px; cursor: pointer;
   color: var(--admin-muted); font-size: 13px;
 }
-.icon-btn:hover { background: var(--admin-accent-soft, #eef2ff); color: var(--admin-accent); }
+.icon-btn:hover { background: var(--admin-accent-soft, #eef2ff); color: var(--admin-accent-text); }
 .icon-btn.danger:hover { color: #b91c1c; background: #fef2f2; }
 .icon-btn:disabled { opacity: .3; cursor: default; }
 

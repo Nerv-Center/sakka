@@ -292,6 +292,6 @@ function openSpace(s: SpaceInfo) {
 .space-glyph {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 6px; font-size: 13px; font-weight: 600;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
 }
 </style>

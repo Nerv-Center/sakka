@@ -434,7 +434,7 @@ const sz = computed(() => {
                 isOptionDisabled(opt)
                   ? 'cursor-not-allowed text-admin-muted'
                   : i === highlightIndex
-                    ? 'cursor-pointer bg-admin-accent-soft text-admin-accent'
+                    ? 'cursor-pointer bg-admin-accent-soft text-admin-accent-text'
                     : isSelected(opt)
                       ? 'cursor-pointer bg-admin-accent-soft text-admin-fg'
                       : 'cursor-pointer text-admin-fg hover:bg-admin-accent-soft',
@@ -519,7 +519,7 @@ const sz = computed(() => {
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
                   isOptionDisabled(opt)
                     ? 'cursor-not-allowed text-admin-muted'
-                    : i === highlightIndex ? 'cursor-pointer bg-admin-accent-soft text-admin-accent' : 'cursor-pointer text-admin-fg hover:bg-admin-accent-soft',
+                    : i === highlightIndex ? 'cursor-pointer bg-admin-accent-soft text-admin-accent-text' : 'cursor-pointer text-admin-fg hover:bg-admin-accent-soft',
                 ]"
                 @mousedown.prevent
                 @click="selectOption(opt)"

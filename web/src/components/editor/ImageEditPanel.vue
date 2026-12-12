@@ -158,7 +158,7 @@ const height = computed({
 }
 .seg-active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 500;
 }
 .seg-idle {

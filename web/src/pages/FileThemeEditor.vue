@@ -672,14 +672,14 @@ function resetAll() {
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'select'
-                ? 'bg-admin-accent-soft text-admin-accent font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'select'"
             >{{ t('pages.fileThemeEditor.tabSelect') }}</button>
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'manage'
-                ? 'bg-admin-accent-soft text-admin-accent font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'manage'"
             >

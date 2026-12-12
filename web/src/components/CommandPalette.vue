@@ -525,7 +525,7 @@ onMounted(() => {
         v-if="currentKind !== null"
         class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
         :class="scopeLocked
-          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent-text'
           : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
         :title="scopeLocked ? 'Search all types (Ctrl+L)' : 'Search only this type (Ctrl+L)'"
         @mousedown.prevent="toggleScopeLock"
@@ -552,7 +552,7 @@ onMounted(() => {
             :data-testid="`palette-result-${group.startIndex + i}`"
             class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
             :class="group.startIndex + i === selectedIndex
-              ? 'bg-admin-accent-soft text-admin-accent'
+              ? 'bg-admin-accent-soft text-admin-accent-text'
               : 'bg-admin-surface text-admin-fg hover:bg-admin-surface'"
             @mousedown.prevent="item.action(); emit('close')"
             @mousemove="selectedIndex = group.startIndex + i"

@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 10px;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
+  background: var(--admin-accent-soft); color: var(--admin-accent-text);
   border-radius: 12px; font-size: 12px;
 }
 .chip-clear {

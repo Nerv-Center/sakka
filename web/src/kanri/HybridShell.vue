@@ -397,7 +397,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-ctx-glyph {
   width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
   background: var(--admin-accent-soft); border: 1px solid var(--admin-border);
-  color: var(--admin-accent); font-weight: 600;
+  color: var(--admin-accent-text); font-weight: 600;
   display: flex; align-items: center; justify-content: center; font-size: 17px;
 }
 .kanri-ctx-mark { background: var(--admin-accent); color: #fff; border: none; }

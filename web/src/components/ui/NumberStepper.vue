@@ -246,7 +246,7 @@ function onBlur() {
   background: transparent; border: 0; color: var(--admin-muted); cursor: pointer;
   font-size: 0.72rem; padding: 0.4rem 0; transition: background 0.12s, color 0.12s;
 }
-.group button:not(:disabled):hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.group button:not(:disabled):hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 /* The group clips what overflows it, so the focus ring is drawn inside the button. */
 .group button:focus-visible { outline-offset: -2px; }
 .group button:disabled { opacity: 0.35; cursor: default; }

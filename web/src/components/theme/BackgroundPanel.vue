@@ -701,7 +701,7 @@ const MODES = computed(() =>
   transition: all 0.15s;
 }
 .bg-toolbar-btn:hover { border-color: var(--admin-accent); color: var(--admin-accent); }
-.bg-toolbar-active { background: var(--admin-accent-soft); border-color: var(--admin-accent); color: var(--admin-accent); }
+.bg-toolbar-active { background: var(--admin-accent-soft); border-color: var(--admin-accent); color: var(--admin-accent-text); }
 
 .bg-mode-btn {
   display: flex;
@@ -720,7 +720,7 @@ const MODES = computed(() =>
 .bg-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-mode-active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
 }
 
 .bg-mode-icon-wrap {
@@ -808,7 +808,7 @@ const MODES = computed(() =>
 .bg-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-seg-active {
   background: var(--admin-accent-soft);
-  color: var(--admin-accent);
+  color: var(--admin-accent-text);
   font-weight: 500;
 }
 

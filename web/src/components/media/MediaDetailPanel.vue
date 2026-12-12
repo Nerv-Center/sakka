@@ -202,7 +202,7 @@ async function copySnippet(filename: string) {
             #media("{{ selected.filename }}")
           </div>
           <button
-            class="w-7 h-7 flex items-center justify-center rounded text-admin-muted hover:text-admin-accent hover:bg-admin-accent-soft transition-colors cursor-pointer shrink-0 border-0 bg-transparent"
+            class="w-7 h-7 flex items-center justify-center rounded text-admin-muted hover:text-admin-accent-text hover:bg-admin-accent-soft transition-colors cursor-pointer shrink-0 border-0 bg-transparent"
             :title="snippetCopied ? 'Copied!' : 'Copy Typst snippet'"
             @click="copySnippet(selected.filename)"
           >

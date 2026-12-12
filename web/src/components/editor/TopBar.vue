@@ -138,7 +138,7 @@ function goManage() {
   border-radius: 3px;
   cursor: pointer;
 }
-.crumb-seg:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.crumb-seg:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 .crumb-current { cursor: default; color: var(--admin-muted); }
 .crumb-current:hover { background: transparent; color: var(--admin-muted); }
 .crumb-noop { cursor: default; }
@@ -151,7 +151,7 @@ function goManage() {
   border: 1px solid var(--admin-border); border-radius: 4px;
   padding: 2px 8px; cursor: pointer; font-family: ui-sans-serif, system-ui, sans-serif;
 }
-.manage-link:hover { background: var(--admin-accent-soft); color: var(--admin-accent); border-color: var(--admin-accent); }
+.manage-link:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); border-color: var(--admin-accent); }
 .spacer { flex: 1; }
 .search-wrap {
   display: flex; align-items: center; gap: 6px;

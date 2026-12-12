@@ -205,7 +205,7 @@ function save() {
             {{ tab === 'all' ? t('pages.snippetsPage.tabAll') : tab.toUpperCase() }}
             <span
               class="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full"
-              :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted'"
+              :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent-text' : 'bg-admin-surface text-admin-muted'"
             >{{ tab === 'all' ? snippets.length : tab === 'css' ? cssCount : jsCount }}</span>
           </button>
         </div>

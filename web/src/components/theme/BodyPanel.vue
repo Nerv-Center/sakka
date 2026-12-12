@@ -389,7 +389,7 @@ function reset() {
   font-weight: 600;
   color: var(--admin-fg);
 }
-.bp-card-active .bp-card-name { color: var(--admin-accent); }
+.bp-card-active .bp-card-name { color: var(--admin-accent-text); }
 
 .bp-card-base {
   font-size: 0.55rem;
@@ -425,7 +425,7 @@ function reset() {
   transition: all 0.15s;
 }
 .bp-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
-.bp-mode-active { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
+.bp-mode-active { background: var(--admin-accent-soft); color: var(--admin-accent-text); font-weight: 600; }
 
 /* ── Preset grid ── */
 .bp-preset-grid {

@@ -89,7 +89,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .viewport-toolbar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem .75rem; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); }
 .viewport-presets { display: flex; flex-wrap: wrap; gap: .25rem; }
 .viewport-presets button { min-height: 44px; padding: .375rem .625rem; font-size: .75rem; color: var(--admin-muted); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
-.viewport-presets button[aria-pressed="true"] { color: var(--admin-accent); background: var(--admin-accent-soft); border-color: var(--admin-accent); }
+.viewport-presets button[aria-pressed="true"] { color: var(--admin-accent-text); background: var(--admin-accent-soft); border-color: var(--admin-accent); }
 .viewport-presets button:hover { color: var(--admin-fg); }
 .viewport-presets button:focus-visible, .viewport-width input:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .viewport-details { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .75rem; color: var(--admin-muted); }

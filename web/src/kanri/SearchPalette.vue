@@ -117,7 +117,7 @@ function _handleKey(event: KeyboardEvent) {
 .kanri-picker-heading .kanri-launcher-close { margin-left: auto; }
 .kanri-space-picker .kanri-launcher-input { padding: 10px; margin: 12px 16px; border: 1px solid var(--admin-border); border-radius: 6px; }
 .kanri-space-picker .kanri-launcher-input:focus-within { border-color: var(--admin-accent); }
-.kanri-picker-initial { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px; color: var(--admin-accent); background: var(--admin-accent-soft); }
+.kanri-picker-initial { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px; color: var(--admin-accent-text); background: var(--admin-accent-soft); }
 .kanri-picker-pagination { padding: 12px 16px; }
 .kanri-picker-actions { display: flex; gap: 12px; }
 .kanri-launcher-empty button { display: block; margin: 12px auto 0; }
