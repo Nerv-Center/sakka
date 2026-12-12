@@ -191,6 +191,33 @@ test.describe('Unified Logs page', () => {
     await expect(detail.getByTestId('log-action')).toHaveText('Move to allowlist')
   })
 
+  // Column widths follow the timestamp text, so any cell boundary can sit at
+  // the row's centre, where test 3 clicks. A click on a boundary must reach
+  // the row: a gap between cells belongs to the table, not to the row.
+  test('a click on the boundary between two cells toggles the row', async ({ page }) => {
+    await page.goto(LOGS)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
+
+    await page.getByTestId('filter-search').fill(FIREWALL_IP)
+    const row = page.locator('[data-row-key]')
+    await expect(row).toHaveCount(1)
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+
+    const cells = row.locator('td')
+    const count = await cells.count()
+    expect(count).toBeGreaterThan(1)
+    let expanded = false
+    for (let i = 0; i < count - 1; i++) {
+      // Measured before every click: opening the detail row can move the columns.
+      const left = (await cells.nth(i).boundingBox())!
+      const right = (await cells.nth(i + 1).boundingBox())!
+      await page.mouse.click((left.x + left.width + right.x) / 2, left.y + left.height / 2)
+      expanded = !expanded
+      await expect(row, `click between cells ${i + 1} and ${i + 2}`).toHaveAttribute('aria-expanded', String(expanded))
+    }
+  })
+
   // ── Test 4: move-to-allowlist round-trip ─────────────────────────────────────
 
   test('move-to-allowlist removes the firewall row and adds the IP to the allowlist', async ({ page }) => {
