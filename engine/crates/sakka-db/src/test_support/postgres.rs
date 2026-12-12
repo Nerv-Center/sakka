@@ -284,12 +284,20 @@ impl Orphan {
     }
 }
 
-/// Drop the fixture schemas in the shared test database and the fixture
-/// databases that no live session names and that are older than the grace
-/// period, or carry no creation time at all. A dropped pool closes its
-/// connections but cannot drop its fixture, so each new fixture removes
-/// those left by finished tests and earlier test processes.
+/// Drop the fixtures finished tests left behind, as [`orphans`] finds them
+/// on the database clock. A dropped pool closes its connections but cannot
+/// drop its fixture, so each new fixture removes those left by finished
+/// tests and earlier test processes.
 async fn drop_orphans(connection: &mut PgConnection) {
+    let clock = now(connection).await;
+    let orphans = orphans(connection, clock).await;
+    drop_each(connection, &orphans).await;
+}
+
+/// The fixture schemas in the shared test database and the fixture
+/// databases that no live session names and that, at `now` in whole seconds,
+/// are older than the grace period or carry no creation time at all.
+async fn orphans(connection: &mut PgConnection, now: i64) -> Vec<Orphan> {
     let schemas: Vec<String> = sqlx::query_scalar(
         "SELECT nspname FROM pg_namespace n
          WHERE starts_with(nspname, $1)
@@ -298,11 +306,11 @@ async fn drop_orphans(connection: &mut PgConnection) {
                WHERE application_name IS NOT NULL)
            AND NOT COALESCE(
                obj_description(n.oid, 'pg_namespace') ~ '^[0-9]{1,18}$'
-               AND obj_description(n.oid, 'pg_namespace')::BIGINT
-                   > EXTRACT(EPOCH FROM now())::BIGINT - $2,
+               AND obj_description(n.oid, 'pg_namespace')::BIGINT > $2 - $3,
                false)",
     )
     .bind(FIXTURE_PREFIX)
+    .bind(now)
     .bind(ORPHAN_GRACE_SECONDS)
     .fetch_all(&mut *connection)
     .await
@@ -315,16 +323,16 @@ async fn drop_orphans(connection: &mut PgConnection) {
                WHERE application_name IS NOT NULL)
            AND NOT COALESCE(
                shobj_description(d.oid, 'pg_database') ~ '^[0-9]{1,18}$'
-               AND shobj_description(d.oid, 'pg_database')::BIGINT
-                   > EXTRACT(EPOCH FROM now())::BIGINT - $2,
+               AND shobj_description(d.oid, 'pg_database')::BIGINT > $2 - $3,
                false)",
     )
     .bind(FIXTURE_PREFIX)
+    .bind(now)
     .bind(ORPHAN_GRACE_SECONDS)
     .fetch_all(&mut *connection)
     .await
     .unwrap();
-    let orphans: Vec<Orphan> = schemas
+    schemas
         .into_iter()
         .map(Orphan::Schema)
         .chain(databases.into_iter().map(Orphan::Database))
@@ -338,8 +346,7 @@ async fn drop_orphans(connection: &mut PgConnection) {
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                 })
         })
-        .collect();
-    drop_each(connection, &orphans).await;
+        .collect()
 }
 
 /// Drop each of `orphans`. Fixtures created at the same time find the same
