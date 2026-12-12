@@ -1,5 +1,8 @@
 use super::*;
-use crate::compiler_process::tests::support::{WORKER_FAILURE_WAIT, assert_child_gone, probe_path};
+use crate::compiler_process::tests::support::{
+    LONG_PERMIT_WAIT, PERMIT_WAITER_WAIT, WORKER_FAILURE_WAIT, assert_child_gone, join_within,
+    probe_path,
+};
 use std::time::Instant;
 
 fn request() -> CompileRequest {
@@ -278,57 +281,233 @@ fn isolated_compiler_consumes_only_its_captured_csv_snapshot() {
     assert_child_gone(&service);
 }
 
-/// A waiter on a full card pool, started on its own thread, with its result
-/// and the time it took.
-fn wait_on_full_pool(
-    service: &CompilerService,
-    budget: Duration,
-    cancel: &CancelSignal,
-) -> std::thread::JoinHandle<(Result<(), CompileError>, Duration)> {
-    let waiting = service.clone();
-    let cancel = cancel.clone();
-    std::thread::spawn(move || {
-        let start = Instant::now();
-        let result = waiting.reserve_waiting(start + budget, &cancel).map(drop);
-        (result, start.elapsed())
-    })
+#[test]
+fn a_build_compile_waits_for_a_free_permit_past_a_worker_time_limit() {
+    let service = CompilerService::standalone();
+    let permits: Vec<_> = (0..service.0.capacity)
+        .map(|_| service.try_reserve().unwrap())
+        .collect();
+    let caller = service.clone();
+    let compile = std::thread::spawn(move || caller.compile(request(), CancelSignal::default()));
+    std::thread::sleep(LONG_PERMIT_WAIT);
+    assert_eq!(service.launches(), 0);
+    drop(permits);
+    let result = join_within(compile, "the compile never got a permit");
+    assert!(
+        result.as_ref().is_ok_and(|html| html.contains("Recovered")),
+        "{result:?}"
+    );
+    assert_child_gone(&service);
 }
 
 #[test]
-fn a_permit_wait_ends_on_shutdown_cancel_and_deadline() {
+fn a_permit_wait_ends_on_shutdown_and_cancel() {
     for end in ["shutdown", "cancel"] {
         let service = CompilerService::standalone_cards();
-        let permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
-            .map(|_| service.try_reserve().unwrap())
-            .collect();
+        let permits = fill(&service);
         let cancel = CancelSignal::default();
-        let waiter = wait_on_full_pool(&service, Duration::from_secs(20), &cancel);
-        std::thread::sleep(Duration::from_millis(100));
+        let waiter = queue_waiter(&service, &cancel, 1);
+        let ended = Instant::now();
         if end == "shutdown" {
             service.shutdown();
         } else {
             cancel.cancel();
         }
-        let (result, waited) = waiter.join().unwrap();
+        let result = join_within(waiter, &format!("{end}: the wait did not end"));
+        let waited = ended.elapsed();
         assert!(
             matches!(result, Err(CompileError::Cancelled)),
-            "{end}: {result:?}"
+            "{end}: {:?}",
+            result.err()
         );
         assert!(waited < Duration::from_secs(5), "{end}: waited {waited:?}");
+        assert_eq!(queued(&service), 0, "{end}");
         drop(permits);
+        assert_eq!(active(&service), 0, "{end}");
     }
+}
 
-    let service = CompilerService::standalone_cards();
-    let permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
+/// Every permit of `service`.
+fn fill(service: &CompilerService) -> Vec<CompilePermit> {
+    (0..service.0.capacity)
         .map(|_| service.try_reserve().unwrap())
+        .collect()
+}
+
+fn queued(service: &CompilerService) -> usize {
+    service.0.lock_admission().waiting.len()
+}
+
+/// The permits of `service` in use.
+fn active(service: &CompilerService) -> usize {
+    service.0.lock_admission().active
+}
+
+/// Starts a waiter on its own thread and returns once `position` callers,
+/// it included, wait for a permit; panics if that takes longer than
+/// [`PERMIT_WAITER_WAIT`].
+fn queue_waiter(
+    service: &CompilerService,
+    cancel: &CancelSignal,
+    position: usize,
+) -> std::thread::JoinHandle<Result<CompilePermit, CompileError>> {
+    let waiting = service.clone();
+    let signal = cancel.clone();
+    let waiter = std::thread::spawn(move || waiting.reserve_waiting(&signal));
+    let deadline = Instant::now() + PERMIT_WAITER_WAIT;
+    while queued(service) < position {
+        assert!(Instant::now() < deadline, "waiter {position} never queued");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    waiter
+}
+
+/// Sets its flag when dropped, so threads that watch the flag stop even when
+/// the test panics.
+struct StopOnDrop(Arc<AtomicBool>);
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// Threads that keep calling `try_reserve` while a waiter is queued.
+const ASKING_THREADS: usize = 4;
+/// Permit releases a queued waiter must win in a row.
+const RELEASE_ROUNDS: usize = 20;
+
+#[test]
+fn a_queued_waiter_gets_a_freed_permit_while_others_keep_asking() {
+    let service = CompilerService::standalone_cards();
+    let mut permits = fill(&service);
+    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let asking: Vec<_> = (0..ASKING_THREADS)
+        .map(|_| {
+            let (service, stop, taken) = (service.clone(), stop.0.clone(), taken.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    // Counted before the permit goes back, so the waiter
+                    // that gets it next is joined after the count.
+                    if let Ok(permit) = service.try_reserve() {
+                        taken.fetch_add(1, Ordering::AcqRel);
+                        drop(permit);
+                    } else {
+                        // Leaves the core to other tests' threads.
+                        std::thread::yield_now();
+                    }
+                }
+            })
+        })
         .collect();
-    let waiter = wait_on_full_pool(
-        &service,
-        Duration::from_millis(200),
-        &CancelSignal::default(),
+    let mut passed_over = 0;
+    for _ in 0..RELEASE_ROUNDS {
+        let waiter = queue_waiter(&service, &CancelSignal::default(), 1);
+        let before = taken.load(Ordering::Acquire);
+        drop(permits.pop());
+        let permit = join_within(waiter, "the waiter never got a permit");
+        if taken.load(Ordering::Acquire) != before {
+            passed_over += 1;
+        }
+        permits.push(permit.unwrap());
+    }
+    drop(stop);
+    for thread in asking {
+        thread.join().unwrap();
+    }
+    assert_eq!(
+        passed_over, 0,
+        "try_reserve took a permit freed for the waiter in {passed_over} of {RELEASE_ROUNDS} rounds"
     );
-    let (result, waited) = waiter.join().unwrap();
-    assert!(matches!(result, Err(CompileError::Busy)), "{result:?}");
-    assert!(waited >= Duration::from_millis(200), "waited {waited:?}");
+}
+
+/// Releases in which the oldest of two waiters must be served first.
+const ORDER_ROUNDS: usize = 10;
+
+#[test]
+fn a_freed_permit_goes_to_the_oldest_waiter() {
+    let service = CompilerService::standalone_cards();
+    let mut permits = fill(&service);
+    let cancel = CancelSignal::default();
+    for round in 0..ORDER_ROUNDS {
+        let first = queue_waiter(&service, &cancel, 1);
+        let second = queue_waiter(&service, &cancel, 2);
+        drop(permits.pop());
+        let deadline = Instant::now() + PERMIT_WAITER_WAIT;
+        while !first.is_finished() && !second.is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "round {round}: no waiter was served"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            !second.is_finished(),
+            "round {round}: the second waiter was served first"
+        );
+        let first = join_within(first, "the oldest waiter was not served").unwrap();
+        assert_eq!(queued(&service), 1, "round {round}");
+        drop(first);
+        let second = join_within(second, "the second waiter was not served").unwrap();
+        assert_eq!(queued(&service), 0, "round {round}");
+        permits.push(second);
+    }
+}
+
+#[test]
+fn a_cancelled_waiter_does_not_block_the_one_behind_it() {
+    let service = CompilerService::standalone_cards();
+    let mut permits = fill(&service);
+    let cancel = CancelSignal::default();
+    let cancelled = queue_waiter(&service, &cancel, 1);
+    let next = queue_waiter(&service, &CancelSignal::default(), 2);
+    cancel.cancel();
+    let result = join_within(cancelled, "the cancelled waiter kept waiting");
+    assert!(
+        matches!(result, Err(CompileError::Cancelled)),
+        "{:?}",
+        result.err()
+    );
+    drop(permits.pop());
+    let permit = join_within(next, "the waiter behind a cancelled one was not served").unwrap();
+    assert_eq!(queued(&service), 0);
+    drop((permit, permits));
+    assert_eq!(active(&service), 0);
+}
+
+#[test]
+fn a_permit_freed_as_the_oldest_waiter_cancels_goes_to_the_next() {
+    let service = CompilerService::standalone_cards();
+    let mut permits = fill(&service);
+    let cancel = CancelSignal::default();
+    let cancelled = queue_waiter(&service, &cancel, 1);
+    let next = queue_waiter(&service, &CancelSignal::default(), 2);
+    cancel.cancel();
+    drop(permits.pop());
+    let result = join_within(cancelled, "the cancelled waiter kept waiting");
+    assert!(
+        matches!(result, Err(CompileError::Cancelled)),
+        "{:?}",
+        result.err()
+    );
+    let permit = join_within(next, "the next waiter was not served").unwrap();
+    assert_eq!(queued(&service), 0);
+    assert_eq!(active(&service), service.0.capacity);
+    drop((permit, permits));
+    assert_eq!(active(&service), 0);
+}
+
+#[test]
+fn a_waiter_that_panics_while_queued_leaves_the_queue() {
+    let service = CompilerService::standalone_cards();
+    let permits = fill(&service);
+    let shared = service.0.clone();
+    let waiter = std::thread::spawn(move || {
+        let _queued = QueuedTicket::join(&shared, &mut shared.lock_admission());
+        panic!("a queued waiter panicked");
+    });
+    assert!(waiter.join().is_err());
+    assert_eq!(queued(&service), 0);
     drop(permits);
+    assert!(service.try_reserve().is_ok());
 }

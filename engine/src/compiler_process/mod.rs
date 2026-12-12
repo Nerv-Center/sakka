@@ -113,6 +113,7 @@ pub(crate) enum CompileError {
     InputLimit,
     InvalidInput(String),
     Source(String),
+    #[cfg(any(feature = "serve", test))]
     Busy,
     Deadline,
     Cancelled,
@@ -132,6 +133,7 @@ impl fmt::Display for CompileError {
             | Self::Protocol(message)
             | Self::IsolationUnavailable(message)
             | Self::WorkerFailed(message) => f.write_str(message),
+            #[cfg(any(feature = "serve", test))]
             Self::Busy => f.write_str("Compiler is busy. Try again."),
             Self::Deadline => f.write_str("Compilation timed out."),
             Self::Cancelled => f.write_str("Compilation was cancelled."),

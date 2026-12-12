@@ -5,8 +5,8 @@ use crate::compiler_process::{
     raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{
-        CPU_LIMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool, assert_child_gone, probe_path,
-        test_png,
+        CPU_LIMIT_WAIT, LONG_PERMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool,
+        assert_child_gone, join_within, probe_path, test_png,
     },
 };
 use std::sync::Arc;
@@ -220,26 +220,23 @@ fn a_full_upload_pool_answers_busy_without_waiting() {
 }
 
 #[test]
-fn cards_wait_for_a_free_permit() {
+fn a_card_waits_for_a_free_permit_past_a_worker_time_limit() {
     let service = CompilerService::standalone_cards();
-    let mut permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
+    let permits: Vec<_> = (0..crate::compiler_process::CARD_PERMITS)
         .map(|_| service.try_reserve().unwrap())
         .collect();
-    let released = permits.pop().unwrap();
-    let start = Instant::now();
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        drop(released);
-    });
-    let result = service.render_card(card_request(None), CancelSignal::default());
+    let caller = service.clone();
+    let card =
+        std::thread::spawn(move || caller.render_card(card_request(None), CancelSignal::default()));
+    std::thread::sleep(LONG_PERMIT_WAIT);
+    assert_eq!(service.launches(), 0);
+    drop(permits);
+    let result = join_within(card, "the card never got a permit");
     assert!(
         matches!(result, Ok(CardOutcome::Drawn { .. })),
         "{result:?}"
     );
-    assert!(start.elapsed() >= Duration::from_millis(200));
-    release.join().unwrap();
     assert_child_gone(&service);
-    drop(permits);
 }
 
 #[test]
