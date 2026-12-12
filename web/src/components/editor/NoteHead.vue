@@ -228,7 +228,7 @@ function removeTag(tag: string) {
   padding: 0;
   line-height: 1;
 }
-.tag-remove:hover { color: var(--admin-danger); }
+.tag-remove:hover { color: var(--admin-danger-text); }
 .tag-add {
   display: inline-flex; align-items: center; gap: 3px;
   background: transparent;

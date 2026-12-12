@@ -47,7 +47,7 @@ function doDelete() {
 }
 .warning-icon {
   font-size: 22px;
-  color: var(--admin-danger);
+  color: var(--admin-danger-text);
   flex-shrink: 0;
   margin-top: 1px;
 }
@@ -56,7 +56,7 @@ function doDelete() {
 .warning-body p { margin: 0; font-size: 12px; color: #7a5454; }
 .btn-danger {
   background: var(--admin-surface);
-  color: var(--admin-danger);
+  color: var(--admin-danger-text);
   border: 1px solid var(--admin-danger);
   padding: 7px 16px;
   border-radius: 3px;

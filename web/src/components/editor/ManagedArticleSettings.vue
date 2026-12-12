@@ -168,7 +168,7 @@ function apply() {
 .address-error { margin: 6px 0 0; }
 .managed-dialog button.small { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 11px; font-size: 12px; }
 button span[class^='i-'] { display: inline-block; flex: none; width: 14px; height: 14px; }
-.danger-text { color: var(--admin-danger); }
+.danger-text { color: var(--admin-danger-text); }
 .cover-thumb { height: 128px; overflow: hidden; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-bg); }
 .cover-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cover-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

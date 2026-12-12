@@ -83,7 +83,7 @@ async function executeClear() {
               :aria-invalid="secretErrors[provider.key] ? 'true' : undefined"
               @set="saveSecret(provider.key, $event)" @clear="requestClear(provider.key)"
             />
-            <p v-if="secretErrors[provider.key]" role="alert" class="text-xs text-admin-danger mt-1">{{ secretErrors[provider.key] }}</p>
+            <p v-if="secretErrors[provider.key]" role="alert" class="text-xs text-admin-danger-text mt-1">{{ secretErrors[provider.key] }}</p>
           </div>
         </template>
       </SettingRow>

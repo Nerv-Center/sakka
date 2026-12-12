@@ -422,7 +422,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .post-tag::before { content: "#"; opacity: .65; margin-right: 1px; }
 .post-tag:hover { border-color: var(--admin-accent); }
 .post-tag--inc { background: color-mix(in srgb, var(--admin-success) 16%, transparent); color: var(--admin-success-text); border-color: color-mix(in srgb, var(--admin-success) 40%, transparent); }
-.post-tag--exc { background: color-mix(in srgb, var(--admin-danger) 16%, transparent); color: var(--admin-danger); border-color: color-mix(in srgb, var(--admin-danger) 40%, transparent); }
+.post-tag--exc { background: color-mix(in srgb, var(--admin-danger) 16%, transparent); color: var(--admin-danger-text); border-color: color-mix(in srgb, var(--admin-danger) 40%, transparent); }
 @container post-table (max-width: 660px) {
   .post-table-scroll { overflow: visible; }
   table, table.has-published { display: block; min-width: 0; }

@@ -139,7 +139,7 @@ function resetAppearance() {
       </template>
     </SettingRow>
 
-    <p v-if="resetError" class="text-xs text-admin-danger mt-3" role="alert">{{ resetError }}</p>
+    <p v-if="resetError" class="text-xs text-admin-danger-text mt-3" role="alert">{{ resetError }}</p>
     <button type="button" class="reset-btn" @click="resetAppearance">
       {{ t('admin.theme.reset') }}
     </button>

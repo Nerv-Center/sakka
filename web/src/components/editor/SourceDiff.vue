@@ -76,7 +76,7 @@ const marker = (line: DiffLine) => line.kind === 'removed' ? '-' : line.kind ===
 .diff-text { padding: 0 10px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-line.removed { background: color-mix(in srgb, var(--admin-danger) 14%, transparent); }
 .diff-line.added { background: color-mix(in srgb, var(--admin-success) 16%, transparent); }
-.diff-line.removed .diff-marker { color: var(--admin-danger); font-weight: 700; }
+.diff-line.removed .diff-marker { color: var(--admin-danger-text); font-weight: 700; }
 .diff-line.added .diff-marker { color: var(--admin-success-text); font-weight: 700; }
 .diff-line.removed .diff-number, .diff-line.added .diff-number { color: var(--admin-fg); }
 .diff-fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 10px 3px 86px; border: 0; border-block: 1px solid var(--admin-border); background: var(--admin-accent-soft); color: var(--admin-accent); font-family: inherit; font-size: 12px; line-height: 1.6; text-align: left; cursor: pointer; }

@@ -125,15 +125,12 @@ async function copyText() {
 </template>
 
 <style>
-/* The danger red is too dark for text on the dark surfaces, so text uses a lighter red there; icons and borders keep it. */
-.signed-out-dialog { --signed-out-text: var(--admin-danger); }
-[data-admin-theme='dark'] .signed-out-dialog { --signed-out-text: #fca5a5; }
 .managed-dialog.signed-out-dialog { max-width: 700px; padding: 0; border-top: 3px solid var(--admin-danger); }
 .signed-out-dialog .dialog-heading { align-items: flex-start; justify-content: flex-start; gap: 16px; margin: 0; padding: 22px 22px 18px 24px; }
-.signed-out-tile { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: color-mix(in srgb, var(--admin-danger) 14%, transparent); color: var(--admin-danger); }
+.signed-out-tile { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: color-mix(in srgb, var(--admin-danger) 14%, transparent); color: var(--admin-danger-text); }
 .signed-out-tile > span { width: 22px; height: 22px; }
 .signed-out-title { flex: 1; min-width: 0; }
-.signed-out-eyebrow { margin: 1px 0 2px; color: var(--signed-out-text); font: 600 10px/1.5 ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
+.signed-out-eyebrow { margin: 1px 0 2px; color: var(--admin-danger-text); font: 600 10px/1.5 ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
 .signed-out-body { display: grid; gap: 14px; padding: 0 24px 4px; }
 .signed-out-accounts { overflow: hidden; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-bg); }
 .signed-out-account { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; }
@@ -151,9 +148,9 @@ async function copyText() {
 .signed-out-figures dt { font-size: 11px; }
 .managed-dialog .signed-out-figures dd { margin-top: 2px; font: 600 17px/1.3 var(--admin-font-display); }
 .signed-out-figures .added { color: var(--admin-success-text); }
-.signed-out-figures .removed { margin-left: 8px; color: var(--signed-out-text); }
+.signed-out-figures .removed { margin-left: 8px; color: var(--admin-danger-text); }
 .signed-out-figures .unit { margin-left: 4px; color: var(--admin-muted); font: 400 12px ui-sans-serif, system-ui, sans-serif; }
-.signed-out-figures .missing dd { color: var(--signed-out-text); }
+.signed-out-figures .missing dd { color: var(--admin-danger-text); }
 .signed-out-figures .settings-count.next { display: block; margin-top: 1px; font: 600 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
 /* Each changed setting: its name, then the saved value on a removed line and the value in this tab on an added line, coloured as in SourceDiff. */
 .managed-dialog dl.signed-out-settings { display: block; margin: 0; overflow: hidden; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-bg); }
@@ -163,7 +160,7 @@ async function copyText() {
 .managed-dialog .signed-out-setting dd { display: grid; grid-column: 2; grid-template-columns: 18px minmax(0, 1fr); align-items: center; min-height: 26px; padding: 3px 10px 3px 0; font-size: 13px; }
 .signed-out-setting dd::before { text-align: center; font: 700 12px/1.6 ui-monospace, monospace; }
 .signed-out-setting .was { background: color-mix(in srgb, var(--admin-danger) 14%, transparent); }
-.signed-out-setting .was::before { content: '−'; content: '−' / ''; color: var(--admin-danger); }
+.signed-out-setting .was::before { content: '−'; content: '−' / ''; color: var(--admin-danger-text); }
 .signed-out-setting .now { background: color-mix(in srgb, var(--admin-success) 16%, transparent); }
 .signed-out-setting .now::before { content: '+'; content: '+' / ''; color: var(--admin-success-text); }
 .signed-out-setting .empty { color: var(--admin-muted); font-style: italic; }

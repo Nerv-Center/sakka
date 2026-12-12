@@ -126,7 +126,7 @@ button.small { min-height: 32px; padding: 4px 11px; font-size: 12px; }
 .link-row { display: flex; align-items: stretch; gap: 8px; margin-top: 6px; }
 .link-row input { flex: 1; min-width: 0; box-sizing: border-box; min-height: 40px; padding: 9px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; text-overflow: ellipsis; }
 .link-row input[aria-invalid='true'] { border-color: var(--admin-danger); }
-.field-error { margin: 8px 0 0; color: var(--admin-danger); font-size: 12px; }
+.field-error { margin: 8px 0 0; color: var(--admin-danger-text); font-size: 12px; }
 .video-preview { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 8px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-bg); }
 .thumbnail { position: relative; flex: none; width: 128px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 3px; background: var(--admin-accent-soft); }
 .thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }

@@ -131,7 +131,7 @@ onBeforeUnmount(() => { requestVersion += 1 })
       <div
         v-else-if="error"
         role="alert"
-        class="rounded-md border border-admin-danger bg-admin-surface px-3 py-2 text-sm text-admin-danger"
+        class="rounded-md border border-admin-danger bg-admin-surface px-3 py-2 text-sm text-admin-danger-text"
       >
         {{ error }}
       </div>

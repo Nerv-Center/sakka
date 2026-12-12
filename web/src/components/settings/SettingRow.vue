@@ -253,7 +253,7 @@ function onRowEscape(e: KeyboardEvent) {
       </div>
       <div
         class="grid text-xs min-h-[1lh] mt-0.5"
-        :class="c.state.value === 'error' || inputError ? 'text-admin-danger' : c.state.value === 'saved' ? 'text-admin-success-text' : 'text-admin-muted'"
+        :class="c.state.value === 'error' || inputError ? 'text-admin-danger-text' : c.state.value === 'saved' ? 'text-admin-success-text' : 'text-admin-muted'"
       >
         <span aria-hidden="true" class="invisible col-start-1 row-start-1">{{ baseDescription }}</span>
         <span :id="descriptionId" data-description aria-live="polite" class="col-start-1 row-start-1">
@@ -358,7 +358,7 @@ function onRowEscape(e: KeyboardEvent) {
             :data-icon="iconName ?? 'none'"
             aria-hidden="true"
             class="absolute right-2 top-1/2 -translate-y-1/2 w-4.5 h-4.5 pointer-events-none"
-            :class="iconName === 'tick' ? 'text-admin-success-text' : iconName === 'warning' ? 'text-admin-danger' : 'text-admin-muted'"
+            :class="iconName === 'tick' ? 'text-admin-success-text' : iconName === 'warning' ? 'text-admin-danger-text' : 'text-admin-muted'"
           >
             <span v-if="iconName === 'spinner'" class="i-carbon-circle-dash block w-4.5 h-4.5 motion-safe:animate-spin" />
             <span v-else-if="iconName === 'tick'" class="i-carbon-checkmark block w-4.5 h-4.5" />

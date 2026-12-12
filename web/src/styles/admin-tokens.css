@@ -47,6 +47,7 @@
   /* Status text, at 4.5:1 or more on the surfaces; useAdminTheme sets these from the palette. */
   --admin-warning-text: #8a6318;
   --admin-success-text: #367049;
+  --admin-danger-text: #964343;
 
   /* Editorial display font — serif by default, swappable via
      useAdminTheme().setFontDisplay() to a system sans stack. */
@@ -76,6 +77,7 @@
   --admin-warning-strong: #d4a64a;
   --admin-warning-text: #d4a64a;
   --admin-success-text: #6fb382;
+  --admin-danger-text: #c57e7e;
 }
 
 }  /* end @layer admin-tokens */

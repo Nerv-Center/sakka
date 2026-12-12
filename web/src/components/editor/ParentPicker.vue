@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
   background: transparent; border: none; cursor: pointer;
   color: var(--admin-muted); padding: 0 2px; font-size: 14px; line-height: 1;
 }
-.chip-clear:hover { color: var(--admin-danger); }
+.chip-clear:hover { color: var(--admin-danger-text); }
 .empty-placeholder {
   font-size: 12px; color: var(--admin-muted); font-style: italic;
 }

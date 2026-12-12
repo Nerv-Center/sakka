@@ -395,7 +395,10 @@ export default defineConfig({
           soft: 'var(--admin-accent-soft)',
           fg: 'var(--admin-accent-fg)',
         },
-        danger: 'var(--admin-danger)',
+        danger: {
+          DEFAULT: 'var(--admin-danger)',
+          text: 'var(--admin-danger-text)',
+        },
         warning: {
           DEFAULT: 'var(--admin-warning)',
           strong: 'var(--admin-warning-strong)',

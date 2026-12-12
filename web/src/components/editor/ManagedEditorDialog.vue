@@ -30,7 +30,7 @@ useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, ini
 .managed-dialog input:not([type='checkbox']), .managed-dialog textarea, .managed-dialog select { box-sizing: border-box; width: 100%; max-width: 100%; min-height: 40px; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; }
 .managed-dialog .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--admin-border); }
 .managed-dialog .primary { border-color: var(--admin-accent); background: var(--admin-accent); color: var(--admin-accent-fg); }
-.managed-dialog .field-error { color: var(--admin-danger); }
+.managed-dialog .field-error { color: var(--admin-danger-text); }
 .managed-dialog dl { display: grid; gap: 12px; }
 .managed-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; }
 .managed-dialog dt { color: var(--admin-muted); }

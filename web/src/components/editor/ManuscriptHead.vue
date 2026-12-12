@@ -342,7 +342,7 @@ function handleDelete() {
   font-size: 12px;
   padding: 0;
 }
-.chip-remove:hover { color: var(--admin-danger); }
+.chip-remove:hover { color: var(--admin-danger-text); }
 .chip-add {
   background: transparent;
   color: var(--admin-muted);
@@ -412,5 +412,5 @@ function handleDelete() {
   font-family: ui-sans-serif;
 }
 .head-menu button:hover { background: var(--admin-accent-soft); }
-.head-menu .danger { color: var(--admin-danger); border-top: 1px solid var(--admin-border); }
+.head-menu .danger { color: var(--admin-danger-text); border-top: 1px solid var(--admin-border); }
 </style>

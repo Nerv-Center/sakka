@@ -131,7 +131,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
 
 <template>
   <LoadingPlaceholder v-if="loading" :text="t('settings.botProtectionSettings.loadingSettings')" />
-  <div v-else-if="error" role="alert" class="text-sm text-admin-danger space-y-3">
+  <div v-else-if="error" role="alert" class="text-sm text-admin-danger-text space-y-3">
     <p>{{ error }}</p><button type="button" class="btn-secondary" data-testid="settings-retry" @click="loadSettings">{{ t('settings.row.retry') }}</button>
   </div>
   <div v-else class="bot-settings max-w-3xl space-y-5">
@@ -150,7 +150,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
         </template>
       </SettingRow>
       <div v-if="previewLoading" role="status" class="text-xs text-admin-muted py-2">{{ t('settings.botProtectionSettings.loadingEffects') }}</div>
-      <div v-else-if="previewError" role="alert" data-testid="effective-error" class="text-sm text-admin-danger py-2">
+      <div v-else-if="previewError" role="alert" data-testid="effective-error" class="text-sm text-admin-danger-text py-2">
         <p>{{ t('settings.botProtectionSettings.previewFailed') }} {{ previewError }}</p>
         <button type="button" class="text-admin-accent underline mt-2" data-testid="preview-retry" :disabled="busy" @click="previewMismatch ? loadSettings() : loadPreview()">{{ t('settings.row.retry') }}</button>
       </div>
@@ -179,7 +179,7 @@ function syncObservationSetting(change: { key: string; value: unknown }) {
       <h2 :id="`${radioName}-tools`" class="text-sm font-semibold">{{ t('settings.botProtectionSettings.tools') }}</h2>
       <DisclosureSection v-model:open="robotsOpen" :title="t('settings.botProtectionSettings.robotsPreview.title')">
         <p v-if="previewLoading" role="status" class="text-sm text-admin-muted">{{ t('settings.botProtectionSettings.robotsPreview.loading') }}</p>
-        <p v-else-if="previewError" role="alert" class="text-sm text-admin-danger">{{ t('settings.botProtectionSettings.robotsPreview.unavailable') }}</p>
+        <p v-else-if="previewError" role="alert" class="text-sm text-admin-danger-text">{{ t('settings.botProtectionSettings.robotsPreview.unavailable') }}</p>
         <pre v-else class="text-xs font-mono text-admin-muted leading-relaxed whitespace-pre-wrap break-words">{{ preview?.robots_txt }}</pre>
       </DisclosureSection>
       <CanaryVerification :embedding-active="embeddingActive" />

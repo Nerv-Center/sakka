@@ -17,10 +17,9 @@ const props = defineProps<{
 // is a no-op on colors declared as bare `var(--x)` strings (also true of
 // `bg-admin-accent/90` and `border-admin-accent/40` elsewhere — those just
 // happen to be low-impact since they degrade to their own full-opacity
-// base), so a plain `bg-admin-warning/15 text-admin-warning` pairing would
-// render invisible text (both resolve to the identical full-opacity
-// color). color-mix() is the only way to get real translucency out of
-// these tokens.
+// base), so `bg-admin-warning/15` would draw the fill at full opacity,
+// the same colour as the warning text on it. color-mix() is the only way
+// to get real translucency out of these tokens.
 const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
@@ -71,7 +70,7 @@ const variantClasses: Record<string, string> = {
    in both admin themes instead of the fixed light-only `red`/`emerald`
    variants, which are deliberately non-adapting content palettes. */
 .badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success-text); }
-.badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger);  }
+.badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger-text);  }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
 [data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, transparent); }

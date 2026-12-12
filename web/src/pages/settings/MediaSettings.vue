@@ -457,7 +457,7 @@ async function runMigration() {
                 :aria-busy="controlAttrs['aria-busy']"
                 @update:model-value="commitUploadLimit(key, $event, commit)"
               />
-              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger">
+              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger-text">
                 {{ t('pages.usersPage.allowanceDialog.minimum') }}
               </p>
               <p v-if="key === 'media.upload.site_cap_bytes' && uploadUsage?.site_used_bytes != null" class="text-xs text-admin-muted">

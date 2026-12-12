@@ -438,7 +438,7 @@ button.contrib:hover, button.contrib:focus-visible {
   line-height: 1;
   padding: 0;
 }
-.tag-remove:hover { color: var(--admin-danger); }
+.tag-remove:hover { color: var(--admin-danger-text); }
 .tag-add {
   display: inline-flex; align-items: center; gap: 3px;
   background: transparent;

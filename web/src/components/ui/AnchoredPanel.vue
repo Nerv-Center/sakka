@@ -61,7 +61,7 @@ function navigate(event: KeyboardEvent) {
 .anchored-panel { position: fixed; min-width: 180px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-surface); color: var(--admin-fg); box-shadow: 0 8px 28px #0003; font-size: 13px; }
 .anchored-panel :deep(.panel-option) { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 10px; width: 100%; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .anchored-panel :deep(.panel-option:hover) { background: var(--admin-accent-soft); }
-.anchored-panel :deep(.panel-danger) { color: var(--admin-danger); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }
+.anchored-panel :deep(.panel-danger) { color: var(--admin-danger-text); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }
 @media (pointer: coarse) { .anchored-panel :deep(.panel-option) { min-height: 44px; } }
 @media (max-width: 700px) { .anchored-trigger--bare { min-height: 44px; } }
 </style>

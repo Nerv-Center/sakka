@@ -97,6 +97,7 @@ function mapToAdminTokens(
     'admin-success':     STATUS_SUCCESS,
     'admin-warning-text': STATUS_TEXT[mode].warning,
     'admin-success-text': STATUS_TEXT[mode].success,
+    'admin-danger-text': STATUS_TEXT[mode].danger,
     ...surfaceRelativeTokens(mode, accent, { bg, surface, border }),
   }
 }

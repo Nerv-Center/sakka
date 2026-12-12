@@ -213,7 +213,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
   margin-left: auto; border: none; background: transparent; color: var(--admin-muted);
   cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 7px; border-radius: 5px;
 }
-.shared-row .remove:hover { background: #fef2f2; color: var(--admin-danger); }
+.shared-row .remove:hover { background: color-mix(in srgb, var(--admin-danger) 12%, transparent); color: var(--admin-danger-text); }
 
 .avatar {
   width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
@@ -221,7 +221,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
 }
 
-.field-error { font-size: 11px; color: var(--admin-danger); margin: -4px 0 10px; }
+.field-error { font-size: 11px; color: var(--admin-danger-text); margin: -4px 0 10px; }
 .info-note {
   font-size: 12px; color: var(--admin-muted); line-height: 1.6;
   background: var(--admin-surface); border: 1px solid var(--admin-border);

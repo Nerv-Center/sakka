@@ -14,7 +14,7 @@ const { t } = usePageEditorI18n()
 </script>
 
 <template>
-  <span v-if="failed" role="status" data-testid="publish-state" class="text-xs text-admin-danger">
+  <span v-if="failed" role="status" data-testid="publish-state" class="text-xs text-admin-danger-text">
     {{ partlyLive ? t('publishFailedPartlyLive') : t('publishFailedPreviousLive') }}
   </span>
   <span v-else-if="dirty" role="status" data-testid="publish-state" class="text-xs text-amber-500">

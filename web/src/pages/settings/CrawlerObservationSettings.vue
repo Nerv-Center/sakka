@@ -83,7 +83,7 @@ onMounted(loadStatus)
         <p v-if="statusLoading" role="status" class="text-xs text-admin-muted">
           {{ t('settings.crawlerObservation.loadingStatus') }}
         </p>
-        <div v-else-if="statusError" role="alert" data-testid="observation-status-error" class="text-xs text-admin-danger space-y-2">
+        <div v-else-if="statusError" role="alert" data-testid="observation-status-error" class="text-xs text-admin-danger-text space-y-2">
           <p>{{ statusError }}</p>
           <button type="button" class="link-inline" data-testid="observation-status-retry" @click="loadStatus">
             {{ t('settings.row.retry') }}
