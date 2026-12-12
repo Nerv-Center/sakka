@@ -13,11 +13,12 @@ use crate::compiler_process::{
     RASTER_UPLOAD_PERMITS,
     raster::{CleanOutcome, WebpOutcome},
 };
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{
-    Arc, Condvar, Mutex, OnceLock,
+    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
@@ -50,8 +51,49 @@ impl Drop for CancelOnDrop {
     }
 }
 
+/// The permits in use and the callers waiting for one.
+#[derive(Default)]
+struct Admission {
+    active: usize,
+    /// The tickets of waiting callers, oldest first.
+    waiting: VecDeque<u64>,
+    next_ticket: u64,
+}
+
+impl Admission {
+    /// Takes a permit for a caller that does not wait: only while nobody
+    /// waits, so a freed permit always goes to the oldest waiter.
+    fn take_unqueued(&mut self, capacity: usize) -> bool {
+        let free = self.active < capacity && self.waiting.is_empty();
+        if free {
+            self.active += 1;
+        }
+        free
+    }
+    /// Puts a waiting caller at the back of the queue and returns its ticket.
+    fn join_queue(&mut self) -> u64 {
+        let ticket = self.next_ticket;
+        self.next_ticket += 1;
+        self.waiting.push_back(ticket);
+        ticket
+    }
+    /// Takes a permit for `ticket` once a permit is free and `ticket` is the
+    /// oldest waiter.
+    fn take_queued(&mut self, ticket: u64, capacity: usize) -> bool {
+        let turn = self.active < capacity && self.waiting.front() == Some(&ticket);
+        if turn {
+            self.waiting.pop_front();
+            self.active += 1;
+        }
+        turn
+    }
+    fn leave_queue(&mut self, ticket: u64) {
+        self.waiting.retain(|&waiting| waiting != ticket);
+    }
+}
+
 struct Shared {
-    active: Mutex<usize>,
+    admission: Mutex<Admission>,
     changed: Condvar,
     shutdown: AtomicBool,
     capacity: usize,
@@ -66,17 +108,25 @@ struct Shared {
     launches: std::sync::atomic::AtomicU32,
 }
 
+impl Shared {
+    /// The admission counts. Every change made under this lock is a single
+    /// step on plain counts, so a panic elsewhere never leaves them half
+    /// changed, and a poisoned lock is used as it is: a queued ticket must
+    /// still be served or removed, and a freed permit must still be counted.
+    fn lock_admission(&self) -> MutexGuard<'_, Admission> {
+        self.admission
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CompilerService(Arc<Shared>);
 pub(crate) struct CompilePermit(Arc<Shared>);
 impl Drop for CompilePermit {
     fn drop(&mut self) {
-        let mut count = self
-            .0
-            .active
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        *count -= 1;
+        let mut admission = self.0.lock_admission();
+        admission.active -= 1;
         self.0.changed.notify_all();
     }
 }
@@ -190,7 +240,7 @@ impl CompilerService {
         timeout: Duration,
     ) -> Self {
         Self(Arc::new(Shared {
-            active: Mutex::new(0),
+            admission: Mutex::new(Admission::default()),
             changed: Condvar::new(),
             shutdown: AtomicBool::new(false),
             capacity,
@@ -227,19 +277,16 @@ impl CompilerService {
     pub(crate) fn launches(&self) -> u32 {
         self.0.launches.load(Ordering::Acquire)
     }
+    /// A permit if one is free and nobody waits for one, otherwise
+    /// [`CompileError::Busy`] at once.
+    #[cfg(any(feature = "serve", test))]
     pub fn try_reserve(&self) -> Result<CompilePermit, CompileError> {
         if self.0.shutdown.load(Ordering::Acquire) {
             return Err(CompileError::Cancelled);
         }
-        let mut active = self
-            .0
-            .active
-            .lock()
-            .map_err(|_| CompileError::WorkerFailed("Compiler admission failed".into()))?;
-        if *active == self.0.capacity {
+        if !self.0.lock_admission().take_unqueued(self.0.capacity) {
             return Err(CompileError::Busy);
         }
-        *active += 1;
         Ok(CompilePermit(self.0.clone()))
     }
     /// Compiles a build's `request` in a confined worker, waiting for a free
@@ -253,37 +300,52 @@ impl CompilerService {
         let permit = self.reserve_waiting(&cancel)?;
         self.compile_reserved(permit, request, cancel)
     }
-    /// Waits for a free permit for as long as the pool stays full; only
-    /// cancellation and shutdown end the wait. Each permit holder's worker has
-    /// its own time limit, so permits keep coming free. Builds wait here
-    /// instead of failing with [`CompileError::Busy`]; requests a person
-    /// waits on take [`Self::try_reserve`], which answers Busy at once.
+    /// Waits for a free permit, first come, first served; only cancellation
+    /// and shutdown end the wait. A freed permit goes to the oldest waiter,
+    /// and [`Self::try_reserve`] answers Busy while anyone waits, so a waiter
+    /// is never passed over. Each permit holder's worker has its own time
+    /// limit, so the wait lasts as long as the work queued ahead of it.
+    /// Builds wait here instead of failing with [`CompileError::Busy`];
+    /// requests a person waits on take [`Self::try_reserve`].
     fn reserve_waiting(&self, cancel: &CancelSignal) -> Result<CompilePermit, CompileError> {
+        let stopped = || cancel.is_cancelled() || self.0.shutdown.load(Ordering::Acquire);
+        if stopped() {
+            return Err(CompileError::Cancelled);
+        }
+        let mut admission = self.0.lock_admission();
+        if admission.take_unqueued(self.0.capacity) {
+            return Ok(CompilePermit(self.0.clone()));
+        }
+        let ticket = admission.join_queue();
         loop {
-            if cancel.is_cancelled() {
+            if stopped() {
+                admission.leave_queue(ticket);
+                // The next waiter may now be the oldest.
+                self.0.changed.notify_all();
                 return Err(CompileError::Cancelled);
             }
-            match self.try_reserve() {
-                Ok(permit) => return Ok(permit),
-                Err(CompileError::Busy) => {
-                    let active = self.0.active.lock().map_err(|_| {
-                        CompileError::WorkerFailed("Compiler admission failed".into())
-                    })?;
-                    let _ = self
-                        .0
-                        .changed
-                        .wait_timeout(active, POLL_INTERVAL)
-                        .map_err(|_| {
-                            CompileError::WorkerFailed("Compiler admission failed".into())
-                        })?;
-                }
-                Err(error) => return Err(error),
+            if admission.take_queued(ticket, self.0.capacity) {
+                // A second free permit belongs to the next waiter.
+                self.0.changed.notify_all();
+                return Ok(CompilePermit(self.0.clone()));
             }
+            // A freed permit and shutdown notify; a `CancelSignal` notifies
+            // no one, so the wait is polled. A poisoned lock is used as it
+            // is, as in `Shared::lock_admission`.
+            admission = self
+                .0
+                .changed
+                .wait_timeout(admission, POLL_INTERVAL)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
     #[cfg(any(feature = "serve", test))]
     pub fn shutdown(&self) {
         self.0.shutdown.store(true, Ordering::Release);
+        // A waiter checks the flag under this lock, so once the lock is free
+        // every waiter that missed the flag is waiting and hears the notify.
+        drop(self.0.lock_admission());
         self.0.changed.notify_all();
     }
     #[cfg(feature = "serve")]
