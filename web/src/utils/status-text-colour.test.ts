@@ -9,6 +9,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ADMIN_TOKEN_NAMES } from './admin-tokens'
 
 const SRC = join(__dirname, '..')
 
@@ -194,6 +195,25 @@ describe('fixed text colours', () => {
         if (colour === undefined || !literalTextColour(colour)) continue
         const drawn = selectors.filter(selector => !FIXED_TEXT_SELECTORS.some(pattern => pattern.test(selector)))
         if (drawn.length) uses.push(`${name} ${drawn.join(', ')}: ${colour}`)
+      }
+    }
+    expect(uses).toEqual([])
+  })
+
+  it('no text colour falls back from an admin token that is not defined', () => {
+    // A fallback after an undefined token is the colour that is always drawn.
+    const files = sourceFiles(SRC)
+    const defined = new Set<string>()
+    for (const file of files) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/(--admin-[\w-]+)\s*:|['"`](--admin-[\w-]+)['"`]/g)) defined.add(match[1] ?? match[2]!)
+    }
+    for (const name of ADMIN_TOKEN_NAMES) defined.add(`--${name}`)
+    const uses: string[] = []
+    for (const file of files) {
+      if (file.endsWith('.ts')) continue
+      for (const { selectors, declarations } of cssRules(cssOf(file, readFileSync(file, 'utf8')))) {
+        const token = /^var\((--admin-[\w-]+)\s*,/.exec(declarations.get('color') ?? '')?.[1]
+        if (token && !defined.has(token)) uses.push(`${relative(SRC, file).replaceAll('\\', '/')} ${selectors.join(', ')}: ${token}`)
       }
     }
     expect(uses).toEqual([])
