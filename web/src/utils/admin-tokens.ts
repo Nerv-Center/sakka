@@ -52,7 +52,7 @@ export const STATUS_SUCCESS = '#5b9d6e'
  *  and 2.8:1 (success) on white and 2.8:1 (danger) on the dark surface, under the 4.5:1 text needs, so light mode uses
  *  darker shades; dark mode uses the warning colour, a lighter green and a lighter red. */
 export const STATUS_TEXT = {
-  light: { warning: '#8a6318', success: '#367049', danger: '#964343' },
+  light: { warning: '#835e17', success: '#346d47', danger: '#964343' },
   dark: { warning: STATUS_WARNING, success: '#6fb382', danger: '#c57e7e' },
 } as const
 
@@ -136,8 +136,8 @@ export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } 
     'admin-danger':       '#a00020',
     'admin-warning':      '#6a4400',
     'admin-success':      '#1a5a20',
-    'admin-warning-text': '#6a4400',
-    'admin-success-text': '#1a5a20',
+    'admin-warning-text': '#644000',
+    'admin-success-text': '#18531e',
     'admin-danger-text':  '#8f001d',
   },
   dark: {

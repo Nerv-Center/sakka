@@ -45,8 +45,8 @@
      white surface, under the 3:1 a graphic needs; this is 4.5:1. Dark mode uses --admin-warning, 7.3:1. */
   --admin-warning-strong: #9a6f1e;
   /* Status text, at 4.5:1 or more on the surfaces; useAdminTheme sets these from the palette. */
-  --admin-warning-text: #8a6318;
-  --admin-success-text: #367049;
+  --admin-warning-text: #835e17;
+  --admin-success-text: #346d47;
   --admin-danger-text: #964343;
 
   /* Editorial display font — serif by default, swappable via
