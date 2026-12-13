@@ -6,12 +6,12 @@ import HistoryPanel from './HistoryPanel.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
-function mountPanel(message: string) {
+function mountPanel(message: string, activeVersionId: string | null = null) {
   return mount(HistoryPanel, {
     props: {
       entries: [{ id: 'abc1234', full_id: 'abc1234def', message, timestamp: '2026-12-01T10:00:00Z' }],
       loading: false,
-      activeVersionId: null,
+      activeVersionId,
       diffLoading: false,
     },
     global: { plugins: [i18n] },
@@ -33,5 +33,17 @@ describe('HistoryPanel change types', () => {
     const chip = w.findAll('[class*="badge--"]').find(el => el.text() === tag)
     expect(chip, tag).toBeDefined()
     expect(chip!.classes()).toContain(`badge--${variant}`)
+  })
+})
+
+describe('HistoryPanel active version', () => {
+  // UnoCSS emits bg-transparent after bg-admin-accent-soft, so a static bg-transparent on the entry hides the active
+  // version's tint.
+  it.each([
+    ['abc1234def', ['bg-admin-accent-soft']],
+    [null, ['bg-transparent']],
+  ])('gives the entry one fill utility when the active version is %s', (activeVersionId, fills) => {
+    const w = mountPanel('Edit: body', activeVersionId)
+    expect(w.get('button').classes().filter(c => /^bg-/.test(c))).toEqual(fills)
   })
 })
