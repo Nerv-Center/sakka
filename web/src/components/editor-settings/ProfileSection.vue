@@ -276,9 +276,9 @@ onMounted(() => {
       </div>
       <div
         v-if="pwSuccess"
-        class="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-3 flex items-center gap-2"
+        class="text-sm text-admin-success-text bg-admin-success-soft border border-admin-success-border rounded-lg px-3 py-2 mb-3 flex items-center gap-2"
       >
-        <div class="i-carbon-checkmark-filled text-emerald-600 shrink-0"></div>
+        <div class="i-carbon-checkmark-filled text-admin-success-text shrink-0"></div>
         {{ t('profile.passwordSuccess') }}
       </div>
 

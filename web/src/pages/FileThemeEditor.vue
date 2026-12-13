@@ -754,7 +754,7 @@ function resetAll() {
               @click="clearBgOverride"
             >{{ t('pages.fileThemeEditor.clear') }}</button>
           </div>
-          <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-emerald-50 ring-1 ring-emerald-200 text-xs text-emerald-700">
+          <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-admin-success-soft ring-1 ring-admin-success-border text-xs text-admin-success-text">
             <div class="i-carbon-arrow-left text-xs" />
             {{ t('pages.fileThemeEditor.inheritingFromSiteWide') }}
           </div>

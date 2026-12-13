@@ -457,20 +457,20 @@ function copyLink(url: string) {
       <div class="px-5 py-4 space-y-4">
         <ErrorBanner v-if="createError" :message="createError" @dismiss="createError = ''" />
 
-        <div v-if="created" class="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-lg">
+        <div v-if="created" class="p-4 bg-admin-success-soft border-2 border-admin-success-border rounded-lg">
           <div class="flex items-center gap-2 mb-2">
-            <div class="i-carbon-checkmark-filled text-emerald-600 text-base" aria-hidden="true" />
-            <p class="text-sm font-semibold text-emerald-800">{{ t('created.title') }}</p>
+            <div class="i-carbon-checkmark-filled text-admin-success-text text-base" aria-hidden="true" />
+            <p class="text-sm font-semibold text-admin-success-text">{{ t('created.title') }}</p>
           </div>
-          <p class="text-xs text-emerald-700 mb-2">{{ t('created.shareOnce') }}</p>
+          <p class="text-xs text-admin-success-text mb-2">{{ t('created.shareOnce') }}</p>
           <div class="flex flex-wrap items-center gap-2">
-            <code class="flex-1 basis-48 min-w-0 text-xs bg-admin-surface border border-emerald-200 rounded-md px-3 py-2 text-admin-fg select-all overflow-x-auto break-all">{{ created.url }}</code>
+            <code class="flex-1 basis-48 min-w-0 text-xs bg-admin-surface border border-admin-success-border rounded-md px-3 py-2 text-admin-fg select-all overflow-x-auto break-all">{{ created.url }}</code>
             <button type="button" class="btn-primary text-xs py-2 px-3 shrink-0 ml-auto" @click="copyUrl">
               <div class="i-carbon-copy text-xs mr-1 inline-block align-middle" aria-hidden="true" />
               {{ t('created.copy') }}
             </button>
           </div>
-          <p class="text-xs text-emerald-600 mt-2">{{ t('created.expires', { date: formatDate(created.expires_at) }) }}</p>
+          <p class="text-xs text-admin-success-text mt-2">{{ t('created.expires', { date: formatDate(created.expires_at) }) }}</p>
         </div>
 
         <FormField :label="t('fields.delivery')">
