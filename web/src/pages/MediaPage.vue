@@ -672,10 +672,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                 <button
                   v-for="tab in filteredSpaceTabs"
                   :key="tab.key"
-                  class="w-full flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors border-0 bg-transparent text-left"
+                  class="w-full flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors border-0 text-left"
                   :class="activeSpace === tab.key
                     ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
-                    : 'text-admin-fg hover:bg-admin-surface'"
+                    : 'bg-transparent text-admin-fg hover:bg-admin-surface'"
                   @click="selectSpace(tab.key)"
                 >
                   <span class="truncate">{{ tab.label }}</span>
