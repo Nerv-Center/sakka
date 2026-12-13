@@ -58,10 +58,10 @@ const TAG_VARIANT: Record<string, string> = {
       <button
         v-for="entry in entries"
         :key="entry.full_id"
-        class="w-full text-left px-3 py-2 hover:bg-admin-accent-soft cursor-pointer bg-transparent border-none border-b border-admin-border transition-colors"
+        class="w-full text-left px-3 py-2 hover:bg-admin-accent-soft cursor-pointer border-none border-b border-admin-border transition-colors"
         :class="activeVersionId === entry.full_id
           ? 'bg-admin-accent-soft border-l-2 border-l-admin-accent'
-          : 'border-l-2 border-l-transparent'"
+          : 'bg-transparent border-l-2 border-l-transparent'"
         @click="emit('enter-diff', entry)"
       >
         <div class="flex items-center gap-1.5">
