@@ -102,7 +102,7 @@ const {
 
   <template v-else>
     <!-- Built-in (read-only) banner -->
-    <div v-if="isBuiltin" class="px-6 py-2 bg-amber-50 text-amber-700 text-sm border-b border-amber-200 flex items-center gap-2 shrink-0">
+    <div v-if="isBuiltin" class="px-6 py-2 bg-admin-warning-soft text-admin-warning-text text-sm border-b border-admin-warning-border flex items-center gap-2 shrink-0">
       <div class="i-carbon-information text-base"></div>
       {{ t('pages.cardEditorPage.builtInReadOnly') }}
     </div>

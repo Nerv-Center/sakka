@@ -190,7 +190,7 @@ async function copySnippet(filename: string) {
         <!-- S3 private limitation warning -->
         <div
           v-if="selected.is_private && selected.backend_kind === 's3'"
-          class="mt-2 text-[10px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded"
+          class="mt-2 text-[10px] text-admin-warning-text bg-admin-warning-soft px-2.5 py-1.5 rounded"
           :data-testid="`media-s3-private-warning-${selected.filename}`"
         >
           {{ t('media.private.s3LimitationWarning') }}

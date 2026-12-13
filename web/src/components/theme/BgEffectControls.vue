@@ -96,7 +96,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
     </select>
 
     <!-- WebGL warning -->
-    <div v-if="needsWebgl && !webglAvailable" class="flex items-center gap-2 px-3 py-2 mb-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
+    <div v-if="needsWebgl && !webglAvailable" class="flex items-center gap-2 px-3 py-2 mb-3 rounded-md bg-admin-warning-soft border border-admin-warning-border text-xs text-admin-warning-text">
       <div class="i-carbon-warning-alt text-sm shrink-0"></div>
       <span>{{ t('theme.bgEffectControls.webglWarning') }}</span>
     </div>

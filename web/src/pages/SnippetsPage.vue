@@ -186,7 +186,7 @@ function save() {
         <ErrorBanner v-if="saveError" :message="saveError" @dismiss="saveError = ''" />
 
         <!-- JS warning -->
-        <div v-if="allowCustomJs" class="px-3 py-2 mb-3 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200 leading-relaxed">
+        <div v-if="allowCustomJs" class="px-3 py-2 mb-3 rounded text-xs bg-admin-warning-soft text-admin-warning-text border border-admin-warning-border leading-relaxed">
           <strong>{{ t('pages.snippetsPage.jsWarningTitle') }}</strong>
           {{ t('pages.snippetsPage.jsWarningBody') }}
         </div>

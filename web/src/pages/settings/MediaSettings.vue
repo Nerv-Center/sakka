@@ -528,12 +528,12 @@ async function runMigration() {
           </div>
 
           <!-- Result -->
-          <div v-if="migrateResult" class="rounded-lg p-3 text-sm" :class="migrateResult.failed.length ? 'bg-amber-50 border border-amber-200' : 'bg-green-50 border border-green-200'">
-            <p :class="migrateResult.failed.length ? 'text-amber-800' : 'text-green-800'">
+          <div v-if="migrateResult" class="rounded-lg p-3 text-sm" :class="migrateResult.failed.length ? 'bg-admin-warning-soft border border-admin-warning-border' : 'bg-green-50 border border-green-200'">
+            <p :class="migrateResult.failed.length ? 'text-admin-warning-text' : 'text-green-800'">
               {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}<template v-if="migrateResult.failed.length">, {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}</template>
             </p>
             <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
-              <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-amber-700">
+              <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-admin-warning-text">
                 <span class="font-mono">{{ f.filename }}</span> — {{ f.error }}
               </li>
             </ul>

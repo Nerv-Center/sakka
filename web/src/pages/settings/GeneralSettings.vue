@@ -135,14 +135,14 @@ function cancelImport() {
         </div>
 
         <!-- Import preview -->
-        <div v-if="importStatus === 'preview' && importPreview" class="mt-4 border border-amber-200 rounded-lg bg-amber-50 p-4">
-          <p class="text-sm font-medium text-amber-800 mb-2">
+        <div v-if="importStatus === 'preview' && importPreview" class="mt-4 border border-admin-warning-border rounded-lg bg-admin-warning-soft p-4">
+          <p class="text-sm font-medium text-admin-warning-text mb-2">
             {{ t('settings.generalSettings.exportImport.reviewImport', { count: Object.keys(importPreview.settings).length }) }}
           </p>
-          <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
+          <p v-if="importPreview.exported_at" class="text-xs text-admin-warning-text mb-3">
             {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ date(importPreview.exported_at) }}
           </p>
-          <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-amber-100">
+          <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-admin-warning-border">
             <table class="w-full text-xs">
               <thead class="sticky top-0 bg-admin-surface">
                 <tr>
