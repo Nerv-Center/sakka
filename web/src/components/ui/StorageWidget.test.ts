@@ -134,14 +134,14 @@ describe('StorageWidget site upload cap', () => {
     // Disk at 10 percent, uploads at 97 percent of the cap.
     const w = render({ total_bytes: 1000, disk_free: 9000, upload_bytes: 97 * GB, upload_cap_bytes: 100 * GB })
     expect(w.text()).toContain('Almost out of space')
-    expect(w.get('.font-bold.text-xl').classes()).toContain('text-red-600')
+    expect(w.get('.font-bold.text-xl').classes()).toContain('text-admin-danger-text')
   })
 
   it('keeps the disk warning when the disk is nearly full and uploads are under the cap', () => {
     // Disk at 97 percent, uploads at 10 percent of the cap.
     const w = render({ total_bytes: 9700, disk_free: 300, upload_bytes: 10 * GB, upload_cap_bytes: 100 * GB })
     expect(w.text()).toContain('Almost out of space')
-    expect(w.get('.font-bold.text-xl').classes()).toContain('text-red-600')
+    expect(w.get('.font-bold.text-xl').classes()).toContain('text-admin-danger-text')
   })
 
   it.each(['sm', 'lg'] as const)('shows the disk display at %s with a cap set', (size) => {
