@@ -173,7 +173,7 @@ async function copySnippet(filename: string) {
           <div class="flex justify-between items-center text-[11px] py-1 border-b border-admin-border">
             <span class="text-admin-muted">Visibility</span>
             <button
-              class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0 bg-transparent"
+              class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0"
               :class="selected.is_private
                 ? 'text-admin-warning-text bg-admin-warning-soft hover:underline'
                 : 'text-admin-muted bg-admin-surface hover:bg-admin-accent-soft'"
