@@ -8,7 +8,8 @@
 # has passed. A pipeline's status is success only when both workflows passed.
 
 # The events of main.yml; on a push, only for the changes that run its Rust
-# steps (the paths of its rust_changes variable, or [ALL] in the message).
+# steps (the paths of its rust_changes variable, or [ALL] in the message), and
+# main.yml's compile cache runs.
 when:
   - event: push
     evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore[(]version[)]:)")'
@@ -29,6 +30,9 @@ when:
       ignore_message: '[ALL]'
   - event: tag
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
+  - &compile_cache_runs
+    event: manual
+    evaluate: 'COMPILE_CACHE in ["refresh", "check"]'
 
 # Disposable database for the tests. A test fixture is a database copied from
 # a template each test process migrates, or a schema migrated on its own, and
@@ -59,7 +63,7 @@ services:
     entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
                  -c, dynamic_shared_memory_type=mmap, -c, max_connections=360]
 
-# The two steps run side by side: test-engine-postgres builds every engine
+# The two test steps run side by side: test-engine-postgres builds every engine
 # test and runs those outside the binaries; test-database-postgres builds and
 # runs the sakka-db tests. Each has its own Cargo target directory, because two
 # builds in one directory wait for each other's lock. `just check release` runs
@@ -68,30 +72,36 @@ services:
 # directory each build would replace the other's artifacts,
 # target/debug/examples/compiler_probe among them.
 steps:
-  test-engine-postgres:
+  # Unpack the pinned compile cache snapshots of the two test steps' builds;
+  # see restore-compile-cache in main.yml. This workflow has its own workspace,
+  # so it restores its own. Each test step has its own restore step with the
+  # same condition, so a push that skips test-database-postgres does not
+  # download its snapshot.
+  restore-compile-cache-postgres:
     image: rust:1.100.0-bookworm
-    environment: &postgres_tests
-      # Every step that runs Cargo fetches the kiban crates from Codeberg by
-      # git and the rest from crates.io. Cargo's default of three retries
-      # gives up after about 13 s of server errors; twenty wait about three
-      # minutes in all.
+    failure: ignore
+    environment: &restore_compile_cache
       CARGO_NET_RETRY: "20"
-      CARGO_TARGET_DIR: target/postgres
-      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+      COMPILE_CACHE_READ_KEY_ID:
+        from_secret: compile_cache_read_key_id
+      COMPILE_CACHE_READ_SECRET:
+        from_secret: compile_cache_read_secret
+      COMPILE_CACHE_ACCOUNT_ID:
+        from_secret: compile_cache_account_id
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
-      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - python3 scripts/_tests.py postgres --no-bin-tests
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_compile_cache.py restore postgres
     depends_on: []
 
-  test-database-postgres:
+  restore-compile-cache-postgres-database:
     image: rust:1.100.0-bookworm
     # On a push it runs only when the push changes a path sakka-db's tests are
     # compiled from, which scripts/_database_inputs.py works out from Cargo;
     # test-engine fails when this list falls behind its build. Tags and [ALL]
-    # run it always.
-    when:
+    # run it always. test-database-postgres has the same condition.
+    when: &database_changes
       - event: tag
+      - *compile_cache_runs
       - event: push
         path:
           include:
@@ -111,14 +121,64 @@ steps:
             - '.woodpecker/**'
             # end of sakka-db inputs
           ignore_message: '[ALL]'
+    failure: ignore
+    environment: *restore_compile_cache
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_compile_cache.py restore postgres-database
+    depends_on: []
+
+  test-engine-postgres:
+    image: rust:1.100.0-bookworm
+    environment: &postgres_tests
+      # Every step that runs Cargo fetches the kiban crates from Codeberg by
+      # git and the rest from crates.io. Cargo's default of three retries
+      # gives up after about 13 s of server errors; twenty wait about three
+      # minutes in all.
+      CARGO_NET_RETRY: "20"
+      CARGO_TARGET_DIR: target/postgres
+      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - eval "$(python3 scripts/_compile_cache.py env postgres)"
+      - python3 scripts/_tests.py postgres --no-bin-tests
+      - python3 scripts/_compile_cache.py stats postgres
+    depends_on: [restore-compile-cache-postgres]
+
+  test-database-postgres:
+    image: rust:1.100.0-bookworm
+    # The condition of restore-compile-cache-postgres-database.
+    when: *database_changes
     environment:
       <<: *postgres_tests
       CARGO_TARGET_DIR: target/postgres-database
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - eval "$(python3 scripts/_compile_cache.py env postgres-database)"
       - python3 scripts/_tests.py postgres --database-tests
-    depends_on: []
+      - python3 scripts/_compile_cache.py stats postgres-database
+    depends_on: [restore-compile-cache-postgres-database]
+
+  # COMPILE_CACHE=refresh: uploads this workflow's caches; see
+  # upload-compile-cache in main.yml.
+  upload-compile-cache-postgres:
+    image: rust:1.100.0-bookworm
+    when:
+      - event: manual
+        evaluate: 'COMPILE_CACHE == "refresh"'
+    environment:
+      COMPILE_CACHE_UPLOAD_KEY_ID:
+        from_secret: compile_cache_upload_key_id
+      COMPILE_CACHE_UPLOAD_SECRET:
+        from_secret: compile_cache_upload_secret
+      COMPILE_CACHE_ACCOUNT_ID:
+        from_secret: compile_cache_account_id
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_compile_cache.py upload postgres postgres-database
+    depends_on: [test-engine-postgres, test-database-postgres]
 
   # The last step of a push; see check-ci-time in main.yml. On a tag main's
   # check-ci-time-tag covers this workflow's time too: main waits for it
@@ -131,4 +191,6 @@ steps:
       TIME_BUDGET_MINUTES: "40"
     commands:
       - sh scripts/check-ci-time.sh
-    depends_on: [test-engine-postgres, {name: test-database-postgres, optional: true}]
+    depends_on: [restore-compile-cache-postgres, test-engine-postgres,
+                 {name: restore-compile-cache-postgres-database, optional: true},
+                 {name: test-database-postgres, optional: true}]

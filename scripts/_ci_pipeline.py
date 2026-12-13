@@ -20,6 +20,11 @@ WAITS = {'wait-for-postgres-tests'}
 # Steps that read the hosted pipeline's start time. Each workflow may have
 # its own; local checks leave them out.
 HOSTED = {'check-ci-time', 'check-ci-time-tag'}
+# Steps that download or upload the compile cache with an R2 token
+# (scripts/_compile_cache.py). Local checks leave them out and build uncached;
+# a check that depends on one keeps its place in the sequence.
+COMPILE_CACHE = {'restore-compile-cache', 'upload-compile-cache', 'restore-compile-cache-postgres',
+                 'restore-compile-cache-postgres-database', 'upload-compile-cache-postgres'}
 # Steps that only the local check runs. Woodpecker never reads this file; the
 # local check merges it with the workflows in .woodpecker/, so its steps may
 # depend on theirs.
@@ -99,7 +104,7 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
 
     `workflows` maps each workflow name to its configuration. The checks keep
     their images, commands and environment; services of all workflows run
-    for the whole pipeline. Steps in HOSTED are left out.
+    for the whole pipeline. Steps in HOSTED and COMPILE_CACHE are left out.
     """
     if set(workflows) != WORKFLOWS:
         raise ValueError(f'Unclassified or missing CI workflows: {sorted(workflows)}')
@@ -107,7 +112,7 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
     for workflow, config in workflows.items():
         if set(config) - {'steps', 'when', 'variables', 'services'}:
             raise ValueError('Unclassified top-level configuration in workflow ' + workflow)
-        local_steps = {name: step for name, step in config['steps'].items() if name not in HOSTED}
+        local_steps = {name: step for name, step in config['steps'].items() if name not in HOSTED | COMPILE_CACHE}
         for merged, section in ((steps, local_steps), (services, config.get('services') or {})):
             for name, item in section.items():
                 if name in merged:
@@ -128,7 +133,7 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
         step = assembly_step(steps['publish-image']) if name == 'assemble-image' else deepcopy(steps[name])
         if _has_secret(step) or 'settings' in step:
             raise ValueError('Local checks cannot use secrets or publishing plugins: ' + name)
-        if any(dep not in selected for dep in dependency_names(step)):
+        if any(dep not in selected for dep in dependency_names(step) if dep not in COMPILE_CACHE):
             raise ValueError('Invalid local check dependency order: ' + name)
         step.pop('when', None)
         step['depends_on'] = [previous] if previous else []

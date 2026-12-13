@@ -46,27 +46,35 @@ class RoutingTests(unittest.TestCase):
         originals = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT/'.woodpecker').iterdir()
                      if path.suffix in ('.yml', '.yaml')}
         self.assertEqual({'main.yml', 'postgres.yml'}, set(originals))
-        postgres = {'test-engine-postgres', 'test-database-postgres'}
-        normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'check-clippy', 'audit-deps', 'test-engine',
-                  'test-web', 'build-amd64', 'build-tinymist', 'build-arm64', 'build-sbom',
-                  'wait-for-postgres-tests', 'sign', 'release', 'publish-prebuilt', 'publish-image', 'check-ci-time-tag'} | postgres
+        database = {'restore-compile-cache-postgres-database', 'test-database-postgres'}
+        postgres = {'restore-compile-cache-postgres', 'test-engine-postgres'} | database
+        publication = {'wait-for-postgres-tests', 'sign', 'release', 'publish-prebuilt', 'publish-image', 'check-ci-time-tag'}
+        normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'restore-compile-cache', 'check-format', 'check-clippy',
+                  'audit-deps', 'test-engine', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64', 'build-sbom'
+                  } | publication | postgres
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
-        rust = {'check-format', 'check-clippy', 'audit-deps', 'test-engine'} | postgres
+        rust = {'restore-compile-cache', 'check-format', 'check-clippy', 'audit-deps', 'test-engine'} | postgres
         web = {'build-editor-syntax', 'build-post-file', 'test-web', 'check-ci-time'}
-        # (event, branch, tag, changed file, message, steps that run, success)
+        check = normal - publication
+        refresh = check | {'upload-compile-cache', 'upload-compile-cache-postgres'}
+        # (event, branch, tag, changed file, message, steps that run, success, COMPILE_CACHE)
         cases = [('tag', 'main', '', '.woodpecker/main.yml', 'fix: probe', normal, True),
                  ('push', 'main', '', '.woodpecker/main.yml', 'fix: probe', web | rust, True),
-                 ('push', 'main', '', 'engine/src/lib.rs', 'fix: probe', web | rust - {'test-database-postgres'}, True),
+                 ('push', 'main', '', 'engine/src/lib.rs', 'fix: probe', web | rust - database, True),
                  ('push', 'main', '', 'engine/crates/sakka-db/src/lib.rs', 'fix: probe', web | rust, True),
-                 ('push', 'main', '', 'clippy.toml', 'fix: probe', web | rust - {'test-database-postgres'}, True),
+                 ('push', 'main', '', 'clippy.toml', 'fix: probe', web | rust - database, True),
                  ('push', 'main', '', 'web/src/main.ts', 'fix: probe', web, True),
                  ('push', 'main', '', 'web/src/main.ts', 'fix: probe [ALL]', web | rust, True),
                  ('push', 'main', '', 'engine/src/lib.rs', 'docs: probe', set(), False),
                  ('manual', 'main', '1.0.0-rc.26', '', 'fix: probe', repair, True),
                  ('manual', 'main', 'invalid', '', 'fix: probe', set(), False),
-                 ('manual', 'feature', '1.0.0-rc.26', '', 'fix: probe', set(), False)]
-        for event, branch, tag, changed, message, expected, success in cases:
-            with self.subTest(event=event, branch=branch, tag=tag, changed=changed, message=message), \
+                 ('manual', 'feature', '1.0.0-rc.26', '', 'fix: probe', set(), False),
+                 ('manual', 'feature', '', '', 'fix: probe', refresh, True, 'refresh'),
+                 ('manual', 'feature', '', '', 'fix: probe', check, True, 'check'),
+                 ('manual', 'main', '1.0.0-rc.26', '', 'fix: probe', check, True, 'check'),
+                 ('manual', 'feature', '', '', 'fix: probe', set(), False, 'other')]
+        for event, branch, tag, changed, message, expected, success, *cache in cases:
+            with self.subTest(event=event, branch=branch, tag=tag, changed=changed, message=message, cache=cache), \
                     tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 repo = repository(root/'source')
@@ -91,7 +99,7 @@ class RoutingTests(unittest.TestCase):
                     '--commit-ref', reference, '--commit-branch', branch,
                     '--commit-sha', git(repo, 'rev-parse', 'HEAD').decode().strip(),
                     '--commit-message', message, *(['--pipeline-changed-files', changed] if changed else []),
-                    '--env', 'RELEASE_TAG='+tag, str(folder)]
+                    '--env', 'RELEASE_TAG='+tag, *(['--env', 'COMPILE_CACHE='+cache[0]] if cache else []), str(folder)]
                 result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=30)
                 self.assertEqual(success, result.returncode == 0, (result.stdout+result.stderr)[-3000:])
                 actual = set(records.read_text().splitlines()) if records.exists() else set()

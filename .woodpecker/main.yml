@@ -19,6 +19,9 @@
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. Every push of main needs a
 #                       passed local check of its tree.
+#   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
+#                       nor publishes, to fill the compile cache or to check
+#                       its hits (scripts/_compile_cache.py).
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -39,6 +42,12 @@ when:
     evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
   - event: manual
     branch: main
+  # The compile cache's runs, on any branch: `refresh` builds every cached
+  # configuration from empty caches and uploads them, `check` builds with the
+  # pinned snapshots. Neither signs or publishes.
+  - &compile_cache_runs
+    event: manual
+    evaluate: 'COMPILE_CACHE in ["refresh", "check"]'
 
 variables:
   # The Rust steps (check-format, check-clippy, audit-deps and test-engine)
@@ -73,6 +82,7 @@ variables:
           - '.woodpecker/**'
           - 'ci/**'
         ignore_message: '[ALL]'
+    - *compile_cache_runs
 
   # Every step that runs Cargo fetches the kiban crates from Codeberg by git
   # and the rest from crates.io. Cargo's default of three retries gives up
@@ -93,6 +103,7 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: [push, tag]
+      - *compile_cache_runs
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq python3
@@ -108,6 +119,7 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: [push, tag]
+      - *compile_cache_runs
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/wasm-post-file
@@ -120,6 +132,32 @@ steps:
       - SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file
     depends_on: []
 
+  # ── Compile cache (Rust-side changes) ──────────────────────────────────
+  # Unpacks the pinned sccache snapshots of the third-party crates that
+  # check-clippy and test-engine compile, and on a tag or a compile cache run
+  # the release builds', into target/compile-cache (scripts/_compile_cache.py). A snapshot that is
+  # missing or does not fit prints a warning and that build compiles every
+  # crate; the script ends successfully either way. It runs beside the WASM
+  # builds, which take longer, so its download costs no time.
+  restore-compile-cache:
+    image: rust:1.100.0-bookworm
+    when: *rust_changes
+    failure: ignore
+    environment:
+      <<: *cargo_network
+      COMPILE_CACHE_READ_KEY_ID:
+        from_secret: compile_cache_read_key_id
+      COMPILE_CACHE_READ_SECRET:
+        from_secret: compile_cache_read_secret
+      COMPILE_CACHE_ACCOUNT_ID:
+        from_secret: compile_cache_account_id
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - CONFIGURATIONS="clippy dev"
+      - if [ "$CI_PIPELINE_EVENT" != push ]; then CONFIGURATIONS="$CONFIGURATIONS release-amd64 release-arm64"; fi
+      - python3 scripts/_compile_cache.py restore $CONFIGURATIONS
+    depends_on: []
+
   # ── Frontend for the release binaries (tags) ───────────────────────────
   # Cargo embeds web/dist while it compiles the sakka crate. If web/dist is
   # missing, engine/build.rs writes a placeholder page and the build still
@@ -129,6 +167,7 @@ steps:
     image: node:22
     when:
       - event: tag
+      - *compile_cache_runs
     commands:
       - corepack enable
       - cd web
@@ -169,8 +208,10 @@ steps:
       # The image installs the minimal rustup profile, which has no clippy.
       - rustup component add clippy
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 pkg-config libssl-dev
+      - eval "$(python3 scripts/_compile_cache.py env clippy)"
       - python3 scripts/_clippy.py
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
+      - python3 scripts/_compile_cache.py stats clippy
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}, restore-compile-cache]
 
   audit-deps:
     image: rust:1.100.0-bookworm
@@ -197,6 +238,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign
+      - eval "$(python3 scripts/_compile_cache.py env dev)"
       - python3 -W error -m unittest discover -s scripts -p 'test_ci_*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_repair_image.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_test_*.py'
@@ -215,14 +257,16 @@ steps:
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
       - cargo test --workspace --locked export_ -- --ignored
+      - python3 scripts/_compile_cache.py stats dev
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}, restore-compile-cache]
 
   test-web:
     image: node:22
     when:
       - event: [push, tag]
+      - *compile_cache_runs
     commands:
       - corepack enable
       - cd web
@@ -241,9 +285,10 @@ steps:
       # Report-only — surfaces specificity/complexity/size, never fails the build.
       - pnpm analyze:css
       # Building on every push catches frontend-side breakage before tag time.
-      # On a tag, build-web has already run this build, and writing web/dist
-      # again would change what the binary builds embed while they compile.
-      - if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi
+      # On a tag or a compile cache run, build-web has already run this build,
+      # and writing web/dist again would change what the binary builds embed
+      # while they compile.
+      - if [ "$CI_PIPELINE_EVENT" = push ]; then pnpm run build; fi
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # ── Release builds (tags) ──────────────────────────────────────────────
@@ -258,15 +303,21 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: tag
+      - *compile_cache_runs
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/amd64
     commands:
-      - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
+      - apt-get update -qq && apt-get install -yqq python3 pkg-config libssl-dev
+      - eval "$(python3 scripts/_compile_cache.py env release-amd64)"
       - cargo build --release --locked -p sakka --features s3,analytics,monitor
+      - python3 scripts/_compile_cache.py stats release-amd64
       - mkdir -p dist
       - cp target/amd64/release/sakka dist/sakka-linux-x86_64
-    depends_on: [build-web]
+      # A build from the compile cache must give the same binary as one
+      # without it; a refresh run builds without.
+      - sha256sum dist/sakka-linux-x86_64
+    depends_on: [build-web, restore-compile-cache]
 
   # The SBOM lists the amd64 build's dependencies, which Cargo's metadata
   # gives without compiling them. Building and testing the SBOM tool takes
@@ -275,6 +326,7 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: tag
+      - *compile_cache_runs
     environment: *cargo_network
     commands:
       - export PATH="$PWD/target/tools/bin:$PATH"
@@ -289,6 +341,7 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: tag
+      - *compile_cache_runs
     environment: &tinymist_environment
       <<: *cargo_network
       # scripts/_tinymist.py builds with four jobs unless this is set.
@@ -307,6 +360,7 @@ steps:
     image: rust:1.100.0-bookworm
     when:
       - event: tag
+      - *compile_cache_runs
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/arm64
@@ -315,14 +369,17 @@ steps:
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     commands:
       - dpkg --add-architecture arm64
-      - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
+      - apt-get update -qq && apt-get install -yqq python3 gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
       - rustup target add aarch64-unknown-linux-gnu
       - export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
+      - eval "$(python3 scripts/_compile_cache.py env release-arm64)"
       - cargo build --release --locked -p sakka --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
+      - python3 scripts/_compile_cache.py stats release-arm64
       - mkdir -p dist
       - cp target/arm64/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
-    depends_on: [build-web]
+      - sha256sum dist/sakka-linux-aarch64
+    depends_on: [build-web, restore-compile-cache]
 
   # ── Checksums + signing ──────────────────────────────────────────────
 
@@ -433,6 +490,26 @@ steps:
         from_secret: codeberg_token
     depends_on: [release]
 
+  # COMPILE_CACHE=refresh: uploads the caches this run's builds filled to the
+  # R2 bucket and prints the commands that pin them in
+  # scripts/compile-cache.json.
+  upload-compile-cache:
+    image: rust:1.100.0-bookworm
+    when:
+      - event: manual
+        evaluate: 'COMPILE_CACHE == "refresh"'
+    environment:
+      COMPILE_CACHE_UPLOAD_KEY_ID:
+        from_secret: compile_cache_upload_key_id
+      COMPILE_CACHE_UPLOAD_SECRET:
+        from_secret: compile_cache_upload_secret
+      COMPILE_CACHE_ACCOUNT_ID:
+        from_secret: compile_cache_account_id
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_compile_cache.py upload clippy dev release-amd64 release-arm64
+    depends_on: [check-clippy, test-engine, build-amd64, build-arm64]
+
   # The last step of a push: fails when more time has passed since this
   # workflow started than TIME_BUDGET_MINUTES. The budgets are first estimates
   # until pipelines with these steps have been measured; then each is about
@@ -448,7 +525,7 @@ steps:
       - sh scripts/check-ci-time.sh
     depends_on: [build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},
                  {name: check-clippy, optional: true}, {name: audit-deps, optional: true},
-                 {name: test-engine, optional: true}]
+                 {name: test-engine, optional: true}, {name: restore-compile-cache, optional: true}]
 
   # The same check on a tag runs after publication, so a failure marks only
   # this step: the release is already out and is not built again over time.
@@ -469,6 +546,7 @@ steps:
     when:
       - event: manual
         branch: main
+        evaluate: 'not (COMPILE_CACHE in ["refresh", "check"])'
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 git minisign
       - python3 scripts/_repair_image.py
@@ -479,6 +557,7 @@ steps:
     when:
       - event: manual
         branch: main
+        evaluate: 'not (COMPILE_CACHE in ["refresh", "check"])'
     environment: *tinymist_environment
     commands: *tinymist_commands
     depends_on: [prepare-existing-release]
@@ -488,6 +567,7 @@ steps:
     when:
       - event: manual
         branch: main
+        evaluate: 'not (COMPILE_CACHE in ["refresh", "check"])'
     settings:
       registry: codeberg.org
       repo: "${CI_REPO}"

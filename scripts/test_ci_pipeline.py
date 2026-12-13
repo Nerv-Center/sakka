@@ -2,19 +2,22 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 import shlex
 import tempfile
 import unittest
 import yaml
 
 import _clippy
-from _ci_pipeline import (CHECKS, HOSTED, RELEASE_CHECK_PATH, WAITS, local_pipeline, verify_results, assembly_step,
-                          workflow_name)
+import _compile_cache
+from _ci_pipeline import (CHECKS, COMPILE_CACHE, HOSTED, PUBLICATION, RELEASE_CHECK_PATH, REPAIR, WAITS, local_pipeline,
+                          verify_results, assembly_step, workflow_name)
 from _database_inputs import ALWAYS, WORKFLOW as DATABASE_WORKFLOW, listed_inputs
 from _test_workers import MAX_WORKERS
 from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
+CACHE_RUNS = {'event': 'manual', 'evaluate': 'COMPILE_CACHE in ["refresh", "check"]'}
 
 
 def load_workflows() -> dict:
@@ -145,15 +148,17 @@ class ReleaseOrderTests(unittest.TestCase):
         commands = [command.split() for command in wait['commands'] if '_ci_workflow.py' in command]
         self.assertEqual(1, len(commands))
         self.assertEqual(['python3', 'scripts/_ci_workflow.py', 'postgres'], commands[0][:3])
-        self.assertEqual(set(self.postgres['steps']) - HOSTED, set(commands[0][3:]))
-        for step in self.postgres['steps'].values():
-            self.assertNotIn('failure', step)
+        self.assertEqual(set(self.postgres['steps']) - HOSTED - COMPILE_CACHE, set(commands[0][3:]))
+        # A failed compile cache restore only leaves the builds uncached.
+        for name, step in self.postgres['steps'].items():
+            if name not in COMPILE_CACHE:
+                self.assertNotIn('failure', step)
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
         # The wait comes in the stage after the checks and builds: in an earlier
         # stage it would hold back every later step until the PostgreSQL
         # workflow had ended.
-        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
+        self.assertEqual([{'build-editor-syntax', 'build-post-file', 'restore-compile-cache'}, {'build-web'},
                           {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'},
@@ -163,11 +168,14 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_the_postgres_workflow_runs_its_two_test_steps_side_by_side(self):
         # Each step builds in its own target directory: two builds in one
         # directory wait for each other's lock.
-        self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}, {'check-ci-time'}],
-                         stages(self.postgres, 'push'))
-        self.assertEqual([{'test-engine-postgres', 'test-database-postgres'}], stages(self.postgres, 'tag'))
-        self.assertEqual([], stages(self.postgres, 'manual'))
+        tests = {'test-engine-postgres', 'test-database-postgres'}
+        restores = {'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
+        self.assertEqual([restores, tests, {'check-ci-time'}], stages(self.postgres, 'push'))
+        self.assertEqual([restores, tests], stages(self.postgres, 'tag'))
+        self.assertEqual([restores, tests, {'upload-compile-cache-postgres'}], stages(self.postgres, 'manual'))
         steps = self.postgres['steps']
+        # A push that skips the database tests does not download their snapshot.
+        self.assertEqual(steps['test-database-postgres']['when'], steps['restore-compile-cache-postgres-database']['when'])
         engine, database = steps['test-engine-postgres'], steps['test-database-postgres']
         self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', engine['commands'])
         run = runner_arguments(steps)['test-database-postgres']
@@ -184,8 +192,10 @@ class ReleaseOrderTests(unittest.TestCase):
         main_rules = {rule['event']: rule for rule in self.config['when']}
         rust_rules = {rule['event']: rule for rule in self.steps['test-engine']['when']}
         rules = {rule['event']: rule for rule in self.postgres['when']}
-        self.assertEqual({'push', 'tag'}, set(rules))
+        self.assertEqual({'push', 'tag', 'manual'}, set(rules))
         self.assertEqual(main_rules['tag'], rules['tag'])
+        self.assertEqual(CACHE_RUNS, rules['manual'])
+        self.assertIn(CACHE_RUNS, self.config['when'])
         self.assertEqual(main_rules['push']['evaluate'], rules['push']['evaluate'])
         self.assertEqual(rust_rules['push']['path'], rules['push']['path'])
         self.assertEqual({'event', 'evaluate', 'path'}, set(rules['push']))
@@ -196,8 +206,8 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_the_database_step_runs_on_its_inputs_or_on_all(self):
         step = self.postgres['steps']['test-database-postgres']
         include = listed_inputs((ROOT / DATABASE_WORKFLOW).read_text(encoding='utf-8'))
-        self.assertEqual([{'event': 'tag'}, {'event': 'push', 'path': {'include': include, 'ignore_message': '[ALL]'}}],
-                         step['when'])
+        self.assertEqual([{'event': 'tag'}, CACHE_RUNS,
+                          {'event': 'push', 'path': {'include': include, 'ignore_message': '[ALL]'}}], step['when'])
         self.assertEqual(list(ALWAYS), include[-len(ALWAYS):])
         # ALWAYS holds the build-wide files of the Rust path list.
         rust_rules = {rule['event']: rule for rule in self.steps['test-engine']['when']}
@@ -212,7 +222,9 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([{'event': 'tag'}], self.steps['publish-prebuilt']['when'])
         holders = [name for name, step in self.all_steps.items() if 'codeberg_package_token' in repr(step)]
         self.assertEqual(['publish-prebuilt'], holders)
-        self.assertNotIn('from_secret', repr(self.postgres))
+        self.assertEqual({'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database',
+                          'upload-compile-cache-postgres'},
+                         {name for name, step in self.postgres['steps'].items() if 'from_secret' in repr(step)})
         for name in ('build-tinymist', 'build-existing-tinymist'):
             with self.subTest(step=name):
                 self.assertIn('python3 scripts/_prebuilt.py install tinymist-sakka dist/tinymist-sakka-linux-x86_64',
@@ -256,7 +268,7 @@ class ReleaseOrderTests(unittest.TestCase):
                               and command not in checks])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax', 'build-post-file'},
+        self.assertEqual([{'build-editor-syntax', 'build-post-file', 'restore-compile-cache'},
                           {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'},
                           {'check-ci-time'}],
                          stages(self.config, 'push'))
@@ -296,7 +308,7 @@ class ReleaseOrderTests(unittest.TestCase):
         step, format_step = self.steps['check-clippy'], self.steps['check-format']
         self.assertEqual('rust:1.100.0-bookworm', step['image'])
         self.assertEqual(format_step['when'], step['when'])
-        self.assertEqual(format_step['depends_on'], step['depends_on'])
+        self.assertEqual([*format_step['depends_on'], 'restore-compile-cache'], step['depends_on'])
         self.assertEqual('target/clippy', step['environment']['CARGO_TARGET_DIR'])
         self.assertIn('rustup component add clippy', step['commands'])
         self.assertIn('python3 scripts/_clippy.py', step['commands'])
@@ -344,7 +356,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_every_push_lints_the_web_app(self):
         step = self.steps['test-web']
-        self.assertEqual([{'event': ['push', 'tag']}], step['when'])
+        self.assertEqual([{'event': ['push', 'tag']}, CACHE_RUNS], step['when'])
         self.assertIn('pnpm lint', step['commands'])
 
     def test_frontend_steps_wait_for_both_wasm_modules(self):
@@ -380,7 +392,7 @@ class ReleaseOrderTests(unittest.TestCase):
         for build in ('build-amd64', 'build-arm64'):
             self.assertIn('build-web', required_steps(self.steps, build))
         self.assertIn('pnpm run build', self.steps['build-web']['commands'])
-        self.assertEqual(['if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi'],
+        self.assertEqual(['if [ "$CI_PIPELINE_EVENT" = push ]; then pnpm run build; fi'],
                          [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
 
     def test_release_builds_compile_only_the_shipped_package(self):
@@ -449,6 +461,74 @@ class ReleaseOrderTests(unittest.TestCase):
         # check-clippy builds beside test-engine and, on a tag, the release builds.
         clippy = self.steps['check-clippy']['environment']['CARGO_TARGET_DIR']
         self.assertNotIn(clippy.rstrip('/'), {'target', 'target/debug', *directories, *releases})
+
+    def test_each_cached_build_reads_its_own_configuration(self):
+        # sccache keys every Rust compile on the step's CARGO_* variables and
+        # target directory, so a snapshot hits only in the step that filled it.
+        uploads = {'main': 'upload-compile-cache', 'postgres': 'upload-compile-cache-postgres'}
+        restored, uploaded = set(), set()
+        for workflow, config in self.workflows.items():
+            steps = config['steps']
+            readers = {}
+            upload = [command.split() for command in steps[uploads[workflow]]['commands'] if '_compile_cache.py' in command]
+            uploaded |= set(upload[0][3:])
+            self.assertEqual(['python3', 'scripts/_compile_cache.py', 'upload'], upload[0][:3])
+            self.assertEqual(set(upload[0][3:]), {name for name, _ in dependencies(steps[uploads[workflow]])} and
+                             {name for name, configuration in _compile_cache.CONFIGURATIONS.items()
+                              if configuration.step in steps})
+            for name, configuration in _compile_cache.CONFIGURATIONS.items():
+                if configuration.step not in steps:
+                    continue
+                restored.add(name)
+                commands = steps[configuration.step]['commands']
+                with self.subTest(configuration=name):
+                    [restore] = [step for step, _ in dependencies(steps[configuration.step]) if step in COMPILE_CACHE]
+                    readers.setdefault(restore, set()).add(name)
+                    self.assertIn((configuration.step, False), dependencies(steps[uploads[workflow]]))
+                    env = commands.index(f'eval "$(python3 scripts/_compile_cache.py env {name})"')
+                    stats = commands.index(f'python3 scripts/_compile_cache.py stats {name}')
+                    builds = [index for index, command in enumerate(commands)
+                              if command.startswith(('cargo ', 'python3 scripts/_tests.py', 'python3 scripts/_clippy.py'))]
+                    self.assertLess(env, min(builds))
+                    self.assertLess(max(builds), stats)
+            # Each restore step unpacks the configurations of the steps that wait for it, and no other.
+            for restore, names in readers.items():
+                with self.subTest(restore=restore):
+                    text = ' '.join(steps[restore]['commands'])
+                    self.assertEqual(names, {name for name in _compile_cache.CONFIGURATIONS
+                                             if re.search(rf'(?<![\w-]){name}(?![\w-])', text)}, text)
+        self.assertEqual(set(_compile_cache.CONFIGURATIONS), restored)
+        self.assertEqual(restored, uploaded)
+
+    def test_the_compile_cache_steps_can_never_fail_or_publish_a_run(self):
+        restores = (('main', 'restore-compile-cache'), ('postgres', 'restore-compile-cache-postgres'),
+                    ('postgres', 'restore-compile-cache-postgres-database'))
+        for workflow, name in restores:
+            step = self.workflows[workflow]['steps'][name]
+            with self.subTest(step=name):
+                self.assertEqual('ignore', step['failure'])
+                self.assertEqual([], dependencies(step))
+                self.assertEqual({'compile_cache_read_key_id', 'compile_cache_read_secret', 'compile_cache_account_id'},
+                                 {value['from_secret'] for value in step['environment'].values() if isinstance(value, dict)})
+        uploads = (('main', 'upload-compile-cache'), ('postgres', 'upload-compile-cache-postgres'))
+        for workflow, name in uploads:
+            secrets = {value['from_secret'] for value in self.workflows[workflow]['steps'][name]['environment'].values()}
+            self.assertEqual({'compile_cache_upload_key_id', 'compile_cache_upload_secret', 'compile_cache_account_id'},
+                             secrets)
+        holders = {name for name, step in self.all_steps.items() if 'compile_cache_upload' in repr(step)}
+        self.assertEqual({'upload-compile-cache', 'upload-compile-cache-postgres'}, holders)
+        # The account ID is kept out of the repository; only the cache steps read it.
+        holders = {name for name, step in self.all_steps.items() if 'compile_cache_account_id' in repr(step)}
+        self.assertEqual({name for _, name in restores + uploads}, holders)
+
+    def test_compile_cache_runs_build_like_a_tag_but_never_sign_or_publish(self):
+        # A `check` run is a tag run without publication, so its times compare with a tag's.
+        cache_steps = {name for name, step in self.steps.items() if CACHE_RUNS in step.get('when', [])}
+        tag_steps = {name for name, step in self.steps.items() if runs_on(step.get('when'), 'tag')}
+        self.assertEqual(tag_steps - PUBLICATION - WAITS - HOSTED, cache_steps)
+        for name in REPAIR:
+            self.assertEqual([{'event': 'manual', 'branch': 'main',
+                               'evaluate': 'not (COMPILE_CACHE in ["refresh", "check"])'}], self.steps[name]['when'])
 
     def test_only_the_postgres_workflow_has_the_test_database(self):
         self.assertNotIn('services', self.config)
@@ -613,8 +693,10 @@ class PipelineTests(unittest.TestCase):
                        'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
                        'test-engine-postgres-write-after-revocation',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
-        # The one Rust image step that runs no Cargo command.
-        self.assertEqual(cargo_steps | {'prepare-existing-release'},
+        cargo_steps |= {'restore-compile-cache', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
+        # The Rust image steps that run no Cargo command.
+        no_cargo = {'prepare-existing-release', 'upload-compile-cache', 'upload-compile-cache-postgres'}
+        self.assertEqual(cargo_steps | no_cargo,
                          {name for name, step in self.all_steps.items() if step['image'].startswith('rust:')})
         for name in cargo_steps:
             with self.subTest(step=name):
