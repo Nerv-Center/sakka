@@ -262,6 +262,8 @@ mod backlink_security_test;
 #[cfg(test)]
 mod capability_matrix_test;
 #[cfg(test)]
+mod captured_worlds;
+#[cfg(test)]
 mod confidentiality_tests;
 #[cfg(test)]
 mod content_write_revocation_tests;

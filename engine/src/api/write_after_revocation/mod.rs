@@ -44,7 +44,7 @@ mod lock_watch;
 mod opener_check_points;
 mod restore;
 mod revocation;
-mod snapshot;
+pub(super) mod snapshot;
 mod space_fields;
 mod world;
 

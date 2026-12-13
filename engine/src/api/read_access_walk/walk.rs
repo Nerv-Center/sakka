@@ -109,22 +109,26 @@ pub(super) fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// What a task that ended in a panic panicked with, or why else it ended.
+pub(super) fn panic_message(error: tokio::task::JoinError) -> String {
+    if !error.is_panic() {
+        return error.to_string();
+    }
+    let panic = error.into_panic();
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+        .unwrap_or_else(|| "world build panicked".to_owned())
+}
+
 /// The world every route fixture reads. GET routes must not change it.
 /// A failed build is kept too, so every test reports it at once instead of
 /// building again.
 async fn shared_world() -> &'static World {
     static WORLD: OnceCell<Result<World, String>> = OnceCell::const_new();
     let built = WORLD
-        .get_or_init(|| async {
-            tokio::spawn(World::build()).await.map_err(|error| {
-                let panic = error.into_panic();
-                panic
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
-                    .unwrap_or_else(|| "world build panicked".to_owned())
-            })
-        })
+        .get_or_init(|| async { tokio::spawn(World::build()).await.map_err(panic_message) })
         .await;
     match built {
         Ok(world) => world,

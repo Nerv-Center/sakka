@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{
-    cleanup, postgres_pool, reconnect, shared_database_firewall_pool, shared_database_pool,
+    capture_database, cleanup, copy_captured_database, pool, postgres_pool, reconnect,
+    shared_database_firewall_pool, shared_database_pool,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -668,4 +669,57 @@ async fn a_held_fixture_survives_a_sweep_while_its_pools_are_closed() {
         "an old fixture nothing names is dropped"
     );
     setup.close().await.unwrap();
+}
+
+/// A captured database has no session on it, so PostgreSQL can copy it, and
+/// a session on the shared test database holds its name, so sweeps keep it.
+#[tokio::test]
+async fn a_captured_database_has_no_session_and_a_held_name() {
+    let fixture = pool().await;
+    let name = fixture
+        .connect_options()
+        .get_database()
+        .expect("a database fixture pool names its database")
+        .to_owned();
+    let captured = capture_database(fixture).await;
+    let mut admin = admin("capture-check").await;
+    // A closed connection's server process ends shortly after the client
+    // leaves; PostgreSQL's own copy waits up to 5 s for that too.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let on_fixture = loop {
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = $1")
+                .bind(&name)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        if count == 0 || tokio::time::Instant::now() >= deadline {
+            break count;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(on_fixture, 0, "sessions connected to the captured database");
+    let holding: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity \
+         WHERE application_name = $1 AND datname IS DISTINCT FROM $1",
+    )
+    .bind(&name)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert!(
+        holding >= 1,
+        "no session on another database holds the captured database's name"
+    );
+    let later = now(&mut admin).await + ORPHAN_GRACE_SECONDS + 1;
+    assert!(
+        !orphans(&mut admin, later)
+            .await
+            .iter()
+            .any(|orphan| orphan.name() == name),
+        "a sweep would drop the captured database"
+    );
+    let copy = copy_captured_database(&captured).await;
+    copy.close().await;
+    admin.close().await.unwrap();
 }

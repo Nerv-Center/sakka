@@ -4,6 +4,7 @@
 //! withdraw content: the output served before the next build and the output
 //! of that build must both lose it.
 
+use super::captured::restored_world;
 use super::markers::{Actor, Kind, Marker, Space, may_see};
 use super::world::{CATEGORY, World, media_name, post_slug};
 use axum::http::Method;
@@ -182,7 +183,7 @@ fn post_uri(kind: Kind, space: Space) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn site_build_holds_only_what_anonymous_may_see() {
-    let world = World::build().await;
+    let world = restored_world().await;
     for control in [
         Marker::SitePublic,
         item(Kind::Published, Space::Public),
@@ -202,7 +203,7 @@ async fn site_build_holds_only_what_anonymous_may_see() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn post_made_private_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let marker = item(Kind::Published, Space::Public);
     withdraws(&mut world, &[marker], &[], async |world| {
         owner(
@@ -218,7 +219,7 @@ async fn post_made_private_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn trashed_post_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let marker = item(Kind::Published, Space::Public);
     withdraws(&mut world, &[marker], &[], async |world| {
         let reply = world
@@ -236,7 +237,7 @@ async fn trashed_post_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn deleted_page_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let marker = item(Kind::Page, Space::Public);
     withdraws(&mut world, &[marker], &[], async |world| {
         let uri = format!(
@@ -252,7 +253,7 @@ async fn deleted_page_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn space_made_private_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let space = Space::Unlisted;
     let gone = [
         item(Kind::Published, space),
@@ -283,7 +284,7 @@ async fn space_made_private_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn git_restore_to_a_private_version_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let space = Space::Public;
     let marker = item(Kind::PrivatePost, space);
     // Publish the post that was created private, so its first Git version
@@ -374,7 +375,7 @@ async fn publication(world: &World, id: &str, action: &str, body: serde_json::Va
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unpublished_managed_post_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let marker = item(Kind::ManagedLive, Space::Public);
     withdraws(&mut world, &[marker], &[], async |world| {
         let (id, _) = managed_live(world, Space::Public).await;
@@ -391,7 +392,7 @@ async fn unpublished_managed_post_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn managed_post_made_private_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let space = Space::Public;
     let marker = item(Kind::ManagedLive, space);
     withdraws(&mut world, &[marker], &[], async |world| {
@@ -427,7 +428,7 @@ async fn managed_post_made_private_leaves_public_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn post_moved_to_a_private_space_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let marker = item(Kind::Published, Space::Public);
     withdraws(&mut world, &[marker], &[], async |world| {
         owner(
@@ -445,7 +446,7 @@ async fn post_moved_to_a_private_space_leaves_public_output() {
 /// leave the output.
 #[tokio::test(flavor = "multi_thread")]
 async fn category_delete_moving_a_post_to_a_private_space_leaves_public_output() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let space = Space::Public;
     let marker = item(Kind::Published, space);
     let category = "walk-removed-category";
@@ -482,7 +483,7 @@ async fn category_delete_moving_a_post_to_a_private_space_leaves_public_output()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn media_made_private_leaves_the_reader() {
-    let mut world = World::build().await;
+    let mut world = restored_world().await;
     let space = Space::Public;
     let marker = item(Kind::PublicMedia, space);
     let uri = format!("site:/media/{}", media_name(Kind::PublicMedia, space));

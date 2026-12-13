@@ -8,6 +8,7 @@
 
 use super::restore::Pools;
 use super::world::World;
+use crate::api::captured_worlds::BUILD_IDLE_WAIT;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -45,9 +46,6 @@ const IGNORED_FILES: &[&str] = &[];
 ///   and rewrites the manifest without it. The copied file itself, its
 ///   variants and the `media` row are still compared.
 const IGNORED_FILE_NAMES: &[&str] = &[".manifest.json"];
-
-/// Longest wait for a background site build before a snapshot.
-pub(super) const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Pseudo-table of a complete dump that holds the database's sequence
 /// positions, one `name=value` row each.
@@ -296,6 +294,16 @@ async fn dump_pool(
         dump.insert(SEQUENCES.to_owned(), sequence_positions(pool).await);
     }
     dump
+}
+
+/// Every row of every table in the database `pool` reaches and its
+/// sequence positions, each rendered as text by the database.
+pub(in crate::api) async fn every_row(pool: &sakka_db::Pool) -> Vec<String> {
+    dump_pool(pool, None, Scope::Everything)
+        .await
+        .into_values()
+        .flatten()
+        .collect()
 }
 
 /// Whether a dump in `scope` reads `table`.
