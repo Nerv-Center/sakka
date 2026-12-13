@@ -50,6 +50,9 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 # audit-deps checks Sakka's dependencies with these releases.
 CARGO_DENY = "0.20.2"
 CARGO_AUDIT = "0.23.0"
+# CI's compile cache reads its snapshots with this release, built for the
+# local disk cache alone (scripts/_compile_cache.py).
+SCCACHE = "0.19.0"
 
 
 @dataclass(frozen=True)
@@ -80,9 +83,12 @@ def build_environment() -> dict[str, str]:
     return dict(os.environ, RUSTUP_TOOLCHAIN=toolchain)
 
 
-def cargo_install(name: str, crate: str, version: str) -> Executable:
-    """A crates.io release built with its published lockfile; NAME is its executable."""
-    command = ["cargo", "install", crate, "--version", version, "--locked"]
+def cargo_install(name: str, crate: str, version: str, *flags: str) -> Executable:
+    """A crates.io release built with its published lockfile; NAME is its executable.
+
+    FLAGS go to cargo install after the version, and into the key.
+    """
+    command = ["cargo", "install", crate, "--version", version, "--locked", *flags]
 
     def build(output: Path) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -119,6 +125,7 @@ def definitions() -> dict[str, Executable]:
         cargo_install("wasm-bindgen", "wasm-bindgen-cli", editor_syntax.bindgen_version()),
         cargo_install("cargo-deny", "cargo-deny", CARGO_DENY),
         cargo_install("cargo-audit", "cargo-audit", CARGO_AUDIT),
+        cargo_install("sccache", "sccache", SCCACHE, "--no-default-features"),
         script_install("cargo-vet"),
         script_install("cargo-cyclonedx"),
     ]
