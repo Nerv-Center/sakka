@@ -399,7 +399,12 @@ async function doDelete() {
 .row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
 .ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
 .ico.site { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
-.ico.homepage { background: #ecfeff; color: #0891b2; }
+/* The homepage tile uses Badge's teal colours: teal-700 on teal-50, teal-300 on teal mixed into the dark surface,
+   and the 900 and 200 shades in high contrast. */
+.ico.homepage { background: #f0fdfa; color: #0f766e; } /* theme-token-allow: Badge teal palette */
+[data-admin-theme="dark"] .ico.homepage { background: color-mix(in srgb, #14b8a6 20%, var(--admin-surface)); color: #5eead4; } /* theme-token-allow: Badge teal palette */
+[data-contrast="high"][data-admin-theme="light"] .ico.homepage { color: #134e4a; } /* theme-token-allow: Badge teal palette */
+[data-contrast="high"][data-admin-theme="dark"] .ico.homepage { color: #99f6e4; } /* theme-token-allow: Badge teal palette */
 .ico.space { background: var(--admin-bg); color: var(--admin-muted); }
 .row-nm { font-size: 0.85rem; font-weight: 600; color: var(--admin-fg); }
 .row-sub { font-size: 0.63rem; color: var(--admin-muted); margin-top: 0.05rem; }
