@@ -102,7 +102,7 @@ function handleClick(link: ForwardLink) {
   text-underline-offset: 2px;
 }
 .flink.broken:hover {
-  background: #fef2f2;
+  background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface));
   color: var(--admin-danger-text);
 }
 </style>

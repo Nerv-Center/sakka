@@ -247,7 +247,7 @@ function save() {
               <button class="icon-btn" :title="t('pages.snippetsPage.duplicate')" @click="duplicateSnippet(s)">
                 <div class="i-carbon-copy text-sm"></div>
               </button>
-              <button class="icon-btn text-admin-muted hover:text-red-500!" :title="t('pages.snippetsPage.delete')" @click="deleteSnippet(s.id)">
+              <button class="icon-btn text-admin-muted hover:text-admin-danger-text! hover:bg-admin-danger-soft!" :title="t('pages.snippetsPage.delete')" @click="deleteSnippet(s.id)">
                 <div class="i-carbon-trash-can text-sm"></div>
               </button>
             </div>

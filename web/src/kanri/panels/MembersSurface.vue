@@ -249,7 +249,7 @@ async function invite() {
               />
               <div class="flex-1" />
               <button
-                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer"
+                class="px-2.5 py-1 text-xs rounded-md bg-admin-danger-soft text-admin-danger-text border-none cursor-pointer"
                 :data-testid="`remove-${row.user_id}`"
                 :aria-label="t('kanri.panels.membersSurface.removeAriaLabel', { username: row.username })"
                 @click="remove(row)"

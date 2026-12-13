@@ -382,7 +382,7 @@ function updateStopPosition(index: number, position: number) {
   display: flex;
   align-items: center;
 }
-.ge-remove:hover { color: #ef4444; background: #fef2f2; }
+.ge-remove:hover { color: var(--admin-danger-text); background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); }
 
 /* ── Direction ── */
 .ge-direction {

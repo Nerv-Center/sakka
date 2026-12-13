@@ -523,5 +523,5 @@ const themeFromOptions = computed(() => [
   transition: all 0.15s;
 }
 .action-btn:hover { background: var(--admin-bg); color: var(--admin-fg); }
-.action-danger:hover { background: #fef2f2; color: #dc2626; }
+.action-danger:hover { background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); color: var(--admin-danger-text); }
 </style>

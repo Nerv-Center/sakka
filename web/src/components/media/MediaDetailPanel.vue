@@ -97,7 +97,7 @@ async function copySnippet(filename: string) {
           Move to...
         </button>
         <button
-          class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-red-200 text-red-500 hover:bg-red-50 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+          class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-admin-danger-border text-admin-danger-text hover:bg-admin-danger-soft cursor-pointer transition-colors flex items-center justify-center gap-1.5"
           @click="confirmBulkDelete = true"
         >
           <div class="i-carbon-trash-can text-base"></div>
@@ -272,7 +272,7 @@ async function copySnippet(filename: string) {
           Move
         </button>
         <button
-          class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+          class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-admin-danger-text hover:bg-admin-danger-soft hover:border-admin-danger-border transition-colors cursor-pointer"
           @click="confirmDelete = true"
         >
           Delete

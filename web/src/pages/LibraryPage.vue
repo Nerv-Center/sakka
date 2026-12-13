@@ -359,7 +359,7 @@ const categoryOptions = computed(() =>
               </span>
 
               <button
-                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 :disabled="deleting === m.name"
                 :title="t('pages.libraryPage.deleteModule')"
                 @click.stop="handleDelete(m.name)"

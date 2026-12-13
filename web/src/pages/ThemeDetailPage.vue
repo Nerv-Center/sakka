@@ -385,7 +385,7 @@ async function doDelete() {
 .ibtn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .ibtn:hover { border-color: var(--admin-border); color: var(--admin-fg); }
 .ibtn:disabled { opacity: 0.5; cursor: default; }
-.ibtn.danger:hover { border-color: #fecaca; color: #dc2626; background: #fef2f2; }
+.ibtn.danger:hover { border-color: color-mix(in srgb, var(--admin-danger) 40%, var(--admin-surface)); color: var(--admin-danger-text); background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); }
 
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }

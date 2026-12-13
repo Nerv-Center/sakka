@@ -589,7 +589,7 @@ async function handleDeleteCategory(
               <!-- Delete (hidden for "general") -->
               <button
                 v-if="cat.slug !== 'general'"
-                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-danger-soft transition-colors"
                 :title="t('pages.spaceEditorPage.titleDeleteCategory')"
                 @click="startDelete(cat)"
               >
@@ -630,7 +630,7 @@ async function handleDeleteCategory(
               <span class="font-medium text-admin-fg">{{ usernameForId(perm.user_id) }}</span>
               <span class="text-xs text-admin-muted">{{ roleLabel(perm.role) }}</span>
               <button
-                class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                class="ml-auto text-admin-muted hover:text-admin-danger-text opacity-0 group-hover:opacity-100 text-xs"
                 @click="handleRevokePermission(perm.user_id)"
               >{{ t('pages.spaceEditorPage.revoke') }}</button>
             </div>

@@ -230,7 +230,7 @@ const saveLabel = computed(() => saving.value ? publishText('publishing') : publ
                     <button class="p-1 text-admin-muted hover:text-admin-fg" :disabled="i === blocks.length - 1" :aria-label="t('pages.pageEditorPage.moveBlockDown')" @click="moveBlock(i, 1)">
                       <span class="i-carbon-chevron-down text-xs" aria-hidden="true" />
                     </button>
-                    <button class="p-1 text-admin-muted hover:text-red-400" :aria-label="t('pages.pageEditorPage.removeBlock')" @click="removeBlock(i)">
+                    <button class="p-1 text-admin-muted hover:text-admin-danger-text" :aria-label="t('pages.pageEditorPage.removeBlock')" @click="removeBlock(i)">
                       <span class="i-carbon-close text-xs" aria-hidden="true" />
                     </button>
                   </div>
@@ -272,7 +272,7 @@ const saveLabel = computed(() => saving.value ? publishText('publishing') : publ
                           <input v-model="item.url" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
                           <input v-model="item.icon" type="text" class="input-base text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
                         </div>
-                        <button class="link-remove text-admin-muted hover:text-red-400 p-1" :aria-label="t('pages.pageEditorPage.removeLink')" @click="removeLinkItem(block, li as number)">
+                        <button class="link-remove text-admin-muted hover:text-admin-danger-text p-1" :aria-label="t('pages.pageEditorPage.removeLink')" @click="removeLinkItem(block, li as number)">
                           <span class="i-carbon-close text-xs" aria-hidden="true" />
                         </button>
                       </div>

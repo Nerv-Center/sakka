@@ -153,7 +153,7 @@ function handleClearAll() {
           <span v-if="cleared" class="text-xs text-admin-success-text">{{ t('editor.editorSettingsDialog.cacheCleared') }}</span>
           <button
             type="button"
-            class="px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"
+            class="px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-danger-soft hover:border-admin-danger-border hover:text-admin-danger-text cursor-pointer transition-colors"
             @click="handleClearAll"
           >{{ t('editor.editorSettingsDialog.clearAll') }}</button>
         </div>
