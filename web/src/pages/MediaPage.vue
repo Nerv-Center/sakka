@@ -866,13 +866,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             <div
               v-for="file in filteredFiles"
               :key="file.filename"
-              class="media-card group bg-admin-surface rounded-lg border overflow-hidden cursor-pointer transition-all"
+              class="media-card group rounded-lg border overflow-hidden cursor-pointer transition-all"
               :class="[
                 selected?.filename === file.filename
                   ? 'ring-2 ring-admin-accent border-admin-accent shadow-md bg-admin-accent-soft'
                   : bulkSelected.has(file.filename)
                     ? 'ring-2 ring-admin-accent border-admin-accent bg-admin-accent-soft'
-                    : 'border-admin-border hover:border-admin-border hover:shadow-sm',
+                    : 'bg-admin-surface border-admin-border hover:border-admin-border hover:shadow-sm',
               ]"
               @click="selectFile(file, $event)"
             >
