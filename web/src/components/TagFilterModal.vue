@@ -98,7 +98,7 @@ const hasSelections = computed(() =>
         :class="{
           'bg-admin-success-soft text-admin-success-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'include',
           'bg-admin-danger-soft text-admin-danger-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'exclude',
-          'bg-transparent text-admin-fg hover:bg-admin-surface': getState(tag.name) === 'neutral',
+          'bg-transparent text-admin-fg hover:bg-admin-accent-soft': getState(tag.name) === 'neutral',
         }"
         :title="getState(tag.name) === 'neutral' ? t('components.tagFilterModal.clickToInclude') : getState(tag.name) === 'include' ? t('components.tagFilterModal.clickToExclude') : t('components.tagFilterModal.clickToClear')"
         @click="cycleTag(tag.name)"
