@@ -48,7 +48,10 @@ vi.mock('@/utils/webauthn', () => ({
 import ProfileSection from './ProfileSection.vue'
 import { useAuth } from '@/composables/useAuth'
 
-config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
+// German reuses the English messages: a test that switches to it changes only
+// how dates and numbers are formatted.
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, de: en } })
+config.global.plugins = [i18n]
 
 // TOTP removal renders a ConfirmModal, which (via BaseModal) teleports to
 // body; stub Teleport so the teleported content stays in the wrapper's own
@@ -336,16 +339,30 @@ describe('ProfileSection — two-factor', () => {
     expect(w.text()).toContain('Set up authenticator app')
   })
 
-  it('shows "Configured <date>" under the enabled state, formatted the same way passkey dates are', async () => {
+  it('shows "Configured <date>" under the enabled state in the UI language, formatted the same way passkey dates are', async () => {
     const enrolledAt = 1700000000
     getTotpStatus.mockResolvedValueOnce({ enabled: true, enrolled_at: enrolledAt })
-    const w = mountProfile()
-    await flushPromises()
-
-    const expectedDate = new Date(enrolledAt * 1000).toLocaleDateString(undefined, {
+    listPasskeys.mockResolvedValueOnce([{ id: 7, name: 'MacBook', created_at: enrolledAt, last_used_at: null }])
+    // Explicit locales: the expected text must not depend on the machine running the test.
+    const dateIn = (locale: string) => new Date(enrolledAt * 1000).toLocaleDateString(locale, {
       year: 'numeric', month: 'short', day: 'numeric',
     })
-    expect(w.text()).toContain(`Configured ${expectedDate}`)
+    expect(dateIn('de')).not.toBe(dateIn('en'))
+
+    const w = mountProfile()
+    await flushPromises()
+    expect(w.text()).toContain(`Configured ${dateIn('en')}`)
+    expect(w.text()).toContain(`Added ${dateIn('en')}`)
+
+    // A date in the system locale would read the same in both languages.
+    i18n.global.locale.value = 'de'
+    try {
+      await flushPromises()
+      expect(w.text()).toContain(`Configured ${dateIn('de')}`)
+      expect(w.text()).toContain(`Added ${dateIn('de')}`)
+    } finally {
+      i18n.global.locale.value = 'en'
+    }
   })
 
   it('does not show a Configured date when TOTP is disabled', async () => {

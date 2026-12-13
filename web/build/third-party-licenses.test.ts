@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import { build, type Plugin, type UserConfig } from 'vite'
 import { thirdPartyLicenses, thirdPartyNotices } from './third-party-licenses'
 import { ICON_COLLECTIONS } from './icon-collections'
@@ -297,10 +297,18 @@ describe('thirdPartyNotices', () => {
   it('skips virtual modules and ids that are not absolute paths without looking at the file system', () => {
     const file = join(web, 'src', 'real.ts')
     writeFileSync(file, '/*! a notice */\n')
-    // A relative id would be found through the current directory.
-    const relativeId = relative(process.cwd(), file)
-    expect(isAbsolute(relativeId)).toBe(false)
-    expect(thirdPartyNotices([relativeId, '\0vite/preload-helper.js', '\0plugin-vue:export-helper'], web)).toBe(`${HEADER}\n`)
+    // A relative id would be found through the current directory. The temp
+    // folder can be on another drive than the current directory, which no
+    // relative path reaches, so this case runs from inside the fixture.
+    const relativeId = join('src', 'real.ts')
+    const cwd = process.cwd()
+    process.chdir(web)
+    try {
+      expect(readFileSync(relativeId, 'utf8')).toContain('a notice')
+      expect(thirdPartyNotices([relativeId, '\0vite/preload-helper.js', '\0plugin-vue:export-helper'], web)).toBe(`${HEADER}\n`)
+    } finally {
+      process.chdir(cwd)
+    }
   })
 
   it('reads a virtual id that is the prefixed path of a real module', () => {
