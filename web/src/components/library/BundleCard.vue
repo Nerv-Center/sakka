@@ -49,7 +49,7 @@ defineEmits<{
           v-if="bundle.installed"
           class="p-1 rounded transition-colors"
           :class="bundle.frozen
-            ? 'text-amber-500 hover:text-amber-600 bg-amber-50'
+            ? 'text-admin-warning-text bg-admin-warning-soft'
             : 'text-admin-muted hover:text-admin-muted'"
           :title="bundle.frozen ? t('library.bundleCard.unfreezeTitle') : t('library.bundleCard.freezeTitle')"
           @click="$emit('freeze', bundle, !bundle.frozen)"
