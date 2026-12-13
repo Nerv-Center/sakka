@@ -58,6 +58,13 @@ it('prints the component override count once', async () => {
   expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 component override')
 })
 
+it('draws the component override count as the amber Badge', async () => {
+  vi.mocked(listComponents).mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never)
+  vi.mocked(getComponentConfig).mockResolvedValueOnce({ sources: { sticky: 'instance' } } as never)
+  const wrapper = await render()
+  expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head [class*="badge--"]').classes()).toContain('badge--amber')
+})
+
 it('links the Portal tile to the site home Portal', async () => {
   const wrapper = await render()
   expect(wrapper.get('[data-testid="theme-tool-portal"]').attributes('href')).toBe('/admin/portal')
