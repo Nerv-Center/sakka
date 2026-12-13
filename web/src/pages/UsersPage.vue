@@ -287,7 +287,7 @@ async function confirmDelete() {
                 @click.stop="allowanceFor = row"
               >{{ t('pages.usersPage.uploads.action') }}</button>
               <button
-                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+                class="px-2.5 py-1 text-xs rounded-md bg-admin-danger-soft text-admin-danger-text border-none cursor-pointer"
                 @click.stop="pendingDelete = row"
               >{{ t('common.delete') }}</button>
             </div>
