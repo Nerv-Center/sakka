@@ -175,7 +175,7 @@ async function copySnippet(filename: string) {
             <button
               class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0 bg-transparent"
               :class="selected.is_private
-                ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
+                ? 'text-admin-warning-text bg-admin-warning-soft hover:underline'
                 : 'text-admin-muted bg-admin-surface hover:bg-admin-accent-soft'"
               :title="selected.is_private ? t('media.private.makePublic') : t('media.private.makePrivate')"
               :data-testid="`media-toggle-private-${selected.filename}`"
