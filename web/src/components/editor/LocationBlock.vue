@@ -127,7 +127,7 @@ async function handleCreateCategory() {
         v-if="slugEditing"
         :value="customSlug"
         type="text"
-        class="flex-1 min-w-24 px-1.5 py-0.5 text-xs font-mono font-medium rounded border border-amber-300 bg-amber-50 outline-none focus:border-amber-400"
+        class="flex-1 min-w-24 px-1.5 py-0.5 text-xs font-mono font-medium rounded border border-admin-warning-border bg-admin-warning-soft text-admin-fg outline-none focus:border-admin-warning"
         @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
       >
       <span
