@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -63,6 +65,18 @@ it('draws the component override count as the amber Badge', async () => {
   vi.mocked(getComponentConfig).mockResolvedValueOnce({ sources: { sticky: 'instance' } } as never)
   const wrapper = await render()
   expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head [class*="badge--"]').classes()).toContain('badge--amber')
+})
+
+it('colours the homepage scope tile for dark mode and both high contrast modes', () => {
+  // The tile uses Badge's teal colours; a fixed light tile would stay pastel in dark mode.
+  const source = readFileSync(join(__dirname, 'ThemeDetailPage.vue'), 'utf8')
+  const rules = [...source.matchAll(/^(.*\.ico\.homepage)\s*\{([^}]*)\}/gm)].map(([, selector, body]) => [selector!.trim(), body!.includes('color:')])
+  expect(rules).toEqual([
+    ['.ico.homepage', true],
+    ['[data-admin-theme="dark"] .ico.homepage', true],
+    ['[data-contrast="high"][data-admin-theme="light"] .ico.homepage', true],
+    ['[data-contrast="high"][data-admin-theme="dark"] .ico.homepage', true],
+  ])
 })
 
 it('links the Portal tile to the site home Portal', async () => {

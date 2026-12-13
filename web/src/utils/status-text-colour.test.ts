@@ -162,6 +162,7 @@ const FIXED_TEXT_CLASSES = [
 const FIXED_TEXT_SELECTORS = [
   /^\.fx-tile/, // AddonsPage effect preview tiles
   /\.visual-youtube-/, // the visual editor's YouTube card, on its dark gradient
+  /\.ico\.homepage$/, // the theme page's homepage scope tile: Badge's teal colours, checked in ThemeDetailPage.test.ts
 ]
 
 /** A literal colour in a `color` value; white and black on their own are allowed (text on a status or accent fill). */
