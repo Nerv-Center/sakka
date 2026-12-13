@@ -21,3 +21,12 @@ describe('TagFilterModal row hovers', () => {
     expect(row(mountModal(), name).classes()).toEqual(expect.arrayContaining(OUTLINE))
   })
 })
+
+describe('TagFilterModal unselected row hover', () => {
+  // An unselected row takes the accent tint on hover, as the admin's other list rows do.
+  it('fills an unselected row with the accent tint on hover', () => {
+    const classes = row(mountModal(), 'kyoto').classes()
+    expect(classes).toContain('hover:bg-admin-accent-soft')
+    expect(classes).not.toContain('hover:bg-admin-surface')
+  })
+})
