@@ -25,7 +25,7 @@ defineEmits<{
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex items-start gap-2.5">
-        <div class="w-7 h-7 rounded-md bg-amber-100 flex items-center justify-center shrink-0 mt-0.5">
+        <div class="w-7 h-7 rounded-md bg-admin-warning-soft flex items-center justify-center shrink-0 mt-0.5">
           <div class="i-carbon-star-filled text-xs text-admin-warning-text"></div>
         </div>
         <div class="min-w-0">
