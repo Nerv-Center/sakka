@@ -75,7 +75,9 @@ function isRowSelected(row: T): boolean {
     <!-- ══ Desktop: table ══ -->
     <template v-if="!isMobile">
       <div class="overflow-x-auto">
-        <table class="w-full">
+        <!-- The browser default separates cells by 2px; a click in that gap
+             reaches the table instead of the row. -->
+        <table class="w-full border-collapse">
           <thead>
             <tr>
               <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
