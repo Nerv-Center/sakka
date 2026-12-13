@@ -153,8 +153,24 @@ pub(super) async fn hold_fixture(pool: &crate::Pool) -> PgConnection {
     admin(&name).await
 }
 
+/// Hold the name of the database fixture `pool` is on for the rest of the
+/// process, close `pool`, and return the name. The hold is a connection
+/// to the shared test database named after the fixture, never one to
+/// the fixture itself, so the fixture can be the template of copies.
+pub(super) async fn capture_database(pool: crate::Pool) -> String {
+    let name = pool
+        .connect_options()
+        .get_database()
+        .expect("a database fixture pool names its database")
+        .to_owned();
+    assert!(is_fixture_name(&name), "{name} is not a database fixture");
+    hold_name(&name).await;
+    pool.close().await;
+    name
+}
+
 /// A pool on a new database copied from `template`, named after it.
-async fn database_pool(template: &str) -> crate::Pool {
+pub(super) async fn database_pool(template: &str) -> crate::Pool {
     let name = fixture_name();
     // Every connection to a fixture carries its name, this one from before
     // the fixture exists, so no other test process mistakes a fixture still

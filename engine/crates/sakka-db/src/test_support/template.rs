@@ -15,7 +15,7 @@
 //! the same when older; the tests below fail if another starts to be
 //! stamped.
 
-use sqlx::sqlite::SqliteOwnedBuf;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteOwnedBuf, SqlitePoolOptions};
 use tokio::sync::OnceCell;
 
 static CONTENT: OnceCell<Vec<u8>> = OnceCell::const_new();
@@ -52,6 +52,36 @@ async fn copy(image: &[u8], empty: crate::Pool) -> crate::Pool {
     connection.deserialize(None, buffer, false).await.unwrap();
     drop(connection);
     empty
+}
+
+/// The serialized form of the one in-memory database `pool` holds and the
+/// options its connection was opened with. Closes `pool`.
+pub(super) async fn capture(pool: crate::Pool) -> (Vec<u8>, SqliteConnectOptions) {
+    assert_eq!(
+        pool.connect_options().get_filename(),
+        std::path::Path::new(":memory:"),
+        "a captured SQLite test database is in memory"
+    );
+    assert_eq!(
+        pool.options().get_max_connections(),
+        1,
+        "an in-memory database is only on the one connection that opened it"
+    );
+    let image = image(&pool).await;
+    let options = (*pool.connect_options()).clone();
+    pool.close().await;
+    (image, options)
+}
+
+/// A new in-memory database on one connection opened with `options`,
+/// holding `image`.
+pub(super) async fn copy_captured(image: &[u8], options: &SqliteConnectOptions) -> crate::Pool {
+    let empty = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options.clone())
+        .await
+        .unwrap();
+    copy(image, empty).await
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@
 )]
 
 pub mod baitai_jobs;
+#[cfg(test)]
+mod captured_tests;
 mod credentials;
 #[cfg(feature = "postgres")]
 mod postgres;
@@ -110,6 +112,56 @@ pub async fn shared_database_firewall_pool() -> crate::Pool {
     #[cfg(feature = "postgres")]
     {
         postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await
+    }
+}
+
+/// A test database kept as it was when captured, to copy for every test
+/// that needs that state. Made with [`capture_database`]; copied with
+/// [`copy_captured_database`].
+pub struct CapturedDatabase {
+    /// The serialized database.
+    #[cfg(feature = "sqlite")]
+    image: Vec<u8>,
+    /// The options the captured database's connection was opened with.
+    #[cfg(feature = "sqlite")]
+    options: sqlx::sqlite::SqliteConnectOptions,
+    /// The fixture database itself, the template of every copy.
+    #[cfg(feature = "postgres")]
+    database: String,
+}
+
+/// Capture the database `pool` is on, made by [`pool`] or
+/// [`firewall_pool`], and close `pool`. On SQLite the database is
+/// serialized. On PostgreSQL it stays as it is and is the template of
+/// every copy. PostgreSQL copies a database only while no other session is
+/// connected to it, so the fixture's name is held for the rest of the test
+/// process by a connection to the shared test database, never by one to
+/// the fixture, and sweeps leave the fixture alone.
+pub async fn capture_database(pool: crate::Pool) -> CapturedDatabase {
+    #[cfg(feature = "sqlite")]
+    {
+        let (image, options) = template::capture(pool).await;
+        CapturedDatabase { image, options }
+    }
+    #[cfg(feature = "postgres")]
+    {
+        CapturedDatabase {
+            database: postgres::capture_database(pool).await,
+        }
+    }
+}
+
+/// A new database equal to `captured` as it was captured, on a pool
+/// opened as the captured database's was. Copies share nothing: a write
+/// to one is never seen in another.
+pub async fn copy_captured_database(captured: &CapturedDatabase) -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        template::copy_captured(&captured.image, &captured.options).await
+    }
+    #[cfg(feature = "postgres")]
+    {
+        postgres::database_pool(&captured.database).await
     }
 }
 
