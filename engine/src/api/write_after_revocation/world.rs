@@ -5,6 +5,7 @@
 
 use super::restore::Pools;
 use super::snapshot::Source;
+use crate::api::captured_worlds::copy_tree;
 use crate::api::rbac_http_test::{
     create_test_user, grant_space_role, make_state_on, seed_post_with_file, seed_space,
 };
@@ -443,51 +444,6 @@ fn add_other_backend(state: &mut AppState) {
         OTHER_BACKEND.into(),
         Arc::new(sakka_media::local::LocalBackend::new(&root)),
     );
-}
-
-/// Copy every directory and file under `source` to `destination`. The
-/// mutation store's directories are created private, as the store creates
-/// them, so its permission check accepts the copy. Anything else, such as a
-/// symlink, panics: a world's project holds only directories and files.
-pub(super) fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
-    copy_directory(source, destination, false);
-}
-
-fn copy_directory(source: &std::path::Path, destination: &std::path::Path, private: bool) {
-    if private {
-        crate::project_lock::private_directory(destination).expect("create private directory");
-    } else {
-        std::fs::create_dir_all(destination).expect("create directory");
-    }
-    for entry in std::fs::read_dir(source).expect("read directory") {
-        let entry = entry.expect("directory entry");
-        let target = destination.join(entry.file_name());
-        let kind = entry.file_type().expect("entry type");
-        if kind.is_dir() {
-            let private = private || entry.file_name() == crate::project_lock::STORE;
-            copy_directory(&entry.path(), &target, private);
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &target).expect("copy file");
-            // `posts.file_mtime` holds each post file's modification time,
-            // and a sync rereads every file whose time differs. Windows
-            // copies keep the time; Unix copies get the current one.
-            let modified = entry
-                .metadata()
-                .expect("file metadata")
-                .modified()
-                .expect("modification time");
-            let copy = std::fs::File::open(&target).expect("open the copy");
-            if copy.metadata().and_then(|meta| meta.modified()).ok() != Some(modified) {
-                copy.set_modified(modified)
-                    .expect("keep the file's modification time");
-            }
-        } else {
-            panic!(
-                "{} is neither a file nor a directory",
-                entry.path().display()
-            );
-        }
-    }
 }
 
 /// Send `method uri` to `app` with `session` as the session cookie and `body`

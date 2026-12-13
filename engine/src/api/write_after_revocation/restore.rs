@@ -48,8 +48,9 @@
 //! never passes as a refusal.
 
 use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
-use super::snapshot::{BUILD_IDLE_WAIT, Source, TableLists};
-use super::world::{Account, Actor, World, copy_tree};
+use super::snapshot::{Source, TableLists};
+use super::world::{Account, Actor, World};
+use crate::api::captured_worlds::{check_capture_age, copy_tree};
 use std::collections::HashMap;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -187,7 +188,7 @@ impl Worlds {
     /// handed out before it first.
     pub(super) async fn restore(&self, id: WorldId) -> World {
         let captured = &self.captured[id.0];
-        check_capture_age(captured.captured_at.elapsed());
+        check_capture_age(captured.captured_at.elapsed(), CAPTURE_MAX_AGE);
         let target = self.target.as_ref().expect("a captured world");
         let mut previous = self.previous.lock().await;
         // The new pools connect before the old ones close, so a PostgreSQL
@@ -247,36 +248,21 @@ impl Worlds {
     }
 }
 
-/// Panic when a restore comes later than [`CAPTURE_MAX_AGE`] after its
-/// capture.
-fn check_capture_age(age: Duration) {
-    assert!(
-        age <= CAPTURE_MAX_AGE,
-        "restoring a world captured {}s ago, over the {}s limit: the investigation grant \
-         a setup wrote lasts {INVESTIGATION_GRANT_SECONDS}s from capture, and an expired \
-         grant would pass as a refusal",
-        age.as_secs(),
-        CAPTURE_MAX_AGE.as_secs()
-    );
-}
-
 #[test]
 fn a_restore_at_the_age_limit_is_allowed() {
-    check_capture_age(CAPTURE_MAX_AGE);
+    check_capture_age(CAPTURE_MAX_AGE, CAPTURE_MAX_AGE);
 }
 
 #[test]
 #[should_panic(expected = "over the 1500s limit")]
 fn a_restore_past_the_age_limit_is_refused() {
-    check_capture_age(CAPTURE_MAX_AGE + Duration::from_secs(1));
+    check_capture_age(CAPTURE_MAX_AGE + Duration::from_secs(1), CAPTURE_MAX_AGE);
 }
 
 /// Wait until no site build is running in `world`. Every commit a handler
 /// queues is awaited before it answers, so none is pending either.
 pub(super) async fn wait_for_builds(world: &World) {
-    tokio::time::timeout(BUILD_IDLE_WAIT, world.state.build_queue.idle())
-        .await
-        .unwrap_or_else(|_| panic!("a site build was still running after {BUILD_IDLE_WAIT:?}"));
+    crate::api::captured_worlds::wait_for_builds(&world.state).await;
 }
 
 /// Close both pools and wait until every connection is returned.
