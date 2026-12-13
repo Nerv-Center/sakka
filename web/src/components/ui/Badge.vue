@@ -42,6 +42,7 @@ const variantClasses: Record<string, string> = {
   rose:     'bg-rose-50 text-rose-700',
   amber:    'bg-amber-50 text-amber-700',
   violet:   'bg-violet-50 text-violet-700',
+  teal:     'bg-teal-50 text-teal-700',
 }
 </script>
 
@@ -92,6 +93,7 @@ const variantClasses: Record<string, string> = {
 [data-admin-theme="dark"] .badge--purple  { background: color-mix(in srgb, #a855f7 20%, var(--admin-surface)); color: #d8b4fe; }
 [data-admin-theme="dark"] .badge--rose    { background: color-mix(in srgb, #f43f5e 20%, var(--admin-surface)); color: #fda4af; }
 [data-admin-theme="dark"] .badge--violet  { background: color-mix(in srgb, #8b5cf6 20%, var(--admin-surface)); color: #c4b5fd; }
+[data-admin-theme="dark"] .badge--teal    { background: color-mix(in srgb, #14b8a6 20%, var(--admin-surface)); color: #5eead4; }
 
 /* High contrast: the 900 shade on the light pills and the 200 shade on the dark
    ones, for 7:1 on the same fills. */
@@ -107,6 +109,7 @@ const variantClasses: Record<string, string> = {
 [data-contrast="high"][data-admin-theme="light"] .badge--purple { color: #581c87; }
 [data-contrast="high"][data-admin-theme="light"] .badge--rose { color: #881337; }
 [data-contrast="high"][data-admin-theme="light"] .badge--violet { color: #4c1d95; }
+[data-contrast="high"][data-admin-theme="light"] .badge--teal { color: #134e4a; }
 [data-contrast="high"][data-admin-theme="dark"] .badge--indigo,
 [data-contrast="high"][data-admin-theme="dark"] .badge--pinned { color: #c7d2fe; }
 [data-contrast="high"][data-admin-theme="dark"] .badge--blue,
@@ -119,4 +122,5 @@ const variantClasses: Record<string, string> = {
 [data-contrast="high"][data-admin-theme="dark"] .badge--purple { color: #e9d5ff; }
 [data-contrast="high"][data-admin-theme="dark"] .badge--rose { color: #fecdd3; }
 [data-contrast="high"][data-admin-theme="dark"] .badge--violet { color: #ddd6fe; }
+[data-contrast="high"][data-admin-theme="dark"] .badge--teal { color: #99f6e4; }
 </style>
