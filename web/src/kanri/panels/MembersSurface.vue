@@ -219,7 +219,7 @@ async function invite() {
                   @update:model-value="value => changeRole(row, value)"
                 />
                 <button
-                  class="text-admin-muted hover:text-red-500 text-xs"
+                  class="text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft text-xs px-1.5 py-0.5 rounded"
                   :data-testid="`remove-${row.user_id}`"
                   :aria-label="t('kanri.panels.membersSurface.removeAriaLabel', { username: row.username })"
                   @click="remove(row)"

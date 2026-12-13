@@ -199,7 +199,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
                 <span class="truncate">{{ remix.label || t('pages.remixEditorPage.untitled') }}</span>
               </button>
               <button
-                class="remix-delete text-admin-muted hover:text-red-400 p-0.5 flex-shrink-0"
+                class="remix-delete text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded flex-shrink-0"
                 :aria-label="t('pages.remixEditorPage.deleteRemix')"
                 @click="deleteAction.request(remix)"
               >

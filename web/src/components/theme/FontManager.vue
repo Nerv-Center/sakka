@@ -95,7 +95,7 @@ function formatSize(bytes: number): string {
             <span class="text-admin-muted">{{ formatSize(file.size) }}</span>
             <button
               v-if="!readOnly"
-              class="text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+              class="text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 transition-all"
               :disabled="deleting === file.filename"
               @click="removeFont(file.filename)"
             >
