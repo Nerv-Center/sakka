@@ -26,6 +26,18 @@ async function render(placement?: 'site' | 'pages') {
 }
 function button(wrapper: Awaited<ReturnType<typeof render>>, text: string) { return wrapper.findAll('button').find(b => b.text() === text)! }
 afterEach(() => { vi.clearAllMocks() })
+describe('snippet type chip', () => {
+  // Badge carries the dark and high contrast colours of the named variants.
+  it.each([['js', 'amber'], ['css', 'blue']])('draws %s as the %s Badge', async (type, variant) => {
+    api.getSettings.mockResolvedValue({ runtime_settings: { 'site.custom_snippets': JSON.stringify([{ ...snippet, type }]) }, config: { allow_custom_js: true } })
+    const wrapper = mount(SnippetsPage, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+    await flushPromises()
+    const chip = wrapper.findAll('[class*="badge--"]').find(el => el.text() === type)
+    expect(chip, type).toBeDefined()
+    expect(chip!.classes()).toContain(`badge--${variant}`)
+    wrapper.unmount()
+  })
+})
 describe('managed JavaScript placement', () => {
   it('defaults old snippets to Site-wide and persists Selected pages', async () => {
     const wrapper = await render()
