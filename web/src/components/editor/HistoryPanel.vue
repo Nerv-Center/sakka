@@ -2,6 +2,7 @@
 import type { VersionEntry } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { useI18n } from 'vue-i18n'
+import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 defineProps<{
@@ -31,16 +32,13 @@ function commitTags(message: string): string[] {
   return message.slice(colon + 1).split(',').map(s => s.trim()).filter(Boolean)
 }
 
-function tagStyle(tag: string): string {
-  switch (tag) {
-    case 'title': return 'bg-blue-100 text-blue-600' // theme-token-allow: change-type palette
-    case 'body': return 'bg-purple-100 text-purple-600'
-    case 'tags': return 'bg-teal-100 text-teal-600'
-    case 'summary': return 'bg-gray-200 text-admin-muted' // theme-token-allow: change-type palette
-    case 'publish': return 'bg-emerald-100 text-emerald-600'
-    case 'unpublish': return 'bg-amber-100 text-amber-600'
-    default: return 'bg-admin-surface text-admin-muted'
-  }
+/** Badge colour per change type; summary and unknown types are grey. */
+const TAG_VARIANT: Record<string, string> = {
+  title: 'blue',
+  body: 'purple',
+  tags: 'teal',
+  publish: 'emerald',
+  unpublish: 'amber',
 }
 </script>
 
@@ -73,12 +71,12 @@ function tagStyle(tag: string): string {
         <div class="flex items-center gap-1 mt-0.5 flex-wrap">
           <span class="text-[10px] text-admin-muted">{{ formatRelative(entry.timestamp) }}</span>
           <span class="text-[10px] text-admin-muted font-mono">{{ entry.id }}</span>
-          <span
+          <Badge
             v-for="tag in commitTags(entry.message)"
             :key="tag"
-            class="px-1 py-0 rounded text-[9px] font-medium"
-            :class="tagStyle(tag)"
-          >{{ tag }}</span>
+            :variant="TAG_VARIANT[tag] ?? 'gray'"
+            size="xs"
+          >{{ tag }}</Badge>
         </div>
         <div v-if="entry.note" class="text-[10px] text-admin-muted mt-0.5 italic truncate">{{ entry.note }}</div>
       </button>
