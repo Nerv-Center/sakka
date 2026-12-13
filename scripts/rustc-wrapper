@@ -1,0 +1,11 @@
+#!/bin/sh
+# RUSTC_WRAPPER for CI's compile cache (scripts/_compile_cache.py env). Crates
+# whose sources lie under CARGO_HOME, the crates.io and git dependencies, go
+# through sccache; every other crate, the workspace's and the vendored
+# lightningcss, compiles with plain rustc. Their proc macros read migrations,
+# web/dist and scaffold files from disk, which sccache does not track.
+home=${CARGO_HOME:-$HOME/.cargo}
+case "${CARGO_MANIFEST_DIR:-}" in
+  "${home%/}"/*) exec "$COMPILE_CACHE_SCCACHE" "$@" ;;
+esac
+exec "$@"
