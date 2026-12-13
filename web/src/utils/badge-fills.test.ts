@@ -13,6 +13,7 @@ const COMPONENTS = join(__dirname, '..', 'components')
 const BADGE_RULES = [
   { file: 'ui/Badge.vue', selector: /\.badge--/ },
   { file: 'content/PostTable.vue', selector: /\.post-tag/ },
+  { file: 'ui/FilterPill.vue', selector: /\.filter-pill--/ },
 ]
 
 describe('badge fills', () => {
