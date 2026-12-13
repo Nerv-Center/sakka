@@ -13,6 +13,7 @@ import {
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -277,7 +278,7 @@ async function doDelete() {
       <!-- Instance-level component settings hiding this theme's defaults -->
       <div v-if="chromeOverrideCount > 0" class="panel chrome-panel" data-testid="chrome-overrides">
         <div class="chrome-head">
-          <span class="chrome-count">{{ chromeOverrideCount }}</span>
+          <Badge variant="amber">{{ chromeOverrideCount }}</Badge>
           {{ t('pages.themeDetailPage.chromeOverrides', { n: chromeOverrideCount }) }}
         </div>
         <div v-for="c in chromeOverrides" :key="c.name" class="chrome-row">
@@ -413,10 +414,6 @@ async function doDelete() {
 .dev .new { color: var(--admin-fg); font-weight: 600; font-family: ui-monospace, monospace; }
 .chrome-panel { padding: 0.85rem 1.1rem; }
 .chrome-head { font-size: 0.82rem; color: var(--admin-fg); display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.5rem; }
-.chrome-count {
-  background: #fdf3d8; color: #9a6700; font-weight: 800; font-size: 0.72rem;
-  border-radius: 999px; padding: 1px 8px;
-}
 .chrome-row { display: flex; align-items: center; gap: 0.6rem; font-size: 0.78rem; padding: 0.25rem 0; }
 .chrome-name { color: var(--admin-accent, #4f46e5); text-decoration: none; font-weight: 600; min-width: 6rem; }
 .chrome-keys { color: var(--admin-muted); font-family: ui-monospace, monospace; font-size: 0.7rem; flex: 1; }
