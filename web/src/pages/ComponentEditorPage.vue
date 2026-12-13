@@ -9,6 +9,7 @@ import UiEditor from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { EDITORS } from '@/components/component-editors'
 import CardStyleLibrary from '@/components/cards/CardStyleLibrary.vue'
+import Badge from '@/components/ui/Badge.vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -234,7 +235,7 @@ function onCustomVideo(e: Event) {
           <div v-for="(src, key) in sources" :key="key" class="cascade-row">
             <span class="cascade-key">{{ key }}</span>
             <span class="cascade-val">{{ config[key] }}</span>
-            <span class="src-chip" :class="isOverridden(key) ? 'src-over' : 'src-inherit'">{{ chipLabel(key) }}</span>
+            <Badge :variant="isOverridden(key) ? 'amber' : 'emerald'" size="xs" class="src-chip">{{ chipLabel(key) }}</Badge>
             <button v-if="isOverridden(key)" class="src-reset" @click="resetKey(key)">{{ t('pages.componentEditorPage.reset') }}</button>
           </div>
         </div>
@@ -284,15 +285,9 @@ function onCustomVideo(e: Event) {
   max-width: 9rem;
 }
 .src-chip {
-  font-size: 0.6rem;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
   margin-left: auto;
   white-space: nowrap;
 }
-.src-inherit { background: #e8f3ec; color: #2e7d4f; }
-.src-over { background: #fdf3d8; color: #9a6700; }
 .src-reset {
   font-size: 0.65rem;
   color: var(--admin-warning-text);
