@@ -35,4 +35,11 @@ describe('MediaDetailPanel visibility toggle', () => {
     expect(toggle.classes()).toEqual(expect.arrayContaining(['bg-admin-warning-soft', 'text-admin-warning-text']))
     expect(toggle.classes().filter(c => /amber/.test(c))).toEqual([])
   })
+
+  // UnoCSS emits bg-transparent after the tint rules, so a second fill utility on the button wins over the state's fill.
+  it.each([true, false])('gives the toggle one fill utility when is_private is %s', isPrivate => {
+    const w = mountPanel(file({ is_private: isPrivate }))
+    const fills = w.get('[data-testid="media-toggle-private-notes.pdf"]').classes().filter(c => /^bg-/.test(c))
+    expect(fills).toHaveLength(1)
+  })
 })
