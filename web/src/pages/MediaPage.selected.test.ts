@@ -52,3 +52,19 @@ describe('MediaPage space list', () => {
     wrapper.unmount()
   })
 })
+
+describe('MediaPage media cards', () => {
+  // UnoCSS emits bg-admin-surface after bg-admin-accent-soft, so a static bg-admin-surface on the card hides the
+  // selected card's tint, both for the card open in the detail panel and for cards picked with Ctrl+Click.
+  it('gives a selected card, a Ctrl+Click selected card and an unselected card one fill utility each', async () => {
+    const wrapper = await render()
+    const card = (n: number) => wrapper.findAll('.media-card')[n]!
+    await card(0).trigger('click')
+    expect(fills(card(0).classes())).toEqual(['bg-admin-accent-soft'])
+    expect(fills(card(2).classes())).toEqual(['bg-admin-surface'])
+    await card(1).trigger('click', { ctrlKey: true })
+    expect(fills(card(1).classes())).toEqual(['bg-admin-accent-soft'])
+    expect(fills(card(2).classes())).toEqual(['bg-admin-surface'])
+    wrapper.unmount()
+  })
+})
