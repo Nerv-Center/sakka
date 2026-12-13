@@ -1,0 +1,32 @@
+{
+  "clippy": {
+    "sha256": "005810740ca4d0becc9c660b02d694b15bf61bea0972a9bab3f47ca5e4f45b8e",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  },
+  "dev": {
+    "sha256": "44dff97e4a39fc70def725f8bff77a9c1d10a0cd818aa267625f280ad6036ff3",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  },
+  "postgres": {
+    "sha256": "39c41bfee2dace81821e6921acbaf456d44b6a205529a572113fb4ec5d730862",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  },
+  "postgres-database": {
+    "sha256": "6ab785d556e67d487cb5d53c09c9aa82d2234b48dac3816583f7ca4bcbc7eadf",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  },
+  "release-amd64": {
+    "sha256": "5528634b0928175ce53310d3fa052600266f245a508aa84c60382450d826d184",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  },
+  "release-arm64": {
+    "sha256": "91a25aa38751b5eb847af9540e9932349f3e4b02f13d9fced89506f581d98139",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "commit": "769a369045dfac56a00b01b84a938322a1d25e5a"
+  }
+}

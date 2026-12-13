@@ -81,6 +81,15 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual({"cwd": self.root, "env": {"RUSTUP_TOOLCHAIN": "1.94"}, "check": True}, options)
         self.assertEqual(b"tool build", output.read_bytes())
 
+    def test_crates_io_tool_flags_reach_the_build_and_the_key(self):
+        plain = prebuilt.cargo_install("tool", "tool-cli", "1.2.3")
+        tool = prebuilt.cargo_install("tool", "tool-cli", "1.2.3", "--no-default-features")
+        self.assertNotEqual(plain.inputs(), tool.inputs())
+        self.build(tool)
+        command, _ = self.calls[0]
+        self.assertEqual(["cargo", "install", "tool-cli", "--version", "1.2.3", "--locked", "--no-default-features",
+                          "--root"], command[:-1])
+
     def test_script_tool_key_covers_every_recipe_file_but_the_readme(self):
         directory = self.root / "scripts/tool"
         directory.mkdir(parents=True)

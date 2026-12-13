@@ -67,7 +67,7 @@ tower              = { workspace = true, optional = true }
 tower-http         = { version = "0.7", features = ["fs", "cors", "compression-gzip", "compression-br", "trace", "timeout"], optional = true }
 tracing            = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["fmt", "ansi"] }
-rust-embed         = { version = "8", optional = true }
+rust-embed         = { version = "8", optional = true, features = ["deterministic-timestamps"] }
 mime_guess         = { workspace = true, optional = true }
 webauthn-rs        = { workspace = true, optional = true }
 uuid               = { workspace = true, optional = true }
