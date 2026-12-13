@@ -23,3 +23,13 @@ describe('BundleCard freeze toggle', () => {
     expect(toggle.classes().filter(c => /amber/.test(c))).toEqual([])
   })
 })
+
+describe('BundleCard star tile', () => {
+  // The star is drawn in the warning text colour, which needs the warning tint under it.
+  it('draws the star on the warning tint', () => {
+    const w = mount(BundleCard, { props: { bundle: bundle() }, global: { plugins: [i18n] } })
+    const tile = w.get('.i-carbon-star-filled').element.parentElement!
+    expect(Array.from(tile.classList)).toContain('bg-admin-warning-soft')
+    expect(Array.from(tile.classList).filter(c => /amber/.test(c))).toEqual([])
+  })
+})
