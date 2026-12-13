@@ -112,7 +112,7 @@ async function remove() {
         <SectionCard v-else-if="loaded && !result.total" divided><EmptyState icon="i-carbon-document-blank"><p>{{ t(query || status ? 'noPagesFound' : 'noSpacePages') }}</p><button v-if="query || status" class="btn-secondary" @click="query = ''; status = ''">{{ t('clearSearch') }}</button><button v-else class="btn-primary" @click="openNew">{{ t('newPage') }}</button></EmptyState></SectionCard>
         <SectionCard v-else-if="loaded" divided :aria-label="t('pages')"><ItemRow v-for="item in result.items" :key="item.key">
           <RouterLink :to="editorPath(item.key)" class="page-link"><span class="i-carbon-document text-admin-muted" aria-hidden="true" /><span class="page-copy"><strong>{{ item.title }}</strong><span>{{ base }}{{ item.slug }}/</span></span>
-            <Badge :variant="item.status === 'published' ? 'published' : 'gray'" size="sm">{{ t(item.status === 'published' ? 'published' : item.status === 'changes' ? 'unpublishedChanges' : 'draft') }}</Badge></RouterLink>
+            <Badge :variant="item.status === 'published' ? 'published' : 'draft'" size="sm">{{ t(item.status === 'published' ? 'published' : item.status === 'changes' ? 'unpublishedChanges' : 'draft') }}</Badge></RouterLink>
           <button class="icon-btn row-actions" :aria-label="t('pageActionsFor', { title: item.title })" aria-haspopup="dialog" @click="actions = item"><span class="i-carbon-overflow-menu-horizontal" aria-hidden="true" /></button>
         </ItemRow></SectionCard>
       </div>
