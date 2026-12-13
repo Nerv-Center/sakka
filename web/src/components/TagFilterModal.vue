@@ -96,8 +96,8 @@ const hasSelections = computed(() =>
         :key="tag.name"
         class="w-full flex items-center gap-2.5 px-5 py-2 text-left border-none cursor-pointer transition-colors text-sm"
         :class="{
-          'bg-admin-success-soft text-admin-success-text': getState(tag.name) === 'include',
-          'bg-admin-danger-soft text-admin-danger-text': getState(tag.name) === 'exclude',
+          'bg-admin-success-soft text-admin-success-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'include',
+          'bg-admin-danger-soft text-admin-danger-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'exclude',
           'bg-transparent text-admin-fg hover:bg-admin-surface': getState(tag.name) === 'neutral',
         }"
         :title="getState(tag.name) === 'neutral' ? t('components.tagFilterModal.clickToInclude') : getState(tag.name) === 'include' ? t('components.tagFilterModal.clickToExclude') : t('components.tagFilterModal.clickToClear')"
