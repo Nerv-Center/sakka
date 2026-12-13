@@ -136,7 +136,7 @@ function formatSize(bytes: number): string {
     </div>
 
     <!-- Error -->
-    <div v-if="error" class="mt-2 text-xs text-red-600 bg-red-50 px-2 py-1 rounded">
+    <div v-if="error" class="mt-2 text-xs text-admin-danger-text bg-admin-danger-soft px-2 py-1 rounded">
       {{ error }}
     </div>
   </div>

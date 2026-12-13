@@ -69,7 +69,7 @@ const {
 
         <div
           v-if="passkeyError"
-          class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+          class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2"
         >
           {{ passkeyError }}
         </div>
@@ -121,7 +121,7 @@ const {
 
         <div
           v-if="totpError"
-          class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+          class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2"
         >
           {{ totpError }}
         </div>

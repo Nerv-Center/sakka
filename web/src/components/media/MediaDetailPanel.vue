@@ -243,7 +243,7 @@ async function copySnippet(filename: string) {
         <!-- Usage warning -->
         <div
           v-if="usage.length > 0"
-          class="mt-3 text-[10px] text-red-600 bg-red-50 px-2.5 py-1.5 rounded"
+          class="mt-3 text-[10px] text-admin-danger-text bg-admin-danger-soft px-2.5 py-1.5 rounded"
         >
           Referenced in {{ usage.length }} post{{ usage.length === 1 ? '' : 's' }} — deletion will break {{ usage.length === 1 ? 'that reference' : 'those references' }}.
         </div>

@@ -41,8 +41,8 @@ function doDelete() {
   gap: 14px;
   align-items: flex-start;
   padding: 16px 18px;
-  background: #fef6f6;
-  border: 1px solid #f3d4d4;
+  background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface));
+  border: 1px solid color-mix(in srgb, var(--admin-danger) 40%, var(--admin-surface));
   border-radius: 6px;
 }
 .warning-icon {
@@ -51,9 +51,9 @@ function doDelete() {
   flex-shrink: 0;
   margin-top: 1px;
 }
-.warning-body { flex: 1; font-size: 13px; color: #5b4040; line-height: 1.5; }
-.warning-body strong { display: block; color: #2a1a1a; margin-bottom: 3px; font-size: 14px; }
-.warning-body p { margin: 0; font-size: 12px; color: #7a5454; }
+.warning-body { flex: 1; font-size: 13px; color: var(--admin-fg); line-height: 1.5; }
+.warning-body strong { display: block; color: var(--admin-fg); margin-bottom: 3px; font-size: 14px; }
+.warning-body p { margin: 0; font-size: 12px; color: var(--admin-fg); }
 .btn-danger {
   background: var(--admin-surface);
   color: var(--admin-danger-text);

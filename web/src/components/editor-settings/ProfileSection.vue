@@ -270,7 +270,7 @@ onMounted(() => {
     >
       <div
         v-if="pwError"
-        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+        class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2 mb-3"
       >
         {{ pwError }}
       </div>
@@ -364,7 +364,7 @@ onMounted(() => {
       <!-- Error -->
       <div
         v-if="passkeyError"
-        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+        class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2 mb-3"
       >
         {{ passkeyError }}
       </div>
@@ -432,7 +432,7 @@ onMounted(() => {
 
       <div
         v-if="totpDisplayError"
-        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+        class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2 mb-3"
       >
         {{ totpDisplayError }}
       </div>
@@ -524,7 +524,7 @@ onMounted(() => {
     <SectionCard :title="t('profile.preferences.title')" class="mt-5">
       <div
         v-if="prefsError"
-        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+        class="text-sm text-admin-danger-text bg-admin-danger-soft border border-admin-danger-border rounded-lg px-3 py-2 mb-3"
       >
         {{ prefsError }}
       </div>

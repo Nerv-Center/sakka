@@ -578,9 +578,9 @@ function resetAll() {
     </div>
 
     <!-- Error -->
-    <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
+    <div v-if="error" class="px-6 py-2 bg-admin-danger-soft text-admin-danger-text text-sm border-b border-admin-danger-border flex items-center gap-2 shrink-0">
       {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.fileThemeEditor.dismiss') }}</button>
+      <button class="ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.fileThemeEditor.dismiss') }}</button>
     </div>
 
     <UiEditor

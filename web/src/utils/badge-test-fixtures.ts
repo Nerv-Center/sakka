@@ -42,6 +42,7 @@ export const BADGE_FILLS: readonly BadgeFill[] = [
   { badge: 'excluded tag', text: 'admin-danger-text', fill: 'admin-danger', percents: [16], over: SURFACE },
   { badge: 'danger tab', text: 'admin-danger-text', fill: 'admin-danger', percents: [12], over: ['admin-bg', 'admin-surface'] },
   ...STATUS_TINTS.map(({ colour, text, fill, percent }) => ({ badge: colour, text, fill, percents: [percent], over: SURFACE })),
+  { badge: 'delete post warning', text: 'admin-fg', fill: 'admin-danger', percents: [12], over: SURFACE },
 ]
 
 /** Text drawn on the accent tint: grey badges and chips, accent labels, and success text in hovered rows. Danger text

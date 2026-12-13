@@ -109,15 +109,15 @@ const {
     </div>
 
     <!-- Load error -->
-    <div v-if="loadError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
+    <div v-if="loadError" class="px-6 py-2 bg-admin-danger-soft text-admin-danger-text text-sm border-b border-admin-danger-border flex items-center gap-2 shrink-0">
       {{ loadError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="loadError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
+      <button class="ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs" @click="loadError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
     </div>
 
     <!-- Save error -->
-    <div v-if="saveError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
+    <div v-if="saveError" class="px-6 py-2 bg-admin-danger-soft text-admin-danger-text text-sm border-b border-admin-danger-border flex items-center gap-2 shrink-0">
       {{ saveError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
+      <button class="ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
     </div>
 
     <UiEditor
