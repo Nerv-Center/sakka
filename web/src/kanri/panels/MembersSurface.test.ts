@@ -188,6 +188,15 @@ describe('MembersSurface — space scope', () => {
     expect(w.find('[data-testid="role-select-2"]').exists()).toBe(false)
   })
 
+  it('draws the Remove button on the danger tint on hover, not in a fixed red', async () => {
+    vi.mocked(listSpaceMembers).mockResolvedValue([{ user_id: 2, username: 'bob', role: 'author' }])
+    const w = mountSpace()
+    await flushPromises()
+    const classes = w.get('[data-testid="remove-2"]').classes()
+    expect(classes).toEqual(expect.arrayContaining(['hover:bg-admin-danger-soft', 'hover:text-admin-danger-text']))
+    expect(classes.filter(c => /red/.test(c))).toEqual([])
+  })
+
   it('Add member opens a dialog; a successful add closes it and lists the new member', async () => {
     vi.mocked(listSpaceMembers).mockResolvedValue([ME])
     vi.mocked(inviteSpaceMember).mockResolvedValue([
