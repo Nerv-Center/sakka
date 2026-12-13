@@ -63,7 +63,7 @@ function formatAge(ts: number): string {
       >
         {{ installing ? t('library.packageCard.installing') : t('library.packageCard.install') }}
       </button>
-      <span v-else class="text-xs text-emerald-600 font-medium shrink-0 flex items-center gap-1">
+      <span v-else class="text-xs text-admin-success-text font-medium shrink-0 flex items-center gap-1">
         <div class="i-carbon-checkmark text-[10px]"></div>
         {{ t('library.packageCard.installed') }}
       </span>

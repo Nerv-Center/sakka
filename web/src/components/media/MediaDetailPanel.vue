@@ -97,7 +97,7 @@ async function copySnippet(filename: string) {
           Move to...
         </button>
         <button
-          class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-red-200 text-red-500 hover:bg-red-50 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+          class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-admin-danger-border text-admin-danger-text hover:bg-admin-danger-soft cursor-pointer transition-colors flex items-center justify-center gap-1.5"
           @click="confirmBulkDelete = true"
         >
           <div class="i-carbon-trash-can text-base"></div>
@@ -173,9 +173,9 @@ async function copySnippet(filename: string) {
           <div class="flex justify-between items-center text-[11px] py-1 border-b border-admin-border">
             <span class="text-admin-muted">Visibility</span>
             <button
-              class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0 bg-transparent"
+              class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0"
               :class="selected.is_private
-                ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
+                ? 'text-admin-warning-text bg-admin-warning-soft hover:underline'
                 : 'text-admin-muted bg-admin-surface hover:bg-admin-accent-soft'"
               :title="selected.is_private ? t('media.private.makePublic') : t('media.private.makePrivate')"
               :data-testid="`media-toggle-private-${selected.filename}`"
@@ -190,7 +190,7 @@ async function copySnippet(filename: string) {
         <!-- S3 private limitation warning -->
         <div
           v-if="selected.is_private && selected.backend_kind === 's3'"
-          class="mt-2 text-[10px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded"
+          class="mt-2 text-[10px] text-admin-warning-text bg-admin-warning-soft px-2.5 py-1.5 rounded"
           :data-testid="`media-s3-private-warning-${selected.filename}`"
         >
           {{ t('media.private.s3LimitationWarning') }}
@@ -243,7 +243,7 @@ async function copySnippet(filename: string) {
         <!-- Usage warning -->
         <div
           v-if="usage.length > 0"
-          class="mt-3 text-[10px] text-red-600 bg-red-50 px-2.5 py-1.5 rounded"
+          class="mt-3 text-[10px] text-admin-danger-text bg-admin-danger-soft px-2.5 py-1.5 rounded"
         >
           Referenced in {{ usage.length }} post{{ usage.length === 1 ? '' : 's' }} — deletion will break {{ usage.length === 1 ? 'that reference' : 'those references' }}.
         </div>
@@ -272,7 +272,7 @@ async function copySnippet(filename: string) {
           Move
         </button>
         <button
-          class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+          class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-admin-danger-text hover:bg-admin-danger-soft hover:border-admin-danger-border transition-colors cursor-pointer"
           @click="confirmDelete = true"
         >
           Delete

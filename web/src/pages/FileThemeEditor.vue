@@ -572,15 +572,15 @@ function resetAll() {
 
   <template v-else>
     <!-- Read-only banner -->
-    <div v-if="isReadOnly" class="px-6 py-2 bg-amber-50 text-amber-700 text-sm border-b border-amber-200 flex items-center gap-2 shrink-0">
+    <div v-if="isReadOnly" class="px-6 py-2 bg-admin-warning-soft text-admin-warning-text text-sm border-b border-admin-warning-border flex items-center gap-2 shrink-0">
       <div class="i-carbon-information text-base"></div>
       {{ t('pages.fileThemeEditor.readOnlyBanner') }}
     </div>
 
     <!-- Error -->
-    <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
+    <div v-if="error" class="px-6 py-2 bg-admin-danger-soft text-admin-danger-text text-sm border-b border-admin-danger-border flex items-center gap-2 shrink-0">
       {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.fileThemeEditor.dismiss') }}</button>
+      <button class="ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.fileThemeEditor.dismiss') }}</button>
     </div>
 
     <UiEditor
@@ -617,7 +617,7 @@ function resetAll() {
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'light'
-              ? 'bg-amber-50 text-amber-700 font-medium'
+              ? 'bg-admin-warning-soft text-admin-warning-text font-medium'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'light'"
           >
@@ -754,7 +754,7 @@ function resetAll() {
               @click="clearBgOverride"
             >{{ t('pages.fileThemeEditor.clear') }}</button>
           </div>
-          <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-emerald-50 ring-1 ring-emerald-200 text-xs text-emerald-700">
+          <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-admin-success-soft ring-1 ring-admin-success-border text-xs text-admin-success-text">
             <div class="i-carbon-arrow-left text-xs" />
             {{ t('pages.fileThemeEditor.inheritingFromSiteWide') }}
           </div>

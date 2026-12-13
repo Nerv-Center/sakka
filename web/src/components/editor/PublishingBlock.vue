@@ -82,7 +82,7 @@ const localPublishAt = computed({
 
       <span
         v-if="postStatus === 'scheduled' && publishAt"
-        class="text-xs text-amber-500 flex items-center gap-1"
+        class="text-xs text-admin-warning-text flex items-center gap-1"
       >
         <div class="i-carbon-time text-sm"></div>
         {{ dateTime(publishAt) }}

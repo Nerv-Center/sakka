@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { AdminMediaEntry } from '@/api/types'
 import { classifyMedia, mediaIcon, fileExtension } from '@/utils/mediaTypes'
 import { formatSize, isImage, isSystemFile } from '@/components/media/media-file'
+import Badge from '@/components/ui/Badge.vue'
 
 defineProps<{
   file: AdminMediaEntry
@@ -35,12 +36,7 @@ const { t } = useI18n()
         .{{ fileExtension(file.filename) }}
       </span>
     </template>
-    <span
-      v-if="isSystemFile(file.filename)"
-      class="absolute top-1.5 left-1.5 text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
-    >
-      System
-    </span>
+    <Badge v-if="isSystemFile(file.filename)" variant="amber" size="xs" class="absolute top-1.5 left-1.5 uppercase">System</Badge>
     <!-- Private lock badge -->
     <div
       v-if="file.is_private"
@@ -52,15 +48,12 @@ const { t } = useI18n()
       <div class="i-carbon-locked text-xs"></div>
     </div>
     <!-- Backend badge -->
-    <span
+    <Badge
       v-if="hasMultipleBackends && !selectMode"
-      class="absolute top-1.5 right-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded"
-      :class="file.backend === 'local'
-        ? 'bg-green-500/15 text-green-700'
-        : 'bg-amber-500/15 text-amber-700'"
-    >
-      {{ file.backend }}
-    </span>
+      :variant="file.backend === 'local' ? 'emerald' : 'amber'"
+      size="xs"
+      class="absolute top-1.5 right-1.5"
+    >{{ file.backend }}</Badge>
     <!-- Select mode checkbox -->
     <div
       v-if="selectMode"

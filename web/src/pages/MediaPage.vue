@@ -741,9 +741,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           :key="b.name"
           class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1.5"
           :class="activeBackend === b.name
-            ? (b.type === 's3'
-              ? 'bg-amber-50 text-amber-700 border-amber-200'
-              : 'bg-green-50 text-green-700 border-green-200')
+            ? 'bg-admin-accent-soft text-admin-accent-text border-admin-accent'
             : 'bg-admin-surface text-admin-muted border-admin-border hover:border-admin-border'"
           @click="activeBackend = b.name"
         >

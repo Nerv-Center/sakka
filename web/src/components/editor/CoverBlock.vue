@@ -53,7 +53,7 @@ function clear() {
         <div class="flex items-center justify-between gap-3 min-w-0">
           <span class="text-xs text-admin-muted truncate min-w-0" :title="cover">{{ coverFilename }}</span>
           <button
-            class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0 shrink-0"
+            class="text-xs text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer p-0 shrink-0"
             @click="clear"
           >
             {{ t('editor.coverBlock.remove') }}

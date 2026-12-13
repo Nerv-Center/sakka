@@ -346,7 +346,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
 .btn { font-size: .85rem; font-weight: 600; padding: .5rem 1rem; border-radius: 8px; border: 1px solid var(--admin-border); background: var(--admin-surface); cursor: pointer; justify-self: start; }
 .btn.primary { background: var(--admin-accent); color: #fff; border-color: var(--admin-accent); }
 .report { display: flex; align-items: center; gap: .45rem; font-size: .76rem; color: var(--admin-muted); background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 8px; padding: .5rem .7rem; }
-.report.blocked { border-color: #fecaca; color: #b91c1c; }
+.report.blocked { border-color: color-mix(in srgb, var(--admin-danger) 40%, var(--admin-surface)); color: var(--admin-danger-text); }
 
 /* Picker gallery */
 .picker-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-bottom: .8rem; }

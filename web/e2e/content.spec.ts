@@ -89,19 +89,19 @@ test.describe('Content', () => {
     await page.getByRole('button', { name: /Tags/ }).click()
     await expect(page.getByText('Filter by tags')).toBeVisible()
 
-    // Click a tag — should become included (teal bg)
+    // Click a tag — should become included (success tint)
     const tagRow = page.getByRole('dialog', { name: 'Filter by tags' }).locator('button', { hasText: 'intro' }).first()
     await tagRow.click()
-    await expect(tagRow).toHaveClass(/bg-teal-50/)
+    await expect(tagRow).toHaveClass(/bg-admin-success-soft/)
 
-    // Click again — should become excluded (red bg)
+    // Click again — should become excluded (danger tint)
     await tagRow.click()
-    await expect(tagRow).toHaveClass(/bg-red-50/)
+    await expect(tagRow).toHaveClass(/bg-admin-danger-soft/)
 
     // Click again — should return to neutral
     await tagRow.click()
-    await expect(tagRow).not.toHaveClass(/bg-teal-50/)
-    await expect(tagRow).not.toHaveClass(/bg-red-50/)
+    await expect(tagRow).not.toHaveClass(/bg-admin-success-soft/)
+    await expect(tagRow).not.toHaveClass(/bg-admin-danger-soft/)
   })
 
   test('exclude tag hides matching posts', async ({ page }) => {
@@ -114,7 +114,7 @@ test.describe('Content', () => {
     // Click twice: neutral → include → exclude
     await tagRow.click()
     await tagRow.click()
-    await expect(tagRow).toHaveClass(/bg-red-50/)
+    await expect(tagRow).toHaveClass(/bg-admin-danger-soft/)
 
     // Close modal with Escape
     await page.keyboard.press('Escape')

@@ -167,7 +167,7 @@ const headlineSize = computed(() => {
       </div>
       <div class="w-px h-8 bg-admin-border hidden sm:block"></div>
       <div class="text-center">
-        <div class="text-lg font-bold" :class="diskFree === null ? 'text-admin-muted' : 'text-emerald-600'">{{ sizeLabel(diskFree) }}</div>
+        <div class="text-lg font-bold" :class="diskFree === null ? 'text-admin-muted' : 'text-admin-success-text'">{{ sizeLabel(diskFree) }}</div>
         <div class="text-[11px] text-admin-muted">{{ t('ui.storageWidget.free') }}</div>
       </div>
       <div class="flex-1"></div>
@@ -185,7 +185,7 @@ const headlineSize = computed(() => {
         </div>
         <div
           class="font-bold"
-          :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
+          :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-admin-danger-text' : warning === 'warning' ? 'text-admin-warning-text' : '']"
         >
           {{ headlineSize }}
           <span class="text-sm font-normal text-admin-muted" v-if="filteredSeg">
@@ -338,11 +338,11 @@ const headlineSize = computed(() => {
     </div>
 
     <!-- Warnings -->
-    <div v-if="warning === 'warning'" class="mt-3 text-xs text-amber-600 flex items-center gap-1">
+    <div v-if="warning === 'warning'" class="mt-3 text-xs text-admin-warning-text flex items-center gap-1">
       <div class="i-carbon-warning text-sm"></div>
       {{ t('ui.storageWidget.warningMessage') }}
     </div>
-    <div v-if="warning === 'critical'" class="mt-3 text-xs text-red-600 flex items-center gap-1">
+    <div v-if="warning === 'critical'" class="mt-3 text-xs text-admin-danger-text flex items-center gap-1">
       <div class="i-carbon-warning-filled text-sm"></div>
       {{ t('ui.storageWidget.criticalMessage') }}
     </div>

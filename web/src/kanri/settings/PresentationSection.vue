@@ -209,7 +209,7 @@ function coverCommitted(next: unknown) {
 .presentation { max-width: 768px; }
 .picker-button { width: 100%; font-size: 12px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
 .picker-button:disabled, .fx-tile:disabled { cursor: not-allowed; opacity: .55; }
-.link-danger { font-size: 12px; color: #ef4444; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.link-danger { font-size: 12px; color: var(--admin-danger-text); background: transparent; border: 0; padding: 0; cursor: pointer; }
 .input-select { font-size: 14px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg); }
 .fx-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: .6rem; --card-accent: #6c8cff; }
 .fx-tile { position: relative; aspect-ratio: 16 / 9; border: 2px solid transparent; border-radius: .5rem; overflow: hidden; cursor: pointer; padding: 0; }

@@ -73,7 +73,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <div class="ov">
       <div class="stats">
         <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
-        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-amber-600" />
+        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-admin-warning-text" />
         <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
       </div>
 

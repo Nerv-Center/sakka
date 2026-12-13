@@ -385,7 +385,7 @@ function addZone(region: CardRegion) {
   cursor: default;
 }
 .icon-btn-danger:hover:not(:disabled) {
-  color: #dc2626;
-  background: #fef2f2;
+  color: var(--admin-danger-text);
+  background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface));
 }
 </style>

@@ -92,17 +92,17 @@ function handleClick(link: ForwardLink) {
    All links appear resolved while the slug cache is empty. Not done yet:
    wiring knownSlugs, which activates the broken styles. */
 .flink.broken {
-  color: #be4b4b;
+  color: var(--admin-danger-text);
 }
 .flink.broken .flink-arrow {
-  color: #be4b4b;
+  color: var(--admin-danger-text);
 }
 .flink.broken .flink-slug {
   text-decoration: underline dashed;
   text-underline-offset: 2px;
 }
 .flink.broken:hover {
-  background: #fef2f2;
-  color: #be4b4b;
+  background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface));
+  color: var(--admin-danger-text);
 }
 </style>

@@ -98,9 +98,9 @@ function clearAllFilters() {
         v-if="showType"
         v-model="filterType"
         :options="[
-          { label: t('content.filterBar.typeBlog'), value: 'blog', color: 'bg-admin-surface text-admin-fg' },
-          { label: t('content.filterBar.typeWiki'), value: 'wiki', color: 'bg-blue-50 text-blue-700' }, /* theme-token-allow: content-type palette */
-          { label: t('content.filterBar.typeNotes'), value: 'notes', color: 'bg-amber-50 text-amber-700' },
+          { label: t('content.filterBar.typeBlog'), value: 'blog' },
+          { label: t('content.filterBar.typeWiki'), value: 'wiki' },
+          { label: t('content.filterBar.typeNotes'), value: 'notes' },
         ]"
         :placeholder="t('content.filterBar.type')"
         label-key="label"
@@ -112,28 +112,28 @@ function clearAllFilters() {
     <template v-if="hasActiveFilters" #pills>
       <div class="flex items-center gap-1.5 mt-3 flex-wrap">
         <FilterPill v-if="search" @remove="clearFilter('search')">{{ t('content.filterBar.pillSearch', { value: search }) }}</FilterPill>
-        <FilterPill v-if="showSpace && filterSpace" color="indigo" @remove="clearFilter('space')">{{ t('content.filterBar.pillSpace', { value: filterSpace }) }}</FilterPill>
+        <FilterPill v-if="showSpace && filterSpace" color="accent" @remove="clearFilter('space')">{{ t('content.filterBar.pillSpace', { value: filterSpace }) }}</FilterPill>
         <FilterPill
           v-for="cat in filterCategory"
           :key="'cat-' + cat"
-          color="indigo"
+          color="accent"
           @remove="filterCategory = filterCategory.filter(c => c !== cat)"
         >{{ cat }}</FilterPill>
         <FilterPill
           v-for="tag in includeTags"
           :key="'inc-' + tag"
-          color="teal"
+          color="included"
           @remove="removeIncludeTag(tag)"
         >+{{ tag }}</FilterPill>
         <FilterPill
           v-for="tag in excludeTags"
           :key="'exc-' + tag"
-          color="red"
+          color="excluded"
           @remove="removeExcludeTag(tag)"
         >-{{ tag }}</FilterPill>
         <FilterPill
           v-if="filterStatus"
-          :color="filterStatus === 'draft' ? 'amber' : filterStatus === 'scheduled' ? 'indigo' : 'emerald'"
+          :color="filterStatus === 'draft' ? 'draft' : filterStatus === 'scheduled' ? 'scheduled' : 'published'"
           @remove="clearFilter('status')"
         >{{ statusOptions.find(option => option.slug === filterStatus)?.name ?? filterStatus }}</FilterPill>
         <FilterPill v-if="showType && filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>

@@ -67,7 +67,7 @@ const { loading } = usePageLoad(loadSettings, error)
               ({{ t('settings.contentSettings.editor.via') }} {{ lspStatus.source === 'env' ? 'SAKKA_TINYMIST_PATH' : 'PATH' }})
             </span>
           </div>
-          <div v-else-if="tinymistEnabled" class="text-amber-600">
+          <div v-else-if="tinymistEnabled" class="text-admin-warning-text">
             {{ t('settings.contentSettings.editor.notDetectedLspOn') }}
           </div>
           <div v-else class="text-admin-muted">

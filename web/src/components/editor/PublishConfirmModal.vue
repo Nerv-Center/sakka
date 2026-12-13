@@ -193,8 +193,8 @@ const confirmLabel = computed(() =>
 .warnings {
   margin: 0 22px;
   padding: 12px 14px;
-  background: #fdf6e9;
-  border: 1px solid var(--admin-warning);
+  background: color-mix(in srgb, var(--admin-warning) 14%, var(--admin-surface));
+  border: 1px solid color-mix(in srgb, var(--admin-warning) 40%, var(--admin-surface));
   border-radius: 5px;
 }
 .warnings-heading {
@@ -205,15 +205,15 @@ const confirmLabel = computed(() =>
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #8a6020;
+  color: var(--admin-warning-text);
   margin-bottom: 8px;
 }
-.warnings-icon { font-size: 14px; color: #d4a64a; }
+.warnings-icon { font-size: 14px; color: var(--admin-warning-text); }
 .warnings-list {
   margin: 0;
   padding: 0 0 0 18px;
   font-size: 13px;
-  color: #5b4920;
+  color: var(--admin-fg);
   line-height: 1.5;
 }
 .warnings-list li { margin-bottom: 4px; }
@@ -223,14 +223,14 @@ const confirmLabel = computed(() =>
   gap: 10px;
   align-items: flex-start;
   font-size: 13px;
-  color: #4d4a3c;
+  color: var(--admin-fg);
   border-top: 1px solid var(--admin-border);
   padding: 16px 22px 6px;
   margin: 14px 0 0;
 }
 .note-icon {
   font-size: 16px;
-  color: #d4a64a;
+  color: var(--admin-warning-text);
   flex-shrink: 0;
   margin-top: 1px;
 }

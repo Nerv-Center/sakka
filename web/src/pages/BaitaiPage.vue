@@ -644,7 +644,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                     <div class="flex items-center gap-2 mb-1.5">
                       <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted">{{ t('pages.baitaiPage.whyItFailed') }}</div>
                       <template v-if="lastErrorEntry(selectedJob)">
-                        <span class="text-[11px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
+                        <span class="text-[11px] font-semibold text-admin-danger-text bg-admin-danger-soft px-1.5 py-0.5 rounded">
                           {{ t('pages.baitaiPage.exitCodeStage', { code: lastErrorEntry(selectedJob)!.exit_code ?? '?', stage: lastErrorEntry(selectedJob)!.stage }) }}
                         </span>
                       </template>

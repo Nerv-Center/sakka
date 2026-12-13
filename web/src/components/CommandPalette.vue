@@ -11,6 +11,7 @@ import { todayDateSlug } from '@/utils/daily-note'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useModalDialog } from '@/composables/useModalDialog'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
+import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
@@ -254,6 +255,9 @@ const todaysNoteItems = computed((): PaletteItem[] =>
 const MAX_CREATE_SPACES = 2
 const MAX_NOTES_RESULTS = 8
 const MAX_NAV_RESULTS = 9   // full nav list is short
+
+/** Badge colour per kind, matching the space type badges in the posts table. */
+const KIND_BADGE_VARIANT: Record<SpaceKind, string> = { notes: 'notes', blog: 'gray', wiki: 'wiki' }
 
 function kindBadgeLabel(spaceType: SpaceKind): string {
   return t(`palette.kindBadge.${spaceType}`)
@@ -565,16 +569,12 @@ onMounted(() => {
             <span v-if="item.description" class="text-xs text-admin-muted shrink-0 ml-2 truncate max-w-[8rem]">
               {{ item.description }}
             </span>
-            <!-- Kind badge: subtle monospace chip on the right edge -->
-            <span
+            <Badge
               v-if="item.kindBadge"
-              class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
-              :class="{
-                'bg-blue-50 text-blue-400':   item.kind === 'notes', /* theme-token-allow: kind badge palette */
-                'bg-amber-50 text-amber-500': item.kind === 'blog',
-                'bg-emerald-50 text-emerald-500': item.kind === 'wiki',
-              }"
-            >{{ item.kindBadge }}</span>
+              :variant="KIND_BADGE_VARIANT[item.kind ?? 'blog']"
+              size="xs"
+              class="kind-badge shrink-0 ml-1"
+            >{{ item.kindBadge }}</Badge>
           </button>
         </div>
       </template>

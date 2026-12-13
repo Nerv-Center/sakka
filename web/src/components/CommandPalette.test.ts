@@ -333,7 +333,7 @@ describe('CommandPalette', () => {
     const badges = wrapper.findAll('span.kind-badge')
     const badge = badges.find(b => b.text() === 'Note')
     expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('text-blue-400')
+    expect(badge!.classes()).toContain('badge--notes')
   })
 
   it('renders Post badge on blog-kind results', async () => {
@@ -348,7 +348,7 @@ describe('CommandPalette', () => {
     const badges = wrapper.findAll('span.kind-badge')
     const badge = badges.find(b => b.text() === 'Post')
     expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('text-amber-500')
+    expect(badge!.classes()).toContain('badge--gray')
   })
 
   it('renders Page badge on wiki-kind results', async () => {
@@ -363,7 +363,7 @@ describe('CommandPalette', () => {
     const badges = wrapper.findAll('span.kind-badge')
     const badge = badges.find(b => b.text() === 'Page')
     expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('text-emerald-500')
+    expect(badge!.classes()).toContain('badge--wiki')
   })
 
   // ── Scope-lock ───────────────────────────────────────────────────────────

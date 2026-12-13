@@ -203,3 +203,23 @@ describe('theme editor publishing', () => {
     })
   })
 })
+
+describe('Light and Dark buttons', () => {
+  // The active Light button takes the warning tint and text, which pass in every admin theme.
+  it('draws the active Light button on the warning tint', async () => {
+    api.getThemeFile.mockResolvedValue({ content: ':root { --accent: #336699; }' } as never)
+    vi.mocked(client.listThemeFonts).mockResolvedValue([])
+    vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
+    vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
+    const wrapper = mount(FileThemeEditor, {
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { UiEditor: { template: '<div><slot name="toolbar-start" /></div>' }, FixturePreview: true, EditorToolbarNav: true, MediaPickerModal: true, teleport: true },
+      },
+    })
+    await flushPromises()
+    const light = wrapper.findAll('button').find(b => b.text() === 'Light')!
+    expect(light.classes()).toEqual(expect.arrayContaining(['bg-admin-warning-soft', 'text-admin-warning-text']))
+    wrapper.unmount()
+  })
+})

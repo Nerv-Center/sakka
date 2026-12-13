@@ -176,16 +176,16 @@ void loadCatalog()
           <div class="rounded-lg border border-admin-border bg-admin-bg p-3">
             <div class="text-xs font-semibold text-admin-fg mb-2">{{ filenames.length }} selected file{{ filenames.length === 1 ? '' : 's' }}</div>
             <ul class="max-h-32 overflow-y-auto space-y-1">
-              <li v-for="filename in filenames" :key="filename" class="text-[11px] font-mono break-all" :class="compatibility.incompatible.includes(filename) ? 'text-red-500' : 'text-admin-muted'">
+              <li v-for="filename in filenames" :key="filename" class="text-[11px] font-mono break-all" :class="compatibility.incompatible.includes(filename) ? 'text-admin-danger-text' : 'text-admin-muted'">
                 {{ filename }}
               </li>
             </ul>
           </div>
 
-          <div v-if="compatibility.incompatible.length" class="text-xs text-red-500">
+          <div v-if="compatibility.incompatible.length" class="text-xs text-admin-danger-text">
             This recipe cannot encode {{ compatibility.incompatible.length }} selected file{{ compatibility.incompatible.length === 1 ? '' : 's' }}. Choose a compatible recipe or change the selection.
           </div>
-          <div v-if="overLimit" class="text-xs text-red-500">
+          <div v-if="overLimit" class="text-xs text-admin-danger-text">
             Select at most {{ catalog.limits.batch_max_files }} files per batch.
           </div>
         </div>
@@ -204,7 +204,7 @@ void loadCatalog()
               </button>
               <button class="text-xs text-admin-muted" :disabled="saving || submitting" @click="showSavePreset = false">Cancel</button>
             </div>
-            <p v-if="savedName" class="text-xs text-emerald-600 mt-2">Saved as {{ savedName }}. Instance defaults were not changed.</p>
+            <p v-if="savedName" class="text-xs text-admin-success-text mt-2">Saved as {{ savedName }}. Instance defaults were not changed.</p>
           </div>
         </div>
       </div>
@@ -214,7 +214,7 @@ void loadCatalog()
         <div v-for="result in results" :key="result.filename" class="flex items-start justify-between gap-3 rounded-md bg-admin-bg px-3 py-2 text-xs">
           <span class="font-mono break-all">{{ result.filename }}</span>
           <RouterLink v-if="result.job_id != null" :to="{ path: '/admin/baitai', query: { media: result.filename } }" class="shrink-0 text-admin-accent">Job {{ result.job_id }}</RouterLink>
-          <span v-else class="shrink-0 text-red-500">{{ result.error || 'Not queued' }}</span>
+          <span v-else class="shrink-0 text-admin-danger-text">{{ result.error || 'Not queued' }}</span>
         </div>
         <button v-if="failedResults.length" data-testid="retry-failed-encodes" class="btn-secondary text-xs" :disabled="submitting" @click="retryFailed">
           Retry {{ failedResults.length }} failed

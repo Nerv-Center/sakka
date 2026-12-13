@@ -114,8 +114,8 @@ onBeforeUnmount(() => {
 
       <span class="text-sm font-medium text-admin-fg">{{ moduleName }}.typ</span>
 
-      <span v-if="isDirty" class="text-[10px] text-amber-500 font-medium">{{ t('pages.libraryEditorPage.unsaved') }}</span>
-      <span v-else-if="saveStatus === 'saved'" class="text-[10px] text-green-500">{{ t('pages.libraryEditorPage.saved') }}</span>
+      <span v-if="isDirty" class="text-[10px] text-admin-warning-text font-medium">{{ t('pages.libraryEditorPage.unsaved') }}</span>
+      <span v-else-if="saveStatus === 'saved'" class="text-[10px] text-admin-success-text">{{ t('pages.libraryEditorPage.saved') }}</span>
 
       <div class="flex-1"></div>
 

@@ -20,13 +20,13 @@ const { t } = useI18n()
 
 <template>
   <div
-    class="mb-4 px-4 py-3 rounded-lg bg-red-50 text-red-700 text-sm flex items-center gap-2"
+    class="mb-4 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm flex items-center gap-2"
     :class="{ 'error-banner--details': details.length }"
   >
     {{ message }}
     <button
       v-if="dismissible"
-      class="error-banner-dismiss ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs"
+      class="error-banner-dismiss ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs"
       @click="$emit('dismiss')"
     >
       {{ t('ui.errorBanner.dismiss') }}

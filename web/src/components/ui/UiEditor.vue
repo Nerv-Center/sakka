@@ -156,7 +156,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
         <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('ui.uiEditor.saved') }}
         </span>
-        <span class="text-xs text-amber-500" v-else-if="!readOnly && isDirty">
+        <span class="text-xs text-admin-warning-text" v-else-if="!readOnly && isDirty">
           {{ t('ui.uiEditor.unsavedChanges') }}
         </span>
       </template>

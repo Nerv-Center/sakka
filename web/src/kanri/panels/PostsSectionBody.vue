@@ -441,7 +441,7 @@ function onTitleChange(raw: string) {
   color: var(--admin-muted); font-size: 13px;
 }
 .icon-btn:hover { background: var(--admin-accent-soft, #eef2ff); color: var(--admin-accent-text); }
-.icon-btn.danger:hover { color: #b91c1c; background: #fef2f2; }
+.icon-btn.danger:hover { color: var(--admin-danger-text); background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); }
 .icon-btn:disabled { opacity: .3; cursor: default; }
 
 .add-pick {

@@ -165,7 +165,7 @@ function clearPatternImage() {
 
         <button
           v-if="(config.placeholder_pattern ?? 'none') === 'image' && config.placeholder_image"
-          class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer ml-1"
+          class="text-xs text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer ml-1"
           @click="clearPatternImage"
         >{{ t('componentEditors.spoilerConfig.clearButton') }}</button>
       </div>

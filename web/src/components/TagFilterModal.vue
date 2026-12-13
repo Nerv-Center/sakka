@@ -96,9 +96,9 @@ const hasSelections = computed(() =>
         :key="tag.name"
         class="w-full flex items-center gap-2.5 px-5 py-2 text-left border-none cursor-pointer transition-colors text-sm"
         :class="{
-          'bg-teal-50 text-teal-700 hover:bg-teal-100': getState(tag.name) === 'include',
-          'bg-red-50 text-red-700 hover:bg-red-100': getState(tag.name) === 'exclude',
-          'bg-transparent text-admin-fg hover:bg-admin-surface': getState(tag.name) === 'neutral',
+          'bg-admin-success-soft text-admin-success-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'include',
+          'bg-admin-danger-soft text-admin-danger-text hover:ring-1 hover:ring-inset hover:ring-current': getState(tag.name) === 'exclude',
+          'bg-transparent text-admin-fg hover:bg-admin-accent-soft': getState(tag.name) === 'neutral',
         }"
         :title="getState(tag.name) === 'neutral' ? t('components.tagFilterModal.clickToInclude') : getState(tag.name) === 'include' ? t('components.tagFilterModal.clickToExclude') : t('components.tagFilterModal.clickToClear')"
         @click="cycleTag(tag.name)"
@@ -109,11 +109,11 @@ const hasSelections = computed(() =>
         >
           <div
             v-if="getState(tag.name) === 'include'"
-            class="i-carbon-checkmark text-teal-600 text-sm"
+            class="i-carbon-checkmark text-admin-success-text text-sm"
           ></div>
           <div
             v-else-if="getState(tag.name) === 'exclude'"
-            class="i-carbon-close text-red-600 text-sm"
+            class="i-carbon-close text-admin-danger-text text-sm"
           ></div>
           <div
             v-else
@@ -128,8 +128,8 @@ const hasSelections = computed(() =>
         <span
           class="text-xs shrink-0"
           :class="{
-            'text-teal-500': getState(tag.name) === 'include',
-            'text-red-400': getState(tag.name) === 'exclude',
+            'text-admin-success-text': getState(tag.name) === 'include',
+            'text-admin-danger-text': getState(tag.name) === 'exclude',
             'text-admin-muted': getState(tag.name) === 'neutral',
           }"
         >{{ tag.count }}</span>
@@ -145,22 +145,22 @@ const hasSelections = computed(() =>
         <span
           v-for="tag in includeTags"
           :key="'inc-' + tag"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-teal-50 text-teal-700"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-admin-success-soft text-admin-success-text"
         >
           +{{ tag }}
           <button
-            class="text-teal-400 hover:text-teal-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+            class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
             @click.stop="removeInclude(tag)"
           >&times;</button>
         </span>
         <span
           v-for="tag in excludeTags"
           :key="'exc-' + tag"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-50 text-red-700"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-admin-danger-soft text-admin-danger-text"
         >
           -{{ tag }}
           <button
-            class="text-red-400 hover:text-red-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+            class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
             @click.stop="removeExclude(tag)"
           >&times;</button>
         </span>

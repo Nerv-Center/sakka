@@ -13,6 +13,7 @@ import {
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -277,7 +278,7 @@ async function doDelete() {
       <!-- Instance-level component settings hiding this theme's defaults -->
       <div v-if="chromeOverrideCount > 0" class="panel chrome-panel" data-testid="chrome-overrides">
         <div class="chrome-head">
-          <span class="chrome-count">{{ chromeOverrideCount }}</span>
+          <Badge variant="amber">{{ chromeOverrideCount }}</Badge>
           {{ t('pages.themeDetailPage.chromeOverrides', { n: chromeOverrideCount }) }}
         </div>
         <div v-for="c in chromeOverrides" :key="c.name" class="chrome-row">
@@ -385,7 +386,7 @@ async function doDelete() {
 .ibtn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .ibtn:hover { border-color: var(--admin-border); color: var(--admin-fg); }
 .ibtn:disabled { opacity: 0.5; cursor: default; }
-.ibtn.danger:hover { border-color: #fecaca; color: #dc2626; background: #fef2f2; }
+.ibtn.danger:hover { border-color: color-mix(in srgb, var(--admin-danger) 40%, var(--admin-surface)); color: var(--admin-danger-text); background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); }
 
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
@@ -398,7 +399,12 @@ async function doDelete() {
 .row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
 .ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
 .ico.site { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
-.ico.homepage { background: #ecfeff; color: #0891b2; }
+/* The homepage tile uses Badge's teal colours: teal-700 on teal-50, teal-300 on teal mixed into the dark surface,
+   and the 900 and 200 shades in high contrast. */
+.ico.homepage { background: #f0fdfa; color: #0f766e; } /* theme-token-allow: Badge teal palette */
+[data-admin-theme="dark"] .ico.homepage { background: color-mix(in srgb, #14b8a6 20%, var(--admin-surface)); color: #5eead4; } /* theme-token-allow: Badge teal palette */
+[data-contrast="high"][data-admin-theme="light"] .ico.homepage { color: #134e4a; } /* theme-token-allow: Badge teal palette */
+[data-contrast="high"][data-admin-theme="dark"] .ico.homepage { color: #99f6e4; } /* theme-token-allow: Badge teal palette */
 .ico.space { background: var(--admin-bg); color: var(--admin-muted); }
 .row-nm { font-size: 0.85rem; font-weight: 600; color: var(--admin-fg); }
 .row-sub { font-size: 0.63rem; color: var(--admin-muted); margin-top: 0.05rem; }
@@ -409,14 +415,10 @@ async function doDelete() {
 .dev .tk { color: var(--admin-muted); }
 .dev .ar { color: var(--admin-muted); }
 .dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
-.dev .old { color: #b6bcc6; text-decoration: line-through; font-family: ui-monospace, monospace; }
+.dev .old { color: var(--admin-muted); text-decoration: line-through; font-family: ui-monospace, monospace; }
 .dev .new { color: var(--admin-fg); font-weight: 600; font-family: ui-monospace, monospace; }
 .chrome-panel { padding: 0.85rem 1.1rem; }
 .chrome-head { font-size: 0.82rem; color: var(--admin-fg); display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.5rem; }
-.chrome-count {
-  background: #fdf3d8; color: #9a6700; font-weight: 800; font-size: 0.72rem;
-  border-radius: 999px; padding: 1px 8px;
-}
 .chrome-row { display: flex; align-items: center; gap: 0.6rem; font-size: 0.78rem; padding: 0.25rem 0; }
 .chrome-name { color: var(--admin-accent, #4f46e5); text-decoration: none; font-weight: 600; min-width: 6rem; }
 .chrome-keys { color: var(--admin-muted); font-family: ui-monospace, monospace; font-size: 0.7rem; flex: 1; }
@@ -429,7 +431,7 @@ async function doDelete() {
 }
 .tool:hover { color: var(--admin-accent, #4f46e5); border-color: var(--admin-accent, #4f46e5); }
 .inherits { font-size: 0.72rem; color: var(--admin-muted); font-style: italic; display: flex; align-items: center; gap: 0.4rem; }
-.inherits .ar2 { color: #22c55e; font-style: normal; }
+.inherits .ar2 { color: var(--admin-success-text); font-style: normal; }
 
 .row-actions { display: flex; align-items: center; gap: 0.4rem; }
 .count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent-text); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }

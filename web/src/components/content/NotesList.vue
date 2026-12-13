@@ -59,7 +59,7 @@ const sorted = computed(() =>
             <div class="i-carbon-move block text-sm"></div>
           </button>
           <button
-            class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+            class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-danger-soft transition-colors"
             :title="t('content.notesList.trashTitle')"
             @click.stop="emit('delete', [post])"
           >

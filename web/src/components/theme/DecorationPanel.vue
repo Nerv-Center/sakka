@@ -14,6 +14,7 @@ import {
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const props = defineProps<{
   layers: DecorationLayer[]
@@ -41,6 +42,9 @@ function onMediaSelect(url: string) {
   emit('update:layers', [...props.layers, layer])
   selectedId.value = id
 }
+
+/** Badge colour per layer placement. */
+const PLACEMENT_VARIANT: Record<DecorationLayer['placement'], string> = { wallpaper: 'blue', floating: 'rose', grain: 'gray' }
 
 const hasGrainLayer = computed(() => props.layers.some(l => l.placement === 'grain'))
 
@@ -175,14 +179,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
           <div class="deco-layer-info">
             <div class="deco-layer-name">{{ layer.filename }}</div>
             <div class="deco-layer-meta">
-              <span
-                class="deco-badge"
-                :class="{
-                  'deco-badge-wall': layer.placement === 'wallpaper',
-                  'deco-badge-float': layer.placement === 'floating',
-                  'deco-badge-grain': layer.placement === 'grain',
-                }"
-              >{{ layer.placement === 'grain' ? 'grain' : layer.placement }}</span>
+              <Badge :variant="PLACEMENT_VARIANT[layer.placement]" size="xs" class="uppercase">{{ layer.placement }}</Badge>
               <span class="deco-vis-pill">
                 <span
                   class="deco-vis-dot"
@@ -542,17 +539,6 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   margin-top: 0.1rem;
 }
 
-.deco-badge {
-  font-size: 0.5rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.1rem 0.35rem;
-  border-radius: 3px;
-}
-.deco-badge-wall { background: #dbeafe; color: #1d4ed8; }
-.deco-badge-float { background: #fce7f3; color: #be185d; }
-.deco-badge-grain { background: var(--admin-bg); color: var(--admin-muted); }
 .deco-thumb-grain { display: flex; align-items: center; justify-content: center; background: #1a1a1a; } /* theme-token-allow: grain effect preview thumbnail */
 
 .deco-vis-pill {

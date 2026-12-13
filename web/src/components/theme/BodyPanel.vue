@@ -7,6 +7,7 @@ import { classifyValue } from '@/utils/css-vars'
 import { CARD_REGISTRY, suggestCard } from 'sakka-cards'
 import type { CardStyleId } from 'sakka-cards'
 import type { BgEffect } from './BackgroundPanel.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const { t } = useI18n()
 
@@ -209,10 +210,7 @@ function reset() {
           >
             <div class="bp-card-option-row">
               <span class="bp-card-name">{{ card.name }}</span>
-              <span
-                v-if="suggestedCard?.id === card.id"
-                class="bp-suggest-badge"
-              >{{ t('theme.bodyPanel.paired') }}</span>
+              <Badge v-if="suggestedCard?.id === card.id" variant="amber" size="xs" dot class="shrink-0">{{ t('theme.bodyPanel.paired') }}</Badge>
             </div>
             <span class="bp-card-base">{{ card.base }}</span>
           </button>
@@ -472,29 +470,6 @@ function reset() {
   font-weight: 600;
   color: var(--admin-fg);
   display: block;
-}
-
-/* ── Suggestion badge ── */
-.bp-suggest-badge {
-  font-size: 0.45rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.1rem 0.35rem;
-  border-radius: 3px;
-  background: #fef3c7;
-  color: #92400e;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  flex-shrink: 0;
-}
-.bp-suggest-badge::before {
-  content: '';
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #f59e0b;
 }
 
 /* ── Custom mode controls ── */

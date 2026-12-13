@@ -298,7 +298,7 @@ function handleDelete() {
   transition: background-color 0.12s;
 }
 .dek:hover, .dek:focus-visible { background: var(--admin-accent-soft); outline: none; }
-.dek.placeholder { color: #a8a496; }
+.dek.placeholder { color: var(--admin-muted); }
 .dek-input {
   background: transparent;
   border: none;

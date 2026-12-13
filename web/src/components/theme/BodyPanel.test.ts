@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import type { CardStyleId } from 'sakka-cards'
+import BodyPanel from './BodyPanel.vue'
 
 interface Preset {
   name: string
@@ -99,5 +103,20 @@ describe('BodyPanel preset application', () => {
     for (const p of PRESETS) {
       expect(validEffects).toContain(p.effect)
     }
+  })
+})
+
+describe('BodyPanel Paired label', () => {
+  // The label is the amber Badge with its dot, which carries dark and high contrast colours.
+  it('draws the suggested card style label as the amber Badge', async () => {
+    const w = mount(BodyPanel, {
+      props: { contentBg: 'var(--bg)', contentRadius: '8px', authMode: true, cardStyle: 'glass-default', bgEffect: 'topographic' },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })], stubs: { ChromePicker: true } },
+    })
+    await w.findAll('button').find(b => b.text() === 'Custom')!.trigger('click')
+    const label = w.findAll('[class*="badge--"]').find(el => el.text() === 'Paired')
+    expect(label).toBeDefined()
+    expect(label!.classes()).toContain('badge--amber')
+    expect(label!.find('.badge-dot').exists()).toBe(true)
   })
 })

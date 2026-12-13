@@ -25,8 +25,8 @@ defineEmits<{
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex items-start gap-2.5">
-        <div class="w-7 h-7 rounded-md bg-amber-100 flex items-center justify-center shrink-0 mt-0.5">
-          <div class="i-carbon-star-filled text-xs text-amber-600"></div>
+        <div class="w-7 h-7 rounded-md bg-admin-warning-soft flex items-center justify-center shrink-0 mt-0.5">
+          <div class="i-carbon-star-filled text-xs text-admin-warning-text"></div>
         </div>
         <div class="min-w-0">
           <h3 class="text-sm font-semibold text-admin-fg truncate">{{ bundle.name }}</h3>
@@ -49,7 +49,7 @@ defineEmits<{
           v-if="bundle.installed"
           class="p-1 rounded transition-colors"
           :class="bundle.frozen
-            ? 'text-amber-500 hover:text-amber-600 bg-amber-50'
+            ? 'text-admin-warning-text bg-admin-warning-soft hover:ring-1 hover:ring-inset hover:ring-current'
             : 'text-admin-muted hover:text-admin-muted'"
           :title="bundle.frozen ? t('library.bundleCard.unfreezeTitle') : t('library.bundleCard.freezeTitle')"
           @click="$emit('freeze', bundle, !bundle.frozen)"
@@ -73,7 +73,7 @@ defineEmits<{
         >
           {{ installing ? t('library.bundleCard.updating') : t('library.bundleCard.update') }}
         </button>
-        <span v-else class="text-xs text-emerald-600 font-medium flex items-center gap-1">
+        <span v-else class="text-xs text-admin-success-text font-medium flex items-center gap-1">
           <div class="i-carbon-checkmark text-[10px]"></div>
           {{ bundle.frozen ? t('library.bundleCard.frozen') : t('library.bundleCard.installed') }}
         </span>

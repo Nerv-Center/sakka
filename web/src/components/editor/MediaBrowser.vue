@@ -143,7 +143,7 @@ function isSelected(url: string) {
     <!-- Header -->
     <div class="px-3 py-1.5 border-b border-admin-border text-xs text-admin-muted flex items-center gap-2 shrink-0">
       {{ title || (multiSelect ? t('editor.mediaBrowser.selectImages') : t('editor.mediaBrowser.media')) }}
-      <span v-if="loading" class="text-amber-500">{{ t('editor.mediaBrowser.loading') }}</span>
+      <span v-if="loading" class="text-admin-warning-text">{{ t('editor.mediaBrowser.loading') }}</span>
       <span v-if="multiSelect && selectedUrls.length > 0" class="text-admin-accent font-medium">
         {{ t('editor.mediaBrowser.selected', { n: selectedUrls.length }) }}
       </span>

@@ -21,6 +21,15 @@ interface BadgeFill {
 
 const SURFACE = ['admin-surface'] as const
 
+/** The UnoCSS status tints (`bg-admin-danger-soft` and so on) behind notices, danger hovers, filter pills and on
+ *  toggles, with the text drawn on them. uno.config.ts mixes each fill into the surface at this percent;
+ *  badge-fills.test.ts checks the two agree. */
+export const STATUS_TINTS: readonly { colour: string; text: AdminTokenName; fill: AdminTokenName; percent: number }[] = [
+  { colour: 'admin-danger-soft', text: 'admin-danger-text', fill: 'admin-danger', percent: 12 },
+  { colour: 'admin-warning-soft', text: 'admin-warning-text', fill: 'admin-warning', percent: 14 },
+  { colour: 'admin-success-soft', text: 'admin-success-text', fill: 'admin-success', percent: 14 },
+]
+
 export const BADGE_FILLS: readonly BadgeFill[] = [
   { badge: 'published', text: 'admin-success-text', fill: 'admin-success', percents: [14, 15], over: SURFACE },
   { badge: 'draft', text: 'admin-warning-text', fill: 'admin-warning', percents: [14], over: SURFACE },
@@ -32,12 +41,17 @@ export const BADGE_FILLS: readonly BadgeFill[] = [
   { badge: 'included tag', text: 'admin-success-text', fill: 'admin-success', percents: [16], over: SURFACE },
   { badge: 'excluded tag', text: 'admin-danger-text', fill: 'admin-danger', percents: [16], over: SURFACE },
   { badge: 'danger tab', text: 'admin-danger-text', fill: 'admin-danger', percents: [12], over: ['admin-bg', 'admin-surface'] },
+  ...STATUS_TINTS.map(({ colour, text, fill, percent }) => ({ badge: colour, text, fill, percents: [percent], over: SURFACE })),
+  { badge: 'delete post warning', text: 'admin-fg', fill: 'admin-danger', percents: [12], over: SURFACE },
+  { badge: 'publish warnings', text: 'admin-fg', fill: 'admin-warning', percents: [14], over: SURFACE },
 ]
 
-/** Text drawn on the accent tint: grey badges and chips, and accent labels. */
+/** Text drawn on the accent tint: grey badges and chips, accent labels, and success text in hovered rows. Danger text
+ *  measures 3.9:1 on the dark tint, so danger hovers use the danger fill instead. */
 export const TINT_TEXT: readonly { badge: string; text: AdminTokenName }[] = [
   { badge: 'grey badge', text: 'admin-muted' },
   { badge: 'accent label', text: 'admin-accent-text' },
+  { badge: 'success text', text: 'admin-success-text' },
 ]
 
 /** Status text drawn straight on the page or the surface. */

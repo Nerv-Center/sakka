@@ -70,6 +70,14 @@ describe('image remix editor colours', () => {
     expect(Array.from(row('Banner').classList)).toContain('hover:text-admin-fg')
   })
 
+  it('draws the delete button on the danger tint on hover, not in a fixed red', async () => {
+    const wrapper = await render()
+    for (const button of wrapper.findAll('.remix-delete')) {
+      expect(button.classes()).toEqual(expect.arrayContaining(['hover:bg-admin-danger-soft', 'hover:text-admin-danger-text']))
+      expect(button.classes().filter(c => /red/.test(c))).toEqual([])
+    }
+  })
+
   it('keeps the focal point and guide lines white so they show over the photo', async () => {
     const wrapper = await render()
     const overlay = wrapper.get('img').element.parentElement!

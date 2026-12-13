@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { STATUS_TINTS } from './badge-test-fixtures'
 
 const COMPONENTS = join(__dirname, '..', 'components')
 
@@ -12,6 +13,7 @@ const COMPONENTS = join(__dirname, '..', 'components')
 const BADGE_RULES = [
   { file: 'ui/Badge.vue', selector: /\.badge--/ },
   { file: 'content/PostTable.vue', selector: /\.post-tag/ },
+  { file: 'ui/FilterPill.vue', selector: /\.filter-pill--/ },
 ]
 
 describe('badge fills', () => {
@@ -26,5 +28,14 @@ describe('badge fills', () => {
       })
     }
     expect(fills).toEqual([])
+  })
+
+  it('of the UnoCSS status tints are the fills the palette tests measure', () => {
+    const config = readFileSync(join(__dirname, '..', '..', 'uno.config.ts'), 'utf8')
+    for (const { colour, fill, percent } of STATUS_TINTS) {
+      const status = colour.replace(/^admin-|-soft$/g, '')
+      const block = new RegExp(`\\b${status}: \\{([^}]*)\\}`).exec(config)?.[1] ?? ''
+      expect(block, colour).toContain(`soft: 'color-mix(in srgb, var(--${fill}) ${percent}%, var(--admin-surface))'`)
+    }
   })
 })

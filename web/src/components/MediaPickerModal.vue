@@ -42,7 +42,7 @@ function onMediaChanged() {
 
 <template>
   <BaseModal :title="t('components.mediaPickerModal.title')" width="640px" max-height="80vh" @close="emit('close')">
-    <div v-if="error" class="px-5 py-2 bg-red-50 text-red-700 text-xs border-b border-red-200">
+    <div v-if="error" class="px-5 py-2 bg-admin-danger-soft text-admin-danger-text text-xs border-b border-admin-danger-border">
       {{ error }}
     </div>
     <div class="flex-1 overflow-y-auto">

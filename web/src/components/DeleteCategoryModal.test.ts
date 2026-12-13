@@ -20,3 +20,14 @@ it('badges only posts that are drafts, not a published post with a saved change'
   const rows = wrapper.findAll('label').filter(row => row.text().includes('2026-01-01'))
   expect(rows.map(row => [row.text().split('2026')[0]!.trim(), row.text().includes('Draft')])).toEqual([['live', false], ['unpublished', true]])
 })
+
+it('draws the draft chip as the draft Badge the posts table uses', async () => {
+  const wrapper = mount(DeleteCategoryModal, {
+    props: { category: { slug: 'general', name: 'General', post_count: 1 } as never, spaces: [], currentSpace: 'example',
+      posts: [post('unpublished', { draft: true, status: status('draft') })] as never },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { BaseModal: { template: '<div><slot /><slot name="footer" /></div>' }, SearchSelect: true } } })
+  await flushPromises()
+  const chip = wrapper.findAll('[class*="badge--"]').find(el => el.text() === 'Draft')
+  expect(chip).toBeDefined()
+  expect(chip!.classes()).toContain('badge--draft')
+})

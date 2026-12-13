@@ -65,9 +65,9 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
     <!-- Stats -->
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8" :class="statusCounts.invalidPublishAt > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'">
       <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
-      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-emerald-600" />
+      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-admin-success-text" />
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
-      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-amber-600" />
+      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-admin-warning-text" />
       <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-text" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
