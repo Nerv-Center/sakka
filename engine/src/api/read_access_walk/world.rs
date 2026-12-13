@@ -98,6 +98,9 @@ pub(super) const LIB_MODULE: &str = "walk-module";
 pub(super) const INSTANCE_PAGE: &str = "walk-instance-page";
 /// Codename of the operator's Git remote.
 pub(super) const OPERATOR_REMOTE: &str = "walk-operator-remote";
+/// How long the seeded investigation grant lasts from the moment it is
+/// seeded.
+pub(super) const INVESTIGATION_GRANT_SECONDS: i64 = 3000;
 
 fn username(actor: Actor) -> &'static str {
     match actor {
@@ -412,6 +415,36 @@ impl World {
         world.seed_instance_items().await;
         world.build_site().await;
         world
+    }
+
+    /// A world over `state`, whose project directory is `directory`, with
+    /// every value this world recorded while it was seeded.
+    pub(super) fn with_state(&self, directory: TempDir, state: Arc<AppState>) -> World {
+        World {
+            _directory: directory,
+            app: crate::api::router(state.clone()),
+            site: crate::serve::test_public_site(state.clone()),
+            state,
+            sessions: self.sessions.clone(),
+            ids: self.ids.clone(),
+            token: self.token.clone(),
+            page_keys: self.page_keys.clone(),
+            page_publications: self.page_publications.clone(),
+            navigation_publications: self.navigation_publications.clone(),
+            portal_publications: self.portal_publications.clone(),
+            sidebar: self.sidebar.clone(),
+            invitation_tokens: self.invitation_tokens.clone(),
+            old_commits: self.old_commits.clone(),
+            member_ids: self.member_ids.clone(),
+            investigation: self.investigation.clone(),
+            instance_publication: self.instance_publication.clone(),
+            home_publication: self.home_publication.clone(),
+            managed_posts: self.managed_posts.clone(),
+            managed_publications: self.managed_publications.clone(),
+            component: self.component.clone(),
+            build_id: self.build_id.clone(),
+            remixes: self.remixes.clone(),
+        }
     }
 
     /// Polls a status route as the owner until its operation is finished.

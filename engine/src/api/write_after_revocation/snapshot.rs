@@ -296,6 +296,16 @@ async fn dump_pool(
     dump
 }
 
+/// Every row of every table in the database `pool` reaches and its
+/// sequence positions, each rendered as text by the database.
+pub(in crate::api) async fn every_row(pool: &sakka_db::Pool) -> Vec<String> {
+    dump_pool(pool, None, Scope::Everything)
+        .await
+        .into_values()
+        .flatten()
+        .collect()
+}
+
 /// Whether a dump in `scope` reads `table`.
 fn dumped(table: &str, scope: Scope) -> bool {
     scope == Scope::Everything || !IGNORED_TABLES.contains(&table)

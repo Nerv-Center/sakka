@@ -11,12 +11,16 @@
 //! from one that never existed. `coverage.rs` fails when a GET route has
 //! neither a fixture nor a written exemption. `public_output.rs` runs the
 //! site build through its route and searches the output after each change
-//! that must withdraw content from it.
+//! that must withdraw content from it. The tests that change their world
+//! (`public_output.rs` and the write walk in `existence.rs`) each get a
+//! restored copy of one world captured per test process (`captured.rs`); the
+//! route checks share one built world (`walk.rs`).
 //!
 //! The walk finds what the seeded items and the listed actors can reach. It
 //! does not cover write routes, WebSocket upgrades, or data this world does
 //! not seed.
 
+mod captured;
 mod coverage;
 mod existence;
 mod fixtures;

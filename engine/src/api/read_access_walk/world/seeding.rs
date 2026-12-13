@@ -2,7 +2,10 @@
 //! Portals, managed posts and instance-wide items, each carrying the
 //! markers the checks search for.
 
-use super::{CATEGORY, INSTANCE_PAGE, LIB_MODULE, OPERATOR_REMOTE, World, media_name, post_slug};
+use super::{
+    CATEGORY, INSTANCE_PAGE, INVESTIGATION_GRANT_SECONDS, LIB_MODULE, OPERATOR_REMOTE, World,
+    media_name, post_slug,
+};
 use crate::api::read_access_walk::markers::{Actor, Kind, Marker, Space};
 use axum::http::Method;
 use serde_json::{Value, json};
@@ -452,7 +455,8 @@ Managed body {}
                         post_slug(Kind::Published, Space::Private)
                     ),
                     "reason": "Walk report: review the reported post",
-                    "expires_at": sakka_content::dates::now_seconds() + 3000,
+                    "expires_at":
+                        sakka_content::dates::now_seconds() + INVESTIGATION_GRANT_SECONDS,
                 }),
             )
             .await;

@@ -13,6 +13,7 @@
 //! read. A write body is `{}`: a route that rejects the body before its scope
 //! check answers the same for both requests, which this walk accepts.
 
+use super::captured::restored_world;
 use super::markers::{Actor, Kind, Marker, Space, may_see};
 use super::walk::{runtime, with_world};
 use super::world::{ABSENT, ABSENT_ID, CATEGORY, World, post_slug};
@@ -172,7 +173,7 @@ fn hidden_scope_answers_like_missing_on_reads() {
 #[test]
 fn hidden_scope_answers_like_missing_on_writes() {
     runtime().block_on(async {
-        let world = tokio::spawn(World::build()).await.expect("write world");
+        let world = restored_world().await;
         report(&walk(&world, |method| *method != Method::GET).await);
     });
 }
