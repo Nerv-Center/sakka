@@ -10,6 +10,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import Badge from '@/components/ui/Badge.vue'
 import type { CustomSnippet } from '@/api/types'
 import placementMessages from '@/i18n/locales/snippet-placement.en.json'
 import pageEditorMessages from '@/i18n/locales/page-editor.en.json'
@@ -232,10 +233,7 @@ function save() {
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-semibold text-admin-fg truncate">{{ s.name || t('pages.snippetsPage.untitled') }}</span>
-                <span
-                  class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
-                  :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600' /* theme-token-allow: snippet-type palette */"
-                >{{ s.type }}</span>
+                <Badge :variant="s.type === 'css' ? 'blue' : 'amber'" size="xs" class="uppercase">{{ s.type }}</Badge>
                 <span v-if="s.type === 'js'" class="text-xs text-admin-muted">{{ placementText(s.placement === 'pages' ? 'selectedPages' : 'siteWide') }}</span>
               </div>
               <div v-if="s.code" class="text-xs text-admin-muted truncate mt-0.5 font-mono">
