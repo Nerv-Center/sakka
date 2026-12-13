@@ -33,3 +33,11 @@ describe('BundleCard star tile', () => {
     expect(Array.from(tile.classList).filter(c => /amber/.test(c))).toEqual([])
   })
 })
+
+describe('BundleCard freeze toggle hover', () => {
+  // The frozen toggle keeps its tint and icon colour on hover and gains an outline in that colour.
+  it('outlines a frozen toggle in its icon colour on hover', () => {
+    const w = mount(BundleCard, { props: { bundle: bundle({ frozen: true }) }, global: { plugins: [i18n] } })
+    expect(w.get('button[title="Unfreeze"]').classes()).toEqual(expect.arrayContaining(['hover:ring-1', 'hover:ring-inset', 'hover:ring-current']))
+  })
+})

@@ -108,6 +108,12 @@ describe('UsersPage on a phone', () => {
     expect(remove.classes()).toEqual(expect.arrayContaining(['bg-admin-danger-soft', 'text-admin-danger-text']))
     expect(remove.classes().filter(c => /red/.test(c))).toEqual([])
   })
+
+  it('outlines the card Delete button in its text colour on hover', async () => {
+    const wrapper = await mountOnPhone()
+    const remove = wrapper.get('.data-card').findAll('button').find(b => b.text() === 'Delete')!
+    expect(remove.classes()).toEqual(expect.arrayContaining(['hover:ring-1', 'hover:ring-inset', 'hover:ring-current']))
+  })
 })
 
 describe('UsersPage wording', () => {
