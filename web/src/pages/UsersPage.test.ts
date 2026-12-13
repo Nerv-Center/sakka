@@ -101,6 +101,13 @@ describe('UsersPage on a phone', () => {
     expect(select.nextElementSibling).toBe(actions)
     expect(actions.classList).toContain('flex-wrap')
   })
+
+  it('draws the card Delete button on the danger tint', async () => {
+    const wrapper = await mountOnPhone()
+    const remove = wrapper.get('.data-card').findAll('button').find(b => b.text() === 'Delete')!
+    expect(remove.classes()).toEqual(expect.arrayContaining(['bg-admin-danger-soft', 'text-admin-danger-text']))
+    expect(remove.classes().filter(c => /red/.test(c))).toEqual([])
+  })
 })
 
 describe('UsersPage wording', () => {
