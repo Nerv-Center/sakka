@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import DecorationPanel from './DecorationPanel.vue'
 import type { DecorationLayer, WallpaperLayer, FloatingLayer } from '@/types/decoration'
-import { createWallpaperLayer, createFloatingLayer } from '@/types/decoration'
+import { createWallpaperLayer, createFloatingLayer, createGrainLayer } from '@/types/decoration'
 
 /** Replicates the switchPlacement logic from DecorationPanel */
 function switchPlacement(
@@ -175,5 +179,25 @@ describe('DecorationPanel layer updates', () => {
     const layer = updated[0] as WallpaperLayer
     expect(layer.size).toBe('contain')
     expect(layer.repeat).toBe('repeat')
+  })
+})
+
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+
+// The placement chips are Badges, which carry their dark and high contrast colours.
+describe('DecorationPanel placement chips', () => {
+  it.each([['wallpaper', 'blue'], ['floating', 'rose'], ['grain', 'gray']])('draws %s as the %s Badge', (placement, variant) => {
+    const layers = [
+      createWallpaperLayer('w', '/media/wall.png', 'wall.png'),
+      createFloatingLayer('f', '/media/float.png', 'float.png'),
+      createGrainLayer('g'),
+    ]
+    const w = mount(DecorationPanel, {
+      props: { layers },
+      global: { plugins: [i18n], stubs: { MediaPickerModal: true, RangeSlider: true } },
+    })
+    const chip = w.findAll('[class*="badge--"]').find(el => el.text() === placement)
+    expect(chip, placement).toBeDefined()
+    expect(chip!.classes()).toContain(`badge--${variant}`)
   })
 })
