@@ -396,18 +396,27 @@ export default defineConfig({
           fg: 'var(--admin-accent-fg)',
           text: 'var(--admin-accent-text)',
         },
+        // `soft` is the fill for notices, danger hovers, filter pills and on toggles, with the matching `text` colour
+        // on it (badge-test-fixtures.ts measures the pairs); `border` outlines it. Both are opaque, so a hovered or
+        // tinted row under them does not change the contrast.
         danger: {
           DEFAULT: 'var(--admin-danger)',
           text: 'var(--admin-danger-text)',
+          soft: 'color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface))',
+          border: 'color-mix(in srgb, var(--admin-danger) 40%, var(--admin-surface))',
         },
         warning: {
           DEFAULT: 'var(--admin-warning)',
           strong: 'var(--admin-warning-strong)',
           text: 'var(--admin-warning-text)',
+          soft: 'color-mix(in srgb, var(--admin-warning) 14%, var(--admin-surface))',
+          border: 'color-mix(in srgb, var(--admin-warning) 40%, var(--admin-surface))',
         },
         success: {
           DEFAULT: 'var(--admin-success)',
           text: 'var(--admin-success-text)',
+          soft: 'color-mix(in srgb, var(--admin-success) 14%, var(--admin-surface))',
+          border: 'color-mix(in srgb, var(--admin-success) 40%, var(--admin-surface))',
         },
       },
     },
