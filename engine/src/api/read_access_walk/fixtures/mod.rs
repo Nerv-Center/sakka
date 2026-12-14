@@ -5,10 +5,21 @@
 //! `#[ignore = "LEAKED: <route> <actor> <marker kind>"]`, so the suite stays
 //! green while `--include-ignored` still shows the leak.
 
-/// Declares fixtures: the route list `ROUTES` and one test per fixture.
+/// Declares fixtures: the route list `ROUTES`, the fixture list `all` and
+/// one test per fixture.
 macro_rules! fixtures {
     ($( $(#[$meta:meta])* $name:ident: $route:literal => $cases:expr; )*) => {
         pub(in crate::api::read_access_walk) const ROUTES: &[&str] = &[$($route),*];
+
+        /// Every fixture of this file.
+        pub(in crate::api::read_access_walk) fn all() -> Vec<crate::api::read_access_walk::walk::Fixture> {
+            vec![$(
+                crate::api::read_access_walk::walk::Fixture {
+                    route: $route,
+                    cases: $cases,
+                }
+            ),*]
+        }
         $(
             $(#[$meta])*
             #[test]
@@ -79,6 +90,20 @@ pub(super) fn per_post(path: impl Fn(&str, &str) -> String, shows: bool) -> Vec<
         }
     }
     cases
+}
+
+/// Every fixture of every file.
+pub(super) fn all() -> Vec<crate::api::read_access_walk::walk::Fixture> {
+    [
+        admin::all(),
+        content::all(),
+        editors::all(),
+        site::all(),
+        themes::all(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Every route template some fixture covers.

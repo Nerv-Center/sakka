@@ -16,6 +16,11 @@
 //! restored copy of one world captured per test process (`captured.rs`); the
 //! route checks share one built world (`walk.rs`).
 //!
+//! `get_writes.rs` sends every fixture's GET requests on restored copies as
+//! a page on a sibling origin makes a signed-in browser send them, and fails
+//! on any change to a table row or project file it does not list as made on
+//! purpose.
+//!
 //! The walk finds what the seeded items and the listed actors can reach. It
 //! does not cover write routes, WebSocket upgrades, or data this world does
 //! not seed.
@@ -24,6 +29,7 @@ mod captured;
 mod coverage;
 mod existence;
 mod fixtures;
+mod get_writes;
 mod markers;
 mod parity;
 mod public_output;
