@@ -366,7 +366,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     RoutePolicy {
-        method: Method::GET,
+        method: Method::POST,
         path: "/themes/{name}/export",
         auth: Operator,
     },

@@ -10,7 +10,7 @@ const SUBJECT: &str = "provider-subject-1";
 
 /// A harness with one OIDC provider whose token and UserInfo endpoints run on
 /// a local listener. UserInfo answers with `SUBJECT` and `username`.
-async fn oidc_harness(username: &str) -> (Harness, tokio::task::JoinHandle<()>) {
+pub(super) async fn oidc_harness(username: &str) -> (Harness, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let username = username.to_owned();
@@ -56,7 +56,7 @@ async fn oidc_harness(username: &str) -> (Harness, tokio::task::JoinHandle<()>) 
 }
 
 #[derive(Default)]
-struct Cookies(Vec<(String, String)>);
+pub(super) struct Cookies(Vec<(String, String)>);
 
 impl Cookies {
     fn receive(&mut self, reply: &Reply) {
@@ -69,7 +69,7 @@ impl Cookies {
         }
     }
 
-    fn header(&self) -> String {
+    pub(super) fn header(&self) -> String {
         self.0
             .iter()
             .map(|(name, value)| format!("{name}={value}"))
@@ -87,7 +87,11 @@ fn with_cookies(mut request: Request<Body>, cookies: &Cookies) -> Request<Body> 
 
 /// Start the flow from `ip` and return the callback request a browser sends
 /// back from the provider.
-async fn begin(h: &Harness, ip: &str, cookies: &mut Cookies) -> Result<Request<Body>, Reply> {
+pub(super) async fn begin(
+    h: &Harness,
+    ip: &str,
+    cookies: &mut Cookies,
+) -> Result<Request<Body>, Reply> {
     let start = h
         .send(request(
             Method::GET,
@@ -139,7 +143,7 @@ async fn exchange(h: &Harness, callback: &Reply, ip: &str, cookies: &Cookies) ->
     )
 }
 
-async fn linked(h: &Harness, username: &str) -> i64 {
+pub(super) async fn linked(h: &Harness, username: &str) -> i64 {
     let id = h.user(username, Role::User).await;
     sakka_db::oidc::link(h.pool(), id, "test", SUBJECT)
         .await

@@ -17,6 +17,7 @@ mod activity;
 mod concurrency;
 mod deadline;
 mod media;
+mod queue_clock;
 mod recovery;
 
 struct Fixture {

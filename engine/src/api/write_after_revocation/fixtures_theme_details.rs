@@ -1,5 +1,5 @@
 //! Fixtures for theme details: card and section styles, decoration, fonts,
-//! theme import and the live style previews.
+//! theme export and import, and the live style previews.
 
 use super::fixtures::{
     Fixture, FixtureRequest, RequestBody, SetupFuture, body, empty, fixture, refuses,
@@ -223,6 +223,17 @@ fn font_delete() -> Fixture {
     )
 }
 
+/// The export writes an audit row before it sends the archive.
+fn theme_export() -> Fixture {
+    fixture(
+        Method::POST,
+        "/themes/{name}/export",
+        Actor::Operator,
+        Some(setup_minimal_theme),
+        |_| empty(format!("/themes/{THEME}/export")),
+    )
+}
+
 fn theme_import() -> Fixture {
     fixture(
         Method::POST,
@@ -275,6 +286,7 @@ pub(super) fn all() -> Vec<Fixture> {
         decoration_put(),
         font_upload(),
         font_delete(),
+        theme_export(),
         theme_import(),
     ]
 }
@@ -291,6 +303,7 @@ refuses! {
     decoration_put_refuses_after_revocation => decoration_put,
     font_upload_refuses_after_revocation => font_upload,
     font_delete_refuses_after_revocation => font_delete,
+    theme_export_refuses_after_revocation => theme_export,
     theme_import_refuses_after_revocation => theme_import,
 }
 

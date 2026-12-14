@@ -166,7 +166,7 @@ test('creation and import return validated palettes immediately', async ({ reque
   const theme = await created.json() as ThemeInfo
   expect(theme.palette?.accent).toEqual({ r: 127, g: 220, b: 138, a: 1 })
   try {
-    const exported = await request.get('/api/themes/palette-created/export')
+    const exported = await request.post('/api/themes/palette-created/export')
     expect(exported.ok()).toBe(true)
     const imported = await request.post('/api/themes/import', { multipart: {
       file: { name: 'palette-imported.zip', mimeType: 'application/zip', buffer: await exported.body() },

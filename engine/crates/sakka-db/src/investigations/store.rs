@@ -1,6 +1,6 @@
 //! Transactional grant admission and audit-before-delivery. Callers hold the
 //! content mutation lock while resolving bytes and committing successful views.
-use crate::content_references::{Connection, begin_write};
+use crate::content_references::{Connection, begin_hold, begin_write};
 use crate::investigations::{InvestigationGrant, NewGrant, RETENTION_SECONDS};
 use crate::{Pool, sq};
 use anyhow::{Result, ensure};
@@ -196,7 +196,7 @@ pub async fn end(
     reason: &str,
     now: i64,
 ) -> Result<Option<InvestigationGrant>> {
-    let mut tx = begin_write(pool).await?;
+    let mut tx = begin_hold(pool).await?;
     if let Some(grant) = get_in(&mut tx, id).await? {
         end_in(&mut tx, &grant, actor, name, reason, now).await?;
     }

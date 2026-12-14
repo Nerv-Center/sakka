@@ -35,7 +35,6 @@ fixtures! {
     theme_background: "/themes/{name}/background" => |_| per_theme(|t| format!("/themes/{t}/background"));
     theme_decoration: "/themes/{name}/decoration" => |_| per_theme(|t| format!("/themes/{t}/decoration"));
     theme_overrides: "/themes/{name}/overrides" => |_| per_theme(|t| format!("/themes/{t}/overrides"));
-    theme_export: "/themes/{name}/export" => |_| per_theme(|t| format!("/themes/{t}/export"));
     theme_files: "/themes/{name}/files" => |_| per_theme(|t| format!("/themes/{t}/files"));
     theme_file: "/themes/{name}/files/{*path}" => |_| per_theme(|t| format!("/themes/{t}/files/theme.toml"));
     theme_fonts: "/themes/{name}/fonts" => |_| per_theme(|t| format!("/themes/{t}/fonts"));

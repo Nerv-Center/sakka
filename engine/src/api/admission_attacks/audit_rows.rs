@@ -156,7 +156,7 @@ fn cbor_text(text: &str) -> Vec<u8> {
 
 /// A `none` attestation of the test key for `challenge`, as the browser
 /// returns it from `navigator.credentials.create()`.
-fn attested_credential(challenge: &str) -> serde_json::Value {
+pub(super) fn attested_credential(challenge: &str) -> serde_json::Value {
     let client_data = serde_json::json!({
         "type": "webauthn.create",
         "challenge": challenge,
@@ -253,31 +253,4 @@ async fn passkey_enrollment_without_its_row_stores_no_key() {
         reply.body
     );
     assert_eq!(passkeys_of(&h, h.operator_id).await, 0);
-}
-
-#[tokio::test]
-async fn theme_export_without_its_row_is_an_error() {
-    let h = Harness::new().await;
-    let theme = h.state.project_dir.join("themes").join("audit-export");
-    std::fs::create_dir_all(&theme).unwrap();
-    std::fs::write(theme.join("theme.toml"), "name = \"audit-export\"\n").unwrap();
-    let reply = h
-        .operator(Method::GET, "/themes/audit-export/export", None)
-        .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(
-        audit_actions(&h).await,
-        [sakka_db::audit::actions::THEME_EXPORT],
-        "the export row is written before the archive is sent"
-    );
-    fail_audit_inserts(&h).await;
-    let reply = h
-        .operator(Method::GET, "/themes/audit-export/export", None)
-        .await;
-    assert_eq!(
-        reply.status,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "{}",
-        reply.body
-    );
 }

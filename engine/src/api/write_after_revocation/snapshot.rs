@@ -52,26 +52,31 @@ const IGNORED_FILE_NAMES: &[&str] = &[".manifest.json"];
 const SEQUENCES: &str = "(sequences)";
 
 /// What a dump leaves out.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scope {
     /// The columns, tables and files listed above, which a refused request
-    /// may change.
+    /// may change. A diff of two such dumps also skips the removed rows of
+    /// `RELEASED_ON_REFUSAL`.
     Compared,
+    /// Only `IGNORED_COLUMNS`, which token authentication sets on every
+    /// request it admits, for requests that should change nothing at all.
+    Admitted,
     /// Nothing: every row, sequence position and file.
     Everything,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct Snapshot {
+pub(in crate::api) struct Snapshot {
     /// `pool name -> table -> sorted rendered rows`.
     tables: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     /// Relative path -> SHA-256 of the content.
     files: BTreeMap<String, String>,
+    scope: Scope,
 }
 
 /// What differs between two snapshots.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Changes {
+pub(in crate::api) struct Changes {
     /// `pool.table: +added -removed`.
     pub(super) tables: Vec<String>,
     /// `+path`, `-path` or `~path`.
@@ -79,8 +84,16 @@ pub(super) struct Changes {
 }
 
 impl Changes {
-    pub(super) fn is_empty(&self) -> bool {
+    pub(in crate::api) fn is_empty(&self) -> bool {
         self.tables.is_empty() && self.files.is_empty()
+    }
+
+    /// Each changed table and file, as `Display` lists them.
+    pub(in crate::api) fn lines(&self) -> impl Iterator<Item = &str> {
+        self.tables
+            .iter()
+            .chain(self.files.iter())
+            .map(String::as_str)
     }
 }
 
@@ -89,13 +102,7 @@ impl std::fmt::Display for Changes {
         if self.is_empty() {
             return f.write_str("-");
         }
-        let all: Vec<&str> = self
-            .tables
-            .iter()
-            .chain(self.files.iter())
-            .map(String::as_str)
-            .collect();
-        f.write_str(&all.join(", "))
+        f.write_str(&self.lines().collect::<Vec<_>>().join(", "))
     }
 }
 
@@ -169,24 +176,37 @@ impl Snapshot {
     /// Dump every table and file once no site build is running, so the
     /// files a background build writes and locks are settled first.
     pub(super) async fn take(world: &World) -> Self {
-        Self::dump(world, Scope::Compared).await
+        Self::dump(&world.state, world.snapshot_source(), Scope::Compared).await
+    }
+
+    /// Dump every table and file but the columns token authentication sets,
+    /// for requests that should change nothing at all.
+    pub(super) async fn admitted(world: &World) -> Self {
+        Self::dump(&world.state, world.snapshot_source(), Scope::Admitted).await
+    }
+
+    /// Dump every table and file of `state` but the columns token
+    /// authentication sets, listing the tables there are, for a world this
+    /// harness did not build and requests that should change nothing.
+    pub(in crate::api) async fn of_state(state: &crate::serve::AppState) -> Self {
+        let source = Source::listing_each_time(Pools::of(state));
+        Self::dump(state, &source, Scope::Admitted).await
     }
 
     /// Dump everything: the ignored columns, tables and files, and each
     /// database's sequence positions.
     pub(super) async fn complete(world: &World) -> Self {
-        Self::dump(world, Scope::Everything).await
+        Self::dump(&world.state, world.snapshot_source(), Scope::Everything).await
     }
 
-    async fn dump(world: &World, scope: Scope) -> Self {
-        let state = &world.state;
+    async fn dump(state: &crate::serve::AppState, source: &Source, scope: Scope) -> Self {
         tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
             .await
             .expect("site build finished before the snapshot");
         let Source {
             pools,
             tables: lists,
-        } = world.snapshot_source();
+        } = source;
         let mut tables = BTreeMap::new();
         tables.insert(
             "main".to_owned(),
@@ -205,11 +225,16 @@ impl Snapshot {
         let files = tokio::task::spawn_blocking(move || dump_files(&project, scope))
             .await
             .expect("file snapshot task");
-        Self { tables, files }
+        Self {
+            tables,
+            files,
+            scope,
+        }
     }
 
     /// Changes from `self` to `after`.
-    pub(super) fn diff(&self, after: &Snapshot) -> Changes {
+    pub(in crate::api) fn diff(&self, after: &Snapshot) -> Changes {
+        debug_assert_eq!(self.scope, after.scope, "snapshots of different scopes");
         let mut changes = Changes::default();
         let pools: BTreeSet<&String> = self.tables.keys().chain(after.tables.keys()).collect();
         let empty = BTreeMap::new();
@@ -222,7 +247,10 @@ impl Snapshot {
                 let new = now.get(table).map(Vec::as_slice).unwrap_or_default();
                 if old != new {
                     let (added, removed) = row_delta(old, new);
-                    if added == 0 && RELEASED_ON_REFUSAL.contains(&table.as_str()) {
+                    if added == 0
+                        && self.scope == Scope::Compared
+                        && RELEASED_ON_REFUSAL.contains(&table.as_str())
+                    {
                         continue;
                     }
                     changes
@@ -308,7 +336,7 @@ pub(in crate::api) async fn every_row(pool: &sakka_db::Pool) -> Vec<String> {
 
 /// Whether a dump in `scope` reads `table`.
 fn dumped(table: &str, scope: Scope) -> bool {
-    scope == Scope::Everything || !IGNORED_TABLES.contains(&table)
+    scope != Scope::Compared || !IGNORED_TABLES.contains(&table)
 }
 
 /// On SQLite only [`TableLists::changed`] calls this, and SQLite fixtures
@@ -546,9 +574,8 @@ fn row_delta_counts_rows_on_each_side() {
     assert_eq!(row_delta(&old, &old), (0, 0));
 }
 
-#[test]
-fn released_claims_are_not_a_change_but_new_claims_are() {
-    let snapshot = |rows: &[&str]| Snapshot {
+fn claims(rows: &[&str], scope: Scope) -> Snapshot {
+    Snapshot {
         tables: BTreeMap::from([(
             "main".to_owned(),
             BTreeMap::from([(
@@ -557,10 +584,25 @@ fn released_claims_are_not_a_change_but_new_claims_are() {
             )]),
         )]),
         files: BTreeMap::new(),
-    };
+        scope,
+    }
+}
+
+#[test]
+fn released_claims_are_not_a_change_but_new_claims_are() {
+    let snapshot = |rows: &[&str]| claims(rows, Scope::Compared);
     assert!(snapshot(&["a", "b"]).diff(&snapshot(&[])).is_empty());
     assert_eq!(
         snapshot(&["a"]).diff(&snapshot(&["a", "b"])).tables,
         ["main.media_uploads: +1 -0"]
+    );
+}
+
+#[test]
+fn a_released_claim_is_a_change_when_nothing_was_refused() {
+    let snapshot = |rows: &[&str]| claims(rows, Scope::Admitted);
+    assert_eq!(
+        snapshot(&["a", "b"]).diff(&snapshot(&["a"])).tables,
+        ["main.media_uploads: +0 -1"]
     );
 }

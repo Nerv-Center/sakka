@@ -211,7 +211,7 @@ impl World {
 
     /// Sends `request` through the API router, or through the reader routes
     /// when `site` is set.
-    async fn send(&self, request: Request<Body>, site: bool) -> Reply {
+    pub(super) async fn send(&self, request: Request<Body>, site: bool) -> Reply {
         let router = if site { &self.site } else { &self.app };
         let response = router.clone().oneshot(request).await.expect("router");
         let status = response.status();

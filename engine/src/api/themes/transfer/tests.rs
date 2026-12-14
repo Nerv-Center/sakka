@@ -427,11 +427,14 @@ async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
 
 async fn export_archive(state: &Arc<AppState>, theme: &str) -> Vec<u8> {
     use crate::api::settings::tests_support::admin_auth;
-    // The export's audit row names its account, which must exist.
-    crate::api::settings_scoped::test_headers_for(state, admin_auth().id).await;
+    use crate::api::themes::catalog::tests::operator_headers;
+    // The export's audit row names its account, which must exist and hold
+    // the operator role when the row is written.
+    let headers = operator_headers(state).await;
     let response = export(
         State(state.clone()),
         Extension(admin_auth()),
+        headers,
         AxumPath(theme.to_string()),
     )
     .await
@@ -581,6 +584,7 @@ async fn an_export_with_more_settings_than_an_import_accepts_fails_clearly() {
     let error = export(
         State(state.clone()),
         Extension(admin_auth()),
+        crate::api::themes::catalog::tests::operator_headers(&state).await,
         AxumPath("vanilla-base".to_string()),
     )
     .await
@@ -588,6 +592,36 @@ async fn an_export_with_more_settings_than_an_import_accepts_fails_clearly() {
     .expect("the export fails");
 
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+}
+
+/// The export's row is written in a transaction that rechecks the operator
+/// role, so an admin who no longer holds it when the row is written gets
+/// 403, no row and no archive.
+#[tokio::test]
+async fn an_export_without_the_operator_role_writes_no_row() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::project_state;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    // A signed-in admin without the operator role.
+    let headers = crate::api::settings_scoped::test_headers_for(&state, admin_auth().id).await;
+
+    let error = export(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        AxumPath("vanilla-base".to_string()),
+    )
+    .await
+    .err()
+    .expect("the export is refused");
+
+    assert_eq!(error.status(), axum::http::StatusCode::FORBIDDEN);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
 }
 
 #[tokio::test]

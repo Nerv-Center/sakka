@@ -492,14 +492,23 @@ fn move_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
 
 // ── Handlers ───────────────────────────────────────────────────────────────
 
-/// `GET /api/themes/{name}/export` — download a theme directory as a `.zip`.
+/// `POST /api/themes/{name}/export` — download a theme directory as a `.zip`.
 ///
 /// Admin-only. The archive carries the theme's files at its root (so
 /// `theme.toml` is top-level) and its stored settings, ready to be re-imported
 /// via the import endpoint.
+///
+/// A POST because each export writes an audit row: the origin check refuses
+/// a session POST from another origin, so a page there cannot add rows in the
+/// operator's name, which it could with a GET.
+///
+/// The audit row is written in a transaction that rechecks the credential
+/// and the operator role, so an export whose session ended or whose operator
+/// was removed while it ran writes nothing and sends no archive.
 pub async fn export(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     AxumPath(name): AxumPath<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     validate_slug(&name)?;
@@ -526,16 +535,18 @@ pub async fn export(
 
     // The row is written before the archive leaves; a failed insert answers
     // 500 instead of an export with no trace.
-    sakka_db::audit::log(
-        &state.pool,
-        auth_user.account_id(),
-        sakka_db::audit::actions::THEME_EXPORT,
-        Some("theme"),
-        Some(&name),
-        None,
-        None,
-    )
-    .await?;
+    let mut authority =
+        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
+    authority
+        .audit(
+            sakka_db::audit::actions::THEME_EXPORT,
+            Some("theme"),
+            Some(&name),
+            None,
+        )
+        .await?;
+    authority.commit().await?;
 
     let disposition = format!("attachment; filename=\"{name}.zip\"");
     Ok((
