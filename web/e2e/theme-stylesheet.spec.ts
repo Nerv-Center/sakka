@@ -50,7 +50,7 @@ test.describe('Theme stylesheets', () => {
       await finishThemeBuild(request, created)
       await expectPreviewStylesheet(request, visitor, CREATED)
 
-      const exported = await request.get(`/api/themes/${CREATED}/export`)
+      const exported = await request.post(`/api/themes/${CREATED}/export`)
       expect(exported.ok()).toBe(true)
       const imported = await request.post('/api/themes/import', {
         multipart: {

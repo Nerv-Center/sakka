@@ -453,7 +453,8 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         // surface (admin-gated in-handler).
         .route("/themes/{name}/overrides", get(themes::get_overrides))
         // Export a theme directory as a downloadable zip (admin-gated in-handler).
-        .route("/themes/{name}/export", get(themes::export))
+        // A POST because it writes an audit row: the origin check covers it.
+        .route("/themes/{name}/export", post(themes::export))
         // Import a theme from an uploaded zip. 10 MB body cap (zip-bomb defense
         // continues inside the handler: uncompressed-size + entry-count caps).
         .route("/themes/import", post(themes::import))

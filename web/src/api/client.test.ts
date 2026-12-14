@@ -156,7 +156,7 @@ describe('exportTheme', () => {
     vi.useRealTimers()
   })
 
-  it('GETs the export URL and triggers a blob download', async () => {
+  it('POSTs to the export URL and triggers a blob download', async () => {
     const blob = new Blob(['zip-bytes'], { type: 'application/zip' })
     fetchMock.mockResolvedValue({
       ok: true,
@@ -168,7 +168,9 @@ describe('exportTheme', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, opts] = fetchMock.mock.calls[0]!
     expect(url).toBe('/api/themes/my-theme/export')
-    // Cookie-based auth — credentials are included on the GET.
+    // The export writes an audit row, so it is a POST, which the server's
+    // origin check covers. Cookie-based auth: credentials are included.
+    expect(opts.method).toBe('POST')
     expect(opts.credentials).toBe('include')
 
     expect(createObjectURL).toHaveBeenCalledWith(blob)

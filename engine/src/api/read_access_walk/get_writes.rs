@@ -16,11 +16,11 @@
 //! lands before the next snapshot.
 
 use super::captured::restored_world;
-use super::fixtures;
-use super::markers::Actor;
+use super::fixtures::{self, item};
+use super::markers::{Actor, Kind, Space};
 use super::walk::Control;
 use crate::api::write_after_revocation::snapshot::Snapshot;
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 
 const SHARDS: usize = 8;
 
@@ -32,18 +32,11 @@ struct ByDesign {
     why: &'static str,
 }
 
-const CHANGES_BY_DESIGN: &[ByDesign] = &[
-    ByDesign {
-        route: "/admin/investigations/{id}/content",
-        changes: &["main.investigation_events: +1 -0"],
-        why: "each view of investigated content is recorded before its bytes are sent",
-    },
-    ByDesign {
-        route: "/themes/{name}/export",
-        changes: &["main.audit_log: +1 -0"],
-        why: "each theme export is recorded in the audit log",
-    },
-];
+const CHANGES_BY_DESIGN: &[ByDesign] = &[ByDesign {
+    route: "/admin/investigations/{id}/content",
+    changes: &["main.investigation_events: +1 -0"],
+    why: "each view of investigated content is recorded before its bytes are sent",
+}];
 
 /// Routes that answer other than 2xx on a restored copy, as
 /// `(route, status, why)`.
@@ -128,6 +121,14 @@ fn failures(
     failed
 }
 
+/// The headers a page on a sibling origin makes the browser send with an
+/// image or a link.
+fn as_sibling_page(headers: &mut HeaderMap) {
+    headers.insert(header::HOST, HeaderValue::from_static("localhost"));
+    headers.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
+    headers.insert("sec-fetch-mode", HeaderValue::from_static("no-cors"));
+}
+
 async fn check_shard(shard: usize) {
     let world = restored_world().await;
     let mut rows = Vec::new();
@@ -142,10 +143,7 @@ async fn check_shard(shard: usize) {
                 None => (case.uri.as_str(), false),
             };
             let mut request = world.request(actor, Method::GET, path, None);
-            let headers = request.headers_mut();
-            headers.insert(header::HOST, HeaderValue::from_static("localhost"));
-            headers.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
-            headers.insert("sec-fetch-mode", HeaderValue::from_static("no-cors"));
+            as_sibling_page(request.headers_mut());
             let reply = world.send(request, site).await;
             let after = Snapshot::of_state(&world.state).await;
             let changes = before
@@ -212,6 +210,31 @@ mod no_get_request_changes_the_world {
         shard_6 => 6,
         shard_7 => 7,
     }
+}
+
+/// The theme export writes an audit row, so it takes a POST, which the
+/// origin check covers. A GET to its path is not routed: the router answers
+/// a wrong method like an unknown path, with 401, and nothing changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_get_to_the_theme_export_is_not_routed() {
+    let world = restored_world().await;
+    let theme = item(Kind::Theme, Space::Private).name();
+    let before = Snapshot::of_state(&world.state).await;
+    let mut request = world.request(
+        Actor::Owner,
+        Method::GET,
+        &format!("/themes/{theme}/export"),
+        None,
+    );
+    as_sibling_page(request.headers_mut());
+    let reply = world.send(request, false).await;
+    let changes = before.diff(&Snapshot::of_state(&world.state).await);
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        changes.is_empty(),
+        "{}",
+        changes.lines().collect::<Vec<_>>().join(", ")
+    );
 }
 
 #[test]

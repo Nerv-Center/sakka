@@ -528,12 +528,13 @@ export async function importTheme(file: File): Promise<ThemeInfo> {
 }
 
 /**
- * Download a theme as a `.zip`. Auth is carried by `fetch` (cookie credentials),
- * so the blob is fetched and saved via a temporary anchor rather than a plain
- * `<a href>` link (which would not send credentials the same way).
+ * Download a theme as a `.zip`. The export writes an audit row, so it is a
+ * POST, which the server's origin check covers. The blob is fetched with the
+ * session cookie and saved through a temporary anchor.
  */
 export async function exportTheme(name: string): Promise<void> {
   const res = await fetch(`${API_BASE}/themes/${e(name)}/export`, {
+    method: 'POST',
     credentials: 'include',
   })
 

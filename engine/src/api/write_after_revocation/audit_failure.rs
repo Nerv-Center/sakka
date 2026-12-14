@@ -162,6 +162,7 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("PUT", "/git/config", &["git.config"]),
     ("POST", "/git/sync", &["git.sync"]),
     ("PUT", "/themes/{name}/decoration", &["theme.update"]),
+    ("POST", "/themes/{name}/export", &["theme.export"]),
     ("POST", "/themes/import", &["theme.import"]),
 ];
 

@@ -32,7 +32,7 @@ test.describe('Theme copies keep their edits', () => {
     expect(duplicated.ok()).toBe(true)
     expect(await accentOverride(request, DUPLICATE)).toBe(ACCENT)
 
-    const exported = await request.get(`/api/themes/${SOURCE}/export`)
+    const exported = await request.post(`/api/themes/${SOURCE}/export`)
     expect(exported.ok()).toBe(true)
     const archive = await exported.body()
     expect(archive.includes('theme-settings.json')).toBe(true)

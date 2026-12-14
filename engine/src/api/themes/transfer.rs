@@ -492,11 +492,15 @@ fn move_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
 
 // ── Handlers ───────────────────────────────────────────────────────────────
 
-/// `GET /api/themes/{name}/export` — download a theme directory as a `.zip`.
+/// `POST /api/themes/{name}/export` — download a theme directory as a `.zip`.
 ///
 /// Admin-only. The archive carries the theme's files at its root (so
 /// `theme.toml` is top-level) and its stored settings, ready to be re-imported
 /// via the import endpoint.
+///
+/// A POST because each export writes an audit row: the origin check refuses
+/// a session POST from another origin, so a page there cannot add rows in the
+/// operator's name, which it could with a GET.
 ///
 /// The audit row is written in a transaction that rechecks the credential
 /// and the operator role, so an export whose session ended or whose operator
