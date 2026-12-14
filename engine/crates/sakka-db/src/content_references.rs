@@ -30,6 +30,16 @@ pub async fn begin_write(pool: &Pool) -> Result<sqlx::Transaction<'_, Db>, sqlx:
     Ok(tx)
 }
 
+/// Hold address mutations and publication captures off while the transaction
+/// reads content, without advancing the publication queue clock. For
+/// transactions that change no address, such as investigation views and the
+/// audit rows they write.
+pub async fn begin_hold(pool: &Pool) -> Result<crate::WriteTransaction, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::hold_queue(&mut tx).await?;
+    Ok(tx)
+}
+
 pub async fn find<'e>(
     executor: impl Executor<'e, Database = Db>,
     key: &str,

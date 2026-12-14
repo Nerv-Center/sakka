@@ -28,7 +28,7 @@ pub async fn select_source(
 ) -> Result<SourceSelection, DocumentError> {
     valid_stored_location(location)?;
     let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    crate::sidebars::hold_queue(&mut tx).await?;
     authorize(&mut tx, actor.user_id, location, None).await?;
 
     // An active managed head owns the address even if a legacy mirror remains.

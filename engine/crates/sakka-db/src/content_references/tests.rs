@@ -408,3 +408,41 @@ async fn relocation_preserves_share_and_access_bit_but_replacement_does_not() {
         .unwrap();
     assert_ne!(bit, replacement);
 }
+
+const QUEUE_CLOCK: &str = "SELECT last_created_at FROM publication_queue_state WHERE id=1";
+
+/// A hold keeps an address mutation waiting until it ends, as the queue
+/// lock did, without advancing the publication queue clock itself.
+#[tokio::test]
+async fn a_hold_keeps_address_mutations_waiting_until_it_ends() {
+    let pool = setup().await;
+    let before: i64 = sqlx::query_scalar(sq(QUEUE_CLOCK))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut hold = begin_hold(&pool).await.unwrap();
+    let held: i64 = sqlx::query_scalar(sq(QUEUE_CLOCK))
+        .fetch_one(&mut **hold)
+        .await
+        .unwrap();
+    assert_eq!(held, before, "the hold advanced the clock");
+    let writer_pool = pool.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let writer = tokio::spawn(async move {
+        let _ = started_tx.send(());
+        begin_write(&writer_pool).await?.commit().await
+    });
+    started_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(
+        !writer.is_finished(),
+        "an address mutation ran during a hold"
+    );
+    hold.commit().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    crate::test_support::cleanup(pool).await;
+}

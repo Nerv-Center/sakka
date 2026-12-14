@@ -198,3 +198,30 @@ async fn portable_alias_of_managed_address_reads_saved_bytes() {
     }
     cleanup(pool).await;
 }
+
+async fn queue_clock(pool: &Pool) -> i64 {
+    sqlx::query_scalar(crate::sq(
+        "SELECT last_created_at FROM publication_queue_state WHERE id=1",
+    ))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A source download only reads. It holds address mutations off while the
+/// caller reads the file but leaves the publication queue clock unchanged.
+#[tokio::test]
+async fn reading_a_source_leaves_the_publication_queue_clock_unchanged() {
+    let (pool, owner, location) = fixture().await;
+    seed_legacy(&pool, &owner).await;
+    let before = queue_clock(&pool).await;
+    match select_source(&pool, &owner.reader(), &location)
+        .await
+        .unwrap()
+    {
+        SourceSelection::Legacy(guard) => guard.finish().await.unwrap(),
+        SourceSelection::Saved(_) => panic!("expected legacy guard"),
+    }
+    assert_eq!(queue_clock(&pool).await, before);
+    cleanup(pool).await;
+}

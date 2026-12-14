@@ -113,7 +113,7 @@ async fn read_post(
     sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<Response, ApiError> {
     let permit = content::admit(&state)?;
-    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    let mut tx = sakka_db::content_references::begin_hold(&state.pool).await?;
     let grant = owned(store::get_in(&mut tx, &id).await?, &user)?;
     if grant.ended_at.is_some() {
         return Err(gone());
@@ -187,7 +187,7 @@ async fn read_media(
     )
     .await?;
     let Some(claim) = claim else {
-        let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+        let mut tx = sakka_db::content_references::begin_hold(&state.pool).await?;
         let grant = owned(store::get_in(&mut tx, &hint.id).await?, &user)?;
         let unchanged = match content::media_snapshot(
             &mut tx,
@@ -229,7 +229,7 @@ async fn read_media(
             return Err(ApiError::payload_too_large("Original file exceeds 50 MB"));
         }
         let (bytes, digest, permit) = content::hash_media(bytes, permit).await?;
-        let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+        let mut tx = sakka_db::content_references::begin_hold(&state.pool).await?;
         let grant = owned(store::get_in(&mut tx, &hint.id).await?, &user)?;
         if grant.ended_at.is_some() {
             return Err(gone());
