@@ -52,7 +52,7 @@ const IGNORED_FILE_NAMES: &[&str] = &[".manifest.json"];
 const SEQUENCES: &str = "(sequences)";
 
 /// What a dump leaves out.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scope {
     /// The columns, tables and files listed above, which a refused request
     /// may change. A diff of two such dumps also skips the removed rows of
@@ -179,6 +179,12 @@ impl Snapshot {
         Self::dump(&world.state, world.snapshot_source(), Scope::Compared).await
     }
 
+    /// Dump every table and file but the columns token authentication sets,
+    /// for requests that should change nothing at all.
+    pub(super) async fn admitted(world: &World) -> Self {
+        Self::dump(&world.state, world.snapshot_source(), Scope::Admitted).await
+    }
+
     /// Dump every table and file of `state` but the columns token
     /// authentication sets, listing the tables there are, for a world this
     /// harness did not build and requests that should change nothing.
@@ -228,6 +234,7 @@ impl Snapshot {
 
     /// Changes from `self` to `after`.
     pub(in crate::api) fn diff(&self, after: &Snapshot) -> Changes {
+        debug_assert_eq!(self.scope, after.scope, "snapshots of different scopes");
         let mut changes = Changes::default();
         let pools: BTreeSet<&String> = self.tables.keys().chain(after.tables.keys()).collect();
         let empty = BTreeMap::new();

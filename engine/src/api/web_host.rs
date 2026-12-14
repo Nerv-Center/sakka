@@ -212,12 +212,15 @@ impl SakkaWebHost {
     }
 }
 
+/// The message of the 403 that refuses a session write from another origin.
+pub(crate) const CROSS_ORIGIN_REFUSAL: &str = "Cross-origin session write is forbidden";
+
 impl RequestHost for SakkaWebHost {
     type Principal = auth::AuthUser;
     fn check_browser_request(&self, input: &AuthenticationInput<'_>) -> Result<(), AccessFailure> {
         if csrf::reject_unsafe_cookie_request(&input.target.method, input.headers, &self.state) {
             Err(AccessFailure::new(
-                ApiError::forbidden("Cross-origin session write is forbidden").into_response(),
+                ApiError::forbidden(CROSS_ORIGIN_REFUSAL).into_response(),
             ))
         } else {
             Ok(())

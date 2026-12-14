@@ -45,7 +45,7 @@ const SITE_ORIGIN: &str = "http://localhost";
 const SITE_HOST: &str = "localhost";
 
 /// The message of the origin check's 403 (`web_host::check_browser_request`).
-pub(in crate::api) const REFUSAL: &str = "Cross-origin session write is forbidden";
+pub(in crate::api) const REFUSAL: &str = crate::api::web_host::CROSS_ORIGIN_REFUSAL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::api) enum Way {
@@ -174,9 +174,9 @@ async fn run(fixture: &Fixture, prepared: &PreparedWorlds<'_>, world: RunWorld, 
         (fixture.request)(&world),
     );
     send_as(way, &mut request);
-    let before = Snapshot::take(&world).await;
+    let before = Snapshot::admitted(&world).await;
     let (status, mut body) = send(&world, request).await;
-    let after = Snapshot::take(&world).await;
+    let after = Snapshot::admitted(&world).await;
     let changes = before.diff(&after);
     let verdict = verdict(way, status, &body, !changes.is_empty());
     let detail = if verdict.failed() {

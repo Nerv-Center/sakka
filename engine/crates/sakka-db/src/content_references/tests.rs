@@ -415,7 +415,10 @@ const QUEUE_CLOCK: &str = "SELECT last_created_at FROM publication_queue_state W
 /// lock did, without advancing the publication queue clock itself.
 #[tokio::test]
 async fn a_hold_keeps_address_mutations_waiting_until_it_ends() {
-    let pool = setup().await;
+    // Several connections, so the mutation waits on the hold and not on the
+    // single connection of the SQLite fixture.
+    let project = tempfile::TempDir::new().unwrap();
+    let pool = crate::test_support::concurrent_pool(project.path()).await;
     let before: i64 = sqlx::query_scalar(sq(QUEUE_CLOCK))
         .fetch_one(&pool)
         .await

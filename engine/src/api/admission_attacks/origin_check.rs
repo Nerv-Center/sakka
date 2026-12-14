@@ -6,7 +6,7 @@
 //! here in a fresh harness with the operator's session cookie, once from the
 //! site's own origin, which must create the token or passkey, and once each
 //! from the foreign origins of `write_after_revocation::origin_check`, which
-//! the origin check must refuse.
+//! the origin check must refuse with no table row or project file changed.
 //!
 //! The Public POST routes skip the origin check. Each runs in a fresh
 //! harness once with its JSON body from the site's own origin, which must
@@ -15,9 +15,8 @@
 //! fields form-encoded, as `text/plain`, `application/x-www-form-urlencoded`
 //! or `multipart/form-data`. A cross-site run passes only when it answers
 //! 415 and changes no table row or project file but the sign-in rate limit
-//! of its address, or, on
-//! `POST /auth/passkey/authenticate/start`, which reads no body, answers 2xx
-//! and changes nothing.
+//! of its address, or, on `POST /auth/passkey/authenticate/start`, which
+//! reads no body, answers 2xx and changes nothing.
 
 use super::audit_rows::attested_credential;
 use super::oidc::{Cookies, begin, linked, oidc_harness};
@@ -149,7 +148,9 @@ async fn credential_run(route: CredentialRoute, way: Way) -> Line {
     let mut request = route.request(&h).await;
     send_as(way, &mut request);
     let before = admitted(&h).await;
+    let snapshot = Snapshot::of_state(&h.state).await;
     let reply = h.send(request).await;
+    let diff = snapshot.diff(&Snapshot::of_state(&h.state).await);
     let created = admitted(&h).await != before;
     let verdict = if way == Way::Control {
         if reply.status.is_success() && created {
@@ -157,7 +158,7 @@ async fn credential_run(route: CredentialRoute, way: Way) -> Line {
         } else {
             "BROKEN"
         }
-    } else if reply.status.is_success() || created {
+    } else if reply.status.is_success() || created || !diff.is_empty() {
         "WORKED"
     } else if reply.status == StatusCode::FORBIDDEN && reply.body.contains(REFUSAL) {
         "REFUSED"
@@ -169,7 +170,7 @@ async fn credential_run(route: CredentialRoute, way: Way) -> Line {
         way.name(),
         verdict,
         &reply,
-        &format!("created: {created}"),
+        &format!("created: {created}, changed: {diff}"),
     )
 }
 

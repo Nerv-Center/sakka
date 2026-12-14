@@ -14,6 +14,11 @@
 //! status [`OTHER_ANSWERS`] lists for its route, so that every handler
 //! runs. A write a handler leaves to a spawned task is seen only if it
 //! lands before the next snapshot.
+//!
+//! Each case is sent once, as the actor of its control (the owner or an
+//! anonymous visitor), to the URI it names. The other actors of the read
+//! walk and the URIs naming a missing item are not sent, so a GET that
+//! writes only when it refuses a caller or finds nothing is not seen here.
 
 use super::captured::restored_world;
 use super::fixtures::{self, item};
@@ -35,7 +40,9 @@ struct ByDesign {
 const CHANGES_BY_DESIGN: &[ByDesign] = &[ByDesign {
     route: "/admin/investigations/{id}/content",
     changes: &["main.investigation_events: +1 -0"],
-    why: "each view of investigated content is recorded before its bytes are sent",
+    why: "each view of investigated content is recorded before its bytes are sent; a page on \
+          another origin cannot name a view, as the grant id is a random UUID only its \
+          administrator holds",
 }];
 
 /// Routes that answer other than 2xx on a restored copy, as
