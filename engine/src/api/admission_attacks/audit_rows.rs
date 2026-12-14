@@ -156,7 +156,7 @@ fn cbor_text(text: &str) -> Vec<u8> {
 
 /// A `none` attestation of the test key for `challenge`, as the browser
 /// returns it from `navigator.credentials.create()`.
-fn attested_credential(challenge: &str) -> serde_json::Value {
+pub(super) fn attested_credential(challenge: &str) -> serde_json::Value {
     let client_data = serde_json::json!({
         "type": "webauthn.create",
         "challenge": challenge,

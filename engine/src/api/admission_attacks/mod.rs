@@ -22,6 +22,7 @@ mod inviter_authority;
 mod lan_credentials;
 mod mfa_binding;
 mod oidc;
+mod origin_check;
 mod passkey;
 mod passkey_signer;
 mod password;

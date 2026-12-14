@@ -6,7 +6,7 @@ use sakka_db::users::Role;
 
 /// An account with a password and TOTP, and the MFA token its password step
 /// returned when signing in from `ip`.
-async fn challenged(h: &Harness, username: &str, role: Role, ip: &str) -> (i64, String) {
+pub(super) async fn challenged(h: &Harness, username: &str, role: Role, ip: &str) -> (i64, String) {
     let id = h.user(username, role).await;
     sakka_db::totp::set_secret(h.pool(), id, TOTP_SECRET)
         .await

@@ -42,6 +42,7 @@ mod harness;
 #[cfg(feature = "postgres")]
 mod lock_watch;
 mod opener_check_points;
+pub(in crate::api) mod origin_check;
 mod restore;
 mod revocation;
 pub(super) mod snapshot;
