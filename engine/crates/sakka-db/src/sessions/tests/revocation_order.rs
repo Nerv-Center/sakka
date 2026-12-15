@@ -40,7 +40,7 @@ async fn session_revocation_waits_for_the_admitted_user_transaction() {
         authority.rollback().await.unwrap();
         match early {
             Ok(result) => result.unwrap().unwrap(),
-            Err(_) => tokio::time::timeout(Duration::from_secs(5), revoker)
+            Err(_) => tokio::time::timeout(crate::test_support::HANG_LIMIT, revoker)
                 .await
                 .unwrap()
                 .unwrap()

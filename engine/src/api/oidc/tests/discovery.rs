@@ -4,10 +4,7 @@
 use std::time::Duration;
 
 use crate::api::oidc::fetch_discovery_document;
-
-/// Only for a call that never returns. The read under test gives up after
-/// 200 ms; this limit does not measure it.
-const HANG_LIMIT: Duration = Duration::from_secs(30);
+use sakka_db::test_support::HANG_LIMIT;
 
 #[test]
 fn discovery_gives_up_on_a_provider_that_never_answers() {

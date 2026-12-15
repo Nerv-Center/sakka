@@ -315,7 +315,7 @@ impl HubDesk {
             )
         });
         tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            sakka_db::test_support::HANG_LIMIT,
             self.reads.started.notified(),
         )
         .await
@@ -586,7 +586,7 @@ async fn held_put(
     );
     let app = d.h.app.clone();
     let in_flight = tokio::spawn(async move { app.oneshot(request).await.unwrap().status() });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("the capability PUT reached its body");
     (tx, in_flight)

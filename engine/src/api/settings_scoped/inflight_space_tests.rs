@@ -103,7 +103,7 @@ async fn held_patch_case(initial_visibility: &str, revoke_token: bool, expected:
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("request reached body extraction");
 

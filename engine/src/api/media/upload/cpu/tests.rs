@@ -18,7 +18,7 @@ async fn cpu_work_leaves_the_async_worker_responsive() {
     let (release, wait) = std::sync::mpsc::channel();
     let job = tokio::spawn(run(permit, move || {
         started.send(()).unwrap();
-        wait.recv_timeout(std::time::Duration::from_secs(5))
+        wait.recv_timeout(sakka_db::test_support::HANG_LIMIT)
             .unwrap();
     }));
     ready.await.unwrap();
@@ -36,7 +36,7 @@ async fn cancelling_the_awaiter_keeps_running_cpu_work_admitted() {
     let (release, wait) = std::sync::mpsc::channel();
     let job = tokio::spawn(run(permit, move || {
         started.send(()).unwrap();
-        wait.recv_timeout(std::time::Duration::from_secs(5))
+        wait.recv_timeout(sakka_db::test_support::HANG_LIMIT)
             .unwrap();
     }));
     ready.await.unwrap();
@@ -189,7 +189,7 @@ async fn admitted_batch_waits_for_cpu_capacity_and_reaches_eof() {
     );
     assert_eq!(state.upload_semaphore.available_permits(), 0);
     drop(cpu_busy);
-    let response = tokio::time::timeout(std::time::Duration::from_secs(5), response)
+    let response = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, response)
         .await
         .unwrap()
         .unwrap();

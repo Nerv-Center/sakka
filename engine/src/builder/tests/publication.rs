@@ -78,7 +78,7 @@ async fn a_concurrent_public_edit_builds_again_and_a_private_draft_does_not() {
             let queue = queue.clone();
             async move { queue.build().await }
         });
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
             while !tmp.path().join("ready").exists() {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -314,7 +314,7 @@ async fn request_during_active_build_survives_waiter_cancellation() {
     let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
     let first_queue = queue.clone();
     let first = tokio::spawn(async move { first_queue.build().await });
-    tokio::time::timeout(Duration::from_secs(20), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while !tmp.path().join("hook.started").exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -337,7 +337,7 @@ async fn request_during_active_build_survives_waiter_cancellation() {
     })
     .await;
     fs::write(tmp.path().join("hook.release"), "release").unwrap();
-    tokio::time::timeout(Duration::from_secs(30), later)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, later)
         .await
         .unwrap()
         .unwrap();

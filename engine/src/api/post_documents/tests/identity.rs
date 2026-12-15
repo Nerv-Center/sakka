@@ -240,7 +240,7 @@ async fn first_save_reads_the_legacy_source_off_the_runtime_thread() {
         crate::api::post_documents::legacy_download::hold_source_read(tmp.path());
     let runtime_thread = std::thread::current().id();
     let response = tokio::spawn(request);
-    let read_thread = tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    let read_thread = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

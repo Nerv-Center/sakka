@@ -313,7 +313,7 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
             .map(|_| ()),
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), applied)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, applied)
         .await
         .unwrap()
         .unwrap();

@@ -762,7 +762,7 @@ fn a_card_step_waits_while_another_holds_the_store() {
         );
         drop(lock);
         finished
-            .recv_timeout(std::time::Duration::from_secs(60))
+            .recv_timeout(sakka_db::test_support::HANG_LIMIT)
             .expect("the card step did not finish once the store was free")
             .unwrap();
     });

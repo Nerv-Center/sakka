@@ -56,7 +56,7 @@ async fn cancelled_user_deletion_still_revokes_cached_sessions() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while sakka_db::users::find_by_id(&pool, target)
             .await
             .unwrap()
@@ -71,7 +71,7 @@ async fn cancelled_user_deletion_still_revokes_cached_sessions() {
     let _ = deletion.await;
     drop(cache_reader);
 
-    let revoked = tokio::time::timeout(Duration::from_secs(1), async {
+    let revoked = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while state.session_cache.get("target-token").await.is_some() {
             tokio::task::yield_now().await;
         }

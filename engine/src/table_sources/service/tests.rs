@@ -216,7 +216,7 @@ async fn revoked_access_while_http_waits_never_issues_a_candidate() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(1), wire.started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, wire.started.notified())
         .await
         .unwrap();
     sakka_db::permissions::set(&pool, user_id, "news", "reader")

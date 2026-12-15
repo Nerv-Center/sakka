@@ -1,7 +1,6 @@
 //! Held passkey login requests across policy and credential revocation.
 
 use super::*;
-use std::time::Duration;
 
 async fn fixture(username: &str) -> (TempDir, Arc<AppState>, sakka_db::users::UserRow, i64) {
     let temporary = TempDir::new().unwrap();
@@ -49,7 +48,7 @@ async fn held_verified_passkey_cannot_issue_session_after_wan_deny() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -84,7 +83,7 @@ async fn held_verified_passkey_cannot_issue_session_after_key_deletion() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

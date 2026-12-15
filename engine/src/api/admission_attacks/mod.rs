@@ -12,7 +12,6 @@ use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};
 use std::sync::Arc;
-use std::time::Duration;
 use tower::ServiceExt;
 
 mod audit_rows;
@@ -124,11 +123,13 @@ impl Harness {
     }
 
     pub(super) async fn send(&self, request: Request<Body>) -> Reply {
-        let response =
-            tokio::time::timeout(Duration::from_secs(20), self.app.clone().oneshot(request))
-                .await
-                .expect("request finished")
-                .unwrap();
+        let response = tokio::time::timeout(
+            sakka_db::test_support::HANG_LIMIT,
+            self.app.clone().oneshot(request),
+        )
+        .await
+        .expect("request finished")
+        .unwrap();
         Reply::read(response).await
     }
 
@@ -383,7 +384,7 @@ impl HeldRequest {
     pub(super) async fn start(self, harness: &Harness) -> Release {
         let started = self.started.notified();
         let task = harness.spawn(self.request);
-        tokio::time::timeout(Duration::from_secs(10), started)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .expect("held request reached body extraction");
         Release {
@@ -404,7 +405,7 @@ impl Release {
     pub(super) async fn finish(self) -> Reply {
         self.rest.send(Ok(Bytes::from(self.tail))).await.unwrap();
         drop(self.rest);
-        tokio::time::timeout(Duration::from_secs(20), self.task)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, self.task)
             .await
             .expect("held request finished")
             .unwrap()
@@ -433,7 +434,7 @@ impl tokio_stream::Stream for ObservedBody {
 
 /// Wait for a request to reach a `credential_race_tests::pause` point.
 pub(super) async fn reached(started: tokio::sync::oneshot::Receiver<()>) {
-    tokio::time::timeout(Duration::from_secs(10), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("request reached its pause point")
         .unwrap();
@@ -441,7 +442,7 @@ pub(super) async fn reached(started: tokio::sync::oneshot::Receiver<()>) {
 
 /// Run a request to completion with a timeout, for requests released from a pause.
 pub(super) async fn joined(task: tokio::task::JoinHandle<Reply>) -> Reply {
-    tokio::time::timeout(Duration::from_secs(20), task)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, task)
         .await
         .expect("paused request finished")
         .unwrap()

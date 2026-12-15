@@ -62,7 +62,7 @@ async fn hold_write(
         }))
         .unwrap();
     let held = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("remix write reached body extraction");
     (tx, held, payload[1..].to_vec())
@@ -217,7 +217,7 @@ async fn held_remix_delete_cannot_finish_after_password_revocation() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held request must reach remix delete")
         .unwrap();

@@ -87,7 +87,7 @@ async fn assert_held_denied(password: bool) {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("placement request reached body extraction");
     if password {
@@ -183,7 +183,7 @@ async fn assert_held_delete_denied(password: bool) {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held addon deletion must pass route admission")
         .unwrap();

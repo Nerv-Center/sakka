@@ -688,7 +688,7 @@ mod tests {
             let _ = done.send(result.is_err());
         });
         // Only for a call that never returns; the call gives up after 200 ms.
-        let hang_limit = Duration::from_secs(30);
+        let hang_limit = sakka_db::test_support::HANG_LIMIT;
         let failed = finished
             .recv_timeout(hang_limit)
             .unwrap_or_else(|_| panic!("the relay did not return within {hang_limit:?}"));
@@ -735,7 +735,7 @@ mod tests {
         });
         // Only for a call that never returns; the call gives up after 300 ms of
         // silence.
-        let hang_limit = Duration::from_secs(30);
+        let hang_limit = sakka_db::test_support::HANG_LIMIT;
         let result = finished
             .recv_timeout(hang_limit)
             .unwrap_or_else(|_| panic!("the relay did not return within {hang_limit:?}"));

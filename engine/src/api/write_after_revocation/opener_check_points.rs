@@ -5,7 +5,6 @@ use super::check_points;
 use super::world::{Actor, World};
 use axum::body::Body;
 use axum::http::{Request, header};
-use std::time::Duration;
 use tower::ServiceExt;
 
 const IP: &str = "203.0.113.77";
@@ -54,7 +53,7 @@ async fn the_opener_check_point_fires_outside_any_transaction() {
     let request = unblock_request(&world);
     let app = world.app.clone();
     let held = tokio::spawn(async move { app.oneshot(request).await.expect("router") });
-    let (_, label) = tokio::time::timeout(Duration::from_secs(10), pause.started)
+    let (_, label) = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, pause.started)
         .await
         .expect("request reached the opener")
         .expect("pause started");
@@ -62,7 +61,7 @@ async fn the_opener_check_point_fires_outside_any_transaction() {
 
     // The world's database has one connection: a request holding a
     // transaction here would keep this one from opening.
-    let probe = tokio::time::timeout(Duration::from_secs(2), async {
+    let probe = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         let tx = sakka_db::begin_write(&world.state.pool).await?;
         tx.commit().await
     })

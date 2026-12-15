@@ -23,6 +23,12 @@ pub use credentials::{
 #[cfg(feature = "postgres")]
 use postgres::{FIXTURE_MAX_CONNECTIONS, connect, schema_pool};
 
+/// Longest wait for a call that a test only expects to finish: a call that
+/// never returns fails the test after this long. It does not measure speed,
+/// which depends on the machine and its load; a test that checks speed uses
+/// its own bound.
+pub const HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {

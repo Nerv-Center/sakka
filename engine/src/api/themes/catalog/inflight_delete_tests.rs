@@ -122,7 +122,7 @@ async fn held_theme_delete_cannot_finish_after_password_change() {
         async move { app.oneshot(delete_request(&session)).await.unwrap() }
     });
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         tokio::task::spawn_blocking(move || opened_rx.recv().unwrap()),
     )
     .await

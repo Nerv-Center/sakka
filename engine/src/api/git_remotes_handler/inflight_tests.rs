@@ -90,7 +90,7 @@ async fn hold_remote(app: Router, session: &str, update: bool) -> HeldRemote {
         }))
         .unwrap();
     let request = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("operator request reached JSON body extraction");
     HeldRemote { body_tx, request }
@@ -272,7 +272,7 @@ async fn held_delete_cannot_finish_after_revocation(password: bool) {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held request must reach remote deletion")
         .unwrap();

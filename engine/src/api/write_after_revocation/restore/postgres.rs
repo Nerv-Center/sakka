@@ -396,7 +396,7 @@ mod tests {
             }
         });
         let observer = sakka_db::test_support::empty_pool().await;
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
             loop {
                 let waiting: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM pg_locks
@@ -529,7 +529,7 @@ mod tests {
         .await
         .expect("lock a base table");
         let dropped = tokio::task::spawn_blocking(move || drop(store));
-        let finished = tokio::time::timeout(std::time::Duration::from_secs(30), dropped).await;
+        let finished = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, dropped).await;
         holder.rollback().await.expect("release the lock");
         sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&base)))
             .execute(&pools.main)
@@ -537,7 +537,7 @@ mod tests {
             .expect("drop the base schema the store left");
         assert!(
             finished.is_ok(),
-            "dropping the store still waited on the lock after 30 s"
+            "dropping the store still waited on the lock"
         );
     }
 

@@ -254,7 +254,7 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
         serde_json::from_slice(&to_bytes(removal.into_body(), 4096).await.unwrap()).unwrap();
     let operation_id = operation["id"].as_str().unwrap();
     tokio::time::timeout(
-        std::time::Duration::from_secs(30),
+        sakka_db::test_support::HANG_LIMIT,
         state.build_queue.build(),
     )
     .await

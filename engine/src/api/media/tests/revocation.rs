@@ -101,7 +101,7 @@ async fn held_media_mutation_denied(case: Case, hook: &'static str) {
         let request = case.request(&session);
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("media mutation must pass route admission")
         .unwrap();

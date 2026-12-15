@@ -1008,7 +1008,7 @@ async fn admit_with_no_limits_does_not_wait_for_the_site_lock() {
     let row = media_row(None, "no-limits-lock", 10);
     let mut tx = crate::begin_write(&pool).await.unwrap();
     let result = tokio::time::timeout(
-        Duration::from_secs(5),
+        crate::test_support::HANG_LIMIT,
         admit(&mut tx, UploadLimits::default(), &row, None),
     )
     .await

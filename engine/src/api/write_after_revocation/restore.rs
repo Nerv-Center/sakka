@@ -51,6 +51,7 @@ use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
 use super::snapshot::{Source, TableLists};
 use super::world::{Account, Actor, World};
 use crate::api::captured_worlds::{check_capture_age, copy_tree};
+use sakka_db::test_support::HANG_LIMIT;
 use std::collections::HashMap;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -63,10 +64,6 @@ use postgres as backend;
 mod sqlite;
 #[cfg(feature = "sqlite")]
 use sqlite as backend;
-
-/// Longest wait for the previous run's database connections to be returned
-/// once its pools are closed.
-const FENCE_WAIT: Duration = Duration::from_secs(40);
 
 /// Longest time a restore may come after its capture: half the shortest
 /// lifetime of time-limited state a fixture setup writes, the investigation
@@ -267,13 +264,13 @@ pub(super) async fn wait_for_builds(world: &World) {
 
 /// Close both pools and wait until every connection is returned.
 async fn close(pools: Pools) {
-    tokio::time::timeout(FENCE_WAIT, async {
+    tokio::time::timeout(HANG_LIMIT, async {
         pools.main.close().await;
         pools.firewall.close().await;
     })
     .await
     .unwrap_or_else(|_| {
-        panic!("database connections were still in use {FENCE_WAIT:?} after their pools closed")
+        panic!("database connections were still in use {HANG_LIMIT:?} after their pools closed")
     });
 }
 

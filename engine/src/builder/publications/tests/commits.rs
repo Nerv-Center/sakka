@@ -187,7 +187,7 @@ async fn a_failing_commit_does_not_fail_the_publication() {
         pool.clone(),
         Duration::from_millis(10),
     );
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         let next = BuildGeneration::begin(&project.join("public")).unwrap();
         let mut succeeded = Vec::new();
         reconcile(&pool, &next, project, &mut succeeded)

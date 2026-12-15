@@ -1,12 +1,9 @@
 //! Exercise Sakka's actual classified API over a local listener with fake accounts.
 use super::*;
 use axum::{Extension, Router, routing::get};
-use std::{net::SocketAddr, time::Duration};
+use sakka_db::test_support::HANG_LIMIT;
+use std::net::SocketAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-/// Only for a response that never ends, such as a connection the server keeps
-/// open. How long an answer takes depends on the machine and its load, so the
-/// test does not limit it.
-const HANG_LIMIT: Duration = Duration::from_secs(30);
 async fn request(
     address: SocketAddr,
     method: &str,

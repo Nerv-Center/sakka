@@ -193,7 +193,7 @@ mod tests {
         let generation =
             crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
         let accepted = tokio::time::timeout(
-            Duration::from_millis(250),
+            sakka_db::test_support::HANG_LIMIT,
             trigger_build(State(state.clone()), operator(&state).await),
         )
         .await;
@@ -215,7 +215,7 @@ mod tests {
         let (_, Json(operation)) = trigger_build(State(state.clone()), operator(&state).await)
             .await
             .unwrap();
-        let completed = tokio::time::timeout(Duration::from_secs(5), async {
+        let completed = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
             loop {
                 let (_, Json(current)) =
                     build_status(State(state.clone()), Path(operation.id.clone()))
@@ -304,7 +304,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status, StatusCode::ACCEPTED);
-        tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
             loop {
                 let (headers, Json(operation)) =
                     build_status(State(state.clone()), Path(operation.id.clone()))

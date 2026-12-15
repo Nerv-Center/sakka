@@ -223,11 +223,14 @@ impl World {
         let body = if streams {
             read_stream(response.into_body()).await
         } else {
-            tokio::time::timeout(Duration::from_secs(60), response.into_body().collect())
-                .await
-                .expect("response body in time")
-                .map(|collected| collected.to_bytes())
-                .unwrap_or_default()
+            tokio::time::timeout(
+                sakka_db::test_support::HANG_LIMIT,
+                response.into_body().collect(),
+            )
+            .await
+            .expect("response body in time")
+            .map(|collected| collected.to_bytes())
+            .unwrap_or_default()
         };
         Reply {
             status,

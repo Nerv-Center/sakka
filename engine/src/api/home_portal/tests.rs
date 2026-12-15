@@ -136,7 +136,7 @@ async fn preview_html(state: &Arc<AppState>, preview: &Value) -> String {
 }
 
 async fn finish(state: &AppState, id: &str) -> sakka_db::publications::Operation {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         loop {
             let op = sakka_db::publications::get(&state.pool, id)
                 .await

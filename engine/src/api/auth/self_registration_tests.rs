@@ -57,7 +57,7 @@ async fn invited_wan_signup_rechecks_mac_policy_before_claim() {
             .await
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -129,7 +129,7 @@ async fn routed_invited_wan_signup_rechecks_mac_before_claim() {
         ))
         .unwrap();
     let registering = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -188,7 +188,7 @@ async fn registration_closed_during_password_hash_cannot_create_an_account() {
             .await
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -240,7 +240,7 @@ async fn wan_registration_denied_during_password_hash_cannot_create_an_account()
             .await
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -303,7 +303,7 @@ async fn routed_wan_signup_rechecks_mac_policy_before_insert() {
         ))
         .unwrap();
     let registering = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

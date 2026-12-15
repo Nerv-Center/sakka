@@ -2,7 +2,6 @@
 
 use super::*;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 use tokio::sync::{Mutex, oneshot};
 
 async fn cancelled_write(rollback: bool) {
@@ -55,7 +54,7 @@ async fn cancelled_write(rollback: bool) {
             result
         }
     }));
-    tokio::time::timeout(Duration::from_secs(5), opened)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, opened)
         .await
         .expect("file work reached its gate")
         .unwrap();
@@ -67,7 +66,7 @@ async fn cancelled_write(rollback: bool) {
         retained,
         "cancellation released the mutation's guard before its file work finished"
     );
-    tokio::time::timeout(Duration::from_secs(5), completed)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, completed)
         .await
         .expect("the detached mutation finishes")
         .unwrap();

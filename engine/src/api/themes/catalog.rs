@@ -324,7 +324,7 @@ pub(super) mod tests {
         id: &str,
     ) -> crate::builder::BuildStatus {
         use crate::builder::BuildStatus;
-        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
             loop {
                 let status = state.build_queue.operation(id).expect("tracked").status;
                 if matches!(status, BuildStatus::Succeeded | BuildStatus::Failed) {
@@ -360,7 +360,7 @@ pub(super) mod tests {
         let created = tokio::time::timeout(
             // The writer stays held until create returns. This detects a
             // dependency on build completion without timing filesystem copies.
-            std::time::Duration::from_secs(5),
+            sakka_db::test_support::HANG_LIMIT,
             create(
                 State(state.clone()),
                 Extension(admin_auth()),

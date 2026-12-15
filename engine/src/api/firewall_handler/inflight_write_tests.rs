@@ -71,7 +71,7 @@ async fn held_write_after_revocation(action: &str, ip: &str) {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("firewall request reached body extraction");
     let changed = app

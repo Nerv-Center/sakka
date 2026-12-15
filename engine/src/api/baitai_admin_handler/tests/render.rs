@@ -90,7 +90,7 @@ async fn held_render_cannot_queue_after_password_change() {
         .unwrap();
     let app = crate::api::router(state.clone());
     let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("render request reached body extraction");
     sakka_db::users::update_password_by_id(&state.pool, actor.id, "synthetic-new-hash")

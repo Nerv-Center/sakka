@@ -41,7 +41,7 @@ async fn investigation_creation_waits_for_failed_commit_restoration() {
             operation.finish(tx.commit().await).await
         },
     ));
-    tokio::time::timeout(std::time::Duration::from_secs(5), restoring)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, restoring)
         .await
         .unwrap()
         .unwrap();
@@ -115,7 +115,7 @@ async fn cancelled_investigation_capture_retains_source_admission() {
         .body(Body::from(body.to_string()))
         .unwrap();
     let task = tokio::spawn(crate::api::router(f.state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -126,7 +126,7 @@ async fn cancelled_investigation_capture_retains_source_admission() {
     resume.send(()).unwrap();
     if !overtook {
         tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            sakka_db::test_support::HANG_LIMIT,
             tokio::task::spawn_blocking(move || {
                 fs2::FileExt::lock_exclusive(&writer).unwrap();
             }),

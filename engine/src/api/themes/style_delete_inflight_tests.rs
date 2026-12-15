@@ -139,7 +139,7 @@ async fn assert_held_delete_denied(kind: &str) {
         async move { app.oneshot(delete_request(&kind, &session)).await.unwrap() }
     });
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         tokio::task::spawn_blocking(move || opened_rx.recv().unwrap()),
     )
     .await

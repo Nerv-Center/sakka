@@ -12,14 +12,12 @@
 use crate::api::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use sakka_db::test_support::HANG_LIMIT;
 use std::sync::Arc;
-use std::time::Duration;
 use tower::ServiceExt;
 
 /// Rounds per start order.
 const ROUNDS: usize = 150;
-/// Longest a raced pair may take.
-const PAIR_LIMIT: Duration = Duration::from_secs(15);
 const SPACE: &str = "lockorder";
 
 struct Race {
@@ -115,7 +113,7 @@ impl Race {
                 if delay {
                     tokio::task::yield_now().await;
                 }
-                tokio::time::timeout(PAIR_LIMIT, async {
+                tokio::time::timeout(HANG_LIMIT, async {
                     use http_body_util::BodyExt;
                     let response = app.oneshot(request).await.unwrap();
                     let status = response.status();

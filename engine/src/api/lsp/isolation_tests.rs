@@ -50,7 +50,7 @@ async fn real_tinymist_uses_only_virtual_sources_and_returns_editor_results() {
     let modules = crate::compiler_process::sources::load_modules(project.path(), 0).unwrap();
     let supervisor =
         tokio::task::spawn_blocking(move || transport::run(image, modules, channels, permit));
-    let ready = tokio::time::timeout(Duration::from_secs(10), receive)
+    let ready = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, receive)
         .await
         .unwrap()
         .unwrap();
@@ -65,7 +65,7 @@ async fn real_tinymist_uses_only_virtual_sources_and_returns_editor_results() {
     let mut changed = false;
     let mut recovered = false;
     let mut resolve_requested = false;
-    let result = tokio::time::timeout(Duration::from_secs(20), async {
+    let result = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         let mut pending = vec![json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "processId":null,"rootUri":url::Url::from_directory_path(project.path()).unwrap().to_string(),
             "capabilities":{"textDocument":{"hover":{"contentFormat":["markdown","plaintext"]},"completion":{"completionItem":{"resolveSupport":{"properties":["documentation","detail"]}}}}}}})];
@@ -133,7 +133,7 @@ async fn real_tinymist_uses_only_virtual_sources_and_returns_editor_results() {
     cancel.cancel();
     drop(input);
     drop(output);
-    let stopped = tokio::time::timeout(Duration::from_secs(10), supervisor)
+    let stopped = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, supervisor)
         .await
         .unwrap()
         .unwrap();

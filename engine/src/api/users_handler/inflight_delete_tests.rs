@@ -38,7 +38,7 @@ async fn revoked_admin_session_cannot_finish_held_account_delete() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held request must reach the final account delete")
         .unwrap();

@@ -38,9 +38,12 @@ async fn source_read_settles_prior_commit_or_abort_before_returning() {
                 .is_err()
         );
         drop(reader);
-        tokio::time::timeout(Duration::from_secs(5), gate::exclusive(tmp.path()))
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(
+            sakka_db::test_support::HANG_LIMIT,
+            gate::exclusive(tmp.path()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
     }
 }

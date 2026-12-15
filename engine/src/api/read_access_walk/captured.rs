@@ -18,6 +18,7 @@
 use super::walk::{panic_message, runtime};
 use super::world::{INVESTIGATION_GRANT_SECONDS, World};
 use crate::api::captured_worlds::{check_capture_age, copy_tree, wait_for_builds};
+use sakka_db::test_support::HANG_LIMIT;
 use sakka_db::test_support::{CapturedDatabase, capture_database, copy_captured_database};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,10 +31,6 @@ use tokio::sync::OnceCell;
 /// scheduled post is dated 2099.
 const CAPTURE_MAX_AGE: Duration =
     Duration::from_secs(INVESTIGATION_GRANT_SECONDS.unsigned_abs() / 2);
-
-/// Longest wait for the captured world's database connections to be
-/// returned once its pools are closed.
-const CLOSE_WAIT: Duration = Duration::from_secs(40);
 
 /// The captured world.
 struct Captured {
@@ -63,7 +60,7 @@ async fn capture() -> Captured {
         .api_token_hash
         .clone()
         .expect("a built world has a global API token hash");
-    let (main, firewall) = tokio::time::timeout(CLOSE_WAIT, async {
+    let (main, firewall) = tokio::time::timeout(HANG_LIMIT, async {
         let main = capture_database(world.state.pool.clone()).await;
         let firewall = capture_database(world.state.firewall_pool.clone()).await;
         (main, firewall)
@@ -71,7 +68,7 @@ async fn capture() -> Captured {
     .await
     .unwrap_or_else(|_| {
         panic!(
-            "database connections were still in use {CLOSE_WAIT:?} after the captured world's pools closed"
+            "database connections were still in use {HANG_LIMIT:?} after the captured world's pools closed"
         )
     });
     Captured {

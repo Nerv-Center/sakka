@@ -203,10 +203,13 @@ async fn cancelled_admission_releases_its_payload_without_starting_work() {
     caller.abort();
     let _ = caller.await;
     drop(owner);
-    let _next = tokio::time::timeout(Duration::from_secs(5), gate::exclusive(tmp.path()))
-        .await
-        .unwrap()
-        .unwrap();
+    let _next = tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        gate::exclusive(tmp.path()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(dropped.load(Ordering::SeqCst));
     assert!(!called.load(Ordering::SeqCst));
 }
@@ -232,7 +235,7 @@ async fn cancellation_after_admission_retains_the_gate_until_commit() {
             Ok::<(), ApiError>(())
         }
     }));
-    tokio::time::timeout(Duration::from_secs(5), waiting)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, waiting)
         .await
         .unwrap()
         .unwrap();
@@ -245,11 +248,11 @@ async fn cancellation_after_admission_retains_the_gate_until_commit() {
         early.is_err(),
         "admitted work released its owner on cancellation"
     );
-    tokio::time::timeout(Duration::from_secs(5), completion)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, completion)
         .await
         .unwrap()
         .unwrap();
-    let _next = tokio::time::timeout(Duration::from_secs(5), next)
+    let _next = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, next)
         .await
         .unwrap()
         .unwrap();

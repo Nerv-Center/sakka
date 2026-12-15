@@ -51,7 +51,7 @@ pub(super) fn pause_source_read(project: &std::path::Path) -> Result<(), Documen
     if let Some(gate) = gate {
         let _ = gate.started.send(std::thread::current().id());
         gate.resume
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(sakka_db::test_support::HANG_LIMIT)
             .map_err(|error| DocumentError::Storage(error.into()))?;
     }
     Ok(())

@@ -78,7 +78,7 @@ async fn exercise(
     let supervisor = tokio::task::spawn_blocking(move || {
         run_with_limits(image, modules, channels, permit, limits)
     });
-    let ready = tokio::time::timeout(Duration::from_secs(10), receive)
+    let ready = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, receive)
         .await
         .unwrap()
         .unwrap();
@@ -97,7 +97,7 @@ async fn exercise(
     .await
     .unwrap();
     if operation == "healthy" {
-        let reply = tokio::time::timeout(Duration::from_secs(5), output.recv())
+        let reply = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, output.recv())
             .await
             .unwrap()
             .unwrap();
@@ -110,7 +110,7 @@ async fn exercise(
         // A child that has stopped reading must not pin the pipe writer.
         send(&input, &budget, vec![b'x'; MAX_FRAME]).await.unwrap();
     }
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while !cancel.is_cancelled() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -122,7 +122,7 @@ async fn exercise(
     }
     drop(input);
     drop(output);
-    let result = tokio::time::timeout(Duration::from_secs(10), supervisor)
+    let result = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, supervisor)
         .await
         .unwrap()
         .unwrap();

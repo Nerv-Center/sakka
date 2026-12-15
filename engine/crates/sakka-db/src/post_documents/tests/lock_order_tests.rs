@@ -28,7 +28,7 @@ async fn hold_news(p: &crate::Pool) -> SpaceHolder {
 
 /// Wait until a transaction on this test's pool is blocked by `holder`.
 async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
         loop {
             let blocked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")
                 .bind(holder)
@@ -136,7 +136,7 @@ async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
     let mut document = first.document.clone();
     document.body = "Explicit text while the tick holds its schedule".into();
     let result = tokio::time::timeout(
-        Duration::from_secs(5),
+        crate::test_support::HANG_LIMIT,
         save_document(
             &p,
             owner.grant(),

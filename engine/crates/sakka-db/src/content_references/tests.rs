@@ -442,7 +442,7 @@ async fn a_hold_keeps_address_mutations_waiting_until_it_ends() {
         "an address mutation ran during a hold"
     );
     hold.commit().await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, writer)
         .await
         .unwrap()
         .unwrap()

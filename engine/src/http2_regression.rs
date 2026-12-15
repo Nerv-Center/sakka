@@ -6,11 +6,11 @@
 
 use anyhow::{Context, Result, ensure};
 use axum::http::Request;
+use sakka_db::test_support::HANG_LIMIT;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
-use tokio::time::{Duration, timeout};
+use tokio::time::timeout;
 
-const DEADLINE: Duration = Duration::from_secs(10);
 const INITIAL_WINDOW: u32 = 65_535;
 const ENHANCE_YOUR_CALM: u32 = 11;
 
@@ -171,7 +171,7 @@ async fn client(
 }
 
 async fn probe(limit: usize, retain: bool) -> (usize, PeerOutcome) {
-    timeout(DEADLINE, async {
+    timeout(HANG_LIMIT, async {
         let (client_io, peer_io) = tokio::io::duplex(4_096);
         let (barriers_tx, barriers_rx) = mpsc::channel(1);
         let (peer, client) = tokio::join!(
@@ -184,7 +184,7 @@ async fn probe(limit: usize, retain: bool) -> (usize, PeerOutcome) {
         )
     })
     .await
-    .expect("HTTP/2 wire regression exceeded ten-second deadline")
+    .expect("HTTP/2 wire regression did not finish")
 }
 
 #[tokio::test]

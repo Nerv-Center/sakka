@@ -105,7 +105,7 @@ async fn hold_sidebar(app: Router, session: &str, mode: &str) -> HeldRequest {
         }))
         .unwrap();
     let request = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("sidebar request reached JSON body extraction");
     HeldRequest {

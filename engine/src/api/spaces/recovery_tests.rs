@@ -25,7 +25,7 @@ async fn space_update_releases_its_gate_before_git_followup() {
         axum::extract::Path("news".into()),
         axum::Json(serde_json::from_value(serde_json::json!({"name":"Updated"})).unwrap()),
     );
-    let result = tokio::time::timeout(std::time::Duration::from_secs(2), change).await;
+    let result = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, change).await;
     assert!(
         result.is_ok(),
         "space update waited for Git while retaining the gate Git needs"
@@ -82,7 +82,7 @@ async fn scoped_space_visibility_waits_for_recovery_before_committing() {
         .visibility;
     drop(gate);
     if !early {
-        tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();

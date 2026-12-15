@@ -190,7 +190,7 @@ async fn an_unchanged_file_skips_the_publication_queue_lock() {
     );
     let held = sakka_db::test_support::hold_publication_queue(&pool).await;
     let counted = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         record_changed_files(&pool, project_path),
     )
     .await;

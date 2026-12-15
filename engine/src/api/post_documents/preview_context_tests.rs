@@ -59,7 +59,7 @@ async fn first_save_captures_only_recovered_legacy_source() {
         .is_ok();
     drop(gate);
     if !premature {
-        tokio::time::timeout(std::time::Duration::from_secs(5), &mut captured)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, &mut captured)
             .await
             .unwrap()
             .unwrap();
@@ -105,7 +105,7 @@ async fn draft_preview_waits_for_source_recovery_before_capture() {
         .is_ok();
     drop(gate);
     if !premature {
-        tokio::time::timeout(std::time::Duration::from_secs(5), &mut captured)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, &mut captured)
             .await
             .unwrap()
             .unwrap();

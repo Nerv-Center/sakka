@@ -124,7 +124,7 @@ async fn hold_request(
         }))
         .unwrap();
     let in_flight = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("request reached body extraction");
     (tx, in_flight)

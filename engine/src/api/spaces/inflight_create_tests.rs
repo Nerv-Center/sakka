@@ -55,7 +55,7 @@ async fn held_space_create_cannot_finish_after_password_change() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("space create reached JSON body extraction");
     let change = crate::api::rbac_http_test::put_request(

@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_db::post_documents::{self, CreateFromFileRequest, PostLocation, SaveKind, SaveMode};
 use sakka_db::publications::{self, posts::enqueue_post};
-use std::{fs, time::Duration};
+use std::fs;
 use tokio::time::timeout;
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn a_concurrent_first_save_during_a_build_still_publishes() {
         let queue = queue.clone();
         async move { queue.build().await }
     });
-    timeout(Duration::from_secs(60), started)
+    timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -70,7 +70,7 @@ async fn a_concurrent_first_save_during_a_build_still_publishes() {
     .await
     .unwrap();
     resume.send(()).unwrap();
-    timeout(Duration::from_secs(60), build)
+    timeout(sakka_db::test_support::HANG_LIMIT, build)
         .await
         .unwrap()
         .unwrap()
@@ -109,7 +109,7 @@ async fn a_build_that_keeps_seeing_changes_fails_after_three_attempts() {
     });
     for attempt in 1..=3 {
         let (started, resume) = gate;
-        timeout(Duration::from_secs(60), started)
+        timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();
@@ -126,7 +126,7 @@ async fn a_build_that_keeps_seeing_changes_fails_after_three_attempts() {
             break;
         }
     }
-    let error = timeout(Duration::from_secs(60), build)
+    let error = timeout(sakka_db::test_support::HANG_LIMIT, build)
         .await
         .unwrap()
         .unwrap()
@@ -171,7 +171,7 @@ async fn other_build_errors_are_not_retried() {
         let queue = queue.clone();
         async move { queue.build().await }
     });
-    let error = timeout(Duration::from_secs(60), build)
+    let error = timeout(sakka_db::test_support::HANG_LIMIT, build)
         .await
         .unwrap()
         .unwrap()

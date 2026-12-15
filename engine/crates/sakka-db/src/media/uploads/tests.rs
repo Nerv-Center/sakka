@@ -840,7 +840,6 @@ async fn claim_transaction_names_no_account_once_its_account_is_deleted() {
 #[tokio::test]
 async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
     use std::sync::Arc;
-    use std::time::Duration;
     const ROUNDS: usize = 200;
     let pool = crate::test_support::pool().await;
     let mut failures = Vec::new();
@@ -870,7 +869,7 @@ async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
                     if !publish_first {
                         tokio::task::yield_now().await;
                     }
-                    let result = tokio::time::timeout(Duration::from_secs(15), async {
+                    let result = tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
                         let (row, claim) = publish_held(claim, &row, Some(requester)).await?;
                         claim.finish().await?;
                         anyhow::Ok(row)
@@ -887,7 +886,7 @@ async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
                         tokio::task::yield_now().await;
                     }
                     tokio::time::timeout(
-                        Duration::from_secs(15),
+                        crate::test_support::HANG_LIMIT,
                         crate::sessions::delete_expired(&pool),
                     )
                     .await

@@ -180,7 +180,7 @@ async fn held_share_cannot_grant_draft_after_author_changes_password() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("share request reached body extraction");
 

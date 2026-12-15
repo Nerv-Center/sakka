@@ -81,7 +81,7 @@ async fn held_delete_orders_before_password_change(table: &str, ip: &str) {
     // leaves it free. Observe that ordering before starting password change.
     // The write queue is per process, so the DELETE may first wait behind a
     // write from another test, including the other table's run of this one.
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
     let mut guard_acquired = false;
     while tokio::time::Instant::now() < deadline {
         if tokio::time::timeout(std::time::Duration::from_millis(50), state.pool.acquire())

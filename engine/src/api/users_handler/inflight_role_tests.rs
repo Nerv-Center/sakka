@@ -67,7 +67,7 @@ async fn revoked_admin_session_cannot_promote_another_account() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("role request reached body extraction");
 

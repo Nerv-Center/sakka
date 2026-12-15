@@ -169,7 +169,7 @@ async fn check_point_pauses_at_the_armed_hit() {
         check_point("one", "check-point-paused").await;
         check_point("two", "check-point-paused").await;
     });
-    let (hit, label) = tokio::time::timeout(std::time::Duration::from_secs(2), pause.started)
+    let (hit, label) = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, pause.started)
         .await
         .unwrap()
         .unwrap();
@@ -187,7 +187,7 @@ async fn check_point_in_transaction_records_the_backend_before_pausing() {
     let task = tokio::spawn(async {
         check_point_in_transaction("held", "check-point-backend", 4242).await;
     });
-    let (hit, label) = tokio::time::timeout(std::time::Duration::from_secs(2), pause.started)
+    let (hit, label) = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, pause.started)
         .await
         .unwrap()
         .unwrap();

@@ -122,7 +122,7 @@ async fn legacy_read_guard_blocks_address_deletion_until_bytes_are_read() {
         "delete escaped the source read guard"
     );
     guard.finish().await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, writer)
         .await
         .unwrap()
         .unwrap()

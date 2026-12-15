@@ -635,7 +635,7 @@ async fn rebuild_ip_reputation_serializes_concurrent_calls() {
 
     drop(guard);
 
-    let completed = tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+    let completed = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, handle)
         .await
         .expect("rebuild must complete promptly once the mutex is released");
     completed.expect("rebuild task must not panic");

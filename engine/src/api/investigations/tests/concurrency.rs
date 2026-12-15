@@ -63,11 +63,14 @@ fn start_read(f: &Fixture, id: &str) -> tokio::task::JoinHandle<axum::response::
 async fn revoke_before_the_audit_commit_wins_over_a_slow_original_read() {
     let (f, paused, id) = paused_fixture().await;
     let read = start_read(&f, &id);
-    tokio::time::timeout(std::time::Duration::from_secs(3), paused.started.notified())
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        paused.started.notified(),
+    )
+    .await
+    .unwrap();
     let (status, _, _) = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
+        sakka_db::test_support::HANG_LIMIT,
         f.send(
             Some(&f.token),
             "POST",
@@ -97,9 +100,12 @@ async fn revoke_before_the_audit_commit_wins_over_a_slow_original_read() {
 async fn a_view_claim_fences_updates_and_the_following_update_ends_access() {
     let (f, paused, id) = paused_fixture().await;
     let read = start_read(&f, &id);
-    tokio::time::timeout(std::time::Duration::from_secs(3), paused.started.notified())
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        paused.started.notified(),
+    )
+    .await
+    .unwrap();
     let status = f
         .send(
             Some(&f.member),

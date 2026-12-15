@@ -49,7 +49,7 @@ async fn assert_reference_update_build(bulk: bool) {
     };
     let request =
         tokio::spawn(async move { send_json(&app, &admin, "POST", route, Some(payload)).await });
-    tokio::time::timeout(std::time::Duration::from_secs(10), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -106,7 +106,7 @@ async fn assert_partial_batch(migrate: bool) {
     let session = admin.session.clone();
     let request =
         tokio::spawn(async move { send_json(&app, &session, "POST", route, Some(payload)).await });
-    tokio::time::timeout(std::time::Duration::from_secs(10), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -257,7 +257,7 @@ async fn assert_dropped_after_commit(change: Committed) {
     let session = admin.session.clone();
     let request =
         tokio::spawn(async move { send_json(&app, &session, "POST", route, Some(payload)).await });
-    tokio::time::timeout(std::time::Duration::from_secs(10), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

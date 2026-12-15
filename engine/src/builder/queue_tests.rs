@@ -206,7 +206,7 @@ async fn idle_waits_for_a_background_build_to_finish() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(!waiting.is_finished(), "idle returned while a build runs");
     queue.requests.lock().unwrap().running = false;
-    tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, waiting)
         .await
         .expect("idle after the build")
         .unwrap();

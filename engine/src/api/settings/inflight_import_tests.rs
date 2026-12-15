@@ -89,7 +89,7 @@ async fn held_import_cannot_change_kv_or_toml_after_admin_demotion() {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("import request reached body extraction");
 

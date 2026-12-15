@@ -228,7 +228,7 @@ async fn cancelled_wait_keeps_http_capacity_until_blocking_job_exits() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(1), gate.entered.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, gate.entered.notified())
         .await
         .unwrap();
     worker.abort();
@@ -238,7 +238,7 @@ async fn cancelled_wait_keeps_http_capacity_until_blocking_job_exits() {
     gate.release();
     assert_eq!(available, 0);
     assert_eq!(result.unwrap_err(), FetchError::Unavailable);
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while context.requests.available_permits() == 0 {
             tokio::task::yield_now().await;
         }
@@ -267,7 +267,7 @@ async fn cancelled_dns_wait_keeps_dns_capacity_until_os_job_exits() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(1), gate.entered.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, gate.entered.notified())
         .await
         .unwrap();
     worker.abort();
@@ -277,7 +277,7 @@ async fn cancelled_dns_wait_keeps_dns_capacity_until_os_job_exits() {
     gate.release();
     assert_eq!(available, 0);
     assert_eq!(result.unwrap_err(), FetchError::Unavailable);
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while context.dns_jobs.available_permits() == 0 {
             tokio::task::yield_now().await;
         }
@@ -574,7 +574,7 @@ async fn dns_timeout_retains_capacity_until_the_lookup_really_exits() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(1), gate.entered.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, gate.entered.notified())
         .await
         .unwrap();
     let result = worker.await.unwrap();
@@ -599,7 +599,7 @@ async fn http_timeout_retains_capacity_until_the_reader_really_exits() {
         )
         .await
     });
-    tokio::time::timeout(Duration::from_secs(1), gate.entered.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, gate.entered.notified())
         .await
         .unwrap();
     let result = worker.await.unwrap();

@@ -156,7 +156,7 @@ async fn removed_admin_cannot_finish_legacy_update_or_start_mirror() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    if tokio::time::timeout(std::time::Duration::from_secs(2), reached.notified())
+    if tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, reached.notified())
         .await
         .is_err()
     {

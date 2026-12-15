@@ -68,7 +68,7 @@ async fn portal_save_rechecks_revoked_session() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("Portal save reached body extraction");
     let changed = app

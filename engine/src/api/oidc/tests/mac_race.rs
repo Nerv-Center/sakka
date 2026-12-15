@@ -23,7 +23,7 @@ async fn callback_cannot_provision_after_current_wan_deny() {
         crate::api::auth::credential_race_tests::install("oidc-provision", "raced-oidc");
     let callback =
         tokio::spawn(async move { closed_registration::callback_location(&router).await });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

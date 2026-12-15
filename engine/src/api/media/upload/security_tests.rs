@@ -67,7 +67,7 @@ async fn held_upload_cannot_publish_after_password_revokes_session() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("upload request reached multipart parser");
 

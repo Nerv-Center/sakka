@@ -249,7 +249,7 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
                 .unwrap(),
         ),
     );
-    tokio::time::timeout(std::time::Duration::from_secs(5), ready)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, ready)
         .await
         .unwrap()
         .unwrap();
@@ -270,7 +270,7 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
     .await;
     assert_eq!(denied.err().unwrap().0, StatusCode::CONFLICT);
     paused.release.notify_one();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while state.upload_semaphore.available_permits() != 1 {
             tokio::task::yield_now().await;
         }

@@ -20,7 +20,7 @@ async fn watcher_capture_waits_for_project_recovery() {
         .is_ok();
     drop(gate);
     if !early {
-        tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();

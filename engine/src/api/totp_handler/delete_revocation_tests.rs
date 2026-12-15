@@ -43,7 +43,7 @@ async fn held_delete_cannot_remove_totp_after_password_revokes_session() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held request must verify the password before the final delete")
         .unwrap();

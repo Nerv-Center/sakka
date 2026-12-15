@@ -413,7 +413,7 @@ async fn an_empty_migration_rechecks_authority_without_taking_the_write_lock() {
         .unwrap();
 
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         run_empty(&setup, &setup.owner, headers),
     )
     .await;

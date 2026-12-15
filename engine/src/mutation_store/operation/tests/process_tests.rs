@@ -81,7 +81,7 @@ async fn process_exit_before_and_after_commit_recovers_from_sql_receipts() {
             .await
             .spawn()
             .unwrap();
-        let status = tokio::time::timeout(Duration::from_secs(15), child.wait())
+        let status = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, child.wait())
             .await
             .unwrap()
             .unwrap();
@@ -117,7 +117,7 @@ async fn unavailable_database_retains_ownership_until_process_restart() {
         .spawn()
         .unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
-    tokio::time::timeout(Duration::from_secs(15), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while let Some(line) = output.next_line().await.unwrap() {
             if line == "pool-closed" {
                 return;
@@ -138,7 +138,7 @@ async fn unavailable_database_retains_ownership_until_process_restart() {
         "unknown SQL outcome released independent ownership"
     );
     drop(
-        tokio::time::timeout(Duration::from_secs(5), owner)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, owner)
             .await
             .unwrap()
             .unwrap(),

@@ -106,7 +106,7 @@ async fn exercise_cancel(revocation: Revocation) {
     let held_app = app.clone();
     let held = tokio::spawn(async move { held_app.oneshot(request).await.unwrap() });
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         hub_gate.started.acquire(),
     )
     .await
@@ -145,7 +145,7 @@ async fn exercise_cancel(revocation: Revocation) {
         Revocation::None => {}
     }
     hub_gate.release.add_permits(1);
-    let status = tokio::time::timeout(std::time::Duration::from_secs(10), held)
+    let status = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, held)
         .await
         .expect("cancel completed")
         .unwrap()

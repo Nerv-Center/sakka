@@ -49,7 +49,7 @@ async fn waits_for_business_transaction(commit: bool) {
         tx.rollback().await.unwrap();
     }
     assert!(early.is_err(), "absence was mistaken for a completed abort");
-    let outcome = tokio::time::timeout(Duration::from_secs(5), resolver)
+    let outcome = tokio::time::timeout(crate::test_support::HANG_LIMIT, resolver)
         .await
         .unwrap()
         .unwrap()

@@ -58,7 +58,7 @@ async fn failed_transaction_keeps_writers_and_source_readers_behind_restoration(
             Ok::<(), ApiError>(())
         }
     }));
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -81,7 +81,7 @@ async fn failed_transaction_keeps_writers_and_source_readers_behind_restoration(
     );
     resume.send(()).unwrap();
     assert!(owner.await.unwrap().is_err());
-    let gate = tokio::time::timeout(Duration::from_secs(5), writer)
+    let gate = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, writer)
         .await
         .unwrap()
         .unwrap();
@@ -90,7 +90,7 @@ async fn failed_transaction_keeps_writers_and_source_readers_behind_restoration(
         b"before"
     );
     drop(gate);
-    tokio::time::timeout(Duration::from_secs(5), reader)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, reader)
         .await
         .unwrap()
         .unwrap();
@@ -154,7 +154,7 @@ async fn cancelled_recovery_waiter_cannot_release_an_active_restore() {
         let (project, pool) = (tmp.path().to_owned(), pool.clone());
         async move { recovery::recover(&project, &pool).await }
     });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -167,7 +167,7 @@ async fn cancelled_recovery_waiter_cannot_release_an_active_restore() {
             .is_err()
     );
     resume.send(()).unwrap();
-    let _gate = tokio::time::timeout(Duration::from_secs(5), next)
+    let _gate = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, next)
         .await
         .unwrap()
         .unwrap();

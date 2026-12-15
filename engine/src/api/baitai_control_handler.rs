@@ -321,7 +321,7 @@ mod tests {
             let app = app.clone();
             async move { app.oneshot(held).await.unwrap() }
         });
-        tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
             .await
             .expect("submit request reached body extraction");
         sqlx::query("UPDATE baitai_api_keys SET revoked=TRUE WHERE key_hash=$1")
@@ -406,7 +406,7 @@ mod tests {
             starts.push(started);
         }
         for started in starts {
-            tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+            tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
                 .await
                 .expect("concurrent submit reached body extraction");
         }

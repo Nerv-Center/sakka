@@ -78,7 +78,7 @@ async fn cancelled_and_expired_pool_waiters_preserve_transaction_and_close_wakeu
     assert_first_poll_pending(next_waiter.as_mut()).await;
     transaction.commit().await.expect("commit held transaction");
 
-    let mut connection = tokio::time::timeout(Duration::from_secs(2), next_waiter)
+    let mut connection = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, next_waiter)
         .await
         .expect("next waiter did not wake")
         .expect("next waiter could not acquire the connection");
@@ -92,13 +92,13 @@ async fn cancelled_and_expired_pool_waiters_preserve_transaction_and_close_wakeu
     assert_first_poll_pending(blocked.as_mut()).await;
     let close = pool.close();
     assert!(pool.is_closed());
-    let closed = tokio::time::timeout(Duration::from_secs(2), blocked)
+    let closed = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, blocked)
         .await
         .expect("blocked waiter did not wake on pool close")
         .expect_err("closed pool must reject a blocked waiter");
     assert!(matches!(closed, sqlx::Error::PoolClosed));
     drop(connection);
-    tokio::time::timeout(Duration::from_secs(2), close)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, close)
         .await
         .expect("pool close did not finish");
 }

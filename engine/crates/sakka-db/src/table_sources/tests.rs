@@ -656,7 +656,7 @@ async fn table_sources_waiting_cas_reads_the_committed_revision_before_classifyi
     });
     // Observe the actual row-lock wait before committing. No scheduler timing
     // guess or access to an upstream endpoint is part of this regression.
-    let blocked=tokio::time::timeout(Duration::from_secs(5),async {
+    let blocked=tokio::time::timeout(crate::test_support::HANG_LIMIT,async {
         loop {
             let waiting:bool=sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")
                 .bind(holder_pid).fetch_one(&pool).await.unwrap();
@@ -667,7 +667,7 @@ async fn table_sources_waiting_cas_reads_the_committed_revision_before_classifyi
     // Release the holder even if wait detection failed, so a failed assertion
     // cannot leave a transaction blocking the spawned operation or schema cleanup.
     holder.commit().await.unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(5), waiter)
+    let result = tokio::time::timeout(crate::test_support::HANG_LIMIT, waiter)
         .await
         .unwrap()
         .unwrap();

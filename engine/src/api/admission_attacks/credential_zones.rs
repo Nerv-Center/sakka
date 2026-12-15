@@ -125,7 +125,7 @@ async fn redeem_lsp_ticket(h: &Harness, ticket: &str, ip: &str) -> StatusCode {
     );
     stream.write_all(handshake.as_bytes()).await.unwrap();
     let mut head = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while !head.ends_with(b"\r\n\r\n") {
             let mut byte = [0u8];
             stream.read_exact(&mut byte).await.unwrap();

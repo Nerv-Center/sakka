@@ -202,7 +202,7 @@ mod tests {
     #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn writers_to_different_databases_do_not_queue_together() {
-        let wait = std::time::Duration::from_secs(2);
+        let wait = crate::test_support::HANG_LIMIT;
         let (first, second) = (
             crate::test_support::pool().await,
             crate::test_support::pool().await,

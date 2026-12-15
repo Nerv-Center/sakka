@@ -126,7 +126,7 @@ async fn revoked_admin_session_cannot_mint_private_share_link() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("share request reached body extraction");
 
@@ -251,7 +251,7 @@ async fn revoked_admin_session_cannot_grant_private_post_access() {
         let app = app.clone();
         async move { app.oneshot(held_request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("grant reached body extraction");
 
@@ -398,7 +398,7 @@ async fn revoked_admin_session_cannot_revoke_private_reader_access() {
             .unwrap()
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held access revoke must pass route admission")
         .unwrap();
@@ -455,7 +455,7 @@ async fn revoked_admin_session_cannot_revoke_private_share_links() {
             .unwrap()
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held share revoke must pass route admission")
         .unwrap();

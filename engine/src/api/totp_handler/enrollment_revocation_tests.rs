@@ -74,7 +74,7 @@ async fn held_confirm_cannot_store_secret_after_password_revokes_session() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), body_started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, body_started.notified())
         .await
         .expect("held request must pass authentication and reach body extraction");
 

@@ -365,7 +365,7 @@ async fn publish_response_keeps_its_revision_when_another_tab_saves_during_build
         .await
         .unwrap()
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         while !tmp.path().join("publish-started").exists() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
@@ -414,7 +414,7 @@ async fn publish_response_keeps_its_revision_when_another_tab_saves_during_build
 }
 
 async fn finish_publication(state: &AppState, id: &str) -> sakka_db::publications::Operation {
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         loop {
             let op = sakka_db::publications::get(&state.pool, id)
                 .await

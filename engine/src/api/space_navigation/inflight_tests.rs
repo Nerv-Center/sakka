@@ -79,7 +79,7 @@ async fn held_save(
         }))
         .unwrap();
     let task = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("navigation save reached body extraction");
     (tx, task, Bytes::copy_from_slice(&body[1..]))
@@ -268,7 +268,7 @@ async fn held_publish(
         }))
         .unwrap();
     let task = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("navigation publication reached body extraction");
     (tx, task, Bytes::copy_from_slice(&body.as_bytes()[1..]))

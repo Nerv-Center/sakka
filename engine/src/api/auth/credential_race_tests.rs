@@ -69,7 +69,7 @@ fn synchronization_hooks_do_not_cross_runtime_boundaries() {
     second.block_on(async {
         assert!(
             tokio::time::timeout(
-                std::time::Duration::from_millis(150),
+                sakka_db::test_support::HANG_LIMIT,
                 pause("runtime-isolation", "same-user")
             )
             .await
@@ -79,7 +79,7 @@ fn synchronization_hooks_do_not_cross_runtime_boundaries() {
     });
     first.block_on(async {
         let paused = tokio::spawn(pause("runtime-isolation", "same-user"));
-        tokio::time::timeout(std::time::Duration::from_secs(2), started)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();
@@ -140,7 +140,7 @@ async fn credential_race_registration_cannot_mint_a_session_after_reset() {
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -216,7 +216,7 @@ async fn credential_race_old_password_login_cannot_mint_a_session_after_reset() 
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -258,7 +258,7 @@ async fn credential_race_self_change_cannot_overwrite_a_completed_local_reset() 
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -354,7 +354,7 @@ async fn credential_race_redeemed_mfa_cannot_mint_a_session_after_reset() {
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -409,7 +409,7 @@ async fn credential_race_login_cannot_use_role_policy_from_before_promotion() {
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

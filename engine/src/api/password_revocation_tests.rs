@@ -148,7 +148,7 @@ async fn in_flight_token_creation_cannot_mint_after_password_change() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), body_started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, body_started.notified())
         .await
         .expect("in-flight request reached body extraction");
 
@@ -229,7 +229,7 @@ async fn in_flight_invitation_cannot_grant_admin_after_password_change() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), body_started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, body_started.notified())
         .await
         .expect("in-flight invitation reached body extraction");
 

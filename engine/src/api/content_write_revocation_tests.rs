@@ -109,7 +109,7 @@ pub(super) async fn finish_after_change<F: Future<Output = ()>>(
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("content write reached JSON body extraction");
 
@@ -806,7 +806,7 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), applied)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, applied)
         .await
         .unwrap()
         .unwrap();

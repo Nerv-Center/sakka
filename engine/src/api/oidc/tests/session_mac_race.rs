@@ -26,7 +26,7 @@ async fn linked_callback_cannot_insert_session_after_wan_deny() {
         crate::api::auth::credential_race_tests::install("oidc-session", "raced-linked-oidc");
     let callback =
         tokio::spawn(async move { closed_registration::callback_location(&router).await });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -74,7 +74,7 @@ async fn linked_callback_uses_new_mfa_requirement_before_session() {
         crate::api::auth::credential_race_tests::install("oidc-session", "raced-mfa-oidc");
     let callback =
         tokio::spawn(async move { closed_registration::callback_location(&router).await });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -125,7 +125,7 @@ async fn linked_callback_creates_a_totp_challenge_when_mfa_becomes_required() {
         crate::api::auth::credential_race_tests::install("oidc-session", "raced-totp-oidc");
     let callback =
         tokio::spawn(async move { closed_registration::callback_location(&router).await });
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

@@ -149,7 +149,7 @@ async fn held_settings_patch_cannot_reopen_registration_after_demotion() {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("settings request reached body extraction");
 

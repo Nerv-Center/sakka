@@ -368,7 +368,7 @@ async fn active_lsp_session_closes_after_space_access_is_revoked() {
     );
     stream.write_all(&frame).await.unwrap();
     let (opcode, reply) = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        sakka_db::test_support::HANG_LIMIT,
         read_websocket_frame(&mut stream),
     )
     .await
@@ -383,7 +383,7 @@ async fn active_lsp_session_closes_after_space_access_is_revoked() {
         .await
         .unwrap();
     let (opcode, close_frame) = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
+        sakka_db::test_support::HANG_LIMIT,
         read_websocket_frame(&mut stream),
     )
     .await

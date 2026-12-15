@@ -62,7 +62,7 @@ async fn hold_config(app: Router, session: &str) -> HeldConfig {
         }))
         .unwrap();
     let request = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("operator request reached JSON body extraction");
     HeldConfig { body_tx, request }

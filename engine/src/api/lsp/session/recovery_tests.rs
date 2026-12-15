@@ -24,7 +24,7 @@ async fn lsp_source_capture_waits_for_recovery() {
         .is_ok();
     drop(gate);
     if !premature {
-        tokio::time::timeout(Duration::from_secs(5), &mut captured)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, &mut captured)
             .await
             .unwrap()
             .unwrap();
@@ -36,7 +36,7 @@ async fn lsp_source_capture_waits_for_recovery() {
     assert!(!premature, "language server captured files during recovery");
     // Frozen editor input does not prevent subsequent source writes.
     tokio::time::timeout(
-        Duration::from_secs(1),
+        sakka_db::test_support::HANG_LIMIT,
         crate::mutation_store::recovery::acquire(tmp.path(), &pool),
     )
     .await

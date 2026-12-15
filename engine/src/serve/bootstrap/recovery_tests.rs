@@ -37,7 +37,7 @@ async fn startup_configuration_waits_for_recovery_before_parsing() {
             }
         },
     ));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

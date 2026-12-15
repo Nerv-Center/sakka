@@ -437,9 +437,7 @@ mod tests {
         assert_eq!(pkg.description, "new");
     }
 
-    /// Only for a call that never returns. The fetch under test gives up after
-    /// 200 ms; this limit does not measure it.
-    const HANG_LIMIT: Duration = Duration::from_secs(30);
+    use sakka_db::test_support::HANG_LIMIT;
 
     #[test]
     fn index_fetch_gives_up_on_a_server_that_never_answers() {

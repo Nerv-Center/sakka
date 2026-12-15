@@ -533,7 +533,7 @@ mod tests {
         {
             // Hold both post rows until both callers are waiting. Without a
             // writer lock, both have already read the same MAX(bit_index).
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
                 loop {
                     let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name=current_setting('application_name') AND cardinality(pg_blocking_pids(pid)) > 0")
                         .fetch_one(&pool).await.unwrap();

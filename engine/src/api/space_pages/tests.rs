@@ -102,7 +102,7 @@ async fn space_page_save_rechecks_revoked_session() {
             .unwrap();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("Page save reached body extraction");
     let changed = app
@@ -208,7 +208,7 @@ async fn space_page_create_rechecks_revoked_session() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("Page create reached body extraction");
     let changed = app
@@ -328,7 +328,7 @@ async fn space_page_publish_rechecks_revoked_session() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("Page publication reached body extraction");
     let changed = app
@@ -433,7 +433,7 @@ async fn held_delete_cannot_remove_space_page_after_password_revocation() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held space Page delete must pass route admission")
         .unwrap();

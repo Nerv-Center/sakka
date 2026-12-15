@@ -35,6 +35,7 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use revocation_wait::{RevocationWait, revocation_deadline, wait_for_revocation};
 use sakka_content::content::space_visibility::SpaceVisibility;
+use sakka_db::test_support::HANG_LIMIT;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -43,7 +44,6 @@ use tower::ServiceExt;
 
 /// Longest wait for a held request to reach its window.
 const REACH_WINDOW: Duration = Duration::from_secs(10);
-const RESPONSE_WAIT: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Copy, Debug)]
 enum Window {
@@ -577,8 +577,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
             // request even while nothing polls it, so the released request
             // may need the revocation to run before it can answer.
             let (response, after) = tokio::join!(
-                tokio::time::timeout(RESPONSE_WAIT, held),
-                tokio::time::timeout(RESPONSE_WAIT, revocation),
+                tokio::time::timeout(HANG_LIMIT, held),
+                tokio::time::timeout(HANG_LIMIT, revocation),
             );
             let response = response.expect("held response").expect("request task");
             let after = after.expect("revocation after release");
@@ -648,7 +648,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
     }
     let s1 = Snapshot::take(&world).await;
     hold.release().await;
-    let response = tokio::time::timeout(RESPONSE_WAIT, held)
+    let response = tokio::time::timeout(HANG_LIMIT, held)
         .await
         .expect("held response")
         .expect("request task");

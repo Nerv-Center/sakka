@@ -44,7 +44,7 @@ async fn a_special_theme_file_is_refused_without_waiting_for_a_pipe_reader() {
             .success()
     );
     let response = tokio::time::timeout(
-        Duration::from_secs(5),
+        sakka_db::test_support::HANG_LIMIT,
         crate::api::router(state).oneshot(crate::api::rbac_http_test::put_request(
             "/themes/owned/files/static/special.css",
             Some(&session),
@@ -83,7 +83,7 @@ async fn queued_font_deletion_rechecks_credentials_and_operator_authority() {
             .body(Body::empty())
             .unwrap();
         let caller = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-        tokio::time::timeout(Duration::from_secs(5), started)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();
@@ -147,7 +147,7 @@ async fn cancelling_an_incomplete_font_upload_releases_its_body_without_writing(
         }))
         .unwrap();
     let caller = tokio::spawn(crate::api::router(state).oneshot(request));
-    tokio::time::timeout(Duration::from_secs(5), read.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, read.notified())
         .await
         .unwrap();
     assert!(
@@ -226,7 +226,7 @@ async fn cancelled_theme_file_write_keeps_credential_revocation_waiting() {
         serde_json::json!({"content": content}),
     );
     let caller = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -242,7 +242,7 @@ async fn cancelled_theme_file_write_keeps_credential_revocation_waiting() {
         early.is_err(),
         "revocation finished while the admitted file write was blocked"
     );
-    tokio::time::timeout(Duration::from_secs(5), revoke)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, revoke)
         .await
         .unwrap()
         .unwrap()

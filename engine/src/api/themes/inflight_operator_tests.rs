@@ -87,7 +87,7 @@ async fn held_theme_file_put_cannot_write_after_operator_demotion() {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("theme file request reached body extraction");
 
@@ -272,7 +272,7 @@ async fn held_theme_create_after_revocation(password: bool, copy_settings: bool)
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("theme create reached JSON extraction");
 
@@ -434,7 +434,7 @@ async fn held_theme_setting_after_revocation(
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("theme setting write reached JSON extraction");
 
@@ -642,7 +642,7 @@ async fn held_theme_style_after_revocation(style_kind: &str, password: bool) {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("style write reached JSON extraction");
 
@@ -772,7 +772,7 @@ async fn held_font_upload_after_revocation(password: bool) {
         }));
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("font upload reached multipart extraction");
 

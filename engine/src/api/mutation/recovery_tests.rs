@@ -20,7 +20,7 @@ async fn theme_assignment_waits_for_recovered_source_validation() {
         serde_json::json!({"scope":"space.news","theme_slug":"owned"}),
     );
     let mut saving = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -64,7 +64,7 @@ async fn source_admission_refreshes_a_role_changed_by_another_server() {
         "/admin/users",
         Some(&session),
     )));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -108,7 +108,7 @@ async fn committed_font_response_waits_for_fresh_source_admission() {
         .body(axum::body::Body::from(body))
         .unwrap();
     let mut upload = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), captured)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, captured)
         .await
         .unwrap()
         .unwrap();
@@ -149,7 +149,7 @@ async fn source_read_rechecks_credentials_after_waiting_for_admission() {
         .body(axum::body::Body::empty())
         .unwrap();
     let reading = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -211,7 +211,7 @@ async fn http_logout_waits_for_failed_commit_restoration() {
         serde_json::json!({"content": "after"}),
     );
     let writing = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -269,7 +269,7 @@ async fn http_source_read_waits_for_failed_commit_restoration() {
         serde_json::json!({"content": "after"}),
     );
     let writing = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();

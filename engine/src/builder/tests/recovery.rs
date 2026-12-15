@@ -24,7 +24,7 @@ async fn build_source_capture_waits_for_recovery() {
         .is_ok();
     drop(gate);
     if !premature {
-        tokio::time::timeout(std::time::Duration::from_secs(5), &mut captured)
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, &mut captured)
             .await
             .unwrap()
             .unwrap();

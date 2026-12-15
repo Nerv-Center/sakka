@@ -24,7 +24,7 @@ async fn an_exclusive_owner_blocks_readers_and_other_writers() {
             .is_err()
     );
     drop(writer);
-    let reader = tokio::time::timeout(Duration::from_secs(5), shared(tmp.path()))
+    let reader = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, shared(tmp.path()))
         .await
         .unwrap()
         .unwrap();
@@ -35,7 +35,7 @@ async fn an_exclusive_owner_blocks_readers_and_other_writers() {
 async fn readers_share_ownership_and_block_writers_until_all_finish() {
     let tmp = tempfile::tempdir().unwrap();
     let first = shared(tmp.path()).await.unwrap();
-    let second = tokio::time::timeout(Duration::from_secs(5), shared(tmp.path()))
+    let second = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, shared(tmp.path()))
         .await
         .unwrap()
         .unwrap();
@@ -46,7 +46,7 @@ async fn readers_share_ownership_and_block_writers_until_all_finish() {
             .is_err()
     );
     drop(second);
-    tokio::time::timeout(Duration::from_secs(5), exclusive(tmp.path()))
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, exclusive(tmp.path()))
         .await
         .unwrap()
         .unwrap();
@@ -57,7 +57,7 @@ async fn unrelated_projects_do_not_share_a_queue() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     let _held = exclusive(first.path()).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), exclusive(second.path()))
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, exclusive(second.path()))
         .await
         .unwrap()
         .unwrap();
@@ -75,7 +75,7 @@ async fn cancelling_a_waiter_cannot_leave_the_project_locked() {
     waiter.abort();
     assert!(matches!(waiter.await, Err(error) if error.is_cancelled()));
     drop(owner);
-    tokio::time::timeout(Duration::from_secs(5), exclusive(tmp.path()))
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, exclusive(tmp.path()))
         .await
         .unwrap()
         .unwrap();
@@ -113,9 +113,12 @@ async fn another_process_waits_for_the_independent_file_lock() {
     command.creation_flags(0x08000000);
     let mut child = command.spawn().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
-    tokio::time::timeout(Duration::from_secs(5), line(&mut output, "gate-attempting"))
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        line(&mut output, "gate-attempting"),
+    )
+    .await
+    .unwrap();
     let early = tokio::time::timeout(
         Duration::from_millis(200),
         line(&mut output, "gate-acquired"),
@@ -126,12 +129,15 @@ async fn another_process_waits_for_the_independent_file_lock() {
         early.is_err(),
         "the second process ignored an independent owner"
     );
-    tokio::time::timeout(Duration::from_secs(5), line(&mut output, "gate-acquired"))
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        line(&mut output, "gate-acquired"),
+    )
+    .await
+    .unwrap();
     child.stdin.take().unwrap().write_all(b"x").await.unwrap();
     assert!(
-        tokio::time::timeout(Duration::from_secs(5), child.wait())
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, child.wait())
             .await
             .unwrap()
             .unwrap()
@@ -196,7 +202,7 @@ async fn counters_report_gate_holders_and_waiters() {
         drop(gate);
         anyhow::Ok(())
     });
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
     while observe::counts(tmp.path()).exclusive_waiting == 0 {
         assert!(
             tokio::time::Instant::now() < deadline,
@@ -213,7 +219,7 @@ async fn counters_report_gate_holders_and_waiters() {
         }
     );
     drop(reader);
-    tokio::time::timeout(Duration::from_secs(5), owned_rx)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, owned_rx)
         .await
         .unwrap()
         .unwrap();
@@ -226,7 +232,7 @@ async fn counters_report_gate_holders_and_waiters() {
         }
     );
     release_tx.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), writer)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, writer)
         .await
         .unwrap()
         .unwrap()

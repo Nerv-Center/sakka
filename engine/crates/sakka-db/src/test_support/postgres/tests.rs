@@ -49,7 +49,7 @@ async fn database_exists(connection: &mut PgConnection, database: &str) -> bool 
 /// Wait until `sessions` sessions are named after any of `names`. A closed
 /// connection's server process ends a moment after the client lets go.
 async fn wait_for_named_sessions(connection: &mut PgConnection, names: Vec<String>, sessions: i64) {
-    tokio::time::timeout(Duration::from_secs(30), async {
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
         loop {
             let named: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ANY($1)",
@@ -330,7 +330,7 @@ async fn a_sweep_skips_an_orphan_another_sweeper_holds_and_waits_for_it() {
         sweeper
     });
 
-    let waiting = tokio::time::timeout(Duration::from_secs(30), async {
+    let waiting = tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
         loop {
             let waiting: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks

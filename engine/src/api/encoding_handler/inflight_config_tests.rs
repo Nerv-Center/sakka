@@ -128,7 +128,7 @@ async fn held_write(mode: &str, demote: bool) {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("encoding request reached body extraction");
     if demote {
@@ -210,7 +210,7 @@ async fn held_preset_delete_cannot_finish_after_password_change() {
         Body::empty(),
     );
     let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -249,7 +249,7 @@ async fn held_preset_delete_cannot_finish_after_admin_demotion() {
         Body::empty(),
     );
     let in_flight = tokio::spawn(async move { app.oneshot(held).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .unwrap()
         .unwrap();
@@ -414,7 +414,7 @@ async fn held_manual_encoding_submit_cannot_queue_after_password_change() {
         let app = app.clone();
         async move { app.oneshot(held).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("encoding submission reached body extraction");
     sakka_db::users::update_password_by_id(&state.pool, actor, "synthetic-new-hash")

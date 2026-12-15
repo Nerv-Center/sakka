@@ -99,7 +99,7 @@ async fn hold_page(app: Router, session: &str, update: bool, sections: bool) -> 
         }))
         .unwrap();
     let request = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
-    tokio::time::timeout(std::time::Duration::from_secs(3), started.notified())
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started.notified())
         .await
         .expect("operator request reached JSON body extraction");
     HeldPage {
@@ -312,7 +312,7 @@ async fn held_delete_cannot_remove_page_after_password_revokes_operator() {
         let app = app.clone();
         async move { app.oneshot(request).await.unwrap() }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
         .await
         .expect("held delete must pass route admission")
         .unwrap();

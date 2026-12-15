@@ -1,8 +1,6 @@
 //! Owned storage completion preserves admission and authority after cancellation.
 
 use super::*;
-#[cfg(feature = "sqlite")]
-use std::time::Duration;
 use tokio::sync::Semaphore;
 
 async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, String) {
@@ -76,7 +74,7 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
     assert_eq!(state.conversion_semaphore.available_permits(), 0);
     transaction.commit().await.unwrap();
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         loop {
             let stored = sakka_db::media::find(&state.pool, &row.filename)
                 .await
