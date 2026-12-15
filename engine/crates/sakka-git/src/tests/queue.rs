@@ -63,12 +63,9 @@ async fn unavailable_source_admission_finishes_waiters_without_recording_files()
         std::time::Duration::ZERO,
         || async { Err::<(), _>(anyhow::anyhow!("injected source refusal")) },
     );
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        queue.commit("Refused".into()),
-    )
-    .await
-    .unwrap();
+    tokio::time::timeout(HANG_LIMIT, queue.commit("Refused".into()))
+        .await
+        .unwrap();
     assert_eq!(repo.head().unwrap().target().unwrap(), initial);
 }
 
@@ -120,7 +117,7 @@ fn runtime_cancellation_cannot_release_a_blocking_capture_lease() {
     });
     runtime.block_on(async {
         queue.commit_fire_and_forget("Capture".into());
-        tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        tokio::time::timeout(HANG_LIMIT, started)
             .await
             .unwrap()
             .unwrap();
@@ -132,8 +129,6 @@ fn runtime_cancellation_cannot_release_a_blocking_capture_lease() {
         "runtime cancellation released the live capture lease"
     );
     drop(repo_guard);
-    dropped
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
+    dropped.recv_timeout(HANG_LIMIT).unwrap();
     assert_eq!(permits.available_permits(), 1);
 }

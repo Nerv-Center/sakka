@@ -7,6 +7,12 @@ use tempfile::TempDir;
 mod mutation_store;
 mod queue;
 
+/// Longest wait for a call that a test only expects to finish: a call that
+/// never returns fails the test after this long. It does not measure speed,
+/// which depends on the machine and its load; a test that checks speed uses
+/// its own bound. Same value as `sakka_db::test_support::HANG_LIMIT`.
+pub(crate) const HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Set up a minimal git repo with themes directory and an initial template.
 /// Root repo tracks themes/* and lib/* (NOT content — that's in codename repos).
 fn setup_project(tmp: &Path) {

@@ -16,8 +16,7 @@ fn local_upload_does_not_run_filesystem_work_on_the_async_worker() {
         let (release, wait) = std::sync::mpsc::channel();
         let blocker = tokio::task::spawn_blocking(move || {
             started.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
+            wait.recv_timeout(crate::tests::HANG_LIMIT).unwrap();
         });
         ready.await.unwrap();
         let data = vec![42_u8; 1024 * 1024];
@@ -57,8 +56,7 @@ fn cancelled_local_upload_keeps_owned_bytes_admitted_until_worker_finishes() {
         let (release, wait) = std::sync::mpsc::channel();
         let blocker = tokio::task::spawn_blocking(move || {
             started.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
+            wait.recv_timeout(crate::tests::HANG_LIMIT).unwrap();
         });
         ready.await.unwrap();
         let data = vec![42_u8; 1024 * 1024];

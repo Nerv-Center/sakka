@@ -10,10 +10,10 @@ fn request(stream: &mut TcpStream) -> String {
     // for a bounded arrival; each accepted request uses bounded blocking I/O.
     stream.set_nonblocking(false).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(crate::tests::HANG_LIMIT))
         .unwrap();
     stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
+        .set_write_timeout(Some(crate::tests::HANG_LIMIT))
         .unwrap();
     let mut data = Vec::new();
     let mut buffer = [0u8; 1024];
@@ -47,7 +47,7 @@ fn fixture(statuses: Vec<u16>) -> (S3Backend, std::thread::JoinHandle<Vec<String
     let worker = std::thread::spawn(move || {
         let mut headers = Vec::new();
         for status in statuses {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + crate::tests::HANG_LIMIT;
             let mut stream = loop {
                 match listener.accept() {
                     Ok((stream, _)) => break stream,

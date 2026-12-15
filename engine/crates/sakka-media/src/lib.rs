@@ -347,6 +347,12 @@ mod tests {
     use sakka_content::config::{BackendConfig, MediaConfig};
     use std::collections::{HashMap, HashSet};
 
+    /// Longest wait for a call that a test only expects to finish: a call that
+    /// never returns fails the test after this long. It does not measure speed,
+    /// which depends on the machine and its load; a test that checks speed uses
+    /// its own bound. Same value as `sakka_db::test_support::HANG_LIMIT`.
+    pub(crate) const HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
     #[test]
     fn meta_path_valid() {
         assert!(is_meta_path("_meta/categories/icon.png"));

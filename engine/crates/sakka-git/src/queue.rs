@@ -278,7 +278,7 @@ mod tests {
         );
         assert!(queue.enqueue(request()));
         tokio::time::timeout(
-            Duration::from_secs(5),
+            crate::tests::HANG_LIMIT,
             queue.commit_to_codename("c".into(), Vec::new(), "m".into()),
         )
         .await
@@ -298,13 +298,13 @@ mod tests {
             fail_admission,
         );
         let finished = tokio::time::timeout(
-            Duration::from_secs(5),
+            crate::tests::HANG_LIMIT,
             queue.commit_to_codename("c".into(), Vec::new(), "m".into()),
         )
         .await;
         assert!(finished.is_ok(), "commit waiter timed out: {finished:?}");
         let finished = tokio::time::timeout(
-            Duration::from_secs(5),
+            crate::tests::HANG_LIMIT,
             queue.commit_to_codename("c".into(), Vec::new(), "m".into()),
         )
         .await;
