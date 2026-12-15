@@ -15,7 +15,8 @@
 #                       binary builds side by side; then the wait for the
 #                       PostgreSQL workflow; then sign; then release beside the
 #                       upload of tools built from source
-#   Local only:         the binaries' unit tests on both backends and the browser
+#   Local only:         the binaries' unit tests on both backends, sakka-media's
+#                       tests and clippy run with its s3 feature, and the browser
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. Every push of main needs a
 #                       passed local check of its tree.

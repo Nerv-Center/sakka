@@ -129,8 +129,20 @@ class TestScheduling(unittest.TestCase):
                 shutil.copyfile(module, fixture / "scripts" / module.name)
             (fixture / "src").mkdir()
             (fixture / "examples").mkdir()
-            (fixture / "Cargo.toml").write_text('[workspace]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n', encoding="utf-8")
-            (fixture / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n', encoding="utf-8")
+            (fixture / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n',
+                encoding="utf-8")
+            (fixture / "Cargo.lock").write_text(
+                'version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n\n'
+                '[[package]]\nname = "sakka-media"\nversion = "0.0.0"\n',
+                encoding="utf-8")
+            # An engine run without a part ends with sakka-media's s3 tests;
+            # this member has none, so the records hold only sakka's tests.
+            (fixture / "media/src").mkdir(parents=True)
+            (fixture / "media/Cargo.toml").write_text(
+                '[package]\nname = "sakka-media"\nversion = "0.0.0"\nedition = "2024"\n\n[features]\ns3 = []\n',
+                encoding="utf-8")
+            (fixture / "media/src/lib.rs").write_text("", encoding="utf-8")
             source = FIXTURE
             if use_default:
                 source = source.replace("STARTED.load(Ordering::SeqCst) < 2", "STARTED.load(Ordering::SeqCst) < 8")

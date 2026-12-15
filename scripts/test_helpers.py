@@ -123,7 +123,9 @@ class TestTestsRunner(unittest.TestCase):
              mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]), \
              mock.patch.dict(os.environ, {"RUST_TEST_THREADS": "4"}):
             _tests.main()
-        for call in run.call_args_list[1:]:
+        # The workspace passes run sakka's tests, which use the probe; the
+        # sakka-media s3 pass after them does not.
+        for call in run.call_args_list[1:3]:
             self.assertEqual(call.kwargs["env"][_tests.PROBE_VARIABLE], PROBE)
         self.assertEqual([call.args[0] for call in run.call_args_list], [
             PROBE_BUILD,
@@ -135,6 +137,7 @@ class TestTestsRunner(unittest.TestCase):
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1",
              "compiler_process::", "api::lsp::", "api::rbac_http_test::build_preview::",
              "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::"],
+            ["cargo", "test", "-p", "sakka-media", "--features", "s3", "--locked", "--", "--test-threads=4"],
         ])
 
     def test_web_suite_runs_vitest_through_the_check_kind(self):

@@ -31,8 +31,9 @@ own target directory.
 
 The engine scope also runs sakka-media's tests with its s3 feature, which
 the workspace build leaves off: in a run without a part, and with
---bin-tests other or all. Only the local release check runs those parts,
-so Codeberg never compiles that build.
+--bin-tests other or all. Codeberg's test-engine step runs --no-bin-tests,
+so Codeberg never compiles that build; the local release check runs it
+with --bin-tests other.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -101,8 +102,8 @@ POSTGRES_ENGINE_OTHER_TESTS = (("--test", "*"),)
 # sakka-media's S3 backend and the tests that use it compile only with its s3
 # feature, which the workspace selection leaves off. Built on its own, the
 # package resolves other dependency features than the workspace does, so
-# this is a build of its own. It runs with these bin-test groups, which only
-# the local release check runs, and never in --no-bin-tests.
+# this is a build of its own. It runs in an engine run without a part and with
+# these bin-test groups, never with --no-bin-tests, the part Codeberg runs.
 MEDIA_S3 = ("-p", "sakka-media", "--features", "s3")
 MEDIA_S3_GROUPS = (ALL_BIN_TESTS, OTHER_BIN_TESTS)
 
@@ -284,7 +285,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     part.add_argument("--bin-tests", dest="bin_group", nargs="?", const=ALL_BIN_TESTS, metavar="GROUP",
                       choices=(ALL_BIN_TESTS, *BIN_TEST_GROUPS, OTHER_BIN_TESTS),
                       help="run only the unit tests of binary targets, all of them or one GROUP "
-                           "(all and other also run sakka-media's tests with its s3 feature): "
+                           "(in the engine scope, all and other also run sakka-media's tests with its s3 feature): "
                            + ", ".join((*BIN_TEST_GROUPS, OTHER_BIN_TESTS)))
     parser.set_defaults(part="all")
     parser.add_argument("--no-timing", dest="timing", action="store_false",

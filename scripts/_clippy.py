@@ -8,7 +8,7 @@ is linted: modules behind cfg(target_os = "linux") need a run on Linux.
 Usage:
     python scripts/_clippy.py                 # every run
     python scripts/_clippy.py --runs hosted   # the runs Codeberg's check-clippy makes
-    python scripts/_clippy.py --runs local    # the runs only the local release check makes
+    python scripts/_clippy.py --runs local    # the runs Codeberg leaves to the local release check
 """
 from __future__ import annotations
 
@@ -34,8 +34,9 @@ HOSTED_RUNS: list[tuple[str, list[str]]] = [
 ]
 # The release features reach sakka-media's library but not its tests. Built on
 # its own with s3, sakka-media resolves other dependency features than the
-# workspace does, a build of its own, so only the local release check makes
-# this run (check-clippy-local in ci/release-check.yml).
+# workspace does, a build of its own, so Codeberg's check-clippy leaves this
+# run out and the local release check makes it (check-clippy-local in
+# ci/release-check.yml).
 LOCAL_RUNS: list[tuple[str, list[str]]] = [
     ("sakka-media s3", ["-p", "sakka-media", "--all-targets", "--features", "s3"]),
 ]
@@ -52,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run clippy with each feature set CI builds.")
     parser.add_argument("--runs", choices=tuple(SELECTIONS), default="all",
                         help="all runs (the default), the hosted runs Codeberg's check-clippy makes, "
-                             "or the local runs only the local release check makes")
+                             "or the local runs Codeberg leaves to the local release check")
     runs = SELECTIONS[parser.parse_args(argv).runs]
     failed: list[str] = []
     for label, selection in runs:
