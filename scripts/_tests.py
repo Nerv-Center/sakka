@@ -29,6 +29,11 @@ part, from its build. In the postgres scope --database-tests builds and runs
 only the database tests; CI runs them beside --no-bin-tests, each step in its
 own target directory.
 
+The engine scope also runs sakka-media's tests with its s3 feature, which
+the workspace build leaves off: in a run without a part, and with
+--bin-tests other or all. Only the local release check runs those parts,
+so Codeberg never compiles that build.
+
 Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
@@ -93,6 +98,13 @@ OTHER_BIN_TESTS = "other"
 # library, and Cargo refuses --lib and --doc for such a package.
 ENGINE_OTHER_TESTS = (("--lib", "--test", "*"), ("--doc",))
 POSTGRES_ENGINE_OTHER_TESTS = (("--test", "*"),)
+# sakka-media's S3 backend and the tests that use it compile only with its s3
+# feature, which the workspace selection leaves off. Built on its own, the
+# package resolves other dependency features than the workspace does, so
+# this is a build of its own. It runs with these bin-test groups, which only
+# the local release check runs, and never in --no-bin-tests.
+MEDIA_S3 = ("-p", "sakka-media", "--features", "s3")
+MEDIA_S3_GROUPS = (ALL_BIN_TESTS, OTHER_BIN_TESTS)
 
 
 def select_workers() -> int:
@@ -222,6 +234,19 @@ def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str,
     return run_rust_tests(threads, selection, env)
 
 
+def run_media_s3_tests(threads: int) -> int:
+    """Run sakka-media's tests built with its s3 feature."""
+    print("Running sakka-media tests with the s3 feature...", flush=True)
+    result = subprocess.run(["cargo", "test", *MEDIA_S3, "--locked", "--", f"--test-threads={threads}"],
+                            cwd=REPO_ROOT)
+    return result.returncode
+
+
+def runs_media_s3(part: str, group: str) -> bool:
+    """Whether an engine run of `part` and bin-test `group` includes sakka-media's s3 tests."""
+    return part == "all" or (part == "bins" and group in MEDIA_S3_GROUPS)
+
+
 def check_test_role(url: str) -> str | None:
     """Why the role `url` connects as cannot run the PostgreSQL tests, or None if it can."""
     psql = shutil.which("psql")
@@ -258,7 +283,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
                       help="postgres: run only the database tests")
     part.add_argument("--bin-tests", dest="bin_group", nargs="?", const=ALL_BIN_TESTS, metavar="GROUP",
                       choices=(ALL_BIN_TESTS, *BIN_TEST_GROUPS, OTHER_BIN_TESTS),
-                      help="run only the unit tests of binary targets, all of them or one GROUP: "
+                      help="run only the unit tests of binary targets, all of them or one GROUP "
+                           "(all and other also run sakka-media's tests with its s3 feature): "
                            + ", ".join((*BIN_TEST_GROUPS, OTHER_BIN_TESTS)))
     parser.set_defaults(part="all")
     parser.add_argument("--no-timing", dest="timing", action="store_false",
@@ -297,8 +323,9 @@ def main() -> None:
 
     if scope in ("all", "engine"):
         threads = select_workers()
-        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part,
-                            args.bin_group or ALL_BIN_TESTS) != 0:
+        group = args.bin_group or ALL_BIN_TESTS
+        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part, group) != 0 \
+                or (runs_media_s3(args.part, group) and run_media_s3_tests(threads) != 0):
             failed.append("engine")
         else:
             print("Rust tests passed.")

@@ -3,7 +3,8 @@
 # Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
-# 229). scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
+# 229), and sakka-media's s3 clippy run needs a build of its own.
+# scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of
 # postgres.yml. Every push of main needs a passed local check of its tree
@@ -24,6 +25,21 @@ variables:
     SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
 
 steps:
+  # scripts/_clippy.py's local runs: sakka-media's tests with its s3 feature.
+  # Built on its own with s3, sakka-media resolves other dependency features
+  # than the workspace does, a build that would add minutes to Codeberg's
+  # check-clippy. It reuses check-clippy's target directory.
+  check-clippy-local:
+    image: rust:1.100.0-bookworm
+    environment:
+      <<: *cargo_network
+      CARGO_TARGET_DIR: target/clippy
+    commands:
+      - rustup component add clippy
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_clippy.py --runs local
+    depends_on: [check-clippy]
+
   # The binaries' unit tests, mostly sakka's own, take most of the engine test
   # time. test-engine and test-engine-postgres build them and run every other
   # test; these steps run them from the same target directory: the two modules

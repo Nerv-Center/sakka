@@ -198,6 +198,8 @@ steps:
   # sakka with no features. It has its own target directory because
   # test-engine builds in target/ at the same time. The release features
   # compile what build-amd64 compiles, which needs OpenSSL's headers.
+  # The run that lints sakka-media's tests with its s3 feature is a build of
+  # its own; check-clippy-local in ci/release-check.yml makes it locally.
   check-clippy:
     image: rust:1.100.0-bookworm
     when: *rust_changes
@@ -209,7 +211,7 @@ steps:
       - rustup component add clippy
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 pkg-config libssl-dev
       - eval "$(python3 scripts/_compile_cache.py env clippy)"
-      - python3 scripts/_clippy.py
+      - python3 scripts/_clippy.py --runs hosted
       - python3 scripts/_compile_cache.py stats clippy
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}, restore-compile-cache]
 

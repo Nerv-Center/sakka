@@ -87,6 +87,20 @@ mod api {
 }
 '''
 
+MEDIA = r'''#[cfg(test)]
+mod tests {
+    #[test]
+    fn media() {
+        sakka::record("media");
+    }
+    #[cfg(feature = "s3")]
+    #[test]
+    fn s3() {
+        sakka::record("media s3");
+    }
+}
+'''
+
 
 @unittest.skipUnless(shutil.which("cargo"), "Cargo is required for test split regressions")
 class TestSplit(unittest.TestCase):
@@ -98,11 +112,21 @@ class TestSplit(unittest.TestCase):
             shutil.copyfile(module, fixture / "scripts" / module.name)
         for folder in ("src", "tests", "examples"):
             (fixture / folder).mkdir()
-        (fixture / "Cargo.toml").write_text('[workspace]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n',
-                                            encoding="utf-8")
-        (fixture / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n', encoding="utf-8")
+        (fixture / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n',
+            encoding="utf-8")
+        (fixture / "Cargo.lock").write_text(
+            'version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n\n'
+            '[[package]]\nname = "sakka-media"\nversion = "0.0.0"\ndependencies = [\n "sakka",\n]\n',
+            encoding="utf-8")
         (fixture / "src/lib.rs").write_text(LIBRARY, encoding="utf-8")
         (fixture / "src/main.rs").write_text(BINARY, encoding="utf-8")
+        (fixture / "media/src").mkdir(parents=True)
+        (fixture / "media/Cargo.toml").write_text(
+            '[package]\nname = "sakka-media"\nversion = "0.0.0"\nedition = "2024"\n\n'
+            '[features]\ns3 = []\n\n[dependencies]\nsakka = { path = ".." }\n',
+            encoding="utf-8")
+        (fixture / "media/src/lib.rs").write_text(MEDIA, encoding="utf-8")
         (fixture / "tests/integration.rs").write_text('#[test]\nfn integration() {\n    sakka::record("integration");\n}\n',
                                                       encoding="utf-8")
         (fixture / "examples/compiler_probe.rs").write_text("fn main() {}\n", encoding="utf-8")
@@ -124,11 +148,11 @@ class TestSplit(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         result, others = self.run_part("--no-bin-tests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertCountEqual(others, ["library", "library isolated", "integration", "doc"])
+        self.assertCountEqual(others, ["library", "library isolated", "integration", "doc", "media"])
         result, binaries = self.run_part("--bin-tests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertCountEqual(binaries, ["binary", "binary isolated", "read access walk", "read access walk isolated",
-                                         "write after revocation"])
+                                         "write after revocation", "media", "media s3"])
         self.assertCountEqual(everything, others + binaries)
 
     def test_the_binary_test_groups_run_every_binary_test_once(self):
@@ -136,7 +160,7 @@ class TestSplit(unittest.TestCase):
         # the other group, not in its own group's parallel pass.
         expected = {"read-access-walk": ["read access walk"],
                     "write-after-revocation": ["write after revocation"],
-                    "other": ["binary", "binary isolated", "read access walk isolated"]}
+                    "other": ["binary", "binary isolated", "read access walk isolated", "media", "media s3"]}
         runs = []
         for group, tests in expected.items():
             with self.subTest(group=group):

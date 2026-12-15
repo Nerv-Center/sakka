@@ -55,7 +55,7 @@ fn fixture(statuses: Vec<u16>) -> (S3Backend, std::thread::JoinHandle<Vec<String
                         if error.kind() == std::io::ErrorKind::WouldBlock
                             && Instant::now() < deadline =>
                     {
-                        std::thread::sleep(Duration::from_millis(2))
+                        std::thread::sleep(Duration::from_millis(2));
                     }
                     Err(error) => panic!("S3 request did not arrive: {error}"),
                 }

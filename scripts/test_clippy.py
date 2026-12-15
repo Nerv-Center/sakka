@@ -11,7 +11,7 @@ LINT = ["--locked", "--keep-going", "--", "-D", "warnings"]
 
 
 class TestClippyRuns(unittest.TestCase):
-    def run_main(self, failing: set[int] | None = None) -> tuple[int, list[list[str]], str]:
+    def run_main(self, failing: set[int] | None = None, argv: tuple[str, ...] = ()) -> tuple[int, list[list[str]], str]:
         commands: list[list[str]] = []
 
         def run(command: list[str], cwd: object = None, **_: object) -> subprocess.CompletedProcess[bytes]:
@@ -21,7 +21,7 @@ class TestClippyRuns(unittest.TestCase):
 
         with mock.patch.object(_clippy.subprocess, "run", side_effect=run), \
                 mock.patch("builtins.print") as printed:
-            code = _clippy.main()
+            code = _clippy.main(list(argv))
         output = "\n".join(" ".join(map(str, call.args)) for call in printed.call_args_list)
         return code, commands, output
 
@@ -36,16 +36,28 @@ class TestClippyRuns(unittest.TestCase):
             ["cargo", "clippy", "-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support",
              "--all-targets", *LINT],
             ["cargo", "clippy", "-p", "sakka", "--no-default-features", *LINT],
+            ["cargo", "clippy", "-p", "sakka-media", "--all-targets", "--features", "s3", *LINT],
         ])
-        self.assertIn("All 5 clippy runs passed.", output)
+        self.assertIn("All 6 clippy runs passed.", output)
 
     def test_failure_does_not_stop_later_runs(self):
         code, commands, output = self.run_main(failing={1, 3})
         self.assertEqual(code, 1)
-        self.assertEqual(len(commands), 5)
+        self.assertEqual(len(commands), 6)
         self.assertIn("FAIL  workspace", output)
         self.assertIn("PASS  release features", output)
-        self.assertIn("2 of 5 clippy runs failed: workspace, postgres engine", output)
+        self.assertIn("2 of 6 clippy runs failed: workspace, postgres engine", output)
+
+    def test_codeberg_leaves_the_s3_run_to_the_local_release_check(self):
+        s3 = ["cargo", "clippy", "-p", "sakka-media", "--all-targets", "--features", "s3", *LINT]
+        code, hosted, output = self.run_main(argv=("--runs", "hosted"))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(hosted), 5)
+        self.assertNotIn(s3, hosted)
+        self.assertIn("All 5 clippy runs passed.", output)
+        code, local, output = self.run_main(argv=("--runs", "local"))
+        self.assertEqual(code, 0)
+        self.assertEqual(local, [s3])
 
 
 if __name__ == "__main__":

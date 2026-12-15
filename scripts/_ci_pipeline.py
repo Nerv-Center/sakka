@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 
 CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
-          'check-clippy', 'audit-deps', 'test-engine', 'test-engine-bins',
+          'check-clippy', 'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-bins',
           'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'test-engine-postgres',
           'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
           'test-engine-postgres-write-after-revocation', 'test-web', 'test-editor-browser', 'build-amd64', 'build-sbom',
