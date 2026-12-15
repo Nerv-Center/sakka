@@ -1,5 +1,4 @@
-import { execFileSync } from 'child_process'
-import { expect, test, type Page, workerServer } from './fixtures'
+import { expect, runSqlite, test, type Page, workerServer } from './fixtures'
 import { apiFetch, deleteMedia, png } from './_helpers'
 
 async function upload(page: Page, filename: string) {
@@ -64,10 +63,10 @@ test.describe.serial('Media encoding workflow', () => {
       expect.objectContaining({ preset: { id: presetId, revision: 1, name: presetName } }),
       expect.objectContaining({ preset: { id: presetId, revision: 1, name: presetName } }),
     ])
-    const stored = JSON.parse(execFileSync(
-      'sqlite3',
-      ['-json', workerServer().dbPath, `SELECT id, quality, outputs_json FROM baitai_jobs WHERE id IN (${firstId},${secondId}) ORDER BY id`],
-      { encoding: 'utf8' },
+    const stored = JSON.parse(runSqlite(
+      workerServer().dbPath,
+      `SELECT id, quality, outputs_json FROM baitai_jobs WHERE id IN (${firstId},${secondId}) ORDER BY id`,
+      ['-json'],
     )) as { id: number; quality: number; outputs_json: string }[]
     expect(stored).toHaveLength(2)
     expect(stored.map(job => job.quality)).toEqual([72, 72])

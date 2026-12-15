@@ -6,8 +6,7 @@
 //
 // Tests run serially: each test navigates the same page and (in the retry
 // test) mutates a row — the serial order keeps assertions deterministic.
-import { execFileSync } from 'child_process'
-import { test, expect, workerServer } from './fixtures'
+import { test, expect, runSqlite, workerServer } from './fixtures'
 import { seedBaitaiJobs } from './_helpers'
 
 // Page route under the /_kanri/ SPA base.
@@ -143,14 +142,12 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
   test.beforeAll(() => {
     // Legacy queue fixtures intentionally omit newer encoding metadata, but a
     // retry must still resolve the source through the authoritative manifest.
-    execFileSync('sqlite3', [workerServer().dbPath], {
-      input: `
+    runSqlite(workerServer().dbPath, `
         INSERT OR REPLACE INTO media
           (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
         VALUES
           ('example/clip-failed.mp4', 'video/mp4', 0, '', ${NOW - 600}, NULL, 'local', 0);
-      `,
-    })
+      `)
     // Seed all five jobs into the worker's SQLite DB before any test runs.
     seedBaitaiJobs(SEED_JOBS)
   })
@@ -161,12 +158,10 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     const filenames = SEED_JOBS
       .map(job => `'${job.media_filename.replaceAll("'", "''")}'`)
       .join(', ')
-    execFileSync('sqlite3', [workerServer().dbPath], {
-      input: `BEGIN;
+    runSqlite(workerServer().dbPath, `BEGIN;
         DELETE FROM baitai_jobs WHERE media_filename IN (${filenames});
         DELETE FROM media WHERE filename = 'example/clip-failed.mp4';
-        COMMIT;`,
-    })
+        COMMIT;`)
   })
 
   // ── Test 1: page render + filter pills ───────────────────────────────────────

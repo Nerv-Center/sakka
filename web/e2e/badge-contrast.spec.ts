@@ -1,10 +1,9 @@
 // Badge and chip text keeps 4.5:1 on its fill in normal contrast and 7:1 in high contrast, in light and dark mode, as
 // the browser draws it. The palette tests check the colour tokens; this checks the colours the components pick, which
 // include the named colour badges and chips drawn outside the Badge component.
-import { execSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, workerServer } from './fixtures'
+import { test, expect, runSqlite, workerServer } from './fixtures'
 import { apiFetch, purgePost, seedConnectionLog, seedFirewallRules, seedHoneypotHits } from './_helpers'
 import { ADMIN_THEMES, drawnText, requiredContrast, saveAdminTheme, themeName, type AdminTheme } from './support/contrast'
 
@@ -134,11 +133,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   for (const post of POSTS) await purgePost(post.slug)
   const firewall = join(dirname(workerServer().dbPath), 'firewall.sqlite')
-  execSync(`sqlite3 "${firewall}"`, {
-    input: `DELETE FROM allowlist WHERE ip = '${ALLOW_IP}'; DELETE FROM blocklist WHERE ip = '${BLOCK_IP}';
-      DELETE FROM connection_log WHERE ip = '${FIREWALL_LOG_IP}';`,
-  })
-  execSync(`sqlite3 "${workerServer().dbPath}"`, { input: `DELETE FROM honeypot_hits WHERE ip = '${HONEYPOT_IP}';` })
+  runSqlite(firewall, `DELETE FROM allowlist WHERE ip = '${ALLOW_IP}'; DELETE FROM blocklist WHERE ip = '${BLOCK_IP}';
+    DELETE FROM connection_log WHERE ip = '${FIREWALL_LOG_IP}';`)
+  runSqlite(workerServer().dbPath, `DELETE FROM honeypot_hits WHERE ip = '${HONEYPOT_IP}';`)
 })
 
 test.afterEach(async ({ request }) => {

@@ -4,13 +4,12 @@
 // server (fixtures.ts `workerServer()`), so the same helper works on any worker
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
-import { execSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import { writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { deflateSync } from 'zlib'
 import type { Locator, Page } from '@playwright/test'
-import { workerServer } from './fixtures'
+import { runSqlite, workerServer } from './fixtures'
 
 /**
  * Resize the viewport, then wait three animation frames before the caller
@@ -345,7 +344,7 @@ export function seedBaitaiJobs(jobs: BaitaiSeedJob[]): void {
   })
 
   const sql = statements.join('\n')
-  execSync(`sqlite3 "${dbPath}"`, { input: sql })
+  runSqlite(dbPath, sql)
 }
 
 // ── Firewall connection-log seed helper ────────────────────────────────────
@@ -397,7 +396,7 @@ export function seedConnectionLog(entries: ConnectionLogSeedEntry[]): void {
     return [deleteStmt, insertStmt]
   })
 
-  execSync(`sqlite3 "${firewallDbPath()}"`, { input: statements.join('\n') })
+  runSqlite(firewallDbPath(), statements.join('\n'))
 }
 
 // ── Firewall allow/blocklist seed helper ────────────────────────────────────
@@ -444,7 +443,7 @@ export function seedFirewallRules(entries: FirewallRuleSeedEntry[]): void {
     return [deleteStmt, insertStmt]
   })
 
-  execSync(`sqlite3 "${firewallDbPath()}"`, { input: statements.join('\n') })
+  runSqlite(firewallDbPath(), statements.join('\n'))
 }
 
 // ── Honeypot seed helper ────────────────────────────────────────────────────
@@ -481,5 +480,5 @@ export function seedHoneypotHits(entries: HoneypotSeedEntry[]): void {
     return [deleteStmt, insertStmt]
   })
 
-  execSync(`sqlite3 "${dbPath}"`, { input: statements.join('\n') })
+  runSqlite(dbPath, statements.join('\n'))
 }

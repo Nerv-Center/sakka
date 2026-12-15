@@ -37,9 +37,21 @@ export interface WorkerServer {
 /** Seed authority for the administrator of this disposable worker database. */
 export function workerOperatorSql(adminId: number): string {
   if (!Number.isSafeInteger(adminId) || adminId <= 0) throw new Error('Invalid worker administrator ID')
-  return `PRAGMA busy_timeout = 5000;
-    INSERT OR IGNORE INTO operator_permissions (user_id, assigned_at)
+  return `INSERT OR IGNORE INTO operator_permissions (user_id, assigned_at)
     SELECT id, unixepoch() FROM users WHERE id = ${adminId} AND role = 'admin';`
+}
+
+/** How long the sqlite3 tool waits for a lock, in milliseconds. A worker's
+ *  server writes to the database file the specs seed; without a busy timeout
+ *  the tool fails at once with "database is locked" while such a write is in
+ *  progress. */
+const SQLITE_BUSY_TIMEOUT_MS = 5000
+
+/** Run `sql` against the SQLite file at `dbPath` with the sqlite3 tool and
+ *  return what it prints. `flags` go before the file name, e.g. `['-json']`. */
+export function runSqlite(dbPath: string, sql: string, flags: readonly string[] = []): string {
+  return execFileSync('sqlite3', ['-cmd', `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, ...flags, dbPath],
+    { input: sql, encoding: 'utf8' })
 }
 
 // Set by the auto worker fixture at worker start, before any test or beforeAll.
@@ -208,7 +220,7 @@ export async function startWorkerServer(workerIndex: number): Promise<{ server: 
     if (!sessionValue) throw new Error(`worker ${workerIndex}: login returned no session cookie`)
 
     const dbPath = join(tempDir, 'sakka.sqlite')
-    execFileSync('sqlite3', [dbPath], { input: workerOperatorSql(adminId) })
+    runSqlite(dbPath, workerOperatorSql(adminId))
     const capabilities = await fetch(`${baseURL}/api/auth/capabilities`, {
       headers: { Cookie: `sakka_session=${sessionValue}` },
     })
