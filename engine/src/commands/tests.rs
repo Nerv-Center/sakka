@@ -563,3 +563,89 @@ fn new_names_get_a_slug_the_site_build_accepts() {
     let error = name_slug("!!!").unwrap_err().to_string();
     assert!(error.contains("must not be empty"), "{error}");
 }
+
+/// Names with quotes and backslashes are written as TOML strings that read
+/// back unchanged: the space and category names, and the post title.
+#[test]
+fn new_writes_names_with_quotes_and_backslashes_as_toml_that_reads_back() {
+    let project = tempfile::tempdir().unwrap();
+    let name = r#"Say "hi" \ back"#;
+    new(
+        project.path(),
+        NewKind::Space {
+            name: name.to_owned(),
+        },
+    )
+    .unwrap();
+    let space_dir = project.path().join("content/say-hi-back");
+    let space: sakka_content::content::space::SpaceConfig =
+        toml::from_str(&std::fs::read_to_string(space_dir.join("_space.toml")).unwrap()).unwrap();
+    assert_eq!(space.name, name);
+
+    new(
+        project.path(),
+        NewKind::Category {
+            path: format!("say-hi-back/{name}"),
+        },
+    )
+    .unwrap();
+    let category: sakka_content::content::category::CategoryConfig = toml::from_str(
+        &std::fs::read_to_string(space_dir.join("say-hi-back/_category.toml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(category.name, name);
+
+    new(
+        project.path(),
+        NewKind::Post {
+            path: "say-hi-back/say-hi-back".to_owned(),
+            title: name.to_owned(),
+        },
+    )
+    .unwrap();
+    let raw = std::fs::read_to_string(space_dir.join("say-hi-back/say-hi-back.typ")).unwrap();
+    let (frontmatter, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+    assert_eq!(frontmatter.title, name);
+    assert!(frontmatter.draft, "a new post starts as a draft: {raw}");
+    assert!(frontmatter.tags.is_empty(), "{raw}");
+}
+
+/// The post template names its space and category in a TOML comment, so a
+/// directory name that breaks the identifier rule is refused before anything
+/// is written; the site build would leave such a post out anyway.
+#[test]
+fn new_post_refuses_a_space_or_category_that_breaks_the_identifier_rule() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("content/my space/general")).unwrap();
+    std::fs::create_dir_all(project.path().join("content/news/my category")).unwrap();
+    for (path, expected) in [
+        (
+            "my space/general",
+            "Space 'my space' may contain only letters",
+        ),
+        (
+            "news/my category",
+            "Category 'my category' may contain only letters",
+        ),
+    ] {
+        let error = new(
+            project.path(),
+            NewKind::Post {
+                path: path.to_owned(),
+                title: "Hello".to_owned(),
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains(expected), "{path}: {error}");
+        assert!(
+            !project
+                .path()
+                .join("content")
+                .join(path)
+                .join("hello.typ")
+                .exists(),
+            "{path}: no post is written"
+        );
+    }
+}
