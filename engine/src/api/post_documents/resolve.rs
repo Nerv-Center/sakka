@@ -244,12 +244,16 @@ pub(crate) async fn tombstone(
 > {
     let credential = writer(&state, &user, &headers)?;
     tokio::spawn(async move {
-        let operation = sakka_db::publications::posts::enqueue_post_removal(
+        let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
             &state.pool,
             credential.actor(),
             &post,
             &body.expected_revision,
             &body.request_id,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_DELETE,
+                detail: Some("Moved to trash"),
+            }),
         )
         .await?;
         if matches!(operation.status.as_str(), "queued" | "building") {

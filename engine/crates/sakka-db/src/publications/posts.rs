@@ -685,7 +685,8 @@ pub use publication_reads::published_post_ids;
 mod removal;
 mod unpublish;
 pub use removal::{
-    PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
+    PostRemovalInput, PostRemovalKind, enqueue_post_removal, enqueue_post_removal_audited,
+    operation_for_actor, removal_input,
 };
 pub(crate) use unpublish::unpublished_form;
 pub use unpublish::{enqueue_unpublish, enqueue_unpublish_audited};

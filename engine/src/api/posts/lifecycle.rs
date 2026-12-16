@@ -159,6 +159,19 @@ pub(crate) async fn move_post_core(
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
     }
+    let moved_from = format!("Moved from {}/{}/{}", from.space, from.category, from.slug);
+    sakka_db::audit::PostEntry {
+        action: sakka_db::audit::actions::POST_UPDATE,
+        detail: Some(&moved_from),
+    }
+    .log_in(
+        &mut tx,
+        user.account_id(),
+        &to.space,
+        &to.category,
+        &to.slug,
+    )
+    .await?;
     operation
         .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
         .await?;
@@ -239,12 +252,16 @@ pub async fn delete(
         }
         let credential = crate::api::post_documents::writer(&state, &auth_user, &headers)
             .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-        let operation = sakka_db::publications::posts::enqueue_post_removal(
+        let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
             &state.pool,
             credential.actor(),
             &document.post_id,
             &document.draft_revision,
             &uuid::Uuid::new_v4().to_string(),
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_DELETE,
+                detail: Some("Moved to trash"),
+            }),
         )
         .await
         .map_err(managed::record_write_error)?;

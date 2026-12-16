@@ -426,3 +426,78 @@ async fn discard_writes_post_update() {
         ]
     );
 }
+
+#[tokio::test]
+async fn move_writes_post_update_on_the_new_address() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "PUT",
+        &format!(
+            "/post-documents/{}/location",
+            created["postId"].as_str().unwrap()
+        ),
+        serde_json::json!({"expectedRevision":"1","category":"general","slug":"moved"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.update").await,
+        vec![(
+            uid,
+            "news/general/moved".into(),
+            Some("Moved from news/general/audited".into())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn delete_writes_post_delete() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "DELETE",
+        &format!("/post-documents/{}", created["postId"].as_str().unwrap()),
+        serde_json::json!({
+            "expectedRevision": "1",
+            "requestId": uuid::Uuid::new_v4().to_string(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.delete").await,
+        vec![(
+            uid,
+            "news/general/audited".into(),
+            Some("Moved to trash".into())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn older_delete_route_on_a_document_writes_post_delete() {
+    let (_tmp, state, uid, token) = author().await;
+    let _created = create(&state, &token, Some("audited"), "Audited").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "DELETE",
+        "/spaces/news/general/posts/audited",
+        serde_json::Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.delete").await,
+        vec![(
+            uid,
+            "news/general/audited".into(),
+            Some("Moved to trash".into())
+        )]
+    );
+}
