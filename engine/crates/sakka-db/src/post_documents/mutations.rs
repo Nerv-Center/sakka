@@ -291,6 +291,19 @@ pub async fn restore_revision(
     expected: &str,
     saved: &str,
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
+    restore_revision_audited(pool, actor, post, expected, saved, None).await
+}
+
+/// [`restore_revision`] that also commits `audit`, by the checked actor, with
+/// the restore, on the post's address after it.
+pub async fn restore_revision_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    saved: &str,
+    audit: Option<crate::audit::PostEntry<'_>>,
+) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
     let saved = revision(saved)?;
@@ -434,6 +447,12 @@ pub async fn restore_revision(
                 );
             }
         }
+        if let Some(entry) = audit {
+            entry
+                .log_in(&mut tx, actor.account_id(), &h.space, &h.category, &h.slug)
+                .await
+                .map_err(DocumentError::Storage)?;
+        }
         let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
         return Ok((result, operation));
@@ -442,6 +461,12 @@ pub async fn restore_revision(
         advance(&mut tx, &mut h, expected, &restored, &actor).await?;
     } else {
         record_publish_hash_in(&mut tx, &mut h, &restored).await?;
+    }
+    if let Some(entry) = audit {
+        entry
+            .log_in(&mut tx, actor.account_id(), &h.space, &h.category, &h.slug)
+            .await
+            .map_err(DocumentError::Storage)?;
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;

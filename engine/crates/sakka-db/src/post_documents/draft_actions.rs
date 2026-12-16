@@ -12,11 +12,24 @@ use crate::post_documents::{DocumentError, HeadScope, PostDocumentState, publish
 use crate::{Pool, begin_write, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
 
+/// Replace the draft with the live text.
 pub async fn discard_draft(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     expected: &str,
+) -> Result<PostDocumentState, DocumentError> {
+    discard_draft_audited(pool, actor, post, expected, None).await
+}
+
+/// [`discard_draft`] that also commits `audit`, by the checked actor, with
+/// the discard, on the post's address after it.
+pub async fn discard_draft_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
@@ -48,6 +61,12 @@ pub async fn discard_draft(
     .execute(&mut **tx)
     .await?;
     h.base_version = h.live_version;
+    if let Some(entry) = audit {
+        entry
+            .log_in(&mut tx, actor.account_id(), &h.space, &h.category, &h.slug)
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
     Ok(result)
@@ -66,9 +85,25 @@ pub async fn restore_version(
     expected: &str,
     source: RestoreSource,
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
+    restore_version_audited(pool, actor, post, expected, source, None).await
+}
+
+/// [`restore_version`] that also commits `audit`, by the checked actor, with
+/// the restore, on the post's address after it.
+pub async fn restore_version_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    source: RestoreSource,
+    audit: Option<crate::audit::PostEntry<'_>>,
+) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     let (number, published) = match source {
         RestoreSource::Revision(id) => {
-            return crate::post_documents::restore_revision(pool, actor, post, expected, &id).await;
+            return crate::post_documents::restore_revision_audited(
+                pool, actor, post, expected, &id, audit,
+            )
+            .await;
         }
         RestoreSource::PublishedVersion(n) => (n, true),
         RestoreSource::DraftSlot(n) => (n, false),
@@ -123,6 +158,12 @@ pub async fn restore_version(
         true,
     )
     .await?;
+    if let Some(entry) = audit {
+        entry
+            .log_in(&mut tx, actor.account_id(), &h.space, &h.category, &h.slug)
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     let state = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
     Ok((state, None))

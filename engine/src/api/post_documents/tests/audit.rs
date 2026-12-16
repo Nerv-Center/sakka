@@ -364,3 +364,65 @@ async fn schedule_and_cancel_write_post_update() {
         ]
     );
 }
+
+#[tokio::test]
+async fn restore_writes_post_update_naming_the_source() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let _saved = save(&state, &token, &created, "Audited again").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "POST",
+        &format!(
+            "/post-documents/{}/restore",
+            created["postId"].as_str().unwrap()
+        ),
+        serde_json::json!({"expectedRevision":"2","revision":"1"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.update").await,
+        vec![
+            (uid, "news/general/audited".into(), None),
+            (
+                uid,
+                "news/general/audited".into(),
+                Some("Restored revision 1".into())
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn discard_writes_post_update() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let document: PostDocumentState = serde_json::from_value(created.clone()).unwrap();
+    super::draft_actions::make_live(&state.pool, uid, &document).await;
+    let _saved = save(&state, &token, &created, "Audited again").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "POST",
+        &format!(
+            "/post-documents/{}/discard",
+            created["postId"].as_str().unwrap()
+        ),
+        serde_json::json!({"expectedRevision":"2"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.update").await,
+        vec![
+            (uid, "news/general/audited".into(), None),
+            (
+                uid,
+                "news/general/audited".into(),
+                Some("Draft discarded".into())
+            ),
+        ]
+    );
+}

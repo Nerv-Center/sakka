@@ -81,11 +81,15 @@ pub(crate) async fn discard_draft(
     Json(request): Json<DiscardDraftRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
-        sakka_db::post_documents::discard_draft(
+        sakka_db::post_documents::discard_draft_audited(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             &post,
             &request.expected_revision,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some("Draft discarded"),
+            }),
         )
         .await?,
     ))

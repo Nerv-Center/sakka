@@ -248,12 +248,23 @@ pub(crate) async fn restore(
             ));
         }
     };
-    let (document, operation) = store::restore_version(
+    let detail = match &source {
+        store::RestoreSource::Revision(revision) => format!("Restored revision {revision}"),
+        store::RestoreSource::PublishedVersion(version) => {
+            format!("Restored published version {version}")
+        }
+        store::RestoreSource::DraftSlot(slot) => format!("Restored draft slot {slot}"),
+    };
+    let (document, operation) = store::restore_version_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         &post,
         &body.expected_revision,
         source,
+        Some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_UPDATE,
+            detail: Some(&detail),
+        }),
     )
     .await?;
     if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))

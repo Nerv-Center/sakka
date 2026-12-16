@@ -161,6 +161,8 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         "/post-documents/{postId}/schedule",
         &["post.update"],
     ),
+    ("POST", "/post-documents/{postId}/restore", &["post.update"]),
+    ("POST", "/post-documents/{postId}/discard", &["post.update"]),
     ("POST", "/media", &["media.upload"]),
     ("DELETE", "/media/{*filename}", &["media.delete"]),
     ("PATCH", "/settings/instance", &["settings.update"]),
