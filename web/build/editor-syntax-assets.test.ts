@@ -46,6 +46,19 @@ it('points the test aliases at the builds the variables name, as the frontend bu
     'sakka-post-file-wasm': resolve(tmpdir(), 'post-file-build', 'sakka_post_file.js'),
   })
 }, 60_000)
+it.each([
+  ['managed-runtime', () => import('../e2e/managed-runtime.vite.config')],
+  ['visual-writing-editor', () => import('../e2e/visual-writing-editor.vite.config')],
+])('points the %s fixture aliases at the builds the variables name', async (_, load) => {
+  vi.stubEnv('SAKKA_EDITOR_SYNTAX_ASSETS', resolve(tmpdir(), 'parser-build'))
+  vi.stubEnv('SAKKA_POST_FILE_ASSETS', resolve(tmpdir(), 'post-file-build'))
+  vi.stubEnv('SAKKA_MANAGED_EDITOR_FIXTURE', resolve(tmpdir(), 'managed-fixture'))
+  const { default: config } = await load()
+  expect((config as UserConfig).resolve?.alias).toMatchObject({
+    'sakka-editor-syntax-wasm': resolve(tmpdir(), 'parser-build', 'sakka_editor_syntax.js'),
+    'sakka-post-file-wasm': resolve(tmpdir(), 'post-file-build', 'sakka_post_file.js'),
+  })
+}, 60_000)
 it('reads each build from its folder under the checkout when no variable names one', () => {
   vi.stubEnv('SAKKA_EDITOR_SYNTAX_ASSETS', undefined)
   vi.stubEnv('SAKKA_POST_FILE_ASSETS', undefined)

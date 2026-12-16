@@ -33,7 +33,8 @@ import _web
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = REPO_ROOT / "web"
 E2E_DIR = WEB_DIR / "e2e"
-# The fixture configs for the managed editor import these paths directly.
+# build_wasm checks and builds the editor's WASM modules here. The fixture
+# builds read them through SAKKA_EDITOR_SYNTAX_ASSETS and SAKKA_POST_FILE_ASSETS.
 PARSER_ASSETS = REPO_ROOT / "target" / "editor-syntax"
 POST_FILE_ASSETS = REPO_ROOT / "target" / "post-file"
 TIMING_TAG = "@timing"
