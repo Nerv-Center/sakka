@@ -220,7 +220,7 @@ fn card_site_with(
     terminal_themes(&themes);
     let output = project.join("public");
     std::fs::create_dir_all(&output).unwrap();
-    let mut config = crate::builder::tests::minimal_config();
+    let mut config = crate::builder::test_config::minimal_config();
     config.icon = icon.map(str::to_string);
     config.description = site_description;
     let graph = ContentGraph::load(&content, config, false, None).unwrap();

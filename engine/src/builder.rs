@@ -30,6 +30,8 @@ pub use pipeline::build;
 pub use queue::BuildQueue;
 
 #[cfg(test)]
+mod test_config;
+#[cfg(test)]
 #[cfg(feature = "serve")]
 mod tests;
 
