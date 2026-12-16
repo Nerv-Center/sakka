@@ -112,20 +112,30 @@ describe('DataTable lines', () => {
   })
 })
 
-// happy-dom resolves no inherit keyword in font properties, so this test reads
-// the declarations of the rules that match the label. Without them a sortable
-// label keeps Chromium's button font, 13.333px at weight 400.
+// A sortable label is a button, which Chromium gives its own font (13.333px at
+// weight 400) and text-align: center. happy-dom has neither default and resolves
+// no inherit keyword in font properties, so these tests read the declarations of
+// the generated rules that match the label.
 describe('DataTable header labels', () => {
-  it('makes a sortable label take its size and weight from the header cell', async () => {
+  async function labelDeclarations() {
     const { w, style, css } = await mountStyled()
     const label = w.get('thead th[scope="col"] button').element
     const declarations = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
       .filter(([, selectors]) => (selectors ?? '').split(',').map(selector => selector.trim()).some(selector => !selector.startsWith('@') && label.matches(selector)))
       .flatMap(([, , body]) => (body ?? '').split(';').map(declaration => declaration.trim()))
+    w.unmount()
+    style.remove()
+    return declarations
+  }
+
+  it('makes a sortable label take its size and weight from the header cell', async () => {
+    const declarations = await labelDeclarations()
     const inherits = (property: string) =>
       declarations.includes('font:inherit') || declarations.includes(`${property}:inherit`)
     expect(['font-size', 'font-weight'].filter(property => !inherits(property))).toEqual([])
-    w.unmount()
-    style.remove()
+  })
+
+  it('aligns a sortable label to the left like the header cell', async () => {
+    expect(await labelDeclarations()).toContain('text-align:left')
   })
 })
