@@ -115,6 +115,18 @@ pub(super) fn unauthorized_response() -> axum::response::Response {
         .into_response()
 }
 
+/// The database could not check the presented credential. Not a 401: clients
+/// read 401 as signed out, and a failed lookup says nothing about the
+/// credential.
+pub(super) fn credential_check_unavailable_response() -> axum::response::Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        serde_json::json!({ "error": "credential check unavailable" }).to_string(),
+    )
+        .into_response()
+}
+
 /// The credential is valid but belongs to another user than the one the
 /// request names in `X-Sakka-Expected-User`.
 pub(super) fn user_changed_response() -> axum::response::Response {
