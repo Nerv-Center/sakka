@@ -1,3 +1,10 @@
+// sakka-db is empty without a backend feature, so without this the build fails
+// with an unresolved import for every sakka_db item serve uses.
+#[cfg(all(feature = "serve", not(any(feature = "sqlite", feature = "postgres"))))]
+compile_error!(
+    "The serve feature needs a database backend: enable the sqlite or postgres feature."
+);
+
 /// Public URL of the hidden crawler trap link. It stays fixed: a new path would appear
 /// in pages before crawlers holding a cached robots.txt know to avoid it, and following
 /// the link blocks the crawler's IP.

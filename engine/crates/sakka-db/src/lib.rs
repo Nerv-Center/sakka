@@ -1,3 +1,9 @@
+//! The content database on the backend the `sqlite` or `postgres` feature
+//! selects. Without either feature the crate is empty: sakka builds it that
+//! way as a dev-dependency when its `serve` feature is off, and that build
+//! opens no database.
+#![cfg(any(feature = "sqlite", feature = "postgres"))]
+
 use std::path::Path;
 
 use anyhow::Result;

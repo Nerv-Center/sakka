@@ -40,12 +40,24 @@ pub(crate) struct OwnedProcess {
 }
 
 impl OwnedProcess {
-    #[cfg(any(feature = "serve", test))]
+    #[cfg_attr(
+        not(any(feature = "serve", test)),
+        allow(
+            dead_code,
+            reason = "without serve, only the compiler_probe example calls it"
+        )
+    )]
     pub fn id(&self) -> u32 {
         // SAFETY: `self.process` owns an open process handle for as long as `self`.
         unsafe { GetProcessId(self.process.as_raw_handle()) }
     }
-    #[cfg(any(feature = "serve", test))]
+    #[cfg_attr(
+        not(any(feature = "serve", test)),
+        allow(
+            dead_code,
+            reason = "without serve, only the compiler_probe example calls it"
+        )
+    )]
     pub fn workspace(&self) -> &std::path::Path {
         &self._profile.directory
     }

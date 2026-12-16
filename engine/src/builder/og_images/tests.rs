@@ -6,6 +6,11 @@ use crate::media_read::LoadMediaRows;
 mod cover_policy;
 mod cover_rows;
 
+/// Longest wait for a card step the test only expects to finish, the same as
+/// `sakka_db::test_support::HANG_LIMIT`. These tests also run without the
+/// serve feature, where sakka-db has no backend and so no `test_support`.
+const HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// `terminal` and vanilla-base as the scaffold ships them, in a new themes folder.
 fn terminal_themes(tmp: &std::path::Path) {
     let scaffold = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold/themes");
@@ -762,7 +767,7 @@ fn a_card_step_waits_while_another_holds_the_store() {
         );
         drop(lock);
         finished
-            .recv_timeout(sakka_db::test_support::HANG_LIMIT)
+            .recv_timeout(HANG_LIMIT)
             .expect("the card step did not finish once the store was free")
             .unwrap();
     });
