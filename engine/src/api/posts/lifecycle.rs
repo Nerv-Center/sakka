@@ -344,6 +344,12 @@ pub async fn delete(
         if was_publicly_readable {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
+        sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_DELETE,
+            detail: Some("Moved to trash"),
+        }
+        .log_in(&mut tx, auth_user.account_id(), &space, &category, &slug)
+        .await?;
         let trashed = serialize_post(&fm, &body)?;
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)

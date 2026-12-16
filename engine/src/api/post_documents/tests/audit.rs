@@ -501,3 +501,40 @@ async fn older_delete_route_on_a_document_writes_post_delete() {
         )]
     );
 }
+
+#[tokio::test]
+async fn older_delete_route_on_a_file_post_writes_post_delete() {
+    let (tmp, state, uid, token) = author().await;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "filed",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "DELETE",
+        "/spaces/news/general/posts/filed",
+        serde_json::Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        tmp.path().join(".trash/news/general/filed.typ").exists(),
+        "the file moved to the trash"
+    );
+    assert_eq!(
+        post_rows(&state, "post.delete").await,
+        vec![(
+            uid,
+            "news/general/filed".into(),
+            Some("Moved to trash".into())
+        )]
+    );
+}

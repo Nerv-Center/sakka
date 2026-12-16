@@ -133,6 +133,11 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         "/spaces/{space}/{category}/posts/{slug}",
         &["post.update"],
     ),
+    (
+        "DELETE",
+        "/spaces/{space}/{category}/posts/{slug}",
+        &["post.delete"],
+    ),
     ("PUT", "/post-documents/{postId}", &["post.update"]),
     (
         "POST",
