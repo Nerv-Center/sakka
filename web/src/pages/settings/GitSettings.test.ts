@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { config, flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 
@@ -108,6 +108,16 @@ describe('GitSettings — per-field commits', () => {
   })
 })
 
+// The trigger of a SearchSelect is a button, which FormField's <label for>
+// does not reach; aria-labelledby names it by the label and its value.
+function expectPickerNamedByItsLabel(form: Omit<DOMWrapper<Element>, 'exists'>) {
+  const fields: VueWrapper<InstanceType<typeof FormField>>[] = form.findAllComponents(FormField)
+  const field = fields.find(f => f.find('button[aria-haspopup="listbox"]').exists())!
+  const [labelId] = field.get('button[aria-haspopup="listbox"]').attributes('aria-labelledby')?.split(' ') ?? []
+  expect(labelId).toBeTruthy()
+  expect(field.get(`[id="${labelId}"]`).text()).toBe(field.props('label'))
+}
+
 describe('GitSettings — remote edit form', () => {
   const remote = {
     codename: 'codeberg', remote_url: 'https://codeberg.org/a/b.git', auth_method: 'token',
@@ -127,6 +137,11 @@ describe('GitSettings — remote edit form', () => {
     const fields = wrapper.get('[data-setting-id="git-remotes"]').findAllComponents(FormField)
     expect(fields.length).toBe(4)
     for (const f of fields) expect(f.props('layout')).toBe('row')
+  })
+
+  it('names the authentication picker by its label', async () => {
+    const wrapper = await openEdit()
+    expectPickerNamedByItsLabel(wrapper.get('[data-setting-id="git-remotes"]'))
   })
 
   it('keeps the token hint as the row hint', async () => {
@@ -158,5 +173,11 @@ describe('GitSettings — new remote form', () => {
     const fields = wrapper.get('[data-setting-id="git-remotes"]').findAllComponents(FormField)
     expect(fields.length).toBeGreaterThanOrEqual(3)
     for (const f of fields) expect(f.props('layout')).toBe('row')
+  })
+
+  it('names the authentication picker by its label', async () => {
+    const wrapper = await mountPage()
+    await wrapper.findAll('button').find(b => b.text() === 'Add remote')!.trigger('click')
+    expectPickerNamedByItsLabel(wrapper.get('[data-setting-id="git-remotes"]'))
   })
 })
