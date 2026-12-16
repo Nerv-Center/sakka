@@ -82,6 +82,9 @@ struct SiteView {
     default_license: String,
     footer_text: String,
     admin_bar_style: String,
+    /// The site's language tag for `<html lang>`: the `site.locale`
+    /// setting, `en` when it is unset or empty.
+    locale: String,
     show_license_footer: bool,
     show_license_badge: bool,
     /// Custom navigation links (rendered in site header alongside auto-generated space links).
@@ -404,6 +407,11 @@ impl SiteView {
             // the template needs to tell "no instance default" from "explicitly floating"
             // so reader.js can distinguish an absent setting from a real choice.
             admin_bar_style: config.admin_bar_style.clone().unwrap_or_default(),
+            locale: config
+                .locale
+                .clone()
+                .filter(|locale| !locale.is_empty())
+                .unwrap_or_else(|| "en".to_string()),
             show_license_footer: config.show_license_footer,
             show_license_badge: config.show_license_badge,
             nav_links: config.nav_links.clone(),

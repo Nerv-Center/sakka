@@ -3,10 +3,10 @@ use super::scope_threading_tests::scaffold_engine;
 use super::*;
 
 /// A minimal site-only graph (no spaces/content — irrelevant to `<html>`
-/// attribute emission) with a chosen `admin_bar_style` override. Isolates
-/// the test from `build_test_graph()`'s fixture, which always leaves the
-/// setting unset.
-fn graph_with_admin_bar_style(style: Option<&str>) -> ContentGraph {
+/// attribute emission) with chosen `admin_bar_style` and `locale` settings.
+/// Isolates the test from `build_test_graph()`'s fixture, which always leaves
+/// both settings unset.
+fn site_graph(admin_bar_style: Option<&str>, locale: Option<&str>) -> ContentGraph {
     use crate::config::SiteConfig;
     let config = SiteConfig {
         title: "Test".to_string(),
@@ -19,7 +19,7 @@ fn graph_with_admin_bar_style(style: Option<&str>) -> ContentGraph {
         instance_host: None,
         trusted_proxies: Vec::new(),
         posts_per_page: None,
-        locale: None,
+        locale: locale.map(str::to_string),
         date_format: None,
         headers: Default::default(),
         git: Default::default(),
@@ -31,7 +31,7 @@ fn graph_with_admin_bar_style(style: Option<&str>) -> ContentGraph {
         icon: None,
         oidc: vec![],
         footer_text: None,
-        admin_bar_style: style.map(str::to_string),
+        admin_bar_style: admin_bar_style.map(str::to_string),
         show_license_footer: true,
         show_license_badge: true,
         nav_links: vec![],
@@ -59,7 +59,7 @@ fn graph_with_admin_bar_style(style: Option<&str>) -> ContentGraph {
 /// stored and editable but nothing rendered it, so it had no effect.
 #[test]
 fn admin_bar_style_setting_becomes_the_html_data_attribute() {
-    let graph = graph_with_admin_bar_style(Some("strip"));
+    let graph = site_graph(Some("strip"), None);
     let out = render_page(&scaffold_engine(), &graph, "Test Page", "html", "<p>hi</p>")
         .expect("render page");
     assert!(
@@ -76,7 +76,7 @@ fn admin_bar_style_setting_becomes_the_html_data_attribute() {
 /// hardcoded 'floating' fallback (not the template) owns that default.
 #[test]
 fn admin_bar_style_unset_yields_empty_html_data_attribute() {
-    let graph = graph_with_admin_bar_style(None);
+    let graph = site_graph(None, None);
     let out = render_page(&scaffold_engine(), &graph, "Test Page", "html", "<p>hi</p>")
         .expect("render page");
     assert!(
@@ -86,4 +86,51 @@ fn admin_bar_style_unset_yields_empty_html_data_attribute() {
             .find(|l| l.contains("<html"))
             .unwrap_or("<no <html> line>"),
     );
+}
+
+#[test]
+fn html_lang_is_the_site_locale() {
+    let graph = site_graph(None, Some("de-DE"));
+    let out = render_page(&scaffold_engine(), &graph, "Test Page", "html", "<p>hi</p>")
+        .expect("render page");
+    assert!(
+        out.lines()
+            .find(|line| line.contains("<html"))
+            .is_some_and(|line| line.contains(r#"<html lang="de-DE""#)),
+        "<html> should carry site.locale; got: {}",
+        out.lines()
+            .find(|line| line.contains("<html"))
+            .unwrap_or("<no <html> line>"),
+    );
+}
+
+#[test]
+fn html_lang_is_en_when_the_site_locale_is_unset_or_empty() {
+    for locale in [None, Some("")] {
+        let graph = site_graph(None, locale);
+        let out = render_page(&scaffold_engine(), &graph, "Test Page", "html", "<p>hi</p>")
+            .expect("render page");
+        assert!(
+            out.lines()
+                .find(|line| line.contains("<html"))
+                .is_some_and(|line| line.contains(r#"<html lang="en""#)),
+            "unset or empty site.locale should render lang=en; got: {}",
+            out.lines()
+                .find(|line| line.contains("<html"))
+                .unwrap_or("<no <html> line>"),
+        );
+    }
+}
+
+#[test]
+fn html_lang_escapes_the_locale() {
+    let graph = site_graph(None, Some("x\" onload=\"y"));
+    let out = render_page(&scaffold_engine(), &graph, "Test Page", "html", "<p>hi</p>")
+        .expect("render page");
+    let html = out
+        .lines()
+        .find(|line| line.contains("<html"))
+        .expect("rendered page should have an <html> line");
+    assert!(html.contains(r#"lang="x&quot; onload=&quot;y"#));
+    assert!(!html.contains(r#"onload="y"#));
 }
