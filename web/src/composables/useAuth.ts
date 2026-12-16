@@ -12,17 +12,48 @@ import { removeToken } from '@/utils/auth'
 /** Who is signed in, as `currentUser` gives it. */
 export type SignedInUser = { id: string; name: string; username: string }
 
+/** Why the last `/api/auth/me` request did not say who is signed in. */
+export type SignInCheckFailure =
+  | { kind: 'server'; status: number; error: string | null }
+  | { kind: 'unreadable' }
+  | { kind: 'network' }
+
 const user = ref<UserInfo | null>(null)
 let loaded = false
+const checkFailure = ref<SignInCheckFailure | null>(null)
 const logoutGuards = new Set<() => boolean | Promise<boolean>>()
 const logoutHooks = new Set<() => void | Promise<void>>()
 
+/** The `error` text of a JSON error body, or null when the body has none. */
+async function errorText(res: Response): Promise<string | null> {
+  const body: unknown = await res.json().catch(() => null)
+  return body !== null && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : null
+}
+
 export function useAuth() {
   async function loadUser(): Promise<void> {
+    let res: Response
     try {
-      const res = await fetch('/api/auth/me', {
+      res = await fetch('/api/auth/me', {
         credentials: 'include',
       })
+    } catch {
+      // Transient network error — leave `loaded` false so the next
+      // ensureLoaded() retries instead of permanently caching a null user,
+      // which would bounce a valid session to /login until reload.
+      user.value = null
+      checkFailure.value = { kind: 'network' }
+      return
+    }
+    if (res.status >= 500 || res.status === 429) {
+      // The server could not answer now (a 503 while it cannot check the
+      // session). That is not a sign-out: leave `loaded` false so the next
+      // ensureLoaded() asks again, as after a network error.
+      user.value = null
+      checkFailure.value = { kind: 'server', status: res.status, error: await errorText(res) }
+      return
+    }
+    try {
       if (res.ok) {
         const json: unknown = await res.json()
         try {
@@ -40,25 +71,20 @@ export function useAuth() {
           // the same drift.
           user.value = null
         }
-      } else if (res.status >= 500 || res.status === 429) {
-        // The server could not answer now (a 503 while it cannot check the
-        // session). That is not a sign-out: leave `loaded` false so the next
-        // ensureLoaded() asks again, as after a network error.
-        user.value = null
-        return
       } else {
         user.value = null
       }
-      // Got a definitive answer (authenticated, 401 = logged out, or a
-      // drifted 200): cache it so we don't refetch on every navigation.
-      loaded = true
     } catch {
-      // Transient network error (or a malformed JSON body) — leave `loaded`
-      // false so the next ensureLoaded() retries instead of permanently
-      // caching a null user, which would bounce a valid session to /login
-      // until reload.
+      // A 200 whose body is not JSON (a proxy's HTML page): not an answer
+      // either, so leave `loaded` false as above.
       user.value = null
+      checkFailure.value = { kind: 'unreadable' }
+      return
     }
+    // Got a definitive answer (authenticated, 401 = logged out, or a
+    // drifted 200): cache it so we don't refetch on every navigation.
+    checkFailure.value = null
+    loaded = true
   }
 
   /**
@@ -129,5 +155,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
+  return { user, isAdmin, checkFailure, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

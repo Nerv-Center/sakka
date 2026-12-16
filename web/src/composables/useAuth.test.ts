@@ -123,6 +123,50 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
   })
 })
 
+describe('useAuth.checkFailure — why the sign-in check gave no answer', () => {
+  async function failureAfter(answer: () => Promise<unknown>, signal: AbortSignal) {
+    vi.stubGlobal('fetch', vi.fn(answer))
+    const { useAuth } = await importUseAuth(signal)
+    const { checkFailure, ensureLoaded } = useAuth()
+    await ensureLoaded()
+    return checkFailure.value
+  }
+
+  it('keeps the status and error text of a server error', async ({ signal }) => {
+    const answer = async () => ({ ok: false, status: 503, json: async () => ({ error: 'credential check unavailable' }) })
+    expect(await failureAfter(answer, signal)).toEqual({ kind: 'server', status: 503, error: 'credential check unavailable' })
+  })
+
+  it('keeps the status of a server error whose body has no error text', async ({ signal }) => {
+    const answer = async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <') } })
+    expect(await failureAfter(answer, signal)).toEqual({ kind: 'server', status: 502, error: null })
+  })
+
+  it('records a request that got no answer', async ({ signal }) => {
+    const answer = async () => { throw new TypeError('Failed to fetch') }
+    expect(await failureAfter(answer, signal)).toEqual({ kind: 'network' })
+  })
+
+  it('records a 200 whose body is not JSON', async ({ signal }) => {
+    const answer = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <') } })
+    expect(await failureAfter(answer, signal)).toEqual({ kind: 'unreadable' })
+  })
+
+  it('clears the failure once the server answers', async ({ signal }) => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: 'credential check unavailable' }) })
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) }))
+    const { useAuth } = await importUseAuth(signal)
+    const { user, checkFailure, ensureLoaded } = useAuth()
+
+    await ensureLoaded()
+    expect(checkFailure.value).not.toBeNull()
+    await ensureLoaded()
+    expect(checkFailure.value).toBeNull()
+    expect(user.value).toBeNull()
+  })
+})
+
 // loadUser routes /api/auth/me through the shared validateResponse policy
 // (dev throws on drift, prod logs once and accepts). These tests drive
 // contractMode directly instead of relying on vitest's default
