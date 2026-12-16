@@ -200,3 +200,119 @@ async fn unpublish_writes_post_update_once() {
         )]
     );
 }
+
+#[tokio::test]
+async fn create_writes_post_create_once() {
+    let (_tmp, state, uid, token) = author().await;
+    let body = serde_json::json!({
+        "requestId": uuid::Uuid::new_v4().to_string(),
+        "draftSessionId": uuid::Uuid::new_v4().to_string(),
+        "category": "general",
+        "slug": "audited",
+        "document": draft_titled("Audited"),
+    });
+    let first = send(
+        &state,
+        &token,
+        "POST",
+        "/spaces/news/post-documents",
+        body.clone(),
+    )
+    .await;
+    let second = send(&state, &token, "POST", "/spaces/news/post-documents", body).await;
+    assert_eq!(first.0, StatusCode::OK, "{}", first.1);
+    assert_eq!(second.0, StatusCode::OK, "{}", second.1);
+    assert_eq!(
+        post_rows(&state, "post.create").await,
+        vec![(uid, "news/general/audited".into(), None)]
+    );
+}
+
+#[tokio::test]
+async fn bundle_import_writes_post_create() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let post_id = created["postId"].as_str().unwrap();
+    let export_uri = format!("/post-documents/{post_id}/export?revision=1&format=bundle");
+    let export = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(&export_uri)
+                .header("cookie", format!("sakka_session={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(export.status(), StatusCode::OK);
+    let bundle = to_bytes(export.into_body(), 16 * 1024 * 1024)
+        .await
+        .unwrap();
+    let import_uri = format!(
+        "/spaces/news/post-documents/import?category=general&slug=imported&requestId={}&draftSessionId={}",
+        uuid::Uuid::new_v4(),
+        uuid::Uuid::new_v4(),
+    );
+    let imported = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&import_uri)
+                .header("content-type", "application/json")
+                .header("cookie", format!("sakka_session={token}"))
+                .body(Body::from(bundle))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(imported.status(), StatusCode::OK);
+    let _imported_body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(imported.into_body(), 16 * 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        post_rows(&state, "post.create").await,
+        vec![
+            (uid, "news/general/audited".into(), None),
+            (
+                uid,
+                "news/general/imported".into(),
+                Some("Imported from a bundle".into())
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn first_save_writes_post_update_on_the_file_address() {
+    let (tmp, state, uid, token) = author().await;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "original",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/news/general/original.typ");
+    let raw = std::fs::read_to_string(path).unwrap();
+    let (status, body) = send(
+        &state,
+        &token,
+        "POST",
+        "/spaces/news/post-documents/resolve/general/original",
+        super::identity::first_save_request(&raw),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        post_rows(&state, "post.update").await,
+        vec![(uid, "news/general/original".into(), None)]
+    );
+}

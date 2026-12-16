@@ -78,7 +78,7 @@ pub(crate) async fn create(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::create_document(
+    let document = store::create_document_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         store::CreateDocumentRequest {
@@ -94,6 +94,10 @@ pub(crate) async fn create(
             title_slug,
             document: body.document,
         },
+        Some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_CREATE,
+            detail: None,
+        }),
     )
     .await?;
     if explicit {

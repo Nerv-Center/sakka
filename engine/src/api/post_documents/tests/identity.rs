@@ -253,7 +253,7 @@ async fn first_save_reads_the_legacy_source_off_the_runtime_thread() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-fn first_save_request(raw: &str) -> serde_json::Value {
+pub(super) fn first_save_request(raw: &str) -> serde_json::Value {
     serde_json::json!({
         "requestId": uuid::Uuid::new_v4().to_string(),
         "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(raw),

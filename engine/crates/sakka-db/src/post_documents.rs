@@ -16,7 +16,8 @@ pub use file_edits::{
     record_file_removal, removed_file_ids,
 };
 pub use first_save::{
-    CreateFromFileRequest, create_from_file, source_hash, unsupported_source_reason,
+    CreateFromFileRequest, create_from_file, create_from_file_audited, source_hash,
+    unsupported_source_reason,
 };
 mod management;
 mod media_use;
@@ -45,7 +46,9 @@ pub(crate) mod status;
 mod storage;
 pub(crate) mod versions;
 pub use contracts::*;
-pub use mutations::{create_document, restore_revision, save_document, tombstone_document};
+pub use mutations::{
+    create_document, create_document_audited, restore_revision, save_document, tombstone_document,
+};
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
 pub use status::{LiveInfo, Person, PostState, PostStatus, file_status};

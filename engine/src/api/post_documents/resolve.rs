@@ -134,7 +134,7 @@ pub(crate) async fn first_save(
     .map_err(file_read_error)?;
     let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
     let explicit = body.kind == store::SaveKind::Explicit;
-    let document = store::create_from_file(
+    let document = store::create_from_file_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         store::CreateFromFileRequest {
@@ -149,6 +149,10 @@ pub(crate) async fn first_save(
                 edit_session: body.edit_session,
             },
         },
+        explicit.then_some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_UPDATE,
+            detail: None,
+        }),
     )
     .await?;
     if explicit {
