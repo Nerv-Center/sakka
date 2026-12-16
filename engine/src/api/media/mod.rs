@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 mod account_delete_tests;
+mod batch;
+#[cfg(test)]
+mod batch_status_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;
@@ -461,7 +464,7 @@ pub async fn bulk_delete(
     Extension(auth_user): Extension<AuthUser>,
     headers: HeaderMap,
     Json(body): Json<BulkDeleteRequest>,
-) -> Result<Json<BulkDeleteResponse>, ApiError> {
+) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
@@ -473,6 +476,7 @@ pub async fn bulk_delete(
 
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
+    let mut diverged = 0;
     let mut rebuild = operations::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
@@ -493,10 +497,7 @@ pub async fn bulk_delete(
             // deleted, and no later file is touched.
             Err(error) if operations::is_refusal(&error) => return Err(error),
             Err(error) => {
-                failed.push(BulkDeleteFailure {
-                    filename: filename.clone(),
-                    error: error.1,
-                });
+                failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
                 continue;
             }
         };
@@ -507,10 +508,11 @@ pub async fn bulk_delete(
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let Some(media_backend) = state.backend(&backend_name) else {
-            failed.push(BulkDeleteFailure {
-                filename: filename.clone(),
-                error: format!("Backend '{}' not found", backend_name),
-            });
+            failed.push(BulkDeleteFailure::new(
+                filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Backend '{}' not found", backend_name),
+            ));
             continue;
         };
         match media_backend.delete(filename).await {
@@ -518,10 +520,12 @@ pub async fn bulk_delete(
                 if let Err(error) =
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
-                    failed.push(BulkDeleteFailure {
-                        filename: filename.clone(),
-                        error: format!("variant cleanup failed: {error}"),
-                    });
+                    failed.push(BulkDeleteFailure::new(
+                        filename.clone(),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("variant cleanup failed: {error}"),
+                    ));
+                    diverged += 1;
                     continue;
                 }
                 // A failed audit insert is a server fault, not a fault of this
@@ -557,10 +561,12 @@ pub async fn bulk_delete(
                     if audit_failed {
                         return Err(error.into());
                     }
-                    failed.push(BulkDeleteFailure {
-                        filename: filename.clone(),
-                        error: error.to_string(),
-                    });
+                    failed.push(BulkDeleteFailure::new(
+                        filename.clone(),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        error.to_string(),
+                    ));
+                    diverged += 1;
                     continue;
                 }
                 #[cfg(test)]
@@ -579,15 +585,21 @@ pub async fn bulk_delete(
                 .await;
             }
             Err(e) => {
-                failed.push(BulkDeleteFailure {
-                    filename: filename.clone(),
-                    error: e.to_string(),
-                });
+                failed.push(BulkDeleteFailure::new(
+                    filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    e.to_string(),
+                ));
             }
         }
     }
 
-    Ok(Json(BulkDeleteResponse { deleted, failed }))
+    let (status, error) = batch::status(deleted.len(), diverged, "deleted", None, &failed);
+    Ok(batch::BatchReply {
+        status,
+        error,
+        body: BulkDeleteResponse { deleted, failed },
+    })
 }
 
 /// `POST /api/admin/media/download-zip`
@@ -687,6 +699,22 @@ pub struct BulkDeleteResponse {
 pub struct BulkDeleteFailure {
     pub filename: String,
     pub error: String,
+    /// The status this file alone would have been answered with.
+    pub status: u16,
+}
+
+impl BulkDeleteFailure {
+    pub(super) fn new(
+        filename: impl Into<String>,
+        status: StatusCode,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            filename: filename.into(),
+            error: error.into(),
+            status: status.as_u16(),
+        }
+    }
 }
 
 #[derive(Serialize, schemars::JsonSchema)]

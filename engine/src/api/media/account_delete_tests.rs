@@ -146,10 +146,12 @@ async fn bulk_media_delete_finishes_when_its_account_is_deleted_after_the_claim(
         }),
     ));
     setup.delete_account_at_gate(started, resume).await;
-    let Json(response) = request
+    let response = request
         .await
         .unwrap()
         .unwrap_or_else(|error| panic!("bulk delete failed: {:?}", error.0));
+    assert_eq!(response.status, axum::http::StatusCode::OK);
+    let response = response.body;
     assert_eq!(response.deleted, [setup.filename]);
     setup.assert_deleted_without_actor().await;
 }

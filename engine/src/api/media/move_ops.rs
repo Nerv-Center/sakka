@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use sha2::{Digest, Sha256};
@@ -230,7 +230,7 @@ pub async fn bulk_move(
     Extension(auth_user): Extension<AuthUser>,
     headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
-) -> Result<Json<BulkMoveResponse>, ApiError> {
+) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
@@ -257,6 +257,7 @@ pub async fn bulk_move(
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let mut moved = Vec::new();
     let mut failed = Vec::new();
+    let mut diverged = 0;
     // DB row migrations (old filename → new row) deferred until after the rename
     // loop so they commit in a single transaction rather than holding a write
     // lock across the slow filesystem/object-store rename I/O.
@@ -303,10 +304,7 @@ pub async fn bulk_move(
                 return Err(error);
             }
             Err(error) => {
-                failed.push(BulkDeleteFailure {
-                    filename: filename.clone(),
-                    error: error.1,
-                });
+                failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
                 continue;
             }
         };
@@ -329,10 +327,7 @@ pub async fn bulk_move(
                 put_back(renamed).await?;
                 return Err(error);
             }
-            failed.push(BulkDeleteFailure {
-                filename: filename.clone(),
-                error: error.1,
-            });
+            failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
             continue;
         }
         if sakka_db::media::find(&state.pool, &new_name)
@@ -340,10 +335,11 @@ pub async fn bulk_move(
             .is_some()
         {
             claim.finish().await?;
-            failed.push(BulkDeleteFailure {
-                filename: filename.clone(),
-                error: "destination media already exists".into(),
-            });
+            failed.push(BulkDeleteFailure::new(
+                filename.clone(),
+                StatusCode::CONFLICT,
+                "destination media already exists",
+            ));
             continue;
         }
         let backend_name = db_row
@@ -351,10 +347,11 @@ pub async fn bulk_move(
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let Some(media_backend) = state.backend(&backend_name).cloned() else {
-            failed.push(BulkDeleteFailure {
-                filename: filename.clone(),
-                error: format!("Backend '{}' not found", backend_name),
-            });
+            failed.push(BulkDeleteFailure::new(
+                filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Backend '{}' not found", backend_name),
+            ));
             continue;
         };
 
@@ -363,10 +360,12 @@ pub async fn bulk_move(
                 if let Err(error) =
                     super::operations::delete_variants(media_backend.as_ref(), filename).await
                 {
-                    failed.push(BulkDeleteFailure {
-                        filename: filename.clone(),
-                        error: format!("variant cleanup failed: {error}"),
-                    });
+                    failed.push(BulkDeleteFailure::new(
+                        filename.clone(),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("variant cleanup failed: {error}"),
+                    ));
+                    diverged += 1;
                     continue;
                 }
                 // Defer the DB row migration to the single post-loop transaction.
@@ -398,10 +397,11 @@ pub async fn bulk_move(
                 });
             }
             Err(e) => {
-                failed.push(BulkDeleteFailure {
-                    filename: filename.clone(),
-                    error: e.to_string(),
-                });
+                failed.push(BulkDeleteFailure::new(
+                    filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    e.to_string(),
+                ));
             }
         }
     }
@@ -501,11 +501,18 @@ pub async fn bulk_move(
         }
     }
 
-    Ok(Json(BulkMoveResponse {
-        moved,
-        failed,
-        db_sync_error,
-    }))
+    let changed = moved.iter().filter(|entry| entry.from != entry.to).count();
+    let (status, error) =
+        super::batch::status(changed, diverged, "moved", db_sync_error.clone(), &failed);
+    Ok(super::batch::BatchReply {
+        status,
+        error,
+        body: BulkMoveResponse {
+            moved,
+            failed,
+            db_sync_error,
+        },
+    })
 }
 
 /// A file a bulk move renamed, held by its claim until the batch commits.
@@ -572,7 +579,7 @@ pub async fn migrate(
     Extension(auth_user): Extension<AuthUser>,
     headers: HeaderMap,
     Json(body): Json<MigrateRequest>,
-) -> Result<Json<MigrateResponse>, ApiError> {
+) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
     if body.source == body.destination {
         return Err(ApiError::bad_request(
             "Source and destination backends must be different",
@@ -661,12 +668,16 @@ pub async fn migrate(
     // Dry-run: just report what would be migrated
     if body.dry_run {
         let total_bytes: i64 = files.iter().map(|r| r.size).sum();
-        return Ok(Json(MigrateResponse {
-            migrated: files.len(),
-            skipped: 0,
-            failed: vec![],
-            total_bytes: Some(total_bytes),
-        }));
+        return Ok(super::batch::BatchReply {
+            status: StatusCode::OK,
+            error: None,
+            body: MigrateResponse {
+                migrated: files.len(),
+                skipped: 0,
+                failed: vec![],
+                total_bytes: Some(total_bytes),
+            },
+        });
     }
 
     let mut migrated = 0usize;
@@ -684,10 +695,11 @@ pub async fn migrate(
             .await
             .is_err()
         {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: "invalid local media filename".into(),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::BAD_REQUEST,
+                "invalid local media filename",
+            ));
             continue;
         }
         let claim = match super::operations::claim_current(
@@ -703,10 +715,11 @@ pub async fn migrate(
             Ok(claim) => claim,
             Err(error) if super::operations::is_refusal(&error) => return Err(error),
             Err(error) => {
-                failed.push(BulkDeleteFailure {
-                    filename: row.filename.clone(),
-                    error: error.1,
-                });
+                failed.push(BulkDeleteFailure::new(
+                    row.filename.clone(),
+                    error.0,
+                    error.1,
+                ));
                 continue;
             }
         };
@@ -728,10 +741,11 @@ pub async fn migrate(
         .await
         {
             claim.finish().await?;
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: error.1,
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                error.0,
+                error.1,
+            ));
             continue;
         }
         let file_bytes = u64::try_from(row.size)
@@ -746,20 +760,22 @@ pub async fn migrate(
         .await
         .is_err()
         {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: "the server's disk is too full".into(),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INSUFFICIENT_STORAGE,
+                "the server's disk is too full",
+            ));
             continue;
         }
         // Read from source
         let data = match src.get(&row.filename).await {
             Ok(d) => d,
             Err(e) => {
-                failed.push(BulkDeleteFailure {
-                    filename: row.filename.clone(),
-                    error: format!("read failed: {e}"),
-                });
+                failed.push(BulkDeleteFailure::new(
+                    row.filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("read failed: {e}"),
+                ));
                 continue;
             }
         };
@@ -770,10 +786,11 @@ pub async fn migrate(
             .map(|b| format!("{b:02x}"))
             .collect();
         if hash != row.sha256 {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: format!("checksum mismatch: expected {} got {}", row.sha256, hash),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("checksum mismatch: expected {} got {}", row.sha256, hash),
+            ));
             continue;
         }
 
@@ -781,20 +798,22 @@ pub async fn migrate(
             .upload_new(&row.filename, &data, &row.content_type)
             .await
         {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: format!("upload failed: {e}"),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("upload failed: {e}"),
+            ));
             continue;
         }
 
         if let Err(error) =
             super::operations::copy_variants(src.as_ref(), dst.as_ref(), &row.filename).await
         {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: format!("variant copy failed: {error}"),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("variant copy failed: {error}"),
+            ));
             continue;
         }
 
@@ -864,10 +883,11 @@ pub async fn migrate(
                 // Keep both bytes and authority: a superseding recovery or a
                 // failed commit must not trigger an unguarded destructive
                 // rollback.
-                failed.push(BulkDeleteFailure {
-                    filename: row.filename.clone(),
-                    error: format!("DB update failed: {e}"),
-                });
+                failed.push(BulkDeleteFailure::new(
+                    row.filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("DB update failed: {e}"),
+                ));
                 continue;
             }
         };
@@ -893,10 +913,11 @@ pub async fn migrate(
         .await?;
         rebuild.changed();
         if let Err(error) = tx.commit().await {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: format!("DB update failed: {error}"),
-            });
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("DB update failed: {error}"),
+            ));
             continue;
         }
         #[cfg(test)]
@@ -917,10 +938,11 @@ pub async fn migrate(
             }
             .await;
             if let Err(error) = cleanup {
-                failed.push(BulkDeleteFailure {
-                    filename: row.filename.clone(),
-                    error: format!("source cleanup failed: {error}"),
-                });
+                failed.push(BulkDeleteFailure::new(
+                    row.filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("source cleanup failed: {error}"),
+                ));
             }
         }
         claim.finish().await?;
@@ -939,12 +961,17 @@ pub async fn migrate(
             .await?;
     }
 
-    Ok(Json(MigrateResponse {
-        migrated,
-        skipped,
-        failed,
-        total_bytes: None,
-    }))
+    let (status, error) = super::batch::status(migrated, 0, "migrated", None, &failed);
+    Ok(super::batch::BatchReply {
+        status,
+        error,
+        body: MigrateResponse {
+            migrated,
+            skipped,
+            failed,
+            total_bytes: None,
+        },
+    })
 }
 
 /// The refusal for a migration destination the running server has no

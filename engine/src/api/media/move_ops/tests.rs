@@ -266,7 +266,7 @@ async fn migration_refuses_when_the_free_space_floor_is_too_high() {
     .await
     .unwrap();
 
-    let result = migrate(
+    let response = migrate(
         State(state.clone()),
         Extension(AuthUser {
             id: admin,
@@ -283,11 +283,20 @@ async fn migration_refuses_when_the_free_space_floor_is_too_high() {
         }),
     )
     .await
-    .unwrap()
-    .0;
+    .unwrap();
+    // A batch whose only failure is a 5xx answers 500; the file keeps its own 507.
+    assert_eq!(
+        response.status,
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    let result = response.body;
 
     assert_eq!(result.migrated, 0);
     assert_eq!(result.failed.len(), 1);
+    assert_eq!(
+        result.failed[0].status,
+        axum::http::StatusCode::INSUFFICIENT_STORAGE.as_u16()
+    );
     assert!(
         result.failed[0]
             .error
@@ -406,8 +415,12 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
         }),
     )
     .await
-    .unwrap()
-    .0;
+    .unwrap();
+    assert_eq!(
+        response.status,
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    let response = response.body;
     assert_eq!(
         response.migrated, 0,
         "an ambiguous derivative write is not a successful migration"
@@ -477,7 +490,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             role: "admin".into(),
         };
         if bulk {
-            let result = bulk_move(
+            let response = bulk_move(
                 State(state.clone()),
                 Extension(user),
                 crate::api::media::test_session_headers(&pool, admin).await,
@@ -487,8 +500,9 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
                 }),
             )
             .await
-            .unwrap()
-            .0;
+            .unwrap();
+            assert_eq!(response.status, axum::http::StatusCode::OK);
+            let result = response.body;
             assert_eq!(result.moved.len(), 1);
             assert!(result.failed.is_empty());
         } else {
