@@ -87,3 +87,31 @@ async fn instance_token_policy_failure_is_not_answered_as_signed_out() {
 
     assert_unavailable(&reply);
 }
+
+/// A source read checks again that the credential is still current, after
+/// the request was authenticated. A database error there is not a sign-out
+/// either.
+#[tokio::test]
+async fn source_recheck_failure_is_not_answered_as_signed_out() {
+    let h = Harness::new().await;
+    let id = h.user("lookup-source", Role::User).await;
+    let session = session_for(h.pool(), id).await;
+    let previous = crate::api::auth::AuthUser {
+        id,
+        username: "lookup-source".into(),
+        role: "user".into(),
+    };
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        format!("sakka_session={session}").parse().unwrap(),
+    );
+    h.pool().close().await;
+
+    let error = crate::api::web_host::SakkaWebHost::new(h.state.clone())
+        .source_principal(previous, &headers)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

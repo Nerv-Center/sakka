@@ -1,8 +1,7 @@
 //! Sakka account, credential and space policy for the shared HTTP boundary.
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
-    ApiError, ApiState, access, auth, client_ip, csrf,
-    errors::{credential_check_unavailable_response, unauthorized_response},
+    ApiError, ApiState, access, auth, client_ip, csrf, errors::unauthorized_response,
     operator_access, policy, require_admin,
 };
 use axum::response::IntoResponse;
@@ -70,8 +69,9 @@ impl SakkaWebHost {
     /// Refuse a request whose credential the database could not check, and
     /// log the cause.
     fn lookup_failed(error: anyhow::Error) -> AuthFailure {
-        tracing::error!(error = %format!("{error:#}"), "Cannot check the presented credential");
-        AuthFailure::new(credential_check_unavailable_response())
+        AuthFailure::new(
+            ApiError::credential_check_unavailable(format!("{error:#}")).into_response(),
+        )
     }
 
     async fn session_user(
