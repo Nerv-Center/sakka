@@ -149,7 +149,7 @@ describe('MediaUsage (getMediaUsage)', () => {
 })
 
 describe('BulkDeleteResponse (bulkDeleteMedia)', () => {
-  const valid = { deleted: ['a.jpg'], failed: [{ filename: 'b.jpg', error: 'not found' }] }
+  const valid = { deleted: ['a.jpg'], failed: [{ filename: 'b.jpg', error: 'not found', status: 404 }] }
   it('accepts a complete payload', () => {
     expect(Value.Check(BulkDeleteResponse, valid)).toBe(true)
   })
@@ -169,7 +169,7 @@ describe('MoveMediaResponse (moveMedia)', () => {
 })
 
 describe('BulkMoveResponse (bulkMoveMedia)', () => {
-  const valid = { moved: [{ from: 'a.jpg', to: 'blog/a.jpg' }], failed: [] as { filename: string; error: string }[] }
+  const valid = { moved: [{ from: 'a.jpg', to: 'blog/a.jpg' }], failed: [] as { filename: string; error: string; status: number }[] }
   it('accepts the envelope with db_sync_error present or omitted (Option fields are optional and nullable)', () => {
     expect(Value.Check(BulkMoveResponse, valid)).toBe(true)
     expect(Value.Check(BulkMoveResponse, { ...valid, db_sync_error: null })).toBe(true)
@@ -191,7 +191,7 @@ describe('SetVisibilityResponse (setMediaVisibility)', () => {
 })
 
 describe('MigrateResponse (migrateMedia)', () => {
-  const valid = { migrated: 3, skipped: 0, failed: [] as { filename: string; error: string }[] }
+  const valid = { migrated: 3, skipped: 0, failed: [] as { filename: string; error: string; status: number }[] }
   it('accepts total_bytes present (dry-run), null, or omitted (Option fields are optional and nullable)', () => {
     expect(Value.Check(MigrateResponse, valid)).toBe(true)
     expect(Value.Check(MigrateResponse, { ...valid, total_bytes: 4096 })).toBe(true)

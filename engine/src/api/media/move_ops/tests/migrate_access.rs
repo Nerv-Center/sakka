@@ -105,7 +105,7 @@ async fn run(
     headers: axum::http::HeaderMap,
     filenames: &[&str],
     dry_run: bool,
-) -> Result<MigrateResponse, ApiError> {
+) -> Result<(axum::http::StatusCode, MigrateResponse), ApiError> {
     migrate(
         State(setup.state.clone()),
         Extension(user.clone()),
@@ -119,10 +119,10 @@ async fn run(
         }),
     )
     .await
-    .map(|Json(response)| response)
+    .map(|response| (response.status, response.body))
 }
 
-fn error_details(result: Result<MigrateResponse, ApiError>) -> (axum::http::StatusCode, String) {
+fn error_details<T>(result: Result<T, ApiError>) -> (axum::http::StatusCode, String) {
     assert!(
         result.is_err(),
         "migration unexpectedly succeeded: is_err={}",
@@ -206,9 +206,10 @@ async fn one_unreadable_named_file_moves_none_of_the_others() {
     );
 
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.outsider.id).await;
-    let result = run(&setup, &setup.outsider, headers, &[OPEN], false)
+    let (status, result) = run(&setup, &setup.outsider, headers, &[OPEN], false)
         .await
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(result.migrated, 1);
     assert_eq!(
         setup
@@ -263,9 +264,10 @@ async fn a_named_dry_run_answers_like_the_real_run() {
 async fn an_all_files_migration_skips_files_the_admin_cannot_read() {
     let setup = setup().await;
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.outsider.id).await;
-    let result = run(&setup, &setup.outsider, headers, &[], true)
+    let (status, result) = run(&setup, &setup.outsider, headers, &[], true)
         .await
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(result.migrated, 1);
     assert_eq!(result.total_bytes, Some(OPEN_BYTES.len() as i64));
     assert!(
@@ -317,16 +319,18 @@ async fn a_migration_queues_a_build() {
     let setup = setup().await;
     let before = setup.state.build_queue.requested();
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
-    let preview = run(&setup, &setup.owner, headers, &[OPEN], true)
+    let (status, preview) = run(&setup, &setup.owner, headers, &[OPEN], true)
         .await
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(preview.migrated, 1);
     assert_eq!(setup.state.build_queue.requested(), before);
 
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
-    let result = run(&setup, &setup.owner, headers, &[OPEN], false)
+    let (status, result) = run(&setup, &setup.owner, headers, &[OPEN], false)
         .await
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(result.migrated, 1);
     assert_eq!(setup.state.build_queue.requested(), before + 1);
 }
@@ -335,9 +339,10 @@ async fn a_migration_queues_a_build() {
 async fn each_migrated_file_has_its_own_audit_row() {
     let setup = setup().await;
     let headers = crate::api::media::test_session_headers(&setup.pool, setup.owner.id).await;
-    let result = run(&setup, &setup.owner, headers, &[SOURCE, OPEN], false)
+    let (status, result) = run(&setup, &setup.owner, headers, &[SOURCE, OPEN], false)
         .await
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(result.migrated, 2);
 
     let rows = sakka_db::audit::list(&setup.pool, 100, 0).await.unwrap();
@@ -381,7 +386,7 @@ async fn run_empty(
     setup: &Setup,
     user: &AuthUser,
     headers: axum::http::HeaderMap,
-) -> Result<MigrateResponse, ApiError> {
+) -> Result<(axum::http::StatusCode, MigrateResponse), ApiError> {
     migrate(
         State(setup.state.clone()),
         Extension(user.clone()),
@@ -395,7 +400,7 @@ async fn run_empty(
         }),
     )
     .await
-    .map(|Json(response)| response)
+    .map(|response| (response.status, response.body))
 }
 
 #[tokio::test]
@@ -419,9 +424,10 @@ async fn an_empty_migration_rechecks_authority_without_taking_the_write_lock() {
     .await;
     drop(held);
 
-    let response = result
+    let (status, response) = result
         .expect("an empty migration waited for the write lock")
         .unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(response.migrated, 0);
 }
 

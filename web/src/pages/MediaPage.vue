@@ -518,6 +518,7 @@ async function executeBulkDelete() {
     }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not delete the files. Try again.')
+    try { files.value = await listAdminMedia() } catch { /* the error above stays shown */ }
   } finally {
     bulkDeleting.value = false
   }
@@ -542,6 +543,7 @@ async function executeBulkMove() {
     }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not move the files. Try again.')
+    try { files.value = await listAdminMedia() } catch { /* the error above stays shown */ }
   } finally {
     bulkMoving.value = false
   }

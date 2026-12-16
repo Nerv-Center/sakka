@@ -62,7 +62,7 @@ async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
         username: "operator".into(),
         role: "admin".into(),
     };
-    let axum::Json(result) = migrate(
+    let response = migrate(
         axum::extract::State(state.clone()),
         axum::Extension(user.clone()),
         crate::api::media::test_session_headers(&state.pool, id).await,
@@ -76,6 +76,8 @@ async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
     )
     .await
     .unwrap();
+    assert_eq!(response.status, axum::http::StatusCode::OK);
+    let result = response.body;
     assert_eq!(result.migrated, 1);
     let axum::Json(deleted) = delete(
         axum::extract::State(state.clone()),

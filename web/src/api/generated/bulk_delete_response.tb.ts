@@ -22,7 +22,17 @@ export const BulkDeleteResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     deleted: Type.Array(Type.String()),
     failed: Type.Array(
-      Type.Object({ error: Type.String(), filename: Type.String() })
+      Type.Object({
+        error: Type.String(),
+        filename: Type.String(),
+        status: Type.Number({
+          description:
+            "The status this file alone would have been answered with.",
+          format: "uint16",
+          maximum: 65535,
+          minimum: 0,
+        }),
+      })
     ),
   },
   {
@@ -30,8 +40,19 @@ export const BulkDeleteResponse = /* @__PURE__ */ (() => (Type.Object(
     $defs: {
       BulkDeleteFailure: {
         type: "object",
-        properties: { error: { type: "string" }, filename: { type: "string" } },
-        required: ["filename", "error"],
+        properties: {
+          error: { type: "string" },
+          filename: { type: "string" },
+          status: {
+            description:
+              "The status this file alone would have been answered with.",
+            type: "integer",
+            format: "uint16",
+            maximum: 65535,
+            minimum: 0,
+          },
+        },
+        required: ["filename", "error", "status"],
       },
     },
     $id: "BulkDeleteResponse",

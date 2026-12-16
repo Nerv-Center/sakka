@@ -21,7 +21,17 @@ export type MigrateResponse = Static<typeof MigrateResponse>;
 export const MigrateResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     failed: Type.Array(
-      Type.Object({ error: Type.String(), filename: Type.String() })
+      Type.Object({
+        error: Type.String(),
+        filename: Type.String(),
+        status: Type.Number({
+          description:
+            "The status this file alone would have been answered with.",
+          format: "uint16",
+          maximum: 65535,
+          minimum: 0,
+        }),
+      })
     ),
     migrated: Type.Number({ format: "uint", minimum: 0 }),
     skipped: Type.Number({ format: "uint", minimum: 0 }),
@@ -45,8 +55,19 @@ export const MigrateResponse = /* @__PURE__ */ (() => (Type.Object(
     $defs: {
       BulkDeleteFailure: {
         type: "object",
-        properties: { error: { type: "string" }, filename: { type: "string" } },
-        required: ["filename", "error"],
+        properties: {
+          error: { type: "string" },
+          filename: { type: "string" },
+          status: {
+            description:
+              "The status this file alone would have been answered with.",
+            type: "integer",
+            format: "uint16",
+            maximum: 65535,
+            minimum: 0,
+          },
+        },
+        required: ["filename", "error", "status"],
       },
     },
     $id: "MigrateResponse",

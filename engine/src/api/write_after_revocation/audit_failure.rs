@@ -58,6 +58,11 @@ const LOUD_BY_DESIGN: &[(&str, &str, &str)] = &[
     ),
     (
         "POST",
+        "/admin/media/bulk-move",
+        "the files are renamed before the batch's metadata transaction; the claims stay for recovery",
+    ),
+    (
+        "POST",
         "/admin/media/move",
         "the bytes are renamed before the metadata transaction; the claim stays for recovery",
     ),
@@ -107,6 +112,7 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         &["git_remote.sync"],
     ),
     ("POST", "/admin/media/bulk-delete", &["media.delete"]),
+    ("POST", "/admin/media/bulk-move", &["media.move"]),
     ("POST", "/admin/media/move", &["media.move"]),
     ("POST", "/admin/media/migrate", &["settings.update"]),
     (

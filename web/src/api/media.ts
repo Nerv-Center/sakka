@@ -106,7 +106,7 @@ export function getMediaUsage(filename: string): Promise<MediaUsage[]> {
   return request(`/admin/media/usage/${e(filename)}`, {}, Type.Array(MediaUsageSchema))
 }
 
-export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[]; failed: { filename: string; error: string }[] }> {
+export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[]; failed: { filename: string; error: string; status: number }[] }> {
   return request('/admin/media/bulk-delete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -139,7 +139,7 @@ export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry
 // db_sync_error is `Option<String>`, which schemars models as optional AND
 // nullable (the field's absence and an explicit `null` are indistinguishable
 // in the generated contract) - widened here to match.
-export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string | null }> {
+export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string; status: number }[]; db_sync_error?: string | null }> {
   return request('/admin/media/bulk-move', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -160,7 +160,7 @@ export function setMediaVisibility(
 }
 
 // total_bytes is `Option<i64>` - same optional+nullable widening as db_sync_error above.
-export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number | null }> {
+export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string; status: number }[]; total_bytes?: number | null }> {
   return request('/admin/media/migrate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
