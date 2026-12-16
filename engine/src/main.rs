@@ -47,8 +47,10 @@ mod source_git;
 mod source_paths;
 #[cfg(feature = "serve")]
 mod table_sources;
+// Only the tests of serve's modules use it. The bare cfg(test) stays on its own
+// line: clippy's allow-unwrap-in-tests recognises no other form.
 #[cfg(test)]
-#[cfg(unix)]
+#[cfg(all(unix, feature = "serve"))]
 mod test_fifo;
 
 #[cfg(feature = "serve")]
