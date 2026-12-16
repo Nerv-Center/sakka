@@ -83,7 +83,7 @@ async function mountStyled() {
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
-  return { w, style }
+  return { w, style, css }
 }
 
 describe('DataTable lines', () => {
@@ -107,6 +107,24 @@ describe('DataTable lines', () => {
     expect(rows.slice(1).map(row => row.borderTopWidth)).toEqual(['1px', '1px', '1px'])
     for (const row of rows)
       expect([row.borderBottomStyle, row.borderLeftStyle, row.borderRightStyle]).not.toContain('solid')
+    w.unmount()
+    style.remove()
+  })
+})
+
+// happy-dom resolves no inherit keyword in font properties, so this test reads
+// the declarations of the rules that match the label. Without them a sortable
+// label keeps Chromium's button font, 13.333px at weight 400.
+describe('DataTable header labels', () => {
+  it('makes a sortable label take its size and weight from the header cell', async () => {
+    const { w, style, css } = await mountStyled()
+    const label = w.get('thead th[scope="col"] button').element
+    const declarations = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter(([, selectors]) => (selectors ?? '').split(',').map(selector => selector.trim()).some(selector => !selector.startsWith('@') && label.matches(selector)))
+      .flatMap(([, , body]) => (body ?? '').split(';').map(declaration => declaration.trim()))
+    const inherits = (property: string) =>
+      declarations.includes('font:inherit') || declarations.includes(`${property}:inherit`)
+    expect(['font-size', 'font-weight'].filter(property => !inherits(property))).toEqual([])
     w.unmount()
     style.remove()
   })

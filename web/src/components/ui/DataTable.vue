@@ -99,7 +99,7 @@ function isRowSelected(row: T): boolean {
                 <component
                   :is="col.sortable !== false ? 'button' : 'span'"
                   :type="col.sortable !== false ? 'button' : undefined"
-                  class="flex items-center gap-1 text-inherit font-inherit uppercase tracking-wide p-0 border-none bg-transparent"
+                  class="flex items-center gap-1 text-inherit [font:inherit] uppercase tracking-wide p-0 border-none bg-transparent"
                   :class="col.sortable !== false && 'cursor-pointer hover:text-admin-fg'"
                   @click="col.sortable !== false && $emit('sort', col.key)"
                 >
