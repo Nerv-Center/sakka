@@ -4,19 +4,19 @@ use crate::api::{
     AUTH_BURST, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
     baitai_admin_handler, baitai_control_handler, baitai_handler, build_handler, bundles,
     categories, components, crawlers_handler, effective_burst, encoding_handler, firewall_handler,
-    git_handler, git_remotes_handler, honeypot_handler, investigations, invitations_handler,
-    layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc, operator_access,
-    packages, pages_handler, password_handler, permissions_handler, post_access_handler,
-    post_contributors_handler, post_shares_handler, posts, preview_handler, profile_handler,
-    remix_handler, settings, settings_scoped, snippets, space_customization_policy_handler,
-    space_invite_policy_handler, space_role_handler, spaces, stats, tags,
-    theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
+    git_handler, git_remotes_handler, health_handler, honeypot_handler, investigations,
+    invitations_handler, layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc,
+    operator_access, packages, pages_handler, password_handler, permissions_handler,
+    post_access_handler, post_contributors_handler, post_shares_handler, posts, preview_handler,
+    profile_handler, remix_handler, settings, settings_scoped, snippets,
+    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
+    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
     unauthorized_response, upload_allowance_handler, user_profile_handler, users_handler,
     webauthn_handler,
 };
 use axum::{
     Router,
-    http::{HeaderValue, Method, Request, StatusCode, header},
+    http::{HeaderValue, Method, Request, header},
     middleware::{self, Next},
     routing::{get, post},
 };
@@ -164,7 +164,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route("/auth/bootstrap", get(auth::bootstrap_status))
         .route("/auth/login-theme", get(auth::login_theme))
         .route("/auth/invite-theme", get(auth::invite_theme))
-        .route("/health", get(|| async { (StatusCode::OK, "ok") }))
+        .route("/health", get(health_handler::health))
         .route("/invite/{token}", get(invitations_handler::get_public))
         // Serve stored preview HTML (60s-TTL token is the auth).
         .route("/preview/html/{token}", get(preview_handler::get_preview))
