@@ -190,3 +190,70 @@ async fn preview_admin_compiles_ok() {
         "preview response must carry an 'html' field; got: {v}"
     );
 }
+
+/// Article previews apply library metadata before returning compiled HTML.
+#[tokio::test]
+async fn article_preview_applies_library_alt() {
+    use sakka_db::media::MediaRow;
+    use sakka_db::media::metadata::{MetadataPatch, apply_in};
+
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (user_id, token) = create_test_user(
+        &state.pool,
+        "preview-media-alt",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    sakka_db::media::upsert(
+        &state.pool,
+        &MediaRow {
+            filename: "a.png".into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "article-preview-a".into(),
+            uploaded_at: 1,
+            uploaded_by: Some(user_id),
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let mut tx = sakka_db::begin_write(&state.pool).await.unwrap();
+    apply_in(
+        &mut tx,
+        "a.png",
+        &MetadataPatch {
+            alt_text: Some(Some("A library cat".into())),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let app = router(state);
+    let response = app
+        .oneshot(post_request(
+            "/preview",
+            Some(&token),
+            serde_json::json!({
+                "body": "#import \"sakka.typ\": media\n#media(\"a.png\")"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_bytes(response).await;
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("preview returns JSON");
+    let html = value["html"].as_str().expect("preview html");
+    assert!(html.contains(r#"alt="A library cat""#), "{html}");
+    assert!(
+        !html.contains(sakka_content::render::library_media::LIBRARY_ALT),
+        "{html}"
+    );
+    assert!(!html.contains("&#xE000;library-alt&#xE000;"), "{html}");
+}

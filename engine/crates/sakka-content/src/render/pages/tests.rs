@@ -352,6 +352,31 @@ fn regression_image_block_escapes_attributes() {
     );
 }
 
+#[test]
+fn image_block_without_alt_renders_placeholder() {
+    let blocks = serde_json::json!([{"type":"image","src":"photo.jpg"}]);
+    let html = render_blocks(&blocks.to_string());
+    assert!(
+        html.contains(&format!(
+            "alt=\"{}\"",
+            crate::render::library_media::LIBRARY_ALT
+        )) || html.contains("alt=\"&#xE000;library-alt&#xE000;\""),
+        "library alt placeholder missing: {html}"
+    );
+}
+
+#[test]
+fn decorative_image_block_renders_empty_alt() {
+    let blocks = serde_json::json!([{
+        "type":"image",
+        "src":"photo.jpg",
+        "alt":"x",
+        "alt_decorative":true
+    }]);
+    let html = render_blocks(&blocks.to_string());
+    assert!(html.contains(r#"alt=""#), "{html}");
+}
+
 // Regression: render_block_links uses escape_attr for href, not ammonia.
 #[test]
 fn regression_links_block_escapes_href() {

@@ -227,6 +227,7 @@ fn enforces_version_document_css_and_authored_list_limits() {
         images.push(GalleryImage {
             src: String::new(),
             alt: String::new(),
+            alt_decorative: false,
             caption: String::new(),
             url: String::new(),
             target: None,

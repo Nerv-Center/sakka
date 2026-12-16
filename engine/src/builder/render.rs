@@ -143,6 +143,8 @@ pub(super) fn render_with_portals(
     run_hooks(&hooks.pre_build, "pre_build", project_dir, output_dir)?;
 
     println!("Loading content...");
+    // The graph takes the config; keep what the library media pass needs.
+    let media_prefixes = crate::media_read::media_prefixes(&config.media);
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
     if let Some(portals) = portals {
         graph.set_portals(portals)?;
@@ -774,6 +776,9 @@ pub(super) fn render_with_portals(
         serde_json::to_vec(&published_themes)?,
     )?;
 
+    let facts = cover_rows.library()?;
+    apply_library_media(output_dir, &media_prefixes, &facts)?;
+
     println!(
         "\nRender complete: {} compiled, {} cached, {} errors",
         compiled, cached_hits, errors
@@ -806,6 +811,31 @@ pub(super) fn render_with_portals(
     };
 
     Ok((report, graph.public_owned_snapshots()))
+}
+
+/// Apply library media metadata to every rendered HTML file.
+fn apply_library_media(
+    output_dir: &Path,
+    prefixes: &[String],
+    facts: &std::collections::HashMap<String, sakka_content::render::library_media::LibraryFacts>,
+) -> Result<()> {
+    for entry in walkdir::WalkDir::new(output_dir) {
+        let entry = entry?;
+        if !entry.file_type().is_file()
+            || entry
+                .path()
+                .extension()
+                .is_none_or(|extension| extension != "html")
+        {
+            continue;
+        }
+        let original = std::fs::read_to_string(entry.path())?;
+        let html = sakka_content::render::library_media::apply_to_html(&original, prefixes, facts);
+        if html != original {
+            std::fs::write(entry.path(), html)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn run_hooks(

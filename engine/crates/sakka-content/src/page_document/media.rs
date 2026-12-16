@@ -44,6 +44,8 @@ pub struct HeroLayer {
     pub mobile_src: String,
     #[serde(default)]
     pub alt: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alt_decorative: bool,
     #[serde(default)]
     pub placement: LayerPlacement,
 }
@@ -65,6 +67,8 @@ pub struct CarouselSlide {
     pub mobile_image: String,
     #[serde(default)]
     pub alt: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alt_decorative: bool,
     #[serde(default)]
     pub thumbnail: String,
     #[serde(default)]

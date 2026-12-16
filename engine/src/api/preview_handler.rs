@@ -165,6 +165,8 @@ async fn store_preview_entry(
     assets: Option<assets::ThemeAssets>,
     owner_id: Option<i64>,
 ) -> Result<String, ApiError> {
+    let html =
+        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, &html).await;
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry_hash = hash.clone();
@@ -680,6 +682,148 @@ mod tests {
             let map = store.lock().await;
             assert!(map.contains_key(&hash));
         }
+    }
+
+    #[tokio::test]
+    async fn preview_applies_library_alt() {
+        use axum::body::to_bytes;
+        use sakka_db::media::MediaRow;
+        use sakka_db::media::metadata::{MetadataPatch, apply_in};
+
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join("sakka.toml"),
+            "title = 'Preview'\nbase_url = 'http://localhost'\n",
+        )
+        .unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        sakka_db::media::upsert(
+            &pool,
+            &MediaRow {
+                filename: "a.png".into(),
+                content_type: "image/png".into(),
+                size: 1,
+                sha256: "preview-a".into(),
+                uploaded_at: 1,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+        apply_in(
+            &mut tx,
+            "a.png",
+            &MetadataPatch {
+                alt_text: Some(Some("A cat".into())),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
+        let token = store_preview_entry(
+            &state,
+            format!(
+                r#"<html><body><img src="/media/a.png" alt="{}"></body></html>"#,
+                sakka_content::render::library_media::LIBRARY_ALT
+            ),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let response = get_preview(State(state), Path(token)).await.into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains(r#"alt="A cat""#), "{body}");
+    }
+
+    #[tokio::test]
+    async fn stored_preview_keeps_the_alt_text_it_was_stored_with() {
+        use axum::body::to_bytes;
+        use sakka_db::media::MediaRow;
+        use sakka_db::media::metadata::{MetadataPatch, apply_in};
+
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join("sakka.toml"),
+            "title = 'Preview'\nbase_url = 'http://localhost'\n",
+        )
+        .unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        sakka_db::media::upsert(
+            &pool,
+            &MediaRow {
+                filename: "a.png".into(),
+                content_type: "image/png".into(),
+                size: 1,
+                sha256: "preview-stored-a".into(),
+                uploaded_at: 1,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+        apply_in(
+            &mut tx,
+            "a.png",
+            &MetadataPatch {
+                alt_text: Some(Some("First alt".into())),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let state = Arc::new(crate::serve::test_app_state(project.path(), pool.clone()).await);
+        let token = store_preview_entry(
+            &state,
+            format!(
+                r#"<html><body><img src="/media/a.png" alt="{}"></body></html>"#,
+                sakka_content::render::library_media::LIBRARY_ALT
+            ),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+        apply_in(
+            &mut tx,
+            "a.png",
+            &MetadataPatch {
+                alt_text: Some(Some("Second alt".into())),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let response = get_preview(State(state), Path(token)).await.into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains(r#"alt="First alt""#), "{body}");
+        assert!(!body.contains(r#"alt="Second alt""#), "{body}");
     }
 
     #[tokio::test]

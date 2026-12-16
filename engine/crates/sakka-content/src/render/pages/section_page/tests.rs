@@ -348,6 +348,54 @@ fn media_and_buttons_escape_attributes() {
 }
 
 #[test]
+fn empty_gallery_alt_renders_placeholder() {
+    let html = render(
+        json!({
+            "sections": [{
+                "id": "shots",
+                "name": "Screenshots",
+                "type": "gallery",
+                "images": [{"src": "one.png"}]
+            }]
+        }),
+        vec![],
+        false,
+    );
+    assert!(
+        html.contains(&format!(
+            "alt=\"{}\"",
+            crate::render::library_media::LIBRARY_ALT
+        )) || html.contains("alt=\"&#xE000;library-alt&#xE000;\""),
+        "library alt placeholder missing: {html}"
+    );
+}
+
+#[test]
+fn decorative_slide_renders_empty_alt() {
+    let html = render(
+        json!({
+            "sections": [{
+                "id": "slides",
+                "name": "Slides",
+                "type": "carousel",
+                "slides": [{
+                    "id": "one",
+                    "image": "one.png",
+                    "alt": "x",
+                    "alt_decorative": true
+                }]
+            }]
+        }),
+        vec![],
+        false,
+    );
+    assert!(
+        html.contains(r#"<img src="/media/one.png" alt="" loading="lazy">"#),
+        "{html}"
+    );
+}
+
+#[test]
 fn featured_posts_cannot_surface_private_or_unlisted_content() {
     let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
