@@ -79,6 +79,56 @@ fn post_keeps_its_legacy_classes_beside_the_standard_ones() {
 }
 
 #[test]
+fn blog_posting_json_ld_holds_titles_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("sakka.toml"),
+        "title = \"Tom & Jerry's \\\"Site\\\" </script>\"\nbase_url = \"https://example.com\"\n",
+    )
+    .unwrap();
+    let content = dir.path().join("content/blog/general");
+    std::fs::create_dir_all(&content).unwrap();
+    std::fs::write(
+        content.join("hostile.typ"),
+        "---\ntitle = \"A & B \\\"quoted\\\" </script><script>alert(1)</script>\"\ndate = \"2026-01-01\"\nsummary = \"Fish & \\\"chips\\\" </script>\"\n---\ntext\n",
+    )
+    .unwrap();
+    let config = crate::config::SiteConfig::load(dir.path()).unwrap();
+    let graph =
+        crate::content::graph::ContentGraph::load(&dir.path().join("content"), config, false, None)
+            .expect("load hostile article");
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
+    let html = render_post_page(
+        &engine,
+        &graph,
+        graph.resolve_wikilink("hostile").expect("hostile article"),
+    )
+    .expect("render hostile article");
+    let start = html
+        .find(r#"<script type="application/ld+json">"#)
+        .expect("BlogPosting JSON-LD script");
+    let json_start = start + r#"<script type="application/ld+json">"#.len();
+    let end = html[json_start..]
+        .find("</script>")
+        .map(|offset| json_start + offset)
+        .expect("JSON-LD script end");
+    let text = &html[json_start..end];
+    let value: serde_json::Value =
+        serde_json::from_str(text).unwrap_or_else(|error| panic!("{error}: {text}"));
+    assert_eq!(
+        value["headline"],
+        "A & B \"quoted\" </script><script>alert(1)</script>"
+    );
+    assert_eq!(
+        value["publisher"]["name"],
+        "Tom & Jerry's \"Site\" </script>"
+    );
+    assert_eq!(value["description"], "Fish & \"chips\" </script>");
+    assert!(!text.contains('<'), "JSON-LD contains raw '<': {text}");
+}
+
+#[test]
 fn license_footer_prints_the_part_it_is_given() {
     let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
     let engine = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();

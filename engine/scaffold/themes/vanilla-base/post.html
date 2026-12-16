@@ -24,14 +24,14 @@
 {
   "@context": "https://schema.org",
   "@type": "BlogPosting",
-  "headline": "{{ post.title }}",
-  "url": "{{ post.url }}",
-  "datePublished": "{{ post.date_iso }}",
-  "mainEntityOfPage": { "@type": "WebPage", "@id": "{{ post.url }}" },
-  "publisher": { "@type": "Organization", "name": "{{ site.title }}" }
-  {% if post.summary %}, "description": "{{ post.summary }}"{% endif %}
-  {% if post.tags | length > 0 %}, "keywords": "{{ post.tags | join(sep=', ') }}"{% endif %}
-  {% if post.license_url %}, "license": "{{ post.license_url }}"{% endif %}
+  "headline": {{ post.title | tojson }},
+  "url": {{ post.url | tojson }},
+  "datePublished": {{ post.date_iso | tojson }},
+  "mainEntityOfPage": { "@type": "WebPage", "@id": {{ post.url | tojson }} },
+  "publisher": { "@type": "Organization", "name": {{ site.title | tojson }} }
+  {% if post.summary %}, "description": {{ post.summary | tojson }}{% endif %}
+  {% if post.tags | length > 0 %}, "keywords": {{ post.tags | join(sep=', ') | tojson }}{% endif %}
+  {% if post.license_url %}, "license": {{ post.license_url | tojson }}{% endif %}
 }
 </script>
 {% endblock %}

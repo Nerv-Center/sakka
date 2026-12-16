@@ -113,6 +113,27 @@ impl TemplateEngine {
                 crate::navigation::tags::url_segment(&value)
             },
         );
+        // `{{ value | tojson }}`: `value` as JSON, for a value inside a
+        // `<script>` element. `<`, `>`, `&` and `'` are written as `\u003c`,
+        // `\u003e`, `\u0026` and `\u0027`, so no value can end the element,
+        // and the result is marked safe, so autoescape leaves the JSON as it is.
+        tera.register_filter(
+            "tojson",
+            |value: tera::Value,
+             _: tera::Kwargs,
+             _: &tera::State|
+             -> tera::TeraResult<tera::Value> {
+                let json = serde_json::to_string(&value)
+                    .map_err(|e| tera::Error::message(format!("tojson: {e}")))?;
+                Ok(tera::Value::safe_string(
+                    &json
+                        .replace('<', "\\u003c")
+                        .replace('>', "\\u003e")
+                        .replace('&', "\\u0026")
+                        .replace('\'', "\\u0027"),
+                ))
+            },
+        );
         // `{% if key is standard_variant(of="card") %}`: true when the CSS
         // standard declares `key` as a variant of that object, so templates emit
         // `sakka-<object>--<key>` only for registered names. An object the
