@@ -7,14 +7,16 @@ Usage:
     python scripts/_tests.py engine     # cargo test --workspace
     python scripts/_tests.py web        # Vitest in the container
     python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
+    python scripts/_tests.py no-features  # sakka's tests without its default features
     python scripts/_tests.py editor-browser  # editor browser specs on fixture pages
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
 database, a role there that may create databases, and psql, with which it
-checks the role first; `all` does not include it. editor-browser needs
-`just web install` and `just web image` (scripts/_editor_browser.py); `all`
-does not include it either.
+checks the role first; `all` does not include it. no-features tests sakka
+built without its serve feature and without a database backend; `all` does
+not include it either. editor-browser needs `just web install` and `just
+web image` (scripts/_editor_browser.py); `all` does not include it either.
 
 engine and postgres can run in parts. --no-bin-tests builds every test and
 runs all except the unit tests of binary targets; --bin-tests then runs only
@@ -76,6 +78,9 @@ TEST_ROLE_QUERY = "SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = 
 # The two crates that open a database, built for PostgreSQL in place of SQLite.
 POSTGRES_DATABASE = ("-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support")
 POSTGRES_ENGINE = ("-p", "sakka", "--no-default-features", "--features", "serve,postgres")
+# sakka without serve and without a database backend. sakka-db, a
+# dev-dependency, is then empty.
+NO_FEATURES = ("-p", "sakka", "--no-default-features")
 
 ENGINE = ("--workspace",)
 ENGINE_PROBE = ("-p", "sakka")
@@ -275,7 +280,8 @@ def run_postgres_tests(threads: int, part: str, group: str = ALL_BIN_TESTS) -> i
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     """The scope and options of a run; argv defaults to the command line."""
     parser = argparse.ArgumentParser(description="Run sakka test suites.")
-    parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres", "editor-browser"))
+    parser.add_argument("scope", nargs="?", default="all",
+                        choices=("all", "engine", "web", "postgres", "no-features", "editor-browser"))
     part = parser.add_mutually_exclusive_group()
     part.add_argument("--no-bin-tests", dest="part", action="store_const", const="others",
                       help="build every test but the postgres scope's database tests; run all it built except the "
@@ -330,6 +336,12 @@ def main() -> None:
             failed.append("engine")
         else:
             print("Rust tests passed.")
+
+    if scope == "no-features":
+        if run_engine_tests(select_workers(), NO_FEATURES, NO_FEATURES, (), "all") != 0:
+            failed.append("no-features")
+        else:
+            print("Tests without default features passed.")
 
     if scope in ("all", "web"):
         print("Running frontend tests (pnpm test)...")

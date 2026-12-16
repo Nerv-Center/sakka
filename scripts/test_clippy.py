@@ -37,27 +37,30 @@ class TestClippyRuns(unittest.TestCase):
              "--all-targets", *LINT],
             ["cargo", "clippy", "-p", "sakka", "--no-default-features", *LINT],
             ["cargo", "clippy", "-p", "sakka-media", "--all-targets", "--features", "s3", *LINT],
+            ["cargo", "clippy", "-p", "sakka", "--no-default-features", "--all-targets", *LINT],
         ])
-        self.assertIn("All 6 clippy runs passed.", output)
+        self.assertIn("All 7 clippy runs passed.", output)
 
     def test_failure_does_not_stop_later_runs(self):
         code, commands, output = self.run_main(failing={1, 3})
         self.assertEqual(code, 1)
-        self.assertEqual(len(commands), 6)
+        self.assertEqual(len(commands), 7)
         self.assertIn("FAIL  workspace", output)
         self.assertIn("PASS  release features", output)
-        self.assertIn("2 of 6 clippy runs failed: workspace, postgres engine", output)
+        self.assertIn("2 of 7 clippy runs failed: workspace, postgres engine", output)
 
-    def test_codeberg_leaves_the_s3_run_to_the_local_release_check(self):
+    def test_codeberg_leaves_the_s3_and_featureless_test_runs_to_the_local_release_check(self):
         s3 = ["cargo", "clippy", "-p", "sakka-media", "--all-targets", "--features", "s3", *LINT]
+        featureless_tests = ["cargo", "clippy", "-p", "sakka", "--no-default-features", "--all-targets", *LINT]
         code, hosted, output = self.run_main(argv=("--runs", "hosted"))
         self.assertEqual(code, 0)
         self.assertEqual(len(hosted), 5)
         self.assertNotIn(s3, hosted)
+        self.assertNotIn(featureless_tests, hosted)
         self.assertIn("All 5 clippy runs passed.", output)
         code, local, output = self.run_main(argv=("--runs", "local"))
         self.assertEqual(code, 0)
-        self.assertEqual(local, [s3])
+        self.assertEqual(local, [s3, featureless_tests])
 
 
 if __name__ == "__main__":

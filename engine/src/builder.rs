@@ -24,11 +24,13 @@ pub(crate) const BASE_THEME: &str = "vanilla-base";
 pub use jobs::BuildOperation;
 #[cfg(all(test, feature = "serve"))]
 pub use jobs::BuildStatus;
-#[cfg(test)]
+#[cfg(all(test, feature = "serve"))]
 pub use pipeline::build;
 #[cfg(feature = "serve")]
 pub use queue::BuildQueue;
 
+#[cfg(test)]
+mod test_config;
 #[cfg(test)]
 #[cfg(feature = "serve")]
 mod tests;

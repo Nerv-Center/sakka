@@ -1,8 +1,10 @@
 //! Raster uploads and social cards through real worker processes.
 
+#[cfg(feature = "serve")]
+use crate::compiler_process::raster::WebpOutcome;
 use crate::compiler_process::{
     CompileError, MAX_RASTER_INPUT_BYTES, MAX_STORED_IMAGE_BYTES, ProcessLimits,
-    raster::{CardOutcome, CardRequest, CardText, CleanOutcome, WebpOutcome},
+    raster::{CardOutcome, CardRequest, CardText, CleanOutcome},
     supervisor::{CancelSignal, CompilerService},
     tests::support::{
         CPU_LIMIT_WAIT, LONG_PERMIT_WAIT, WORKER_FAILURE_WAIT, answer_from_full_pool,
@@ -45,6 +47,10 @@ fn card_request(cover: Option<Vec<u8>>) -> CardRequest {
     }
 }
 
+// Workers clean images and make WebP variants only with the serve feature,
+// in the sakka binary and in the compiler_probe example alike, so the next
+// three tests need it.
+#[cfg(feature = "serve")]
 #[test]
 fn a_png_is_cleaned_by_a_worker_that_then_exits() {
     let service = CompilerService::standalone_raster_uploads();
@@ -54,6 +60,7 @@ fn a_png_is_cleaned_by_a_worker_that_then_exits() {
     assert_ne!(service.last_pid(), 0);
 }
 
+#[cfg(feature = "serve")]
 #[test]
 fn a_webp_variant_comes_from_a_worker() {
     let service = CompilerService::standalone_raster_uploads();
@@ -67,6 +74,7 @@ fn a_webp_variant_comes_from_a_worker() {
     assert_ne!(service.last_pid(), 0);
 }
 
+#[cfg(feature = "serve")]
 #[test]
 fn a_webp_refusal_from_the_worker_carries_its_reason() {
     let service = CompilerService::standalone_raster_uploads();

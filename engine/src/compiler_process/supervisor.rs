@@ -171,7 +171,7 @@ pub(crate) fn shared() -> &'static CompilerService {
 
 /// The process-wide SVG validation pool, with its own two permits so uploads
 /// and compiles never wait for one another.
-#[cfg(any(feature = "serve", test))]
+#[cfg(feature = "serve")]
 pub(crate) fn svg_validator() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
     SERVICE.get_or_init(|| CompilerService::svg_pool(worker_image()))

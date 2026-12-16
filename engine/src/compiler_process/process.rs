@@ -37,7 +37,13 @@ pub(crate) enum OwnedProcess {}
     )
 )))]
 impl OwnedProcess {
-    #[cfg(any(feature = "serve", test))]
+    #[cfg_attr(
+        not(any(feature = "serve", test)),
+        allow(
+            dead_code,
+            reason = "without serve, only the compiler_probe example calls it"
+        )
+    )]
     pub fn id(&self) -> u32 {
         match *self {}
     }

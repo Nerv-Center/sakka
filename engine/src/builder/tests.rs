@@ -16,8 +16,8 @@ use crate::builder::markup::generate_search_index;
 use crate::builder::markup::resolve_wikilinks_in_html;
 use crate::builder::markup::rewrite_video_variants;
 use crate::builder::render::render_into as build;
+use crate::builder::test_config::minimal_config;
 use sakka_content::compiler::typst_compiler::compile_typst;
-use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 use std::fs;
 use std::path::Path;
@@ -88,46 +88,6 @@ fn broken_theme_project(tmp: &TempDir) {
         "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
     )
     .unwrap();
-}
-
-pub(in crate::builder) fn minimal_config() -> SiteConfig {
-    SiteConfig {
-        title: "Test".into(),
-        base_url: "https://example.com".into(),
-        description: None,
-        default_theme: None,
-        homepage_theme: None,
-        api_token_hash: None,
-        setup_token_hash: None,
-        instance_host: None,
-        trusted_proxies: Vec::new(),
-        posts_per_page: None,
-        locale: None,
-        date_format: None,
-        headers: Default::default(),
-        git: Default::default(),
-        media: Default::default(),
-        hooks: Default::default(),
-        editor: Default::default(),
-        default_license: None,
-        default_visibility: None,
-        icon: None,
-        oidc: vec![],
-        footer_text: None,
-        admin_bar_style: None,
-        show_license_footer: true,
-        show_license_badge: true,
-        nav_links: vec![],
-        nav_pages: vec![],
-        logo_url: String::new(),
-        logo_position: String::new(),
-        logo_size: String::new(),
-        show_title: true,
-        snippets: vec![],
-        security: Default::default(),
-        monitoring: Default::default(),
-        server: Default::default(),
-    }
 }
 
 /// Build a ContentGraph from a temp directory with the given posts.

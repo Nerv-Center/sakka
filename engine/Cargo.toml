@@ -95,6 +95,9 @@ kiban = { workspace = true, features = ["http", "test-support"] }
 async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }
 sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
+# The worker's image cleaning and WebP code is compiled in every test build,
+# with serve or without.
+baitai-media     = { workspace = true }
 proptest         = { workspace = true }
 tower            = { workspace = true }
 http-body-util   = { workspace = true }
@@ -156,3 +159,5 @@ monitor-sentry = ["monitor", "banpei/sentry", "kiban?/monitor-sentry"]
 [[bench]]
 name = "compiler_isolation"
 harness = false
+# It measures the server's SVG validation and image cleaning pools.
+required-features = ["serve"]
