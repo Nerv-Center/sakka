@@ -67,9 +67,9 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     expect(user.value).toMatchObject({ username: 'alice', role: 'admin' })
   })
 
-  it('retries after a 503 from a server that could not check the session', async ({ signal }) => {
+  it.for([503, 500, 429])('retries after a %i from a server that could not answer', async (status, { signal }) => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: 'credential check unavailable' }) })
+      .mockResolvedValueOnce({ ok: false, status, json: async () => ({ error: 'credential check unavailable' }) })
       .mockResolvedValueOnce(okUser({ username: 'carol', role: 'user' }))
     vi.stubGlobal('fetch', fetchMock)
 
