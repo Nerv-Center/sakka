@@ -39,12 +39,16 @@ pub(crate) async fn unpublish_post(
     let credential = writer(&state, &user, &headers)?;
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
-        let operation = sakka_db::publications::posts::enqueue_unpublish(
+        let operation = sakka_db::publications::posts::enqueue_unpublish_audited(
             &state.pool,
             credential.actor(),
             &post,
             request.expected_live_version,
             &request.request_id,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some("Unpublished"),
+            }),
         )
         .await?;
         if matches!(operation.status.as_str(), "queued" | "building") {

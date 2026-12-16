@@ -140,7 +140,7 @@ pub(crate) async fn save(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::save_document_once(
+    let document = store::save_document_once_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         &post,
@@ -152,6 +152,10 @@ pub(crate) async fn save(
             edit_session: body.edit_session,
         },
         title_slug,
+        explicit.then_some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_UPDATE,
+            detail: None,
+        }),
     )
     .await?;
     if explicit {

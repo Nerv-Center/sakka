@@ -37,20 +37,15 @@ async fn fixture() -> (
     (tmp, state, token, post)
 }
 
-#[tokio::test]
-async fn unpublish_returns_202_and_live_changed_is_409() {
-    let (_tmp, state, token, first) = fixture().await;
-    let pool = &state.pool;
-    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='draft-actions'")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+/// Publish `post` at its draft revision and record the publication as
+/// built, without running a build, so the post has live version 1.
+pub(super) async fn make_live(pool: &sakka_db::Pool, uid: i64, post: &PostDocumentState) {
     let actor = sakka_db::test_support::writer(pool, uid).await;
     let op = sakka_db::publications::posts::enqueue_post(
         pool,
         actor.grant(),
-        &first.post_id,
-        &first.draft_revision,
+        &post.post_id,
+        &post.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
     )
     .await
@@ -81,6 +76,17 @@ async fn unpublish_returns_202_and_live_changed_is_409() {
         .await
         .unwrap();
     sakka_db::publications::succeed(pool, &op.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn unpublish_returns_202_and_live_changed_is_409() {
+    let (_tmp, state, token, first) = fixture().await;
+    let pool = &state.pool;
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='draft-actions'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    make_live(pool, uid, &first).await;
     let router = crate::api::router(state.clone());
     let uri = format!("/post-documents/{}/unpublish", first.post_id);
     let request = uuid::Uuid::new_v4().to_string();

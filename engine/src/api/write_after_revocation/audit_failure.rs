@@ -133,6 +133,17 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         "/spaces/{space}/{category}/posts/{slug}",
         &["post.update"],
     ),
+    ("PUT", "/post-documents/{postId}", &["post.update"]),
+    (
+        "POST",
+        "/post-documents/{postId}/publish",
+        &["post.publish"],
+    ),
+    (
+        "POST",
+        "/post-documents/{postId}/unpublish",
+        &["post.update"],
+    ),
     ("POST", "/media", &["media.upload"]),
     ("DELETE", "/media/{*filename}", &["media.delete"]),
     ("PATCH", "/settings/instance", &["settings.update"]),
