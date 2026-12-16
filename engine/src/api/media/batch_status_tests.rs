@@ -199,6 +199,39 @@ async fn a_bulk_move_whose_variant_cleanup_fails_answers_500() {
 }
 
 #[tokio::test]
+async fn a_bulk_move_records_each_moved_file() {
+    let (_tmp, state, _owner, session) = setup().await;
+    upload(&state, "a.png", b"a").await;
+    upload(&state, "c.png", b"c").await;
+
+    let (status, body) = post(
+        state.clone(),
+        &session,
+        "/admin/media/bulk-move",
+        json!({"filenames":["a.png","c.png"],"target_space":"news"}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["failed"].as_array().unwrap().is_empty());
+    let mut rows = sakka_db::audit::list(&state.pool, 100, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.action == sakka_db::audit::actions::MEDIA_MOVE)
+        .map(|row| (row.resource_id, row.detail))
+        .collect::<Vec<_>>();
+    rows.sort();
+    assert_eq!(
+        rows,
+        vec![
+            (Some("news/a.png".into()), Some("moved from a.png".into())),
+            (Some("news/c.png".into()), Some("moved from c.png".into())),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_bulk_delete_that_deletes_some_files_answers_ok() {
     let (_tmp, state, owner, session) = setup().await;
     upload(&state, "a.png", b"a").await;

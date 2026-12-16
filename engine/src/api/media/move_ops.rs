@@ -441,6 +441,18 @@ pub async fn bulk_move(
                 }
             }
             for moved in &renamed {
+                sakka_db::audit::log_in(
+                    &mut tx,
+                    auth_user.account_id(),
+                    sakka_db::audit::actions::MEDIA_MOVE,
+                    Some("media"),
+                    Some(&moved.to),
+                    Some(&format!("moved from {}", moved.from)),
+                    None,
+                )
+                .await?;
+            }
+            for moved in &renamed {
                 moved.claim.release(&mut tx, true).await?;
             }
             rebuild.changed();

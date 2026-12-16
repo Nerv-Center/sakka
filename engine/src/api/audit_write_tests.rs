@@ -75,6 +75,14 @@ const ALLOWED: &[Allowed] = &[
         "MEDIA_DELETE",
         "the error leaves an async block whose result is checked after it: a          failed audit insert sets audit_failed and the batch returns that error",
     ),
+    (
+        "src/api/media/move_ops.rs",
+        "bulk_move",
+        "MEDIA_MOVE",
+        "the error leaves an async block whose result is checked after it: a \
+         failed audit insert fails the batch's metadata transaction, which sets \
+         db_sync_error, and the batch answers 500",
+    ),
 ];
 
 #[derive(Debug, PartialEq, Eq)]
