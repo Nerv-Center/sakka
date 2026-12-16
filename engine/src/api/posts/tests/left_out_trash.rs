@@ -293,7 +293,7 @@ async fn a_published_record_post_in_a_left_out_category_leaves_the_trash_unpubli
 }
 
 /// Trash the legacy post at `category/slug` and restore it from the Trash.
-async fn trash_and_restore_legacy(
+pub(super) async fn trash_and_restore_legacy(
     author: &Author,
     category: &str,
     slug: &str,

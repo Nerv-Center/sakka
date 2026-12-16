@@ -216,6 +216,7 @@ async fn retire_earlier_trash_in(
     .await?
     {
         content_references::set_state(tx, &reference.key, ReferenceState::Deleted).await?;
+        crate::posts::forget_trashed_author_in(tx, &reference.key).await?;
     }
     Ok(())
 }
