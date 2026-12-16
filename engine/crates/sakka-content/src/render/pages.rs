@@ -889,4 +889,6 @@ pub fn render_page(
 }
 
 #[cfg(test)]
+mod html_root_tests;
+#[cfg(test)]
 mod scope_threading_tests;
