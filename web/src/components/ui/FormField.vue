@@ -17,27 +17,30 @@ withDefaults(defineProps<{
 // the scoped slot (`#default="{ id }"` -> `:id="id"` on its own control).
 const id = useId()
 const hintId = `${id}-hint`
+// For a control whose name must also carry its value, such as a select
+// trigger: aria-labelledby takes the label and the value together.
+const labelId = `${id}-label`
 </script>
 
 <template>
   <div v-if="layout === 'row'" class="form-field form-field--row">
     <div class="form-field__text">
-      <label :for="id" :class="hideLabel ? 'sr-only' : 'block text-[13.5px] text-admin-fg'">
+      <label :id="labelId" :for="id" :class="hideLabel ? 'sr-only' : 'block text-[13.5px] text-admin-fg'">
         {{ label }}
         <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
       </label>
       <div v-if="hint" :id="hintId" :role="invalid ? 'alert' : undefined" class="text-xs" :class="invalid ? 'text-admin-danger-text' : 'text-admin-muted'">{{ hint }}</div>
     </div>
     <div class="form-field__control">
-      <slot :id="id" :hint-id="hintId" />
+      <slot :id="id" :hint-id="hintId" :label-id="labelId" />
     </div>
   </div>
   <div v-else>
-    <label :for="id" :class="hideLabel ? 'sr-only' : 'block text-xs text-admin-muted mb-1'">
+    <label :id="labelId" :for="id" :class="hideLabel ? 'sr-only' : 'block text-xs text-admin-muted mb-1'">
       {{ label }}
       <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
     </label>
-    <slot :id="id" :hint-id="hintId" />
+    <slot :id="id" :hint-id="hintId" :label-id="labelId" />
     <div v-if="hint" :id="hintId" :role="invalid ? 'alert' : undefined" class="text-[10px] mt-0.5" :class="invalid ? 'text-admin-danger-text' : 'text-admin-muted'">{{ hint }}</div>
   </div>
 </template>

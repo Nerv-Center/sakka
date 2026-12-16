@@ -350,11 +350,12 @@ async function runMigration() {
         </template>
 
         <div>
-          <FormField layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
+          <FormField v-slot="{ labelId }" layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect
               v-model="editing[b.name]!.type"
               :options="backendTypeOptions"
               :placeholder="t('settings.mediaSettings.backends.selectType')"
+              :aria-labelledby="labelId"
             />
           </FormField>
 
@@ -418,8 +419,8 @@ async function runMigration() {
               class="input-base font-mono"
             >
           </FormField>
-          <FormField layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
-            <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" />
+          <FormField v-slot="{ labelId }" layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
+            <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" :aria-labelledby="labelId" />
           </FormField>
           <S3BackendFields v-if="newType === 's3'" v-model="newFields" :missing="newMissing" />
           <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
