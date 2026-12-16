@@ -199,6 +199,7 @@ fn bench_card_text() -> compiler_process::raster::CardText {
         bg: "#101418".into(),
         fg: "#f4f4f4".into(),
         accent: "#d9467a".into(),
+        cover_focal: None,
     }
 }
 
@@ -238,6 +239,7 @@ fn raster(c: &mut Criterion) {
                         colors: &colors,
                         icon_png: None,
                         cover_bytes: Some(black_box(&png)),
+                        cover_focal: None,
                     },
                 )
                 .unwrap(),

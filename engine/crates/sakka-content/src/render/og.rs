@@ -119,6 +119,8 @@ pub struct OgParams<'a> {
     pub colors: &'a ThemeColors,
     pub icon_png: Option<&'a [u8]>,
     pub cover_bytes: Option<&'a [u8]>,
+    /// The cover's focal point, x and y each 0 to 10000.
+    pub cover_focal: Option<(u16, u16)>,
 }
 
 /// An opaque sRGB colour.
@@ -171,7 +173,7 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
 
     let bg = CardColors::of(params.colors).bg;
     let mut pixmap = if let Some(cover_bytes) = params.cover_bytes {
-        build_cover_pixmap(cover_bytes, bg)?
+        build_cover_pixmap(cover_bytes, params.cover_focal, bg)?
     } else {
         let mut pm =
             resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create pixmap")?;
@@ -487,10 +489,11 @@ pub fn prepare_icon(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(png)
 }
 
-/// The centred region of a `width` x `height` image with the card's aspect
-/// ratio, as `(x, y, width, height)`: the part `resize_to_fill` keeps. Each
-/// side is at least one pixel.
-fn cover_crop(width: u32, height: u32) -> (u32, u32, u32, u32) {
+/// The region of a `width` x `height` image with the card's aspect ratio, as
+/// `(x, y, width, height)`: the part `resize_to_fill` keeps. The region is
+/// centred on the focal point as far as the image allows, or centred when no
+/// focal point is given. Each side is at least one pixel.
+fn cover_crop(width: u32, height: u32, focal: Option<(u16, u16)>) -> (u32, u32, u32, u32) {
     let (card_width, card_height) = (u64::from(WIDTH), u64::from(HEIGHT));
     let (width, height) = (u64::from(width), u64::from(height));
     let (crop_width, crop_height) = if width * card_height > height * card_width {
@@ -500,10 +503,19 @@ fn cover_crop(width: u32, height: u32) -> (u32, u32, u32, u32) {
         let crop = (width * card_height + card_width / 2) / card_width;
         (width, crop.max(1).min(height))
     };
+    let offset = |size: u64, crop: u64, focal: Option<u16>| {
+        focal
+            .map(|f| {
+                (size * u64::from(f) / 10_000)
+                    .saturating_sub(crop / 2)
+                    .min(size - crop)
+            })
+            .unwrap_or((size - crop) / 2)
+    };
     // Every value is at most the source size, so it fits in u32.
     (
-        ((width - crop_width) / 2) as u32,
-        ((height - crop_height) / 2) as u32,
+        offset(width, crop_width, focal.map(|f| f.0)) as u32,
+        offset(height, crop_height, focal.map(|f| f.1)) as u32,
         crop_width as u32,
         crop_height as u32,
     )
@@ -513,8 +525,8 @@ fn cover_crop(width: u32, height: u32) -> (u32, u32, u32, u32) {
 /// so no intermediate image is larger than the card or the source.
 /// `resize_to_fill` scales before cropping, which turns a very wide or tall
 /// cover into millions of pixels.
-fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
-    let (x, y, width, height) = cover_crop(cover.width(), cover.height());
+fn fill_card(cover: &image::DynamicImage, focal: Option<(u16, u16)>) -> image::RgbaImage {
+    let (x, y, width, height) = cover_crop(cover.width(), cover.height(), focal);
     cover
         .crop_imm(x, y, width, height)
         .resize_exact(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3)
@@ -523,9 +535,13 @@ fn fill_card(cover: &image::DynamicImage) -> image::RgbaImage {
 
 /// The cover in `cover_bytes` filled into the card, drawn over `bg`
 /// and then under the black layer. Every pixel is opaque.
-fn build_cover_pixmap(cover_bytes: &[u8], bg: Rgb) -> Result<resvg::tiny_skia::Pixmap> {
+fn build_cover_pixmap(
+    cover_bytes: &[u8],
+    focal: Option<(u16, u16)>,
+    bg: Rgb,
+) -> Result<resvg::tiny_skia::Pixmap> {
     let img = decode_limited(cover_bytes, "cover image")?;
-    let rgba = fill_card(&img);
+    let rgba = fill_card(&img, focal);
 
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT).context("failed to create cover pixmap")?;
@@ -652,6 +668,7 @@ pub fn generate_site_card(
         colors,
         icon_png,
         cover_bytes: None,
+        cover_focal: None,
     };
     generate_og_image(&params)
 }

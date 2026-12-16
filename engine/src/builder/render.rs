@@ -724,6 +724,7 @@ pub(super) fn render_with_portals(
 
     // Generate og:image social cards
     println!("Generating social cards...");
+    let library = cover_rows.library()?;
     if let Some(warning) = generate_og_images(
         &graph,
         &themes_dir,
@@ -731,6 +732,7 @@ pub(super) fn render_with_portals(
         output_dir,
         supervisor::card_renderer(),
         cover_rows,
+        &library,
     )? {
         tracing::warn!("{warning}");
     }
@@ -776,8 +778,7 @@ pub(super) fn render_with_portals(
         serde_json::to_vec(&published_themes)?,
     )?;
 
-    let facts = cover_rows.library()?;
-    apply_library_media(output_dir, &media_prefixes, &facts)?;
+    apply_library_media(output_dir, &media_prefixes, &library)?;
 
     println!(
         "\nRender complete: {} compiled, {} cached, {} errors",

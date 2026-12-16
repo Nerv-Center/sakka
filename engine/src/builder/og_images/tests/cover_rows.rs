@@ -1,5 +1,6 @@
 use super::*;
 use crate::media_read::{LoadedRows, RowFacts};
+use sakka_content::render::library_media::LibraryFacts;
 use std::collections::{HashMap, HashSet};
 
 struct FakeRows(LoadedRows);
@@ -29,6 +30,21 @@ impl LoadMediaRows for FakeRows {
                     .collect()
             }),
         })
+    }
+}
+
+struct FocalRows {
+    rows: FakeRows,
+    library: HashMap<String, LibraryFacts>,
+}
+
+impl LoadMediaRows for FocalRows {
+    fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows> {
+        self.rows.load(names, spaces)
+    }
+
+    fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
+        Ok(self.library.clone())
     }
 }
 
@@ -138,6 +154,38 @@ fn a_plain_name_cover_with_a_private_row_is_left_out() {
         std::fs::read(site.post_card("plain")).unwrap(),
         uncovered_card("plain")
     );
+}
+
+#[test]
+fn a_library_focal_point_moves_the_post_card_cover() {
+    let site = card_site(
+        &[("plain", Some("cover.png"))],
+        &[("cover.png", test_png(2400, 630))],
+        None,
+    );
+    let public = RowFacts {
+        is_private: false,
+        on_this_disk: true,
+    };
+    let cards = CompilerService::standalone_cards();
+    site.build_with_rows(&cards, &fake_rows(&[("cover.png", public)]))
+        .unwrap();
+    let without_focal = std::fs::read(site.post_card("plain")).unwrap();
+
+    let rows = FocalRows {
+        rows: fake_rows(&[("cover.png", public)]),
+        library: HashMap::from([(
+            "cover.png".to_owned(),
+            LibraryFacts {
+                alt_text: None,
+                focal: Some((0, 5000)),
+            },
+        )]),
+    };
+    site.build_with_rows(&cards, &rows).unwrap();
+    let with_focal = std::fs::read(site.post_card("plain")).unwrap();
+
+    assert_ne!(with_focal, without_focal);
 }
 
 #[test]

@@ -69,6 +69,9 @@ pub(crate) struct CardText {
     pub bg: String,
     pub fg: String,
     pub accent: String,
+    /// The cover's focal point, x and y each 0 to 10000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_focal: Option<(u16, u16)>,
 }
 
 impl CardText {

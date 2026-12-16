@@ -121,6 +121,7 @@ fn card(input: CardInput) -> CardOutcome {
             colors: &colors,
             icon_png: icon.as_deref(),
             cover_bytes: cover.as_deref(),
+            cover_focal: text.cover_focal,
         })
     };
     match drawn {

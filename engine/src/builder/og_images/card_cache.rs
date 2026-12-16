@@ -412,6 +412,7 @@ mod tests {
             bg: "#000000".into(),
             fg: "#ffffff".into(),
             accent: "#ff0000".into(),
+            cover_focal: None,
         }
     }
 
@@ -431,7 +432,7 @@ mod tests {
             Some(key.clone())
         );
 
-        let changes: [fn(&mut CardText); 11] = [
+        let changes: [fn(&mut CardText); 12] = [
             |text| text.site_card = true,
             |text| text.site_title.push('!'),
             |text| text.title.push('!'),
@@ -443,6 +444,7 @@ mod tests {
             |text| text.bg.push('0'),
             |text| text.fg.push('0'),
             |text| text.accent.push('0'),
+            |text| text.cover_focal = Some((2500, 7500)),
         ];
         for (field, change) in changes.iter().enumerate() {
             let mut changed = text();
@@ -467,6 +469,12 @@ mod tests {
             None
         );
         assert_eq!(card_key(&text(), &icon, &ImageHash::TooLarge), None);
+    }
+
+    #[test]
+    fn a_key_without_focal_matches_the_old_serialization() {
+        let json = serde_json::to_string(&text()).unwrap();
+        assert!(!json.contains("cover_focal"), "{json}");
     }
 
     #[test]
