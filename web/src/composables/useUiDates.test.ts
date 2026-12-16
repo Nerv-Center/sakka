@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createApp, defineComponent, h, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { useUiDates } from './useUiDates'
@@ -14,13 +14,17 @@ function mountDates(locale: string) {
 }
 
 describe('useUiDates', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
+  // Intl takes its default locale from the machine, not from navigator, so
+  // the test runs two UI languages instead: text in the machine's language
+  // reads the same in both and fails one of the two checks on any machine.
   it('formats with the UI language, not the browser language', () => {
-    vi.stubGlobal('navigator', { ...navigator, language: 'sv-SE', languages: ['sv-SE'] })
-    const { dates } = mountDates('en')
-    expect(dates.date(1792591509)).toBe('Oct 21, 2026')
-    expect(dates.dateTime(1792591509)).toBe('Oct 21, 2026, 2:05 PM')
+    const inTwoDays = Math.floor(Date.now() / 1000) + 2 * 86400 + 60
+    const en = mountDates('en').dates
+    expect([en.date(1792591509), en.dateTime(1792591509), en.relative(inTwoDays)])
+      .toEqual(['Oct 21, 2026', 'Oct 21, 2026, 2:05 PM', 'in 2 days'])
+    const de = mountDates('de').dates
+    expect([de.date(1792591509), de.dateTime(1792591509), de.relative(inTwoDays)])
+      .toEqual(['21. Okt. 2026', '21. Okt. 2026, 14:05', 'übermorgen'])
   })
 
   it('reads the language each call so a language switch applies', () => {
