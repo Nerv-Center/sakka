@@ -199,8 +199,9 @@ steps:
   # sakka with no features. It has its own target directory because
   # test-engine builds in target/ at the same time. The release features
   # compile what build-amd64 compiles, which needs OpenSSL's headers.
-  # The run that lints sakka-media's tests with its s3 feature is a build of
-  # its own; check-clippy-local in ci/release-check.yml makes it locally.
+  # The runs that lint sakka-media's tests with its s3 feature and sakka's
+  # tests with no features are builds of their own; check-clippy-local in
+  # ci/release-check.yml makes them locally.
   check-clippy:
     image: rust:1.100.0-bookworm
     when: *rust_changes

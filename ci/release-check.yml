@@ -3,7 +3,8 @@
 # Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
-# 229), and sakka-media's s3 clippy run needs a build of its own.
+# 229), and sakka-media's s3 clippy run and the tests of sakka without its
+# default features each need a build of their own.
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of
@@ -25,10 +26,10 @@ variables:
     SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
 
 steps:
-  # scripts/_clippy.py's local runs: sakka-media's tests with its s3 feature.
-  # Built on its own with s3, sakka-media resolves other dependency features
-  # than the workspace does, a build that would add minutes to Codeberg's
-  # check-clippy. It reuses check-clippy's target directory.
+  # scripts/_clippy.py's local runs: sakka-media's tests with its s3 feature
+  # and sakka's tests with no features. Each resolves other dependency
+  # features than the hosted runs do, a build that would add minutes to
+  # Codeberg's check-clippy. It reuses check-clippy's target directory.
   check-clippy-local:
     image: rust:1.100.0-bookworm
     environment:
@@ -68,6 +69,19 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
       - python3 scripts/_tests.py engine --bin-tests write-after-revocation
+    depends_on: [test-engine]
+
+  # sakka without its default features: no serve and no database backend.
+  # Codeberg's check-clippy lints this build's binary and check-clippy-local
+  # its tests; this step runs them. It uses test-engine's target directory,
+  # so the dependencies both builds compile with the same features are built
+  # once.
+  test-engine-no-features:
+    image: rust:1.100.0-bookworm
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py no-features
     depends_on: [test-engine]
 
   test-engine-postgres-bins:

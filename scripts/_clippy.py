@@ -23,8 +23,7 @@ from _tests import POSTGRES_DATABASE, POSTGRES_ENGINE
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # (label, cargo selection). The release binary adds s3, analytics and monitor.
-# sakka with no features has no database backend, which its test targets need,
-# so that run covers the library and binary only.
+# The no features run lints sakka's binary only; LOCAL_RUNS lints its tests.
 HOSTED_RUNS: list[tuple[str, list[str]]] = [
     ("workspace", ["--workspace", "--all-targets"]),
     ("release features", ["-p", "sakka", "--all-targets", "--features", "s3,analytics,monitor"]),
@@ -34,11 +33,13 @@ HOSTED_RUNS: list[tuple[str, list[str]]] = [
 ]
 # The release features reach sakka-media's library but not its tests. Built on
 # its own with s3, sakka-media resolves other dependency features than the
-# workspace does, a build of its own, so Codeberg's check-clippy leaves this
-# run out and the local release check makes it (check-clippy-local in
-# ci/release-check.yml).
+# workspace does, and sakka's tests with no features resolve others than its
+# binary does. Each is a build of its own, so Codeberg's check-clippy leaves
+# these runs out and the local release check makes them (check-clippy-local
+# in ci/release-check.yml).
 LOCAL_RUNS: list[tuple[str, list[str]]] = [
     ("sakka-media s3", ["-p", "sakka-media", "--all-targets", "--features", "s3"]),
+    ("no features tests", ["-p", "sakka", "--no-default-features", "--all-targets"]),
 ]
 RUNS = HOSTED_RUNS + LOCAL_RUNS
 SELECTIONS = {"all": RUNS, "hosted": HOSTED_RUNS, "local": LOCAL_RUNS}

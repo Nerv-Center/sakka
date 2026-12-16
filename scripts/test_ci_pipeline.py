@@ -115,8 +115,10 @@ class ReleaseOrderTests(unittest.TestCase):
         # The heavy server suites and the browser tests ran past Codeberg's
         # 60-minute limit with everything else (pipeline 229). They run only in
         # `just check release`, which reads them from the local-only file, as
-        # does sakka-media's s3 clippy run, which needs a build of its own.
+        # do sakka-media's s3 clippy run and the tests of sakka without its
+        # default features, which each need a build of their own.
         self.assertEqual({'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                          'test-engine-no-features',
                           'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
                           'test-engine-postgres-write-after-revocation', 'test-editor-browser', 'test-browser',
                           'check-clippy-local'},
@@ -321,10 +323,15 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual(['check-clippy'], local['depends_on'])
         self.assertEqual(hosted['environment']['CARGO_TARGET_DIR'], local['environment']['CARGO_TARGET_DIR'])
 
-    def test_engine_tests_leave_the_featureless_build_to_clippy(self):
+    def test_codeberg_lints_the_featureless_build_and_the_local_check_tests_it(self):
         self.assertEqual([], [command for command in self.steps['test-engine']['commands']
                               if command.startswith('cargo check')])
         self.assertIn('no features', [label for label, _ in _clippy.HOSTED_RUNS])
+        runs = runner_arguments(self.local_only)
+        self.assertEqual(['test-engine-no-features'],
+                         [name for name, arguments in runs.items() if arguments.scope == 'no-features'])
+        self.assertEqual(['test-engine'], self.local_only['test-engine-no-features']['depends_on'])
+        self.assertNotIn('CARGO_TARGET_DIR', self.local_only['test-engine-no-features']['environment'])
 
     def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
         # The first part builds every test and runs all but the binaries' unit
@@ -592,7 +599,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_checks_and_original_commands(self):
         generated = local_pipeline(self.workflows)
         self.assertEqual(list(CHECKS), list(generated['steps']))
-        self.assertEqual(24, len(CHECKS))
+        self.assertEqual(25, len(CHECKS))
         previous = None
         for name, step in generated['steps'].items():
             original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.all_steps[name]
@@ -699,7 +706,7 @@ class PipelineTests(unittest.TestCase):
         cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',
                        'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
-                       'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
+                       'test-engine-no-features', 'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
                        'test-engine-postgres-write-after-revocation',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         cargo_steps |= {'restore-compile-cache', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
