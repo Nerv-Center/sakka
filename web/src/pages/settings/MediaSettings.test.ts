@@ -469,4 +469,18 @@ describe('MediaSettings', () => {
       expect(w.find('[data-backend-removed="archive"] [data-badge="restart"]').exists()).toBe(true)
     })
   })
+
+  describe('migration', () => {
+    it('names the From and To pickers by their labels', async () => {
+      const archive = { name: 'archive', type: 'local', path_style: false, loaded: true }
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] } as never)
+      const w = mount(MediaSettings); await flushPromises()
+      for (const label of ['From', 'To']) {
+        const field = w.findAllComponents(FormField).find(f => f.props('label') === label)!
+        const [labelId] = field.get('button[aria-haspopup="listbox"]').attributes('aria-labelledby')?.split(' ') ?? []
+        expect(labelId, label).toBeTruthy()
+        expect(field.get(`[id="${labelId}"]`).text()).toBe(label)
+      }
+    })
+  })
 })

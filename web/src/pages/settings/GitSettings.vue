@@ -232,8 +232,8 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
                 <FormField layout="row" :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
                   <input v-model="editUrl" type="text" class="input-base font-mono">
                 </FormField>
-                <FormField layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
-                  <SearchSelect v-model="editAuthMethod" :options="authOptions" />
+                <FormField v-slot="{ labelId }" layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
+                  <SearchSelect v-model="editAuthMethod" :options="authOptions" :aria-labelledby="labelId" />
                 </FormField>
                 <template v-if="editAuthMethod === 'token'">
                   <FormField layout="row" :label="t('settings.gitSettings.remotes.usernameLabel')">
@@ -285,8 +285,8 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           <FormField layout="row" :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
             <input v-model="newRemoteUrl" type="text" class="input-base font-mono" :placeholder="t('settings.gitSettings.remotes.remoteUrlPlaceholder')">
           </FormField>
-          <FormField layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
-            <SearchSelect v-model="newAuthMethod" :options="authOptions" />
+          <FormField v-slot="{ labelId }" layout="row" :label="t('settings.gitSettings.remotes.authLabel')">
+            <SearchSelect v-model="newAuthMethod" :options="authOptions" :aria-labelledby="labelId" />
           </FormField>
           <template v-if="newAuthMethod === 'token'">
             <FormField layout="row" :label="t('settings.gitSettings.remotes.usernameLabel')">

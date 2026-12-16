@@ -474,8 +474,8 @@ async function runMigration() {
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField :label="t('settings.mediaSettings.migration.fromLabel')">
-                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.sourcePlaceholder')">
+              <FormField v-slot="{ labelId }" :label="t('settings.mediaSettings.migration.fromLabel')">
+                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.sourcePlaceholder')" :aria-labelledby="labelId">
                   <template #optionSuffix="{ option }">
                     <Badge v-if="option.notLoaded" variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
                   </template>
@@ -486,8 +486,8 @@ async function runMigration() {
               <div class="i-carbon-arrow-right text-lg" />
             </div>
             <div class="flex-1">
-              <FormField :label="t('settings.mediaSettings.migration.toLabel')">
-                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.destPlaceholder')">
+              <FormField v-slot="{ labelId }" :label="t('settings.mediaSettings.migration.toLabel')">
+                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" disabled-key="notLoaded" :placeholder="t('settings.mediaSettings.migration.destPlaceholder')" :aria-labelledby="labelId">
                   <template #optionSuffix="{ option }">
                     <Badge v-if="option.notLoaded" variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
                   </template>
