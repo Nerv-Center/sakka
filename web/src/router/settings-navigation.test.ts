@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { loadRouteLocation } from 'vue-router'
 
 const user = ref({ role: 'admin', default_bundle: 'admin' })
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user, ensureLoaded: async () => {} }) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user, ensureLoaded: async () => {}, checkFailure: ref(null), checkFailedOnPage: ref(false) }) }))
 import { router } from './index'
 
 const relocations: [string, string][] = [

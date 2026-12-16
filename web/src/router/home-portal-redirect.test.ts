@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
 const user = ref({ role: 'admin', default_bundle: 'admin' })
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user, ensureLoaded: async () => {} }) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user, ensureLoaded: async () => {}, checkFailure: ref(null), checkFailedOnPage: ref(false) }) }))
 // The redirect is under test, not the page: loading the real one compiles the
 // whole document editor and takes longer than the test timeout.
 vi.mock('@/pages/HomePortalPage.vue', () => ({ default: { render: () => null } }))
