@@ -269,6 +269,16 @@ fn focal_css_formats_percentages() {
 }
 
 #[test]
+fn parse_focal_css_reads_percentages() {
+    assert_eq!(parse_focal_css("30.5% 70%"), Some((3050, 7000)));
+    assert_eq!(parse_focal_css("50% 50%"), Some((5000, 5000)));
+    assert_eq!(parse_focal_css("0% 100%"), Some((0, 10000)));
+    for value in ["101% 0%", "50%", "50% 50% 50%", "a% 5%", "50 50", ""] {
+        assert_eq!(parse_focal_css(value), None, "{value:?}");
+    }
+}
+
+#[test]
 fn placement_alt_states() {
     assert_eq!(placement_alt("", false), LIBRARY_ALT);
     assert_eq!(placement_alt("  ", false), LIBRARY_ALT);

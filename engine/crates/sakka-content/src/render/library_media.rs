@@ -35,6 +35,27 @@ pub fn focal_css(x: u16, y: u16) -> String {
     format!("{} {}", percentage(x), percentage(y))
 }
 
+/// Parses an `X% Y%` focal point (each 0 to 100, decimals allowed) into
+/// the 0-10000 scale, or `None` when it is not one.
+pub fn parse_focal_css(value: &str) -> Option<(u16, u16)> {
+    let mut parts = value.split_ascii_whitespace();
+    let x = parts.next()?;
+    let y = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+
+    fn parse_part(part: &str) -> Option<u16> {
+        let value = part.strip_suffix('%')?.parse::<f64>().ok()?;
+        if !value.is_finite() || !(0.0..=100.0).contains(&value) {
+            return None;
+        }
+        Some((value * 100.0).round() as u16)
+    }
+
+    Some((parse_part(x)?, parse_part(y)?))
+}
+
 /// Applies library alt text and focal points to every img start tag.
 pub fn apply_to_html(
     html: &str,

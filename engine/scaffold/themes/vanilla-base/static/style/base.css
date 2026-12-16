@@ -133,7 +133,7 @@ body.has-backdrop main { background: transparent; }
 .sakka-page-backdrop .backdrop-media,
 .page-backdrop .backdrop-media {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: top center; display: block; border: 0;
+    object-fit: cover; object-position: var(--focal, top center); display: block; border: 0;
 }
 
 .sakka-page,
