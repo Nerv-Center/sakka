@@ -33,12 +33,17 @@ pub(crate) async fn schedule_post(
     headers: HeaderMap,
     Json(body): Json<ScheduleRequest>,
 ) -> Result<PrivateJson<PostSchedule>, AuthoringError> {
+    let detail = format!("Scheduled for {}", body.due_at);
     Ok(PrivateJson(
-        post_schedules::schedule_post(
+        post_schedules::schedule_post_audited(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             &post,
             body,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some(&detail),
+            }),
         )
         .await
         .map_err(error)?,
@@ -52,11 +57,15 @@ pub(crate) async fn cancel_schedule(
     Json(body): Json<CancelScheduleRequest>,
 ) -> Result<PrivateJson<PostSchedule>, AuthoringError> {
     Ok(PrivateJson(
-        post_schedules::cancel_schedule(
+        post_schedules::cancel_schedule_audited(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_schedule_version,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some("Schedule cancelled"),
+            }),
         )
         .await
         .map_err(error)?,

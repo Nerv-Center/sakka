@@ -150,6 +150,18 @@ pub async fn schedule_post(
     post: &str,
     request: ScheduleRequest,
 ) -> Result<PostSchedule, DocumentError> {
+    schedule_post_audited(pool, actor, post, request, None).await
+}
+
+/// [`schedule_post`] that also commits `audit`, by the checked actor, with a
+/// new schedule, on the post's address. A replayed request writes no row.
+pub async fn schedule_post_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    request: ScheduleRequest,
+    audit: Option<crate::audit::PostEntry<'_>>,
+) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
     valid_id(&request.request_id)?;
     let saved = version(&request.expected_revision)?;
@@ -235,6 +247,12 @@ pub async fn schedule_post(
     let json = serde_json::to_string(&result).map_err(|e| DocumentError::Storage(e.into()))?;
     sqlx::query(sq("INSERT INTO post_schedule_requests(request_id,post_id,actor_id,saved_revision,expected_version,due_at,result_json) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&request.request_id).bind(post).bind(actor.user_id()).bind(saved).bind(expected).bind(due).bind(json).execute(&mut **tx).await?;
     crate::post_documents::slots::keep_slot_in(&mut tx, post, saved).await?;
+    if let Some(entry) = audit {
+        entry
+            .log_in(&mut tx, actor.account_id(), &space, &category, &slug)
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(result)
 }
@@ -244,6 +262,18 @@ pub async fn cancel_schedule(
     actor: GrantActor<'_>,
     post: &str,
     expected: &str,
+) -> Result<PostSchedule, DocumentError> {
+    cancel_schedule_audited(pool, actor, post, expected, None).await
+}
+
+/// [`cancel_schedule`] that also commits `audit`, by the checked actor, when
+/// it cancels, on the post's address. A repeated cancel writes no row.
+pub async fn cancel_schedule_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
     let expected = version(expected)?;
@@ -270,6 +300,18 @@ pub async fn cancel_schedule(
     .bind(post)
     .execute(&mut **tx)
     .await?;
+    if let Some(entry) = audit {
+        let (space, category, slug): (String, String, String) = sqlx::query_as(sq(
+            "SELECT space,category,slug FROM post_document_heads WHERE post_id=$1",
+        ))
+        .bind(post)
+        .fetch_one(&mut **tx)
+        .await?;
+        entry
+            .log_in(&mut tx, actor.account_id(), &space, &category, &slug)
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     let result = current.response()?;
     tx.commit().await?;
     Ok(result)

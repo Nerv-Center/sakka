@@ -316,3 +316,51 @@ async fn first_save_writes_post_update_on_the_file_address() {
         vec![(uid, "news/general/original".into(), None)]
     );
 }
+
+#[tokio::test]
+async fn schedule_and_cancel_write_post_update() {
+    let (_tmp, state, uid, token) = author().await;
+    let created = create(&state, &token, Some("audited"), "Audited").await;
+    let due =
+        sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400).unwrap();
+    let schedule_body = serde_json::json!({
+        "expectedRevision": "1",
+        "expectedScheduleVersion": null,
+        "dueAt": due,
+        "requestId": uuid::Uuid::new_v4().to_string(),
+    });
+    let post_id = created["postId"].as_str().unwrap();
+    let (schedule_status, schedule) = send(
+        &state,
+        &token,
+        "PUT",
+        &format!("/post-documents/{post_id}/schedule"),
+        schedule_body,
+    )
+    .await;
+    assert_eq!(schedule_status, StatusCode::OK, "{schedule}");
+    let (cancel_status, cancelled) = send(
+        &state,
+        &token,
+        "DELETE",
+        &format!("/post-documents/{post_id}/schedule"),
+        serde_json::json!({"expectedScheduleVersion": schedule["version"]}),
+    )
+    .await;
+    assert_eq!(cancel_status, StatusCode::OK, "{cancelled}");
+    assert_eq!(
+        post_rows(&state, "post.update").await,
+        vec![
+            (
+                uid,
+                "news/general/audited".into(),
+                Some(format!("Scheduled for {due}"))
+            ),
+            (
+                uid,
+                "news/general/audited".into(),
+                Some("Schedule cancelled".into())
+            ),
+        ]
+    );
+}
