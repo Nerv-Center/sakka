@@ -42,7 +42,10 @@ pub(crate) async fn publish_post(
             sakka_db::publications::posts::PublishOptions {
                 expected_live_version: request.expected_live_version,
                 note: request.note.as_deref(),
-                audit: None,
+                audit: Some(sakka_db::audit::PostEntry {
+                    action: sakka_db::audit::actions::POST_PUBLISH,
+                    detail: None,
+                }),
             },
         )
         .await?;

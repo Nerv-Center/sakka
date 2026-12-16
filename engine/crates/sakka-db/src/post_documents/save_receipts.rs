@@ -25,7 +25,8 @@ pub async fn save_document_once(
 }
 
 /// [`save_document_once`] that also commits `audit`, by the checked actor,
-/// with a new revision. A replayed request changes nothing and writes no row.
+/// with a new revision, on the post's address after the save. A replayed
+/// request changes nothing and writes no row.
 pub async fn save_document_once_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -35,7 +36,7 @@ pub async fn save_document_once_audited(
     document: DocumentDraft,
     mode: SaveMode,
     title_slug: Option<String>,
-    audit: Option<crate::audit::Entry<'_>>,
+    audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     valid_id(request)?;
@@ -91,7 +92,13 @@ pub async fn save_document_once_audited(
   .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(sakka_content::dates::now_seconds()).execute(&mut **tx).await?;
     if let Some(entry) = audit {
         entry
-            .log_in(&mut tx, actor.account_id())
+            .log_in(
+                &mut tx,
+                actor.account_id(),
+                &head.space,
+                &head.category,
+                &head.slug,
+            )
             .await
             .map_err(DocumentError::Storage)?;
     }

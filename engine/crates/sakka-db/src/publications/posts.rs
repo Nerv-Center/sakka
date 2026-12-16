@@ -19,8 +19,11 @@ type Tx<'a> = sqlx::Transaction<'a, Db>;
 pub struct PublishOptions<'a> {
     pub expected_live_version: Option<i64>,
     pub note: Option<&'a str>,
-    /// An audit row committed with the admission, by the checked actor.
-    pub audit: Option<crate::audit::Entry<'a>>,
+    /// An audit row committed with a newly admitted publication, by the
+    /// checked actor, on the post's address. A request that replays an
+    /// admission or joins a queued publication of the same revision writes
+    /// none.
+    pub audit: Option<crate::audit::PostEntry<'a>>,
 }
 
 pub fn normalize_note(note: Option<&str>) -> Result<Option<String>, DocumentError> {
@@ -172,7 +175,7 @@ pub async fn enqueue_post_with(
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let (operation, _) = admit_in(
+    let (operation, admitted) = admit_in(
         &mut tx,
         &actor,
         now,
@@ -186,9 +189,15 @@ pub async fn enqueue_post_with(
         },
     )
     .await?;
-    if let Some(entry) = options.audit {
+    if admitted && let Some(entry) = options.audit {
+        let (space, category, slug): (String, String, String) = sqlx::query_as(sq(
+            "SELECT space,category,slug FROM post_document_heads WHERE post_id=$1",
+        ))
+        .bind(post)
+        .fetch_one(&mut **tx)
+        .await?;
         entry
-            .log_in(&mut tx, actor.account_id())
+            .log_in(&mut tx, actor.account_id(), &space, &category, &slug)
             .await
             .map_err(DocumentError::Storage)?;
     }
@@ -676,10 +685,11 @@ pub use publication_reads::published_post_ids;
 mod removal;
 mod unpublish;
 pub use removal::{
-    PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
+    PostRemovalInput, PostRemovalKind, enqueue_post_removal, enqueue_post_removal_audited,
+    operation_for_actor, removal_input,
 };
-pub use unpublish::enqueue_unpublish;
 pub(crate) use unpublish::unpublished_form;
+pub use unpublish::{enqueue_unpublish, enqueue_unpublish_audited};
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

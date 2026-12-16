@@ -124,6 +124,41 @@ impl Entry<'_> {
     }
 }
 
+/// An audit row about a post that a post write records in its own
+/// transaction. The write names the post: `resource_type` is `post` and
+/// `resource_id` is the post's `space/category/slug` after the write, so a
+/// write that moves the post names where it lives now.
+#[derive(Debug, Clone, Copy)]
+pub struct PostEntry<'a> {
+    pub action: &'a str,
+    pub detail: Option<&'a str>,
+}
+
+impl PostEntry<'_> {
+    /// Record this row inside `tx` for `user_id`, on the post at
+    /// `space/category/slug`.
+    pub async fn log_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, crate::Db>,
+        user_id: Option<i64>,
+        space: &str,
+        category: &str,
+        slug: &str,
+    ) -> Result<()> {
+        let address = format!("{space}/{category}/{slug}");
+        log_in(
+            tx,
+            user_id,
+            self.action,
+            Some("post"),
+            Some(&address),
+            self.detail,
+            None,
+        )
+        .await
+    }
+}
+
 /// Lock `user_id`'s account row until `tx` ends and return the id an audit
 /// row written in `tx` names: `None` when the account is already deleted,
 /// which is the value the row's `ON DELETE SET NULL` key would have taken.

@@ -21,12 +21,16 @@ pub(crate) fn unpublished_form(live: &SourceEnvelope) -> Result<SourceEnvelope, 
     Ok(live.apply(&draft)?)
 }
 
-pub async fn enqueue_unpublish(
+/// [`enqueue_unpublish`] that also commits `audit`, by the checked actor,
+/// with a newly admitted withdrawal, on the address being withdrawn. A
+/// replayed request writes no row.
+pub async fn enqueue_unpublish_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     expected_live_version: i64,
     request: &str,
+    audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<Operation, DocumentError> {
     id(post)?;
     id(request)?;
@@ -106,7 +110,7 @@ pub async fn enqueue_unpublish(
         sakka_content::dates::now_seconds(),
     )
     .await?;
-    let (operation, _) = admit_in(
+    let (operation, admitted) = admit_in(
         &mut tx,
         &actor,
         now,
@@ -120,6 +124,29 @@ pub async fn enqueue_unpublish(
         },
     )
     .await?;
+    if admitted && let Some(entry) = audit {
+        entry
+            .log_in(
+                &mut tx,
+                actor.account_id(),
+                &location.space,
+                &location.category,
+                &location.slug,
+            )
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(operation)
+}
+
+/// Queue the withdrawal of the post's live text.
+pub async fn enqueue_unpublish(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected_live_version: i64,
+    request: &str,
+) -> Result<Operation, DocumentError> {
+    enqueue_unpublish_audited(pool, actor, post, expected_live_version, request, None).await
 }

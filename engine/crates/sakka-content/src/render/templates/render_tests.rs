@@ -17,6 +17,29 @@ fn sharing_urls_encode_query_values_without_changing_the_destination() {
     assert!(html.contains("https%3A%2F%2Fsite.test%2Fpost%2F%3Fa%3D1%26b%3D2"));
 }
 
+#[test]
+fn tojson_writes_json_that_cannot_end_a_script_element() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(
+        theme.join("post.html"),
+        "<script>{{ text | tojson }} {{ list | tojson }}</script>",
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["test"]).unwrap();
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "text": "</script><b>'&\"",
+        "list": ["a", "b"],
+    }))
+    .unwrap();
+    let html = engine.render("test", "post.html", &ctx).unwrap();
+    assert_eq!(
+        html,
+        "<script>\"\\u003c/script\\u003e\\u003cb\\u003e\\u0027\\u0026\\\"\" [\"a\",\"b\"]</script>"
+    );
+}
+
 /// Build the `card_specs` map from the REAL scaffold manifests — the same
 /// data the home render context threads in production (see
 /// `pages::build_card_specs`). Keyed by theme name.

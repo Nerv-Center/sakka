@@ -51,10 +51,22 @@ pub fn unsupported_source_reason(
     }
 }
 
+/// Adopt a file-backed post as a post document with its first save.
 pub async fn create_from_file(
     pool: &Pool,
     actor: GrantActor<'_>,
     request: CreateFromFileRequest,
+) -> Result<PostDocumentState, DocumentError> {
+    create_from_file_audited(pool, actor, request, None).await
+}
+
+/// [`create_from_file`] that also commits `audit`, by the checked actor, with
+/// the first save, on the post's address. A replayed request writes no row.
+pub async fn create_from_file_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    request: CreateFromFileRequest,
+    audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_location(&request.location)?;
     valid_id(&request.request_id)?;
@@ -197,6 +209,18 @@ pub async fn create_from_file(
     .await?;
     sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,$6)"))
         .bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&head.post_id).bind(head.draft_revision).execute(&mut **tx).await?;
+    if let Some(entry) = audit {
+        entry
+            .log_in(
+                &mut tx,
+                actor.account_id(),
+                &head.space,
+                &head.category,
+                &head.slug,
+            )
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(result)
 }

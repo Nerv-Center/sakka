@@ -24,7 +24,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "rebuild_required"
+    ],
     "key": "site.locale",
     "legacy_field": "locale",
     "scope": "instance",

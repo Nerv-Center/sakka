@@ -41,7 +41,7 @@ pub struct AccessListResponse {
 
 #[derive(Deserialize)]
 pub struct ShareRequest {
-    /// Hours until the link expires (default: 72)
+    /// Hours until the link expires (default: 24)
     pub ttl_hours: Option<u64>,
 }
 
@@ -469,7 +469,7 @@ mod tests {
         assert!(resp.0.expires_at > 0);
     }
 
-    // ── 8. create_share_link default 72h TTL ─────────────────────────────
+    // ── 8. create_share_link default 24h TTL ─────────────────────────────
 
     #[tokio::test]
     async fn test_create_share_link_default_ttl() {

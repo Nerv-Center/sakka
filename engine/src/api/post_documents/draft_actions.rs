@@ -39,12 +39,16 @@ pub(crate) async fn unpublish_post(
     let credential = writer(&state, &user, &headers)?;
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
-        let operation = sakka_db::publications::posts::enqueue_unpublish(
+        let operation = sakka_db::publications::posts::enqueue_unpublish_audited(
             &state.pool,
             credential.actor(),
             &post,
             request.expected_live_version,
             &request.request_id,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some("Unpublished"),
+            }),
         )
         .await?;
         if matches!(operation.status.as_str(), "queued" | "building") {
@@ -77,11 +81,15 @@ pub(crate) async fn discard_draft(
     Json(request): Json<DiscardDraftRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     Ok(PrivateJson(
-        sakka_db::post_documents::discard_draft(
+        sakka_db::post_documents::discard_draft_audited(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             &post,
             &request.expected_revision,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some("Draft discarded"),
+            }),
         )
         .await?,
     ))

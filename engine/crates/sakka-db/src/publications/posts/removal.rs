@@ -47,6 +47,20 @@ pub async fn enqueue_post_removal(
     expected: &str,
     request: &str,
 ) -> Result<Operation, DocumentError> {
+    enqueue_post_removal_audited(pool, actor, post, expected, request, None).await
+}
+
+/// [`enqueue_post_removal`] that also commits `audit`, by the checked actor,
+/// with a newly queued removal, on the post's address. A replayed request, or
+/// one that joins a queued removal, writes no row.
+pub async fn enqueue_post_removal_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    request: &str,
+    audit: Option<crate::audit::PostEntry<'_>>,
+) -> Result<Operation, DocumentError> {
     id(post)?;
     id(request)?;
     let expected = revision(expected)?;
@@ -169,6 +183,18 @@ pub async fn enqueue_post_removal(
     sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state IN ('waiting','blocked')")).bind(post).execute(&mut **tx).await?;
     if currently_public(&mut tx, post).await? {
         withdraw_public_source(&mut tx, post).await?;
+    }
+    if let Some(entry) = audit {
+        entry
+            .log_in(
+                &mut tx,
+                actor.account_id(),
+                &head.space,
+                &head.category,
+                &head.slug,
+            )
+            .await
+            .map_err(DocumentError::Storage)?;
     }
     tx.commit().await?;
     Ok(op)

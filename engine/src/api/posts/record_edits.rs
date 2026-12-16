@@ -79,11 +79,8 @@ pub(super) async fn save_draft(
     next.body = body;
     let credential = crate::api::post_documents::writer(state, user, headers)
         .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-    let resource_id = format!("{}/{}/{slug}", location.space, location.category);
-    let audit = |action| sakka_db::audit::Entry {
+    let audit = |action| sakka_db::audit::PostEntry {
         action,
-        resource_type: Some("post"),
-        resource_id: Some(&resource_id),
         detail: None,
     };
     // The draft save and the publication commit separately, so each writes

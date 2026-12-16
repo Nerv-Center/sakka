@@ -204,6 +204,7 @@ mod retained;
 
 mod public_output;
 
+mod audit;
 mod publication_status;
 /// User 0 holds no space grant and owns no post, so its writes find no post, as
 /// for any caller who is not the owner. It presents no credential of its own, so

@@ -186,7 +186,7 @@ async fn assert_record_restored_at(author: &Author, stored: &str, expected: &str
     assert_eq!(restored["location"]["slug"], expected, "{body}");
     assert_eq!(post_key(author, "general", expected).await, key);
     assert_eq!(
-        update_audits(author, &format!("news/general/{expected}")).await,
+        rename_audits(author, &format!("news/general/{expected}")).await,
         [Some(format!("Restored from news/general/{stored}"))],
         "the rename is audited"
     );
@@ -345,7 +345,7 @@ async fn a_published_legacy_post_with_a_long_slug_leaves_the_trash_at_the_cut_sl
     assert_eq!(rows, 1, "the post's row is at the cut slug");
     assert_eq!(post_key(&author, "general", &cut).await, key);
     assert_eq!(
-        update_audits(&author, &format!("news/general/{cut}")).await,
+        rename_audits(&author, &format!("news/general/{cut}")).await,
         [Some(format!("Restored from news/general/{slug}"))],
         "the rename is audited"
     );
@@ -432,11 +432,12 @@ async fn a_published_legacy_post_in_a_left_out_category_leaves_the_trash_as_a_dr
     assert!(raw.contains("draft = true"), "{raw}");
 }
 
-/// The details of the `post.update` audit rows that name the post at
-/// `address`.
-async fn update_audits(author: &Author, address: &str) -> Vec<Option<String>> {
+/// The details of the `post.update` audit rows that record a restore moving
+/// the post to `address` from another address. A restore also writes its own
+/// `Restored revision` row, which these leave out.
+async fn rename_audits(author: &Author, address: &str) -> Vec<Option<String>> {
     sqlx::query_scalar(sakka_db::sq(
-        "SELECT detail FROM audit_log WHERE action='post.update' AND resource_type='post' AND resource_id=$1",
+        "SELECT detail FROM audit_log WHERE action='post.update' AND resource_type='post' AND resource_id=$1 AND detail LIKE 'Restored from %' ORDER BY id",
     ))
     .bind(address)
     .fetch_all(&author.state.pool)

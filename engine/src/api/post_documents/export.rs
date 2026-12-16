@@ -128,7 +128,7 @@ pub(crate) async fn restore_bundle(
     .map_err(|_| unavailable())?
     .map_err(store::DocumentError::from)?;
     Ok(PrivateJson(
-        store::create_document(
+        store::create_document_audited(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             store::CreateDocumentRequest {
@@ -144,6 +144,10 @@ pub(crate) async fn restore_bundle(
                 title_slug: None,
                 document,
             },
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_CREATE,
+                detail: Some("Imported from a bundle"),
+            }),
         )
         .await?,
     ))

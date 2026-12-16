@@ -47,14 +47,16 @@ pub static MANIFEST: &[SettingDef] = &[
         legacy_field: Some("description"),
         ..BASE
     },
-    // The admin UI reads the locale and date format; the public pages show
-    // neither, so saving them needs no rebuild.
+    // Public pages carry the locale as `<html lang>`, so saving it rebuilds them.
     SettingDef {
         key: "site.locale",
         section: "general",
+        flags: &[SettingFlag::RebuildRequired],
         legacy_field: Some("locale"),
         ..BASE
     },
+    // The admin UI reads the date format; the public pages do not show it,
+    // so saving it needs no rebuild.
     SettingDef {
         key: "site.date_format",
         section: "general",

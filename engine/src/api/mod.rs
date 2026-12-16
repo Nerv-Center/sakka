@@ -61,6 +61,7 @@ mod encoding_handler;
 pub mod firewall_handler;
 pub mod git_handler;
 pub mod git_remotes_handler;
+pub(crate) mod health_handler;
 pub mod home_portal;
 pub mod honeypot_handler;
 #[cfg(feature = "serve")]

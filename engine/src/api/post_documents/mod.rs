@@ -78,7 +78,7 @@ pub(crate) async fn create(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::create_document(
+    let document = store::create_document_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         store::CreateDocumentRequest {
@@ -94,6 +94,10 @@ pub(crate) async fn create(
             title_slug,
             document: body.document,
         },
+        Some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_CREATE,
+            detail: None,
+        }),
     )
     .await?;
     if explicit {
@@ -140,7 +144,7 @@ pub(crate) async fn save(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::save_document_once(
+    let document = store::save_document_once_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         &post,
@@ -152,6 +156,10 @@ pub(crate) async fn save(
             edit_session: body.edit_session,
         },
         title_slug,
+        explicit.then_some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_UPDATE,
+            detail: None,
+        }),
     )
     .await?;
     if explicit {
@@ -240,12 +248,23 @@ pub(crate) async fn restore(
             ));
         }
     };
-    let (document, operation) = store::restore_version(
+    let detail = match &source {
+        store::RestoreSource::Revision(revision) => format!("Restored revision {revision}"),
+        store::RestoreSource::PublishedVersion(version) => {
+            format!("Restored published version {version}")
+        }
+        store::RestoreSource::DraftSlot(slot) => format!("Restored draft slot {slot}"),
+    };
+    let (document, operation) = store::restore_version_audited(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         &post,
         &body.expected_revision,
         source,
+        Some(sakka_db::audit::PostEntry {
+            action: sakka_db::audit::actions::POST_UPDATE,
+            detail: Some(&detail),
+        }),
     )
     .await?;
     if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
