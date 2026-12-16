@@ -2,9 +2,18 @@ r"""Per-user store for the CLI credentials (API keys, tokens) `just` recipes nee
 
 One file outside every repository holds them: %APPDATA%\monodev\secrets.env on
 Windows, $XDG_CONFIG_HOME/monodev/secrets.env (default ~/.config/monodev/) on
-other systems. Each line is blank, a # comment or NAME=value, where the value is
-everything after the first "=", taken verbatim: no quotes, escapes or inline
-comments.
+other systems. Each line is blank, a # comment, NAME=value or
+NAME:dpapi=blob. A value is everything after the first "=", taken verbatim: no
+quotes, escapes or inline comments.
+
+On Windows each value is encrypted with DPAPI for the current user and stored
+as NAME:dpapi=<base64 of the DPAPI blob>, so a copy of the file (a backup, a
+sync) holds no value in clear text. Only that Windows account on this machine
+can decrypt it; a process running as that account can. NAME=value lines from
+before encryption are still read, and the first command that loads the store
+rewrites them encrypted. `list` and `remove` decrypt nothing, and `run`
+decrypts only the names it was given. Other systems store NAME=value, guarded
+by the file's 0600 mode.
 
 No command prints a value. Output names secrets by NAME, and errors cite line
 numbers, never line text. `run` is the only way a value leaves the file: into
@@ -18,8 +27,10 @@ the environment of the one command it starts.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 import getpass
 import inspect
 import os
@@ -29,9 +40,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Protocol
 
 NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
-ENTRY = re.compile(rf"({NAME.pattern})=(.*)")
+ENCRYPTED = ":dpapi"  # between NAME and "=" on an encrypted line
+ENTRY = re.compile(rf"({NAME.pattern})({ENCRYPTED})?=(.*)")
+CRYPTPROTECT_UI_FORBIDDEN = 0x1
 ACTIONS = ("set", "list", "remove", "import", "run")
 BATCH_SPECIAL = '&|<>^%"\r\n'
 USAGE = """\
@@ -84,19 +98,108 @@ def store_path(platform: str, env: Mapping[str, str]) -> Path:
     return Path(base, *below, "monodev", "secrets.env")
 
 
+class Cipher(Protocol):
+    """Encrypts store values. unprotect raises OSError when it can't decrypt."""
+
+    def protect(self, data: bytes) -> bytes: ...
+
+    def unprotect(self, data: bytes) -> bytes: ...
+
+
+class Dpapi:
+    """CryptProtectData and CryptUnprotectData from crypt32, scoped to the
+    current user (no CRYPTPROTECT_LOCAL_MACHINE), never showing a prompt."""
+
+    def protect(self, data: bytes) -> bytes:
+        return dpapi(data, protect=True)
+
+    def unprotect(self, data: bytes) -> bytes:
+        return dpapi(data, protect=False)
+
+
+def dpapi(data: bytes, protect: bool) -> bytes:
+    """Run one DPAPI call on `data`; raise OSError with Windows' message on failure."""
+    if sys.platform != "win32":
+        raise OSError("DPAPI is only available on Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    local_free = ctypes.WinDLL("kernel32", use_last_error=True).LocalFree
+    local_free.argtypes = (ctypes.c_void_p,)
+    local_free.restype = ctypes.c_void_p
+    function = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
+    # The second parameter is an input description for Protect, an output
+    # one for Unprotect; both are unused and passed as NULL.
+    function.argtypes = (ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.POINTER(Blob), ctypes.c_void_p,
+                         ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob))
+    function.restype = wintypes.BOOL
+    buffer = ctypes.create_string_buffer(data, len(data))
+    source = Blob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
+    result = Blob()
+    if not function(ctypes.byref(source), None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(result)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(result.pbData, result.cbData)
+    finally:
+        if not protect:
+            ctypes.memset(result.pbData, 0, result.cbData)  # the decrypted value
+        local_free(ctypes.cast(result.pbData, ctypes.c_void_p))
+
+
+def platform_cipher() -> Cipher | None:
+    """DPAPI on Windows. None elsewhere: values are stored as plain text
+    in a 0600 file."""
+    return Dpapi() if sys.platform == "win32" else None
+
+
 def check_name(name: str) -> str:
     if not NAME.fullmatch(name):
         raise SecretError(name, "not a valid name: use A-Z, 0-9 and _, not starting with a digit", code=2)
     return name
 
 
-class Store:
-    """The store file's lines as read, so saving changes only the lines that
-    were set or removed and keeps comments and order."""
+@contextlib.contextmanager
+def exclusive_lock(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on `path`, creating the file if missing. The
+    file stays empty and in place: deleting it would let a second process
+    lock a new file while a third still holds the old one. On Windows,
+    msvcrt.locking tries for 10 seconds, then raises OSError."""
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(handle, msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield  # closing the handle releases the lock
+    finally:
+        os.close(handle)
 
-    def __init__(self, path: Path, lines: list[str]) -> None:
+
+class Store:
+    """The store file's lines as read, plus the names this command set or
+    removed. save() applies only those changes to the file as it is at save
+    time, so another command's change made since the load survives, and
+    comments and order are kept.
+
+    With a cipher, put() writes encrypted lines and save() encrypts every
+    plaintext line it finds. Without one, put() writes NAME=value and an
+    encrypted line can't be read."""
+
+    def __init__(self, path: Path, lines: list[str], cipher: Cipher | None) -> None:
         self.path = path
+        self.cipher = cipher
         self._lines = lines
+        self._changes: dict[str, str | None] = {}  # name: new line, or None to remove
         self._index: dict[str, int] = {}
         for number, line in enumerate(lines, start=1):
             if not line.strip() or line.lstrip().startswith("#"):
@@ -106,7 +209,7 @@ class Store:
             entry = ENTRY.fullmatch(line)
             if entry is None:
                 raise SecretError(str(path), f"line {number} is not NAME=value; fix or delete that line")
-            if not entry.group(2).strip():
+            if not entry.group(3).strip():
                 raise SecretError(str(path), f"line {number} has no value after =; fix or delete that line")
             name = entry.group(1)
             if name in self._index:
@@ -115,27 +218,71 @@ class Store:
             self._index[name] = number - 1
 
     @classmethod
-    def load(cls, path: Path) -> Store:
+    def load(cls, path: Path, cipher: Cipher | None) -> Store:
         """Read the store; a missing file is an empty store. utf-8-sig and
         universal newlines accept a file saved by Notepad (BOM, CRLF)."""
         try:
             text = path.read_text(encoding="utf-8-sig")
         except FileNotFoundError:
-            return cls(path, [])
+            return cls(path, [], cipher)
         except UnicodeDecodeError:
             # The decode error quotes a byte of the file, which may be a value's.
             raise SecretError(str(path), "is not UTF-8 text; save it as UTF-8") from None
         lines = text.split("\n")
         if lines[-1] == "":
             lines.pop()
-        return cls(path, lines)
+        return cls(path, lines, cipher)
 
     def names(self) -> list[str]:
         return list(self._index)
 
+    def plaintext_names(self) -> list[str]:
+        """Names stored as NAME=value that save() would encrypt; none
+        without a cipher."""
+        if self.cipher is None:
+            return []
+        return [name for name, index in self._index.items() if not self._entry(index).group(2)]
+
+    def _entry(self, index: int) -> re.Match[str]:
+        entry = ENTRY.fullmatch(self._lines[index])
+        assert entry is not None  # __init__ checked every line
+        return entry
+
     def get(self, name: str) -> str | None:
+        """The value stored for `name`, decrypted; None when it isn't stored.
+        A value that can't be decrypted raises SecretError naming `name`."""
         index = self._index.get(name)
-        return None if index is None else self._lines[index].split("=", 1)[1]
+        if index is None:
+            return None
+        _, encrypted, stored = self._entry(index).groups()
+        if not encrypted:
+            return stored
+        again = f"Store it again: just -g secret set {name}"
+        if self.cipher is None:
+            raise SecretError(name, "is encrypted with Windows DPAPI; only the Windows account that stored it "
+                                    "can decrypt it", action=again)
+        try:
+            blob = base64.b64decode(stored, validate=True)
+        except binascii.Error:
+            raise SecretError(name, "the stored value is not valid base64", action=again) from None
+        try:
+            data = self.cipher.unprotect(blob)
+        except OSError as error:
+            raise SecretError(name, f"can't decrypt the stored value: {error.strerror or error}",
+                              action=again) from None
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise SecretError(name, "the decrypted value is not UTF-8 text", action=again) from None
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._index
+
+    def _line(self, name: str, value: str) -> str:
+        if self.cipher is None:
+            return f"{name}={value}"
+        blob = self.cipher.protect(value.encode("utf-8"))
+        return f"{name}{ENCRYPTED}={base64.b64encode(blob).decode('ascii')}"
 
     def put(self, name: str, value: str) -> bool:
         """Set a value; True when it replaced one. A line break would let a
@@ -148,7 +295,16 @@ class Store:
             value.encode("utf-8")
         except UnicodeEncodeError:
             raise ValueError(f"the value for {name} can't be saved as UTF-8") from None
-        line = f"{name}={value}"
+        line = self._line(name, value)
+        self._changes[name] = line
+        return self._set_line(name, line)
+
+    def delete(self, name: str) -> None:
+        """Remove a stored name; KeyError when it isn't stored."""
+        self._remove_line(name)
+        self._changes[name] = None
+
+    def _set_line(self, name: str, line: str) -> bool:
         if name in self._index:
             self._lines[self._index[name]] = line
             return True
@@ -156,31 +312,50 @@ class Store:
         self._lines.append(line)
         return False
 
-    def delete(self, name: str) -> None:
+    def _remove_line(self, name: str) -> None:
         removed = self._index.pop(name)
         del self._lines[removed]
         self._index = {n: i - 1 if i > removed else i for n, i in self._index.items()}
 
-    def save(self) -> None:
-        """Write a temp file beside the store, then rename it over the store,
-        so a crash leaves the old file or the new one. On POSIX the folder is
-        0700 and the file 0600 (mkstemp's mode); on Windows both inherit the
-        profile folder's permissions."""
+    def save(self) -> int:
+        """Apply this command's changes to the store file as it is now, and
+        encrypt its plaintext lines; return how many lines it encrypted.
+
+        Under a lock on secrets.env.lock beside the store, re-read the file,
+        apply the changes, write a temp file and rename it over the store, so
+        a crash leaves the old file or the new one; the temp file holds no
+        plaintext value once a cipher is set. A name another command
+        removed meanwhile stays removed. The lock covers only the re-read and
+        the write, never a prompt. On POSIX the folder is 0700 and the file
+        0600 (mkstemp's mode); on Windows both inherit the profile folder's
+        permissions."""
         folder = self.path.parent
         folder.mkdir(parents=True, exist_ok=True)
         if sys.platform != "win32":
             os.chmod(folder, 0o700)
-        handle, temp = tempfile.mkstemp(dir=folder, prefix=".secrets-", suffix=".tmp")
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
-                file.write("".join(line + "\n" for line in self._lines))
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temp, self.path)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(temp)
-            raise
+        with exclusive_lock(self.path.with_name(self.path.name + ".lock")):
+            current = Store.load(self.path, self.cipher)
+            for name, line in self._changes.items():
+                if line is not None:
+                    current._set_line(name, line)
+                elif name in current._index:
+                    current._remove_line(name)
+            plaintext = current.plaintext_names()
+            for name in plaintext:
+                current._set_line(name, current._line(name, current._entry(current._index[name]).group(3)))
+            handle, temp = tempfile.mkstemp(dir=folder, prefix=".secrets-", suffix=".tmp")
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+                    file.write("".join(line + "\n" for line in current._lines))
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(temp, self.path)
+            except BaseException:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temp)
+                raise
+        self._lines, self._index, self._changes = current._lines, current._index, {}
+        return len(plaintext)
 
 
 def check_value(name: str, value: str, source: str) -> str:
@@ -420,14 +595,8 @@ def cmd_run(store: Store | None, names: list[str], command: list[str], env: Mapp
     entries stay out of the child's environment. Without a store, every
     name comes from `env`.
     """
-    child_env = dict(env)
-    missing: list[str] = []
-    for name in names:
-        value = store.get(name) if store is not None else None
-        if value is not None:
-            child_env[name] = value
-        elif not env.get(name):
-            missing.append(name)
+    stored = [name for name in names if name in store] if store is not None else []
+    missing = [name for name in names if name not in stored and not env.get(name)]
     if missing:
         where = f"{store.path} or the environment" if store is not None else "the environment"
         raise SecretError("secret run", f"{', '.join(missing)} not in {where}",
@@ -437,6 +606,12 @@ def cmd_run(store: Store | None, names: list[str], command: list[str], env: Mapp
     if program is None:
         raise SecretError("secret run", f"{command[0]} not found on PATH", code=127)
     check_batch_arguments(program, command[1:])
+    child_env = dict(env)
+    if store is not None:
+        for name in stored:  # decrypted last, once the command is known to start
+            value = store.get(name)
+            assert value is not None  # `stored` holds only names in the store
+            child_env[name] = value
     child = subprocess.Popen([program, *command[1:]], env=child_env)
     while True:
         try:
@@ -458,7 +633,7 @@ def cmd_list(store: Store) -> int:
 
 
 def cmd_remove(store: Store, names: list[str]) -> int:
-    missing = [name for name in names if store.get(name) is None]
+    missing = [name for name in names if name not in store]
     if missing:
         raise SecretError(", ".join(missing), f"not stored in {store.path}")
     for name in names:
@@ -486,6 +661,21 @@ def split_command(args: list[str]) -> tuple[list[str], list[str]]:
     return args[:split], args[split + 1:]
 
 
+def load_store(path: Path) -> Store:
+    """Load the store, first encrypting any plaintext lines in it. A store
+    that can't be rewritten is still used as read: the command goes on."""
+    store = Store.load(path, platform_cipher())
+    if store.plaintext_names():
+        try:
+            count = store.save()
+        except OSError as error:
+            print(f"! secret  plaintext values in {path} not encrypted: {error}", file=sys.stderr)
+        else:
+            print(f"✓ secret  encrypted {count} plaintext value{'' if count == 1 else 's'} in {path}",
+                  file=sys.stderr)
+    return store
+
+
 def run_action(action: str, args: list[str]) -> int:
     if action not in ACTIONS:
         raise SecretError("secret", f"unknown action {action}; use {', '.join(ACTIONS[:-1])} or {ACTIONS[-1]}",
@@ -493,7 +683,7 @@ def run_action(action: str, args: list[str]) -> int:
     if action == "list":
         if args:
             raise SecretError("secret list", "takes no names", code=2)
-        return cmd_list(Store.load(store_path(sys.platform, os.environ)))
+        return cmd_list(load_store(store_path(sys.platform, os.environ)))
     command: list[str] = []
     if action == "run":
         args, command = split_command(args)
@@ -505,7 +695,7 @@ def run_action(action: str, args: list[str]) -> int:
         if action == "run" and all(os.environ.get(name) for name in names):
             return cmd_run(None, names, command, os.environ)
         raise
-    store = Store.load(path)
+    store = load_store(path)
     if action == "set":
         if stdin_is_terminal():
             return cmd_set(store, names, lambda name: prompt_value(name, hidden_input))
