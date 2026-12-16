@@ -2,6 +2,8 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
+import { createGenerator } from 'unocss'
+import unoConfig from '../../../uno.config'
 import en from '@/i18n/locales/en.json'
 import DataTable from './DataTable.vue'
 
@@ -61,4 +63,51 @@ it('allows a narrow containing panel to request cards independently of viewport 
   await w.setProps({ layout: 'table' })
   expect(w.get('table').text()).toContain('Table content')
   w.unmount()
+})
+
+// happy-dom applies no UnoCSS, so these tests generate the CSS for the
+// rendered table with the real config and load it into the document.
+async function mountStyled() {
+  const rows = [{ id: 'one' }, { id: 'two' }, { id: 'three' }]
+  const w = mount(DataTable, {
+    attachTo: document.body, global,
+    props: {
+      rows, keyFn: (value: unknown) => (value as { id: string }).id,
+      columns: [{ key: 'name', label: 'Name' }, { key: 'level', label: 'Level', sortable: false }],
+      selectable: true, expanded: new Set(['two']),
+    },
+    slots: { row: '<td>Name</td><td>Level</td>', details: '<p>Details</p>' },
+  })
+  const uno = await createGenerator(unoConfig)
+  const { css } = await uno.generate(w.html())
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.append(style)
+  return { w, style }
+}
+
+describe('DataTable lines', () => {
+  it('draws a 1px line under every header cell, the checkbox column included, and no other side', async () => {
+    const { w, style } = await mountStyled()
+    const cells = w.findAll('thead th').map(cell => getComputedStyle(cell.element))
+    expect(cells).toHaveLength(3)
+    for (const cell of cells) {
+      expect([cell.borderBottomStyle, cell.borderBottomWidth]).toEqual(['solid', '1px'])
+      expect([cell.borderTopStyle, cell.borderLeftStyle, cell.borderRightStyle]).not.toContain('solid')
+    }
+    w.unmount()
+    style.remove()
+  })
+
+  it('draws a line above every body row after the first, detail rows included, and no other side', async () => {
+    const { w, style } = await mountStyled()
+    const rows = w.findAll('tbody tr').map(row => getComputedStyle(row.element))
+    expect(rows).toHaveLength(4)
+    expect(rows.map(row => row.borderTopStyle === 'solid')).toEqual([false, true, true, true])
+    expect(rows.slice(1).map(row => row.borderTopWidth)).toEqual(['1px', '1px', '1px'])
+    for (const row of rows)
+      expect([row.borderBottomStyle, row.borderLeftStyle, row.borderRightStyle]).not.toContain('solid')
+    w.unmount()
+    style.remove()
+  })
 })

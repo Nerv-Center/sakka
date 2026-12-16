@@ -80,7 +80,7 @@ function isRowSelected(row: T): boolean {
         <table class="w-full border-collapse">
           <thead>
             <tr>
-              <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
+              <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5 border-b border-b-solid border-admin-border">
                 <input
                   type="checkbox"
                   class="rounded border-admin-border"
@@ -92,7 +92,7 @@ function isRowSelected(row: T): boolean {
               <th
                 v-for="col in columns"
                 :key="col.key"
-                class="text-left text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-4 py-2.5 border-b border-admin-border"
+                class="text-left text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-4 py-2.5 border-b border-b-solid border-admin-border"
                 scope="col"
                 :aria-sort="sort?.column === col.key && sort.direction ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined"
               >
@@ -112,12 +112,12 @@ function isRowSelected(row: T): boolean {
               </th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-admin-border">
+          <tbody>
             <template v-for="(row, i) in rows" :key="keyFn ? keyFn(row) : i">
               <tr
                 :data-row-key="keyFn?.(row)"
                 :aria-expanded="expanded ? isRowExpanded(row) : undefined"
-                class="hover:bg-admin-accent-soft transition-colors"
+                class="border-t border-t-solid border-admin-border first:border-t-none hover:bg-admin-accent-soft transition-colors"
                 :class="expanded && 'cursor-pointer'"
                 @click="onRowClick(row)"
               >
@@ -132,7 +132,7 @@ function isRowSelected(row: T): boolean {
                 </td>
                 <slot name="row" :row="row" :index="i" />
               </tr>
-              <tr v-if="$slots.details && isRowExpanded(row)">
+              <tr v-if="$slots.details && isRowExpanded(row)" class="border-t border-t-solid border-admin-border">
                 <td :colspan="columns.length + (selectable ? 1 : 0)" class="p-0">
                   <slot name="details" :row="row" :index="i" />
                 </td>
