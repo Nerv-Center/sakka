@@ -21,6 +21,8 @@ export type SignInCheckFailure =
 const user = ref<UserInfo | null>(null)
 let loaded = false
 const checkFailure = ref<SignInCheckFailure | null>(null)
+/** The router opened the current page with no user because the sign-in check failed; App shows SignInCheckFailed in its place. */
+const checkFailedOnPage = ref(false)
 const logoutGuards = new Set<() => boolean | Promise<boolean>>()
 const logoutHooks = new Set<() => void | Promise<void>>()
 
@@ -155,5 +157,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, checkFailure, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
+  return { user, isAdmin, checkFailure, checkFailedOnPage, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
 }
