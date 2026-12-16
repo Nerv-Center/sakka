@@ -30,13 +30,15 @@ class TestPostgresScope(unittest.TestCase):
         """Run the scope with every command faked; psql's role check is kept apart from the rest."""
         commands: list[list[str]] = []
         self.role_checks: list[list[str]] = []
+        self.role_check_environments: list[dict[str, str] | None] = []
         self.environments: list[dict[str, str] | None] = []
 
         def run(command, cwd=None, env=None, **_):
             if command[0] == PSQL:
                 self.role_checks.append(list(command))
-                return subprocess.CompletedProcess(command, 2 if psql_failure else 0, stdout=role,
-                                                   stderr=psql_failure)
+                self.role_check_environments.append(env)
+                return subprocess.CompletedProcess(command, 2 if psql_failure else 0, stdout=role.encode(),
+                                                   stderr=psql_failure.encode())
             commands.append(list(command))
             self.environments.append(env)
             failed = failing is not None and len(commands) == failing
@@ -66,7 +68,13 @@ class TestPostgresScope(unittest.TestCase):
     def test_checks_the_role_may_create_databases_before_any_test(self):
         code, _, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"})
         self.assertEqual(code, 0)
-        self.assertEqual(self.role_checks, [[PSQL, "postgres://test", "-XtAc", _tests.TEST_ROLE_QUERY]])
+        # The URL comes last: psql on Windows stops reading options at the
+        # first argument that is not one, and would drop the query.
+        self.assertEqual(self.role_checks, [[PSQL, "-XtAc", _tests.TEST_ROLE_QUERY, "postgres://test"]])
+
+    def test_the_role_check_asks_psql_for_english_messages(self):
+        self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"})
+        self.assertEqual((self.role_check_environments[0] or {}).get("LC_MESSAGES"), "C")
 
     def test_a_role_that_may_not_create_databases_stops_before_any_test(self):
         code, commands, output = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, role="f\n")
@@ -185,6 +193,23 @@ class TestPostgresScope(unittest.TestCase):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, failing=1)
         self.assertEqual(code, 1)
         self.assertEqual(len(commands), 1)
+
+
+class TestCheckTestRole(unittest.TestCase):
+    def test_psql_output_that_is_not_utf8_is_reported(self):
+        """psql on Windows prints in the system code page, such as cp932."""
+        real_run = subprocess.run
+        child = "import sys; sys.stderr.buffer.write(b'psql: \\x8cx\\x8d\\x90: refused\\n'); sys.exit(2)"
+
+        def run(command, **kwargs):
+            return real_run([sys.executable, "-c", child], **kwargs)
+
+        with mock.patch.object(_tests.shutil, "which", return_value=PSQL), \
+                mock.patch.object(_tests.subprocess, "run", side_effect=run):
+            problem = _tests.check_test_role("postgres://test")
+        self.assertIsNotNone(problem)
+        self.assertTrue(problem.startswith("psql could not check the PostgreSQL test role: psql: "), problem)
+        self.assertTrue(problem.endswith(": refused"), problem)
 
 
 if __name__ == "__main__":

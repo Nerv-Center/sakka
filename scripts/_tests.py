@@ -253,10 +253,16 @@ def check_test_role(url: str) -> str | None:
     psql = shutil.which("psql")
     if psql is None:
         return "psql is needed to check the PostgreSQL test role; install the PostgreSQL client"
-    result = subprocess.run([psql, url, "-XtAc", TEST_ROLE_QUERY], capture_output=True, text=True)
+    # psql on Windows stops reading options at the first argument that is not
+    # one, so the URL goes last. It also prints its messages in the system
+    # language and code page; LC_MESSAGES=C makes them English, and the output
+    # is decoded here with replacement so any other bytes still get reported.
+    result = subprocess.run([psql, "-XtAc", TEST_ROLE_QUERY, url], capture_output=True,
+                            env=dict(os.environ, LC_MESSAGES="C"))
+    stdout, stderr = (output.decode("utf-8", errors="replace").strip() for output in (result.stdout, result.stderr))
     if result.returncode != 0:
-        return f"psql could not check the PostgreSQL test role: {result.stderr.strip()}"
-    if result.stdout.strip() != "t":
+        return f"psql could not check the PostgreSQL test role: {stderr}"
+    if stdout != "t":
         return "the PostgreSQL test role may not create databases; grant it CREATEDB"
     return None
 
