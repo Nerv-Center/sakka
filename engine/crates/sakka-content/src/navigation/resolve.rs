@@ -84,11 +84,6 @@ impl PublishedDestinationIndex {
         self.left_out = left_out;
     }
 
-    /// Keys of the content the build left out.
-    pub fn left_out_keys(&self) -> std::collections::HashSet<ContentKey> {
-        self.left_out.keys().cloned().collect()
-    }
-
     /// Addresses of left-out content that links pointed at, sorted.
     pub fn unlinked(&self) -> Vec<String> {
         self.unlinked
@@ -108,25 +103,11 @@ impl PublishedDestinationIndex {
         current: Option<&ContentKey>,
         section: Option<&str>,
     ) -> Result<Option<String>> {
-        let (scope, key) = match target {
-            Destination::Url { .. } => return self.resolve(target, current, section).map(Some),
-            Destination::Portal { scope } => (scope, None),
-            Destination::Page { scope, key }
-            | Destination::Category { scope, key }
-            | Destination::Post { scope, key } => (scope, Some(key)),
-        };
-        let owner = match scope {
-            SpaceSelector::ThisSpace {} => current,
-            SpaceSelector::Space { key } => Some(key),
-        };
-        let left_out = owner
-            .and_then(|owner| self.left_out.get(owner))
-            .or_else(|| key.and_then(|key| self.left_out.get(key)));
-        if let Some(address) = left_out {
+        if let Some(address) = super::identity::left_out_target(&self.left_out, target, current) {
             self.unlinked
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Left-out link list lock is poisoned"))?
-                .insert(address.clone());
+                .insert(address.to_owned());
             return Ok(None);
         }
         self.resolve(target, current, section).map(Some)

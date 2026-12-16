@@ -26,10 +26,6 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
       Type.Union([
         Type.Object(
           {
-            exports_kept: Type.Array(Type.String(), {
-              description:
-                "Owned export files (Portal, navigation, page) kept at their previous\nversion because they link to left-out content, relative to the content\ndirectory.",
-            }),
             invalid_addresses: Type.Array(
               Type.Object(
                 {
@@ -101,12 +97,6 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           "Outcome of a build beyond plain success/failure: which themes (if any)\nwere silently excluded and fell back to the default, which posts the\nbuild hid because their `publish_at` is not a time, and which spaces,\ncategories and posts it left out because their slug breaks the\nidentifier rule.",
         type: "object",
         properties: {
-          exports_kept: {
-            description:
-              "Owned export files (Portal, navigation, page) kept at their previous\nversion because they link to left-out content, relative to the content\ndirectory.",
-            type: "array",
-            items: { type: "string" },
-          },
           invalid_addresses: {
             type: "array",
             items: {
@@ -172,7 +162,6 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           "invalid_publish_times",
           "invalid_addresses",
           "links_to_left_out",
-          "exports_kept",
         ],
       },
       BuildStatus: {

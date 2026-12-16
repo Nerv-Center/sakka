@@ -218,6 +218,19 @@ fn a_menu_linking_to_left_out_content_drops_the_item_and_records_the_address() {
 }
 
 #[test]
+fn public_snapshots_keep_the_references_the_build_left_out() {
+    let (dir, config, mut snapshots) = fixture();
+    let owner = snapshots.references[0].key.clone();
+    let post = reference(ContentKind::Post, Some(&owner), "news", &"a".repeat(135));
+    snapshots.references.push(post.clone());
+    let mut graph = ContentGraph::load(&dir.path().join("content"), config, true, None).unwrap();
+    graph.set_owned_snapshots(snapshots).unwrap();
+    assert!(graph.published_destinations().get(&post.key).is_none());
+    assert!(!graph.reference_addresses().contains(&post));
+    assert!(graph.public_owned_snapshots().references.contains(&post));
+}
+
+#[test]
 fn a_dropped_space_takes_its_categories_and_posts_with_it() {
     let (dir, config, mut snapshots) = fixture();
     let long = "s".repeat(135);

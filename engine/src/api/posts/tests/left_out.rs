@@ -7,7 +7,10 @@ use super::slug_limits::{Author, LONG_SLUG_LEN, author, json};
 use crate::builder::BuildReport;
 use sakka_content::{
     identifier::InvalidAddress,
-    navigation::{ContentKey, Destination, NavigationDraft, NavigationItem, SpaceSelector},
+    navigation::{
+        ContentKey, Destination, NavigationDraft, NavigationItem, SpaceSelector,
+        identity::{ContentKind, NavigationExport},
+    },
 };
 use sakka_db::content_references::{self as references, ReferenceState};
 use tempfile::TempDir;
@@ -45,11 +48,27 @@ fn kept_page(files: &[String]) -> String {
     std::fs::read_to_string(page).unwrap()
 }
 
+/// The `news` menu export in the content tree.
+fn menu_export(project: &std::path::Path) -> NavigationExport {
+    serde_json::from_slice(
+        &std::fs::read(project.join("content/news/_navigation.json"))
+            .expect("the menu is exported"),
+    )
+    .unwrap()
+}
+
+/// The labels of a menu's header items, in order.
+fn header_labels(draft: &NavigationDraft) -> Vec<&str> {
+    draft.menus["header"]
+        .iter()
+        .map(|item| item.label.as_str())
+        .collect()
+}
+
 /// A published `news` header menu linking to the posts `kept` ("Kept story")
 /// and `launch` ("Launch story"), built once so its export is written, then
-/// with `launch` stored at a slug the build rejects. Returns the export's
-/// bytes from that first build and the stored slug.
-async fn menu_with_a_left_out_link(author: &Author) -> (Vec<u8>, String) {
+/// with `launch` stored at a slug the build rejects. Returns the stored slug.
+async fn menu_with_a_left_out_link(author: &Author) -> String {
     let project = author.state.project_dir.clone();
     crate::commands::restore_default_theme(&project).unwrap();
     for slug in ["kept", "launch"] {
@@ -110,11 +129,12 @@ async fn menu_with_a_left_out_link(author: &Author) -> (Vec<u8>, String) {
     .unwrap();
 
     // The first build exports the menu while every link target is published.
-    let (report, files) = build(author).await;
-    assert!(report.exports_kept.is_empty());
+    let (_, files) = build(author).await;
     assert!(kept_page(&files).contains("Launch story"));
-    let first_export =
-        std::fs::read(project.join("content/news/_navigation.json")).expect("the menu is exported");
+    assert_eq!(
+        header_labels(&menu_export(&project).navigation.draft),
+        ["Kept story", "Launch story"]
+    );
 
     // The linked post is then stored with a slug the build rejects, as rows
     // written before the slug limit are. A rename keeps its reference key.
@@ -135,38 +155,54 @@ async fn menu_with_a_left_out_link(author: &Author) -> (Vec<u8>, String) {
         general.join(format!("{long}.typ")),
     )
     .unwrap();
-    (first_export, long)
+    long
+}
+
+/// Whether an export carries the stored address of the post at `slug`.
+fn carries_post(export: &NavigationExport, slug: &str) -> bool {
+    export
+        .references
+        .iter()
+        .any(|reference| reference.kind == ContentKind::Post && reference.slug == slug)
 }
 
 #[tokio::test]
 async fn a_published_menu_link_to_a_left_out_post_is_dropped_and_reported() {
     let tmp = TempDir::new().unwrap();
     let author = author(&tmp).await;
-    let (first_export, long) = menu_with_a_left_out_link(&author).await;
-    let export = tmp.path().join("content/news/_navigation.json");
+    let long = menu_with_a_left_out_link(&author).await;
 
     let (report, files) = build(&author).await;
     let address = format!("news/general/{long}");
     assert_eq!(report.links_to_left_out, std::slice::from_ref(&address));
     assert_eq!(report.invalid_addresses, [too_long(&address)]);
-    assert_eq!(report.exports_kept, ["news/_navigation.json"]);
     let html = kept_page(&files);
     assert!(html.contains("Kept story"), "the menu is drawn: {html}");
     assert!(
         !html.contains("Launch story"),
         "the link to the left-out post is dropped"
     );
+    let export = menu_export(tmp.path());
+    assert_eq!(
+        header_labels(&export.navigation.draft),
+        ["Kept story", "Launch story"],
+        "the menu is exported as published"
+    );
     assert!(
-        std::fs::read(&export).unwrap() == first_export,
-        "the menu export keeps its previous version"
+        carries_post(&export, &long),
+        "the export names the left-out post at its stored address: {:?}",
+        export.references
     );
 }
 
+/// A menu edit published while a link target is left out is exported, and a
+/// fresh database restored from the content tree gets that edit back with the
+/// link to the left-out post.
 #[tokio::test]
-async fn publishing_a_menu_edit_keeps_its_export_while_a_link_target_is_left_out() {
+async fn a_menu_edit_published_while_a_link_target_is_left_out_is_exported_and_restored() {
     let tmp = TempDir::new().unwrap();
     let author = author(&tmp).await;
-    let (first_export, _) = menu_with_a_left_out_link(&author).await;
+    let long = menu_with_a_left_out_link(&author).await;
     let admin = author.admin().await;
     let (status, body) = admin
         .send(
@@ -211,11 +247,53 @@ async fn publishing_a_menu_edit_keeps_its_export_while_a_link_target_is_left_out
         !html.contains("Launch story"),
         "the link to the left-out post is still dropped"
     );
-    assert!(
-        std::fs::read(tmp.path().join("content/news/_navigation.json")).unwrap() == first_export,
-        "the menu export keeps its previous version"
+    assert_eq!(
+        report.links_to_left_out,
+        [format!("news/general/{long}")],
+        "{report:?}"
     );
-    assert_eq!(report.exports_kept, ["news/_navigation.json"]);
+    let export = menu_export(tmp.path());
+    assert_eq!(
+        header_labels(&export.navigation.draft),
+        ["Kept story renamed", "Launch story"],
+        "the published edit is exported"
+    );
+    assert!(carries_post(&export, &long), "{:?}", export.references);
+
+    // A fresh database, filled from the content tree as on a first start.
+    // The fixture's _space.toml names no visibility, so the space is made
+    // public as it is in the site's database.
+    let content = tmp.path().join("content");
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::spaces::ingest_from_filesystem(&pool, &content)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE spaces SET visibility='public' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sakka_db::posts::sync_from_dir(&pool, &content)
+        .await
+        .unwrap();
+    let snapshots = sakka_content::content::graph::ContentGraph::read_owned_exports(
+        &content,
+        &["news".to_owned()],
+    )
+    .expect("the exports read back");
+    sakka_db::space_exports::restore::restore(&pool, &snapshots)
+        .await
+        .expect("the exports restore");
+    let restored: String =
+        sqlx::query_scalar("SELECT published_json FROM space_navigation WHERE space_slug='news'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let restored: NavigationDraft = serde_json::from_str(&restored).unwrap();
+    assert_eq!(
+        header_labels(&restored),
+        ["Kept story renamed", "Launch story"],
+        "the restored menu is the published one"
+    );
 }
 
 #[tokio::test]
@@ -315,22 +393,8 @@ fn the_left_out_summary_names_the_first_addresses_and_counts_the_rest() {
         report.left_out_summary().as_deref(),
         Some("1 address left out of the site because its slug breaks the identifier rule: a/b/one")
     );
-    report.exports_kept = vec!["a/_navigation.json".into()];
-    assert_eq!(
-        report.left_out_summary().as_deref(),
-        Some(
-            "1 address left out of the site because its slug breaks the identifier rule: \
-             a/b/one; 1 export file(s) kept at their previous version"
-        )
-    );
     report.invalid_addresses.clear();
-    assert_eq!(
-        report.left_out_summary().as_deref(),
-        Some(
-            "1 export file(s) kept at their previous version because they link to content \
-             left out of the site: a/_navigation.json"
-        )
-    );
+    assert_eq!(report.left_out_summary(), None);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::{
     navigation::{
-        ContentKey,
+        ContentKey, Destination, NavigationItem, SpaceSelector,
         identity::{ContentKind, OwnedSnapshots, ReferenceAddress},
     },
     space_page::{SpacePageDraft, SpacePageSnapshot},
@@ -53,7 +53,7 @@ async fn restore_preserves_export_keys_and_never_overwrites_later_drafts() {
     seed(&pool).await;
     let snapshot = exported();
     assert!(super::needed(&pool).await.unwrap());
-    assert_eq!(super::restore(&pool, &snapshot).await.unwrap(), 3);
+    assert_eq!(super::restore(&pool, &snapshot).await.unwrap().documents, 3);
     let key = snapshot.pages[0].key.as_str();
     let page = crate::space_pages::get(&pool, "game", key)
         .await
@@ -84,7 +84,7 @@ async fn restore_preserves_export_keys_and_never_overwrites_later_drafts() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(super::restore(&pool, &snapshot).await.unwrap(), 0);
+    assert_eq!(super::restore(&pool, &snapshot).await.unwrap().documents, 0);
     assert_eq!(
         crate::space_pages::get(&pool, "game", key)
             .await
@@ -151,8 +151,96 @@ async fn restore_ignores_the_home_portal_row() {
             .unwrap()
             .is_some()
     );
-    assert_eq!(super::restore(&pool, &exported()).await.unwrap(), 3);
+    assert_eq!(
+        super::restore(&pool, &exported()).await.unwrap().documents,
+        3
+    );
     let home = crate::home_portal::get(&pool).await.unwrap().unwrap();
     assert_eq!((home.revision, home.published_revision), (1, Some(1)));
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn restore_keeps_a_link_to_left_out_content_and_names_its_address() {
+    let pool = pool().await;
+    seed(&pool).await;
+    crate::categories::insert(
+        &pool,
+        &crate::categories::CategoryRow {
+            space: "game".into(),
+            slug: "news".into(),
+            name: "News".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let long = "a".repeat(135);
+    let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(
+        "---\ntitle='Long'\ndate='2026-01-01'\n---\nBody",
+    )
+    .unwrap();
+    crate::posts::upsert(
+        &pool,
+        &crate::posts::row_from_fm(
+            "game",
+            "news",
+            &long,
+            &fm,
+            std::path::Path::new("absent.typ"),
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let space = crate::content_references::at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let post = crate::content_references::at_address(&pool, "post", &space.key, "news", &long)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut snapshot = exported();
+    let post_key: ContentKey = post.key.clone().try_into().unwrap();
+    snapshot.references.push(ReferenceAddress {
+        key: post_key.clone(),
+        kind: ContentKind::Post,
+        owner_key: Some(snapshot.references[0].key.clone()),
+        category: "news".into(),
+        slug: long.clone(),
+    });
+    snapshot.navigation[0]
+        .draft
+        .menus
+        .get_mut("header")
+        .unwrap()
+        .push(NavigationItem {
+            id: "launch".into(),
+            label: "Launch".into(),
+            target: Destination::Post {
+                scope: SpaceSelector::ThisSpace {},
+                key: post_key,
+            },
+            section_id: None,
+            new_tab: false,
+            icon: None,
+        });
+    let restored = super::restore(&pool, &snapshot).await.unwrap();
+    assert_eq!(
+        restored,
+        super::Restored {
+            documents: 3,
+            links_to_left_out: vec![format!("game/news/{long}")],
+        }
+    );
+    assert!(
+        crate::posts::delete(&pool, "game", "news", &long)
+            .await
+            .is_err()
+    );
     cleanup(pool).await;
 }

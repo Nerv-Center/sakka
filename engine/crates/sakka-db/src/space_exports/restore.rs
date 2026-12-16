@@ -3,8 +3,8 @@
 use crate::{Pool, content_dependencies as links, content_references as refs, sq};
 use anyhow::{Result, ensure};
 use sakka_content::navigation::{
-    LinkDestination,
-    identity::{ContentKind, OwnedSnapshots, ReferenceAddress},
+    ContentKey, LinkDestination,
+    identity::{self, ContentKind, OwnedSnapshots, ReferenceAddress},
 };
 
 pub async fn needed(pool: &Pool) -> Result<bool> {
@@ -14,15 +14,27 @@ pub async fn needed(pool: &Pool) -> Result<bool> {
     Ok(done.is_none())
 }
 
+/// What [`restore`] brought back.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    /// Pages, navigation documents and Portals restored.
+    pub documents: usize,
+    /// Addresses of left-out content (see
+    /// [`sakka_content::navigation::identity::left_out`]) that the
+    /// restored documents link to, sorted and without repeats. The links
+    /// are restored as they were; the build drops them from the site.
+    pub links_to_left_out: Vec<String>,
+}
+
 /// Restore once after filesystem content ingestion, before serving requests.
 /// Only trusted local exports are accepted; this is not a remote import API.
-pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<usize> {
+pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored> {
     let mut tx = refs::begin_write(pool).await?;
     let done: Option<i64> = sqlx::query_scalar("SELECT id FROM owned_export_restore WHERE id=1")
         .fetch_optional(&mut *tx)
         .await?;
     if done.is_some() {
-        return Ok(0);
+        return Ok(Restored::default());
     }
     let count = snapshots.pages.len() + snapshots.navigation.len() + snapshots.portals.len();
     ensure!(
@@ -31,6 +43,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<usize> {
             && serde_json::to_vec(snapshots)?.len() <= 64 * 1024 * 1024,
         "Owned exports exceed restore limits"
     );
+    let mut links_to_left_out = std::collections::BTreeSet::new();
     if count > 0 {
         let existing:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM space_pages)+(SELECT COUNT(*) FROM space_navigation)+(SELECT COUNT(*) FROM space_portals)+(SELECT COUNT(*) FROM page_drafts)+(SELECT COUNT(*) FROM sidebars)").fetch_one(&mut *tx).await?;
         ensure!(
@@ -40,7 +53,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<usize> {
         let mut keys = std::collections::HashSet::new();
         let mut addresses = std::collections::HashSet::new();
         for reference in &snapshots.references {
-            reference.validate()?;
+            reference.validate_exported()?;
             ensure!(
                 keys.insert(&reference.key)
                     && addresses.insert((
@@ -140,8 +153,22 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<usize> {
                 destinations,
             ));
         }
+        let left_out = identity::left_out(&snapshots.references);
+        let space_keys: std::collections::HashMap<&str, &ContentKey> = snapshots
+            .references
+            .iter()
+            .filter(|r| r.kind == ContentKind::Space)
+            .map(|r| (r.slug.as_str(), &r.key))
+            .collect();
         // Every imported target now exists, including mutually linked pages.
         for (kind, id, space, destinations) in sources {
+            let current = space_keys.get(space).copied();
+            links_to_left_out.extend(
+                destinations
+                    .iter()
+                    .filter_map(|link| identity::left_out_target(&left_out, &link.target, current))
+                    .map(str::to_owned),
+            );
             links::capture(&mut tx, kind, id, space, &destinations, None).await?;
             links::promote(&mut tx, kind, id).await?;
         }
@@ -150,7 +177,10 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<usize> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(count)
+    Ok(Restored {
+        documents: count,
+        links_to_left_out: links_to_left_out.into_iter().collect(),
+    })
 }
 
 async fn restore_reference(

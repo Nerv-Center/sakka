@@ -458,7 +458,7 @@ pub(super) async fn build_in_generation(
     let (generation, result) = rx
         .await
         .map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
-    let (mut report, owned_exports, left_out) = result?;
+    let (mut report, owned_exports) = result?;
     // Dangling-assignment notices, discovered during preload above, come
     // first — chronologically earlier than any exclusion `build()`'s own
     // `load_lenient` pass finds while actually loading templates.
@@ -496,13 +496,8 @@ pub(super) async fn build_in_generation(
 
     let export_project = project_dir.clone();
     let check_exports = owned_exports.clone();
-    let check_left_out = left_out.clone();
     tokio::task::spawn_blocking(move || {
-        crate::builder::publications::owned_exports::validate(
-            &export_project,
-            &check_exports,
-            &check_left_out,
-        )
+        crate::builder::publications::owned_exports::validate(&export_project, &check_exports)
     })
     .await??;
     let exported_posts = crate::builder::publications::post_exports::exported_ids(
@@ -528,7 +523,7 @@ pub(super) async fn build_in_generation(
     .await?;
     receipt_tx.commit().await?;
     let post_generation = generation.id().to_owned();
-    sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports, &left_out).await?;
+    sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
     let generation = tokio::task::spawn_blocking(move || {
         pipeline::prepare(&project_dir, &generation, minify)?;
         Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))
@@ -566,10 +561,7 @@ pub(super) async fn build_in_generation(
                 tokio::task::spawn_blocking(move || pipeline::activate(prepared_generation))
                     .await??;
             let finalize = async {
-                let mut report = report;
-                report.exports_kept =
-                    owned_exports::apply_snapshot(&operation, &project, owned_exports, left_out)
-                        .await?;
+                owned_exports::apply_snapshot(&operation, &project, owned_exports).await?;
                 post_exports::apply_plan(&operation, &project, post_plan).await?;
                 sakka_db::build_revision::mark_published_in(&mut guard, public_revision).await?;
                 sakka_db::post_exports::finish_in(&mut guard, &post_generation).await?;

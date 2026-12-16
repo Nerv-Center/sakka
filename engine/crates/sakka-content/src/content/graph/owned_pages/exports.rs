@@ -112,7 +112,7 @@ fn merge(
 ) -> Result<()> {
     anyhow::ensure!(entries.len() <= 10000, "Too many exported references");
     for entry in entries {
-        entry.validate()?;
+        entry.validate_exported()?;
         if let Some(previous) = target.get(&entry.key) {
             anyhow::ensure!(
                 previous == &entry,

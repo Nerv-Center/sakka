@@ -19,13 +19,7 @@ pub(super) async fn plan(
     if let Some(generation) = op.generation.as_deref()
         && sakka_db::space_exports::get(pool, generation)
             .await?
-            .is_some_and(|receipt| {
-                receipt
-                    .snapshots
-                    .portals
-                    .iter()
-                    .any(|p| p.space == snapshot.space)
-            })
+            .is_some_and(|receipt| receipt.portals.iter().any(|p| p.space == snapshot.space))
     {
         // The generation receipt already finalized the versioned export,
         // including portable identities. Do not replace it with legacy JSON.
