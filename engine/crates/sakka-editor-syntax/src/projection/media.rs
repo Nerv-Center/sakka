@@ -91,6 +91,8 @@ pub enum ArgumentName {
     Alt,
     /// Caption below the media.
     Caption,
+    /// Marks the image as decorative.
+    Decorative,
     /// Width.
     Width,
     /// Height.
@@ -137,6 +139,11 @@ pub enum MediaValue {
     Content {
         /// The text, with each source whitespace run shown as one space.
         text: String,
+    },
+    /// `true` or `false`.
+    Bool {
+        /// The value.
+        value: bool,
     },
 }
 
@@ -375,6 +382,7 @@ fn argument_name(name: &str, call: MediaCall) -> Option<ArgumentName> {
         _ if call == MediaCall::Youtube => return None,
         "alt" => ArgumentName::Alt,
         "caption" => ArgumentName::Caption,
+        "decorative" => ArgumentName::Decorative,
         "fit" => ArgumentName::Fit,
         "scaling" => ArgumentName::Scaling,
         "align" => ArgumentName::Align,
@@ -386,6 +394,8 @@ fn argument_name(name: &str, call: MediaCall) -> Option<ArgumentName> {
 fn argument_value(name: ArgumentName, expr: ast::Expr<'_>) -> Option<MediaValue> {
     use ArgumentName as N;
     let value = match (name, expr) {
+        (N::Decorative, ast::Expr::Bool(value)) => MediaValue::Bool { value: value.get() },
+        (N::Decorative, _) => return None,
         (_, ast::Expr::Str(value)) => MediaValue::String {
             value: value.get().to_string(),
         },

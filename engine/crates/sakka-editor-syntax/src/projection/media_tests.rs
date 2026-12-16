@@ -102,6 +102,38 @@ fn media_lengths_auto_none_and_strings_are_literal_values() {
 }
 
 #[test]
+fn decorative_true_is_a_bool_argument() {
+    let body = format!("{IMPORT}#media(\"a.png\", decorative: true)");
+    let node = last_node(&body);
+    assert_eq!(argument_names(&node), ["decorative"]);
+    assert_eq!(
+        argument_value(&body, "decorative"),
+        json!({"kind": "bool", "value": true})
+    );
+}
+
+#[test]
+fn decorative_false_is_a_bool_argument() {
+    let body = format!("{IMPORT}#media(\"a.png\", alt: \"A cat\", decorative: false)");
+    let node = last_node(&body);
+    assert_eq!(argument_names(&node), ["alt", "decorative"]);
+    assert_eq!(
+        argument_value(&body, "decorative"),
+        json!({"kind": "bool", "value": false})
+    );
+}
+
+#[test]
+fn decorative_string_is_opaque() {
+    assert_opaque(&format!("{IMPORT}#media(\"a.png\", decorative: \"yes\")"));
+}
+
+#[test]
+fn youtube_refuses_decorative() {
+    assert_opaque("#import \"sakka.typ\": youtube\n\n#youtube(\"abc\", decorative: true)");
+}
+
+#[test]
 fn video_extension_makes_a_video_block() {
     for source in ["clip.MP4", "a.webm", "b.mov", "c.ogg", "d.OGV"] {
         let node = last_node(&format!("{IMPORT}#media(\"{source}\")"));
