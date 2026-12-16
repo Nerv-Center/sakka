@@ -556,6 +556,56 @@ async fn restoring_a_post_unpublished_before_the_trash_records_no_version() {
     assert_eq!(version_count(&author, &post).await, before);
 }
 
+/// A record post at a valid address that was unpublished, trashed and
+/// restored has no file and a live version that is an unpublish. Moving it
+/// moves its row, as for a post that was never published.
+#[tokio::test]
+async fn an_unpublished_post_restored_from_the_trash_can_be_moved() {
+    let tmp = TempDir::new().unwrap();
+    let author = author(&tmp).await;
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    let (status, body) = author.create_record("entry").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let created = json(&body);
+    let post = created["postId"].as_str().unwrap().to_owned();
+    publish_record(&author, &post, &created["draftRevision"]).await;
+    let (status, body) = author
+        .send(
+            "POST",
+            &format!("/post-documents/{post}/unpublish"),
+            serde_json::json!({
+                "expectedLiveVersion": 1,
+                "requestId": uuid::Uuid::new_v4().to_string(),
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "unpublish: {body}");
+    author
+        .state
+        .build_queue
+        .build()
+        .await
+        .expect("the site builds");
+    let (status, body) = trash_and_restore_record(&author, &post).await;
+    assert_eq!(status, StatusCode::OK, "restore: {body}");
+    let restored = json(&body);
+    assert_eq!(restored["status"]["state"], "draft", "{body}");
+
+    let (status, body) = author
+        .send(
+            "PUT",
+            &format!("/post-documents/{post}/location"),
+            serde_json::json!({
+                "expectedRevision": restored["draftRevision"],
+                "category": "general",
+                "slug": "moved",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "move: {body}");
+    assert_eq!(json(&body)["location"]["slug"], "moved", "{body}");
+}
+
 #[tokio::test]
 async fn a_draft_that_follows_its_title_still_follows_it_after_a_repaired_restore() {
     let tmp = TempDir::new().unwrap();
