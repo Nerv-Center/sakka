@@ -203,7 +203,7 @@ pub struct AdminMediaQuery {
 }
 
 #[derive(Clone, Copy)]
-struct ScopeRead {
+pub(super) struct ScopeRead {
     is_private: bool,
     can_read: bool,
     can_read_private_file: bool,
@@ -212,7 +212,7 @@ struct ScopeRead {
 /// Resolve a row's visibility before exposing metadata or signing its URL.
 /// Cache per-space decisions so a page with many files in one space needs only
 /// one space lookup and one permission lookup.
-async fn admin_media_visibility(
+pub(super) async fn admin_media_visibility(
     state: &AppState,
     user: &AuthUser,
     row: &sakka_db::media::MediaRow,

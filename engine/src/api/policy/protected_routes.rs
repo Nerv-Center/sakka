@@ -244,6 +244,16 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/media/visibility/{*path}",
         auth: HandlerGated("inline space-write or upload-ownership"),
     },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/media-metadata/{*path}",
+        auth: HandlerGated("inline media-list visibility"),
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/media-metadata/{*path}",
+        auth: HandlerGated("inline space-write or upload-ownership"),
+    },
     // ── Protected: settings & themes ─────────────────────────────────
     // Scoped settings API (manifest-driven): instance scope is Admin-gated
     // (GET returns secrets_set — an existence-fingerprint of configured

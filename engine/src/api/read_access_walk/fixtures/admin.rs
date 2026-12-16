@@ -1,5 +1,5 @@
 //! Administration routes: moderation, audit, invitations, users, spaces,
-//! media inventory, firewall and crawler views.
+//! media inventory and file details, firewall and crawler views.
 
 use super::{item, per_post, per_space};
 use crate::api::read_access_walk::markers::{Actor, Kind, Marker, Space};
@@ -73,6 +73,7 @@ fixtures! {
         Case::shows("/admin/media", Actor::Owner, item(Kind::PrivateMedia, Space::Private)),
     ];
     admin_media_usage: "/admin/media/usage/{*filename}" => |_| per_media(|name| format!("/admin/media/usage/{name}"), false);
+    media_metadata: "/media-metadata/{*path}" => |_| per_media(|name| format!("/media-metadata/{name}"), false);
     honeypot: "/admin/honeypot" => |_| answers("/admin/honeypot");
     firewall: "/admin/firewall" => |_| answers("/admin/firewall");
     firewall_allowlist: "/admin/firewall/allowlist" => |_| answers("/admin/firewall/allowlist");

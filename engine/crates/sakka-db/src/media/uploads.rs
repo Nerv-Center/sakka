@@ -73,6 +73,9 @@ pub enum MutationPurpose<'a> {
     BulkDelete,
     /// Change one file's public/private flag.
     Visibility,
+    /// Change one file's alt text, caption or focal point; allowed to the
+    /// same callers as `Visibility`.
+    Metadata,
     /// Move one file; the destination always needs an explicit space writer.
     Move { destination: &'a str },
     /// An administrator-only move of one file to another storage backend.
@@ -223,7 +226,11 @@ async fn current_mutator(
     {
         return Ok(Err(ClaimAdmission::ScopeDenied));
     }
-    if matches!(purpose, MutationPurpose::Visibility) && actor_id.is_none() {
+    if matches!(
+        purpose,
+        MutationPurpose::Visibility | MutationPurpose::Metadata
+    ) && actor_id.is_none()
+    {
         return Ok(Err(ClaimAdmission::CredentialRevoked));
     }
 
@@ -241,8 +248,10 @@ async fn current_mutator(
                     .await?;
             let destination =
                 matches!(purpose, MutationPurpose::Move { destination } if name == destination);
-            let needs_writer = matches!(purpose, MutationPurpose::Visibility)
-                || destination
+            let needs_writer = matches!(
+                purpose,
+                MutationPurpose::Visibility | MutationPurpose::Metadata
+            ) || destination
                 || !is_admin
                 || private_space
                 || private_media.unwrap_or(false);
@@ -278,10 +287,16 @@ async fn current_mutator(
                     return Ok(Err(ClaimAdmission::ScopeDenied));
                 }
             }
-            if matches!(purpose, MutationPurpose::Visibility) {
+            if matches!(
+                purpose,
+                MutationPurpose::Visibility | MutationPurpose::Metadata
+            ) {
                 bypass_owner = true;
             }
-        } else if matches!(purpose, MutationPurpose::Visibility) {
+        } else if matches!(
+            purpose,
+            MutationPurpose::Visibility | MutationPurpose::Metadata
+        ) {
             let owner: Option<i64> =
                 sqlx::query_scalar(crate::sq("SELECT uploaded_by FROM media WHERE filename=$1"))
                     .bind(name)

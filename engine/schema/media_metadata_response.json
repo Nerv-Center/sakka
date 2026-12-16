@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaMetadataResponse",
+  "type": "object",
+  "properties": {
+    "alt_text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "can_edit": {
+      "type": "boolean"
+    },
+    "caption": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "focal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FocalJson"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "can_edit"
+  ],
+  "$defs": {
+    "FocalJson": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    }
+  }
+}

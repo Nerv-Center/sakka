@@ -444,6 +444,10 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::DELETE, "/media/{*filename}"),
     // PUT /media/visibility/{*path}: media_visibility_non_owner_denied
     (Method::PUT, "/media/visibility/{*path}"),
+    // GET /media-metadata/{*path}: media_metadata_non_member_gets_404
+    (Method::GET, "/media-metadata/{*path}"),
+    // PUT /media-metadata/{*path}: other_user_cannot_set_root_file_metadata
+    (Method::PUT, "/media-metadata/{*path}"),
     // GET /git/status: user_without_editorial_grant_cannot_read_git_version_metadata
     (Method::GET, "/git/status"),
     // GET /git/history/...: git_history_no_role_private_space_gets_404

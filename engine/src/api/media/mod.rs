@@ -8,6 +8,7 @@ mod batch_status_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;
+mod metadata;
 pub mod move_ops;
 mod operations;
 #[cfg(test)]
@@ -769,6 +770,24 @@ pub struct SetVisibilityResponse {
     pub is_private: bool,
 }
 
+/// Whether `user` may change `row`'s visibility, alt text, caption and
+/// focal point: a write role in the file's space, or for a file outside
+/// any space, its uploader.
+async fn can_edit_media(
+    pool: &sakka_db::Pool,
+    user: &AuthUser,
+    row: &sakka_db::media::MediaRow,
+) -> bool {
+    match media::scoped_prefix(&row.filename) {
+        Some(space_slug) => {
+            sakka_db::permissions::has_write_role_in_space(pool, user.id, space_slug)
+                .await
+                .unwrap_or(false)
+        }
+        None => row.uploaded_by == Some(user.id),
+    }
+}
+
 /// `PUT /api/media/visibility/{*path}`
 ///
 /// Toggles a media file's `is_private` flag. Authorization:
@@ -796,14 +815,7 @@ pub async fn set_visibility(
         .map_err(|e| ApiError::internal(format!("DB error: {e}")))?
         .ok_or_else(|| ApiError::not_found(format!("media file '{}' not found", path)))?;
 
-    let authorized = match media::scoped_prefix(&path) {
-        Some(space_slug) => {
-            sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, space_slug)
-                .await
-                .unwrap_or(false)
-        }
-        None => row.uploaded_by == Some(auth_user.id),
-    };
+    let authorized = can_edit_media(&state.pool, &auth_user, &row).await;
     if !authorized {
         return Err(ApiError::forbidden(
             "insufficient permission to change visibility of this file",
@@ -888,6 +900,9 @@ use listing::resolve_media_url;
 #[cfg(test)]
 pub use listing::{AdminMediaEntry, AdminMediaQuery, MediaUseSummary, SpaceMediaEntry};
 pub use listing::{list, list_admin, list_for_space};
+#[cfg(test)]
+pub use metadata::MediaMetadataResponse;
+pub use metadata::{get_metadata, set_metadata};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
 pub use upload::upload;
 #[allow(

@@ -348,6 +348,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             axum::routing::put(media::set_visibility),
         )
         .route(
+            "/media-metadata/{*path}",
+            get(media::get_metadata).put(media::set_metadata),
+        )
+        .route(
             "/settings/instance",
             get(settings_scoped::get_instance_settings)
                 .patch(settings_scoped::patch_instance_settings),
