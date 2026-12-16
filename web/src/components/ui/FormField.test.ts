@@ -125,6 +125,14 @@ describe('FormField hint state', () => {
     expect(w.html()).not.toContain('text-admin-danger-text')
   })
 
+  it.each(['row', 'stacked'] as const)('gives the label the id the slot receives as labelId (%s layout)', layout => {
+    const picker = '<template #default="{ labelId }"><button data-testid="ctl" :aria-labelledby="labelId">Local</button></template>'
+    const w = mount(FormField, { props: { label: 'Type', layout }, slots: { default: picker } })
+    const labelId = w.get('[data-testid="ctl"]').attributes('aria-labelledby')!
+    expect(labelId).toBeTruthy()
+    expect(w.get('label').attributes('id')).toBe(labelId)
+  })
+
   it.each(['row', 'stacked'] as const)('gives the hint the id the slot receives (%s layout)', layout => {
     const w = mount(FormField, { props: { label: 'User ID', hint: 'Not found', invalid: true, layout }, slots: { default: slot } })
     const hintId = w.get('[data-testid="ctl"]').attributes('data-hint-id')!

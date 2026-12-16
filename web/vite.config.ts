@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
-import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
+import { parserAssets, parserBuild, postFileAssets, postFileBuild } from './build/editor-syntax-assets'
 import { lspHoverBelow } from './build/lsp-hover-patch'
 import { thirdPartyLicenses } from './build/third-party-licenses'
 import { devWatch } from './build/dev-watch'
@@ -14,6 +14,7 @@ import { ICON_COLLECTIONS, iconPackage } from './build/icon-collections'
 // UnoCSS inlines the icon sets' SVGs into the CSS outside Rollup, so the
 // notices name their packages.
 const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)), { packages: ICON_COLLECTIONS.map(iconPackage) })
+const repository = fileURLToPath(new URL('..', import.meta.url))
 
 /**
  * Proxy all non-SPA requests to the backend in dev mode.
@@ -71,10 +72,8 @@ export default defineConfig(({ command }) => ({
       // codemirror-languageserver renders LSP docs with marked and inserts the
       // HTML; this renderer escapes any HTML in the docs instead.
       marked: fileURLToPath(new URL('./src/editor/lspMarkdown.ts', import.meta.url)),
-      'sakka-editor-syntax-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/editor-syntax/sakka_editor_syntax.js', import.meta.url))
-        : parserAssets(fileURLToPath(new URL('..', import.meta.url))),
-      'sakka-post-file-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/post-file/sakka_post_file.js', import.meta.url))
-        : postFileAssets(fileURLToPath(new URL('..', import.meta.url))),
+      'sakka-editor-syntax-wasm': process.env.VITEST ? parserBuild(repository).bridge : parserAssets(repository),
+      'sakka-post-file-wasm': process.env.VITEST ? postFileBuild(repository).bridge : postFileAssets(repository),
     },
   },
   // Worker bundles are built apart from the main one; their modules reach the licence notices through this.

@@ -1,10 +1,12 @@
+// @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parserAssets, postFileAssets } from './editor-syntax-assets'
+import type { UserConfig } from 'vite'
+import { parserAssets, parserBuild, postFileAssets, postFileBuild } from './editor-syntax-assets'
 const directories: string[] = []
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -34,8 +36,26 @@ it('checks the post file module in its own directory', () => {
   writeFileSync(resolve(root, 'sakka_post_file_bg.wasm'), 'corrupt')
   expect(() => postFileAssets(root)).toThrow('Post file assets are missing or stale. Run just editor-syntax')
 })
+it('points the test aliases at the builds the variables name, as the frontend build does', async () => {
+  vi.stubEnv('SAKKA_EDITOR_SYNTAX_ASSETS', resolve(tmpdir(), 'parser-build'))
+  vi.stubEnv('SAKKA_POST_FILE_ASSETS', resolve(tmpdir(), 'post-file-build'))
+  const { default: config } = await import('../vite.config')
+  const resolved = await (config as unknown as (env: { command: string, mode: string }) => UserConfig | Promise<UserConfig>)({ command: 'serve', mode: 'test' })
+  expect(resolved.resolve?.alias).toMatchObject({
+    'sakka-editor-syntax-wasm': resolve(tmpdir(), 'parser-build', 'sakka_editor_syntax.js'),
+    'sakka-post-file-wasm': resolve(tmpdir(), 'post-file-build', 'sakka_post_file.js'),
+  })
+}, 60_000)
+it('reads each build from its folder under the checkout when no variable names one', () => {
+  vi.stubEnv('SAKKA_EDITOR_SYNTAX_ASSETS', undefined)
+  vi.stubEnv('SAKKA_POST_FILE_ASSETS', undefined)
+  const root = resolve(tmpdir(), 'checkout')
+  expect(parserBuild(root)).toEqual({ directory: resolve(root, 'target/editor-syntax'),
+    bridge: resolve(root, 'target/editor-syntax/sakka_editor_syntax.js'), wasm: resolve(root, 'target/editor-syntax/sakka_editor_syntax_bg.wasm') })
+  expect(postFileBuild(root).bridge).toBe(resolve(root, 'target/post-file/sakka_post_file.js'))
+})
 it('keeps the post file builder out of the parser every editor page loads', async () => {
-  const wasm = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../target/editor-syntax/sakka_editor_syntax_bg.wasm'))
+  const wasm = readFileSync(parserBuild(resolve(dirname(fileURLToPath(import.meta.url)), '../..')).wasm)
   // 554,829 bytes when the post file builder moved out; the margin is for parser changes.
   expect(wasm.byteLength).toBeLessThan(600_000)
   const exports = WebAssembly.Module.exports(await WebAssembly.compile(wasm)).map(entry => entry.name)

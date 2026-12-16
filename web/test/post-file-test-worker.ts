@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { documentFile, initSync } from 'sakka-post-file-wasm'
+import { postFileBuild } from '../build/editor-syntax-assets'
 import { documentFileReply, type BuildPostFile } from '@/editor/visual/post-file-reply'
 import type { DocumentFileMessage, DocumentFileReply } from '@/editor/visual/types'
 
-const WASM = resolve(dirname(fileURLToPath(import.meta.url)), '../../target/post-file/sakka_post_file_bg.wasm')
+const WASM = postFileBuild(resolve(dirname(fileURLToPath(import.meta.url)), '../..')).wasm
 let ready = false
 
 /** Loads the module `just editor-syntax` built from disk, once, instead of fetching it as the worker does. */

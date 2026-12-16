@@ -370,6 +370,19 @@ describe('MediaSettings', () => {
       expect(sent()).toMatchObject({ access_key: 'AKIANEW', secret_key: 'new-secret' })
     })
 
+    it.each([false, true])('names each Type picker by its label (S3 available: %s)', async s3Available => {
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, s3_available: s3Available } as never)
+      const w = mount(MediaSettings); await flushPromises()
+      await w.findAll('button').find(b => b.text().includes('Add backend'))!.trigger('click')
+      const pickers = w.findAllComponents(FormField).filter(f => f.props('label') === 'Type')
+      expect(pickers).toHaveLength(2)
+      for (const picker of pickers) {
+        const [labelId] = picker.get('button[aria-haspopup="listbox"]').attributes('aria-labelledby')?.split(' ') ?? []
+        expect(labelId).toBeTruthy()
+        expect(picker.get(`[id="${labelId}"]`).text()).toBe('Type')
+      }
+    })
+
     it('lays the new backend form out as rows', async () => {
       const w = await mountS3()
       await w.findAll('button').find(b => b.text().includes('Add backend'))!.trigger('click')

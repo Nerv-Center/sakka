@@ -20,8 +20,12 @@ test('an added backend shows the restart badge and cannot be picked for a migrat
 
   await page.getByRole('button', { name: 'Add backend' }).click()
   await page.getByPlaceholder('wasabi').fill('archive')
-  await page.getByRole('button', { name: 'S3-compatible storage', exact: true }).click()
+  // The Type picker names its value too, which is S3 by default only when the
+  // server was built with S3. The new backend's form follows the saved backends' cards.
+  const type = page.getByRole('button', { name: /^Type / }).last()
+  await type.click()
   await page.getByRole('option', { name: 'Local filesystem', exact: true }).click()
+  await expect(type).toHaveAccessibleName('Type Local filesystem')
   const added = configResponse(page, 'PUT')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   expect((await added).ok()).toBe(true)
