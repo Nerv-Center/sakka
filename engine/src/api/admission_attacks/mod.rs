@@ -19,6 +19,7 @@ mod coverage;
 mod credential_zones;
 mod inviter_authority;
 mod lan_credentials;
+mod lookup_failure;
 mod mfa_binding;
 mod oidc;
 mod origin_check;

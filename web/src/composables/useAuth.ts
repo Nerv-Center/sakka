@@ -40,6 +40,12 @@ export function useAuth() {
           // the same drift.
           user.value = null
         }
+      } else if (res.status >= 500 || res.status === 429) {
+        // The server could not answer now (a 503 while it cannot check the
+        // session). That is not a sign-out: leave `loaded` false so the next
+        // ensureLoaded() asks again, as after a network error.
+        user.value = null
+        return
       } else {
         user.value = null
       }

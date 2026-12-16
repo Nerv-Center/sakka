@@ -67,9 +67,26 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     expect(user.value).toMatchObject({ username: 'alice', role: 'admin' })
   })
 
+  it.for([503, 500, 429])('retries after a %i from a server that could not answer', async (status, { signal }) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status, json: async () => ({ error: 'credential check unavailable' }) })
+      .mockResolvedValueOnce(okUser({ username: 'carol', role: 'user' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { useAuth } = await importUseAuth(signal)
+    const { user, ensureLoaded } = useAuth()
+
+    await ensureLoaded()
+    expect(user.value).toBeNull()
+
+    await ensureLoaded()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(user.value).toMatchObject({ username: 'carol' })
+  })
+
   it('caches a definitive logged-out response (401) and does not refetch', async ({ signal }) => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: false, json: async () => ({}) })   // 401 = definitively logged out
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) })   // 401 = definitively logged out
       .mockResolvedValue(okUser({ username: 'bob', role: 'user' }))   // would succeed if it (wrongly) retried
     vi.stubGlobal('fetch', fetchMock)
 

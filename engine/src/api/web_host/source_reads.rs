@@ -41,13 +41,15 @@ impl SakkaWebHost {
         // when it was authenticated; this confirms only that the credential
         // is still current.
         let pool = &self.state.pool;
+        let unavailable =
+            |error: anyhow::Error| ApiError::credential_check_unavailable(format!("{error:#}"));
         let mut principal = sakka_db::admission::current(pool, Presented::Session(token))
             .await
-            .map_err(|_| denied())?;
+            .map_err(unavailable)?;
         if principal.is_none() && !self.legacy_without_global_token {
             principal = sakka_db::admission::current(pool, Presented::PersonalToken(token))
                 .await
-                .map_err(|_| denied())?;
+                .map_err(unavailable)?;
         }
         let principal = principal
             .filter(|principal| principal.user_id == previous.id)

@@ -66,6 +66,14 @@ impl SakkaWebHost {
         AuthFailure::new(auth::access_refusal(refusal).into_response())
     }
 
+    /// Refuse a request whose credential the database could not check, and
+    /// log the cause.
+    fn lookup_failed(error: anyhow::Error) -> AuthFailure {
+        AuthFailure::new(
+            ApiError::credential_check_unavailable(format!("{error:#}")).into_response(),
+        )
+    }
+
     async fn session_user(
         &self,
         origin: Origin,
@@ -79,7 +87,8 @@ impl SakkaWebHost {
             {
                 Ok(Access::Granted(principal)) => principal,
                 Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
-                Ok(Access::Unknown) | Err(_) => return Ok(None),
+                Ok(Access::Unknown) => return Ok(None),
+                Err(error) => return Err(Self::lookup_failed(error)),
             };
         let user = auth::AuthUser {
             id: principal.user_id,
@@ -119,7 +128,8 @@ impl SakkaWebHost {
         {
             Ok(Access::Granted(principal)) => principal,
             Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
-            Ok(Access::Unknown) | Err(_) => return Ok(None),
+            Ok(Access::Unknown) => return Ok(None),
+            Err(error) => return Err(Self::lookup_failed(error)),
         };
         if touch && let Some(id) = principal.token_id {
             let pool = self.state.pool.clone();
@@ -193,9 +203,10 @@ impl SakkaWebHost {
                     {
                         Ok(Access::Granted(_)) => {}
                         Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
-                        Ok(Access::Unknown) | Err(_) => {
+                        Ok(Access::Unknown) => {
                             return Err(AuthFailure::new(unauthorized_response()));
                         }
+                        Err(error) => return Err(Self::lookup_failed(error)),
                     }
                     return Ok(self.accepted(
                         auth::AuthUser {

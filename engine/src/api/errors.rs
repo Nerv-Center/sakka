@@ -46,6 +46,17 @@ impl ApiError {
         )
     }
 
+    /// A 503 for a credential the database could not check; the cause goes
+    /// to the server log. Not a 401: clients read 401 as signed out, and a
+    /// failed lookup says nothing about the credential.
+    pub fn credential_check_unavailable(detail: impl std::fmt::Display) -> Self {
+        tracing::error!(%detail, "Cannot check the presented credential");
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "credential check unavailable".to_string(),
+        )
+    }
+
     pub fn gateway_timeout(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
     }
