@@ -2372,7 +2372,14 @@
       "or": "or",
       "signInWithPasskey": "Sign in with passkey",
       "signingIn": "Signing in…",
-      "signIn": "Sign in"
+      "signIn": "Sign in",
+      "checkFailed": "Could not check your sign-in",
+      "checkFailedServer": "Server error {status}: {error}",
+      "checkFailedStatus": "Server error {status}",
+      "checkFailedUnreadable": "Could not read the server’s answer",
+      "checkFailedNoConnection": "Could not reach the server",
+      "tryAgain": "Try again",
+      "checking": "Checking…"
     },
     "registerPage": {
       "subtitle": "Create your account",

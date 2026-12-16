@@ -362,13 +362,15 @@ const router = createRouter({
 // Global navigation guard:
 // - public routes pass through
 // - unauthenticated -> /login
+// - the server could not say who is signed in -> the page opens, and App shows
+//   SignInCheckFailed in its place (see the afterEach below)
 // - authenticated user without required role -> redirect to their default bundle
 router.beforeEach(async (to) => {
   if (to.meta.public) return
 
-  const { user, ensureLoaded } = useAuth()
+  const { user, ensureLoaded, checkFailure } = useAuth()
   await ensureLoaded()
-  if (!user.value) return '/login'
+  if (!user.value) return checkFailure.value ? true : '/login'
   const u = user.value
   // A role-gate violation sends non-admins to their /home (so a non-admin
   // hitting any /admin/* route lands on the scope-primary shell, not login or
@@ -384,6 +386,15 @@ router.beforeEach(async (to) => {
   }
   const destination = instanceFieldDestination(to.path, to.hash) ?? spaceFieldDestination(to.path, to.hash)
   if (destination && destination !== to.path + to.hash) return { ...router.resolve(destination), query: to.query }
+})
+
+// A page that opened with no user opened only because the sign-in check
+// failed: the guard sends every other signed-out visit to /login. Recording it
+// here, once the page is current, keeps App from drawing that page.
+router.afterEach((to, _from, failure) => {
+  if (failure) return
+  const { user, checkFailedOnPage } = useAuth()
+  checkFailedOnPage.value = !to.meta.public && !user.value
 })
 
 export { router }

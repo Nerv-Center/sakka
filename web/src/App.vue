@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import HybridShell from './kanri/HybridShell.vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -7,8 +7,12 @@ import { useAuth } from './composables/useAuth'
 import { useCommandPalette } from './composables/useCommandPalette'
 import { isModalDialogOpen } from './utils/modal-dialog'
 
+// Loaded on demand: it brings the sign-in page's card styles and background
+// effects, which no other first-load module needs.
+const SignInCheckFailed = defineAsyncComponent(() => import('./components/auth/SignInCheckFailed.vue'))
+
 const route = useRoute()
-const { loadUser } = useAuth()
+const { loadUser, checkFailedOnPage } = useAuth()
 const { paletteOpen, palettePosts, paletteSpaces, open, close } = useCommandPalette()
 
 const isPublic = computed(() => route.meta.public === true)
@@ -29,7 +33,7 @@ const isShellRoute = computed(() =>
   || route.path === '/settings/editor')
 // Palette is admin chrome — render it everywhere EXCEPT public reader routes
 // and shell routes (the shell runs its own ⌘K launcher there).
-const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)
+const paletteAvailable = computed(() => !checkFailedOnPage.value && !isPublic.value && !isShellRoute.value)
 
 function handleGlobalKey(e: KeyboardEvent) {
   if (!paletteAvailable.value || !((e.ctrlKey || e.metaKey) && e.key === 'k')) return
@@ -45,7 +49,9 @@ function handleGlobalKey(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  loadUser()
+  // After a failed sign-in check the page shows SignInCheckFailed, whose Try
+  // again button makes the next request.
+  if (!checkFailedOnPage.value) loadUser()
   document.addEventListener('keydown', handleGlobalKey)
 })
 onUnmounted(() => {
@@ -54,7 +60,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <RouterView v-if="isPublic || isBare" />
+  <SignInCheckFailed v-if="checkFailedOnPage" />
+  <RouterView v-else-if="isPublic || isBare" />
   <HybridShell v-else-if="isShellRoute" />
   <!-- Defensive bare fallback: after BundleLayout's retirement every
        authenticated route is public, bare, or a shell route; this catches
