@@ -644,17 +644,39 @@ pub async fn migrate(
     headers: HeaderMap,
     Json(body): Json<MigrateRequest>,
 ) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
-    crate::api::mutation::run_owned(migrate_owned(state, auth_user, headers, body)).await
+    // The checks write nothing, so they run in the request: a request
+    // dropped during them leaves no work behind to finish after a
+    // revocation. Only the copies, which must reach the metadata commit
+    // that resolves their claims, run in a task of their own.
+    let (src, dst, files) = migrate_files(&state, &auth_user, &body).await?;
+    if body.dry_run {
+        let total_bytes: i64 = files.iter().map(|r| r.size).sum();
+        return Ok(super::batch::BatchReply {
+            status: StatusCode::OK,
+            error: None,
+            body: MigrateResponse {
+                migrated: files.len(),
+                skipped: 0,
+                failed: vec![],
+                total_bytes: Some(total_bytes),
+            },
+        });
+    }
+    crate::api::mutation::run_owned(migrate_owned(
+        state, auth_user, headers, body, src, dst, files,
+    ))
+    .await
 }
 
-/// [`migrate`]. Each file is claimed, copied and committed under a lease of
-/// its own, so revocations and file writes can run between files.
-async fn migrate_owned(
-    state: Arc<AppState>,
-    auth_user: AuthUser,
-    headers: HeaderMap,
-    body: MigrateRequest,
-) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
+type Backend = Arc<dyn sakka_media::MediaBackend>;
+
+/// The source and destination backends of a migration and the files it
+/// copies, each checked as the caller.
+async fn migrate_files(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    body: &MigrateRequest,
+) -> Result<(Backend, Backend, Vec<sakka_db::media::MediaRow>), ApiError> {
     if body.source == body.destination {
         return Err(ApiError::bad_request(
             "Source and destination backends must be different",
@@ -669,7 +691,7 @@ async fn migrate_owned(
         .clone();
     let dst = match state.backend(&body.destination) {
         Some(backend) => backend.clone(),
-        None => return Err(missing_destination(&state, &body.destination).await),
+        None => return Err(missing_destination(state, &body.destination).await),
     };
 
     // Named files are each checked before anything is written, in a dry
@@ -685,8 +707,8 @@ async fn migrate_owned(
         let mut files = Vec::with_capacity(rows.len());
         for row in rows {
             match crate::api::access::require_media_filename_read(
-                &state,
-                &auth_user,
+                state,
+                auth_user,
                 &row.filename,
                 Some(&row),
             )
@@ -714,13 +736,8 @@ async fn migrate_owned(
             let Some(row) = found.get(name).filter(|row| row.backend == body.source) else {
                 return Err(missing());
             };
-            match crate::api::access::require_media_filename_read(
-                &state,
-                &auth_user,
-                name,
-                Some(row),
-            )
-            .await
+            match crate::api::access::require_media_filename_read(state, auth_user, name, Some(row))
+                .await
             {
                 Ok(()) => {}
                 Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
@@ -728,8 +745,7 @@ async fn migrate_owned(
                 }
                 Err(error) => return Err(error),
             }
-            match super::operations::require_claim_policy(&state, &auth_user, name, Some(row)).await
-            {
+            match super::operations::require_claim_policy(state, auth_user, name, Some(row)).await {
                 Ok(()) => files.push(row.clone()),
                 Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
                     return Err(missing());
@@ -740,21 +756,21 @@ async fn migrate_owned(
         files
     };
 
-    // Dry-run: just report what would be migrated
-    if body.dry_run {
-        let total_bytes: i64 = files.iter().map(|r| r.size).sum();
-        return Ok(super::batch::BatchReply {
-            status: StatusCode::OK,
-            error: None,
-            body: MigrateResponse {
-                migrated: files.len(),
-                skipped: 0,
-                failed: vec![],
-                total_bytes: Some(total_bytes),
-            },
-        });
-    }
+    Ok((src, dst, files))
+}
 
+/// [`migrate`] after its checks. Each file is claimed, copied and committed
+/// under a lease of its own, so revocations and file writes can run between
+/// files.
+async fn migrate_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: MigrateRequest,
+    src: Backend,
+    dst: Backend,
+    files: Vec<sakka_db::media::MediaRow>,
+) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
