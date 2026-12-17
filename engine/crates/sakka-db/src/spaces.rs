@@ -288,6 +288,7 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
         .bind(format!("space.{slug}"))
         .execute(&mut *tx)
         .await?;
+    crate::tag_lists::release_space_lists_in(&mut tx, slug).await?;
     sqlx::query(crate::sq("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
         .execute(&mut *tx)

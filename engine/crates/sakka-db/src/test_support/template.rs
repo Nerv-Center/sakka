@@ -99,7 +99,12 @@ mod tests {
     /// copy keeps from when the image was made. The publication queue clock
     /// only moves to the larger of itself plus one and the current time
     /// (`sidebars::lock_queue`), so an older value gives the same next value.
-    const UPGRADE_TIME_COLUMNS: &[(&str, &str)] = &[("publication_queue_state", "last_created_at")];
+    /// The Rating list's row is stamped too, so both timestamps are ignored.
+    const UPGRADE_TIME_COLUMNS: &[(&str, &str)] = &[
+        ("publication_queue_state", "last_created_at"),
+        ("tag_lists", "created_at"),
+        ("tag_lists", "updated_at"),
+    ];
 
     #[tokio::test]
     async fn a_content_copy_matches_a_later_migration() {

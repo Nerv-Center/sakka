@@ -270,7 +270,7 @@ pub async fn delete(
 /// Atomically migrate a batch of media rows for a bulk move.
 ///
 /// For each `(old_filename, new_row)` pair, [`rename::rename_row`] writes the new
-/// row, moves the file's metadata to it and deletes the old row, all inside **one transaction**.
+/// row, moves the file's metadata and tags to it and deletes the old row, all inside **one transaction**.
 /// (The executor-generic [`delete`]/[`upsert`] above are what let
 /// `rename_row` reuse them against the transaction handle.)
 ///

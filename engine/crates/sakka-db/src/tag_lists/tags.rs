@@ -5,6 +5,7 @@
 use anyhow::anyhow;
 use ribotag::{AssignedId, Change, Origin};
 
+use super::lists::OtherSpaces;
 use super::rules::{
     check_locale, check_text, existing_kind, existing_tag, refuse_builtin, tag_name_taken,
 };
@@ -207,9 +208,16 @@ pub async fn merge_tag(
     list: ListId,
     from: ribotag::TagId,
     into: ribotag::TagId,
+    other_spaces: OtherSpaces,
 ) -> Result<(), EditError> {
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
+    if other_spaces == OtherSpaces::Refuse {
+        let spaces = super::lists::other_spaces_using(tx, list).await?;
+        if spaces > 0 {
+            return Err(EditError::UsedByOtherSpaces { spaces });
+        }
+    }
     if from == into {
         return Err(EditError::SameTag { id: from.0 });
     }
@@ -267,9 +275,16 @@ pub async fn delete_tag(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
+    other_spaces: OtherSpaces,
 ) -> Result<(), EditError> {
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
+    if other_spaces == OtherSpaces::Refuse {
+        let spaces = super::lists::other_spaces_using(tx, list).await?;
+        if spaces > 0 {
+            return Err(EditError::UsedByOtherSpaces { spaces });
+        }
+    }
     edit_locked_list_in(tx, list, |session| {
         existing_tag(session, tag)?;
         session.apply(vec![Change::DeleteTag { tag }])?;

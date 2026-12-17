@@ -9,11 +9,22 @@ mod tests;
 
 pub mod impact;
 pub mod kinds;
+pub mod lists;
+pub mod media;
+pub mod rating;
 pub mod tags;
 pub mod vocabulary;
 
 pub use impact::{Impact, ListImpact, list_impact, tag_impact};
 pub use kinds::{KindHue, KindPatch, create_kind, update_kind};
+pub use lists::{
+    LIST_ICONS, ListRef, OtherSpaces, Owner, add_to_space, create_list, delete_list,
+    lists_for_space, offer, other_spaces_using, release_space_lists_in, remove_from_space,
+    rename_list, set_icon, set_offered_to_all, withdraw,
+};
+pub use media::{MediaTag, media_tags_for, set_media_tags_in};
+pub use rating::{RATING, rating_list};
+pub use rules::site_locale;
 pub use tags::{
     add_alias, add_implication, create_tag, delete_tag, merge_tag, remove_alias,
     remove_implication, rename_tag,

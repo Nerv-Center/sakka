@@ -48,6 +48,15 @@ async fn add_file(pool: &Pool, filename: &str) {
     crate::media::upsert(pool, &row).await.unwrap();
 }
 
+async fn make_space(pool: &Pool, slug: &str) {
+    sqlx::query(crate::sq("INSERT INTO spaces (slug, name) VALUES ($1, $2)"))
+        .bind(slug)
+        .bind(slug)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn pad_ids(pool: &Pool) {
     let list = new_list(pool, "padding").await;
     edit(pool, list, |session| {
@@ -159,5 +168,7 @@ fn assigned_group(applied: &Applied, index: usize) -> GroupId {
 }
 
 mod kinds;
+mod lists;
+mod media;
 mod tags;
 mod vocabulary;

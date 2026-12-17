@@ -340,6 +340,20 @@ pub enum EditError {
     NotInList { what: &'static str, id: i64 },
     /// The built-in Rating list does not permit this structural edit.
     Builtin,
+    /// The space that owns a list always uses it.
+    OwnerSpace,
+    /// The list is not offered to this space.
+    NotOffered,
+    /// Only an instance list can be offered to all spaces.
+    InstanceListOnly,
+    /// The file's space does not use this list.
+    ListNotUsed { list: i64 },
+    /// No such media file exists.
+    UnknownMedia,
+    /// A file can carry only one tag of this kind.
+    OneTagPerKind { kind: i64 },
+    /// Another space uses this list.
+    UsedByOtherSpaces { spaces: u64 },
     /// Text failed the tag-list name rules.
     InvalidText { field: &'static str },
     /// A database write or read failed.
@@ -364,6 +378,24 @@ impl std::fmt::Display for EditError {
             Self::SameTag { .. } => write!(formatter, "a tag cannot be merged into itself"),
             Self::NotInList { what, id } => write!(formatter, "{what} {id} is not in this list"),
             Self::Builtin => write!(formatter, "the Rating list does not allow this change"),
+            Self::OwnerSpace => write!(formatter, "the space that owns a list always uses it"),
+            Self::NotOffered => write!(formatter, "the list is not offered to this space"),
+            Self::InstanceListOnly => {
+                write!(
+                    formatter,
+                    "only an instance list can be offered to all spaces"
+                )
+            }
+            Self::ListNotUsed { list } => {
+                write!(formatter, "the file's space does not use list {list}")
+            }
+            Self::UnknownMedia => write!(formatter, "no such media file"),
+            Self::OneTagPerKind { kind } => {
+                write!(formatter, "a file can carry only one tag of kind {kind}")
+            }
+            Self::UsedByOtherSpaces { spaces } => {
+                write!(formatter, "{spaces} other spaces use this list")
+            }
             Self::InvalidText { field } => write!(
                 formatter,
                 "{field} is empty, longer than 200 characters or contains a control character"
@@ -384,6 +416,13 @@ impl std::error::Error for EditError {
             Self::SameTag { .. } => None,
             Self::NotInList { .. } => None,
             Self::Builtin => None,
+            Self::OwnerSpace => None,
+            Self::NotOffered => None,
+            Self::InstanceListOnly => None,
+            Self::ListNotUsed { .. } => None,
+            Self::UnknownMedia => None,
+            Self::OneTagPerKind { .. } => None,
+            Self::UsedByOtherSpaces { .. } => None,
             Self::InvalidText { .. } => None,
             Self::Database(error) => Some(error.as_ref()),
         }

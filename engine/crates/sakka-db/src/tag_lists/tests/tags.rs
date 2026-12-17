@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use super::super::{EditError, edit_list_in};
 use super::{add_file, assigned_kind, assigned_tag, load, new_builtin_list, new_list, pad_ids};
 use crate::tag_lists::{
-    Impact, ListImpact, add_alias, add_implication, create_kind, create_tag, delete_tag,
-    list_impact, merge_tag, remove_alias, remove_implication, rename_tag, tag_impact,
+    Impact, ListImpact, OtherSpaces, add_alias, add_implication, create_kind, create_tag,
+    delete_tag, list_impact, merge_tag, remove_alias, remove_implication, rename_tag, tag_impact,
 };
 use crate::{Pool, begin_write};
 use ribotag::{Cardinality, Change, Origin};
@@ -66,7 +66,7 @@ async fn builtin_fixture(
     ribotag::TagId,
 ) {
     pad_ids(pool).await;
-    let list = new_builtin_list(pool, "rating").await;
+    let list = new_builtin_list(pool, "fixture").await;
     let mut tx = begin_write(pool).await.unwrap();
     let ((kind, crow, raven), ids) = edit_list_in(&mut tx, list, |session| {
         let applied = session.apply(vec![Change::UpsertKind {
@@ -242,7 +242,9 @@ async fn ids_from_another_list_or_deleted_are_refused() {
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, list, raven).await.unwrap();
+    delete_tag(&mut tx, list, raven, OtherSpaces::Allow)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
@@ -353,7 +355,9 @@ async fn merge_moves_assignments() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag(&mut tx, list, crow, raven).await.unwrap();
+    merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 
     let rows: Vec<(String, i64)> = sqlx::query_as(crate::sq(
@@ -384,7 +388,9 @@ async fn merge_into_tag_the_file_already_has() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
     insert_media_tag(&pool, "a/1.png", raven, list).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag(&mut tx, list, crow, raven).await.unwrap();
+    merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let rows: Vec<(i64,)> = sqlx::query_as(crate::sq(
         "SELECT tag_id FROM media_tags WHERE filename = $1 AND list_id = $2",
@@ -412,7 +418,9 @@ async fn delete_tag_removes_assignments_everywhere() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, list, crow).await.unwrap();
+    delete_tag(&mut tx, list, crow, OtherSpaces::Allow)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let count: i64 = sqlx::query_scalar(crate::sq(
         "SELECT COUNT(*) FROM media_tags WHERE tag_id = $1",
@@ -496,14 +504,14 @@ async fn merge_refusals() {
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, crow).await,
+        merge_tag(&mut tx, list, crow, crow, OtherSpaces::Allow).await,
         Err(EditError::SameTag { id }) if id == crow.0
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, other_tag).await,
+        merge_tag(&mut tx, list, crow, other_tag, OtherSpaces::Allow).await,
         Err(EditError::NotInList { what: "tag", id }) if id == other_tag.0
     ));
     drop(tx);
@@ -533,7 +541,7 @@ async fn merge_refusals() {
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, other).await,
+        merge_tag(&mut tx, list, crow, other, OtherSpaces::Allow).await,
         Err(EditError::Session(_))
     ));
     drop(tx);
@@ -556,7 +564,9 @@ async fn media_tag_written_during_a_merge_waits_and_fails() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
 
     let mut first = begin_write(&pool).await.unwrap();
-    merge_tag(&mut first, list, crow, raven).await.unwrap();
+    merge_tag(&mut first, list, crow, raven, OtherSpaces::Allow)
+        .await
+        .unwrap();
 
     let second_pool = pool.clone();
     let handle = tokio::spawn(async move {
@@ -617,11 +627,11 @@ async fn builtin_list_refuses_structure_changes() {
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, raven).await,
+        merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow).await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        delete_tag(&mut tx, list, crow).await,
+        delete_tag(&mut tx, list, crow, OtherSpaces::Allow).await,
         Err(EditError::Builtin)
     ));
     drop(tx);

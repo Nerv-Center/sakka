@@ -35,6 +35,20 @@ pub(super) fn check_locale(locale: &str) -> Result<String, EditError> {
     Ok(locale)
 }
 
+/// The locale tag names are written and read in: `site.locale` normalised
+/// as every tag write normalises it, or `en` when the setting is unset,
+/// blank or not a valid locale. Admins can store any value in the setting,
+/// so this never fails on it.
+pub async fn site_locale(pool: &crate::Pool) -> anyhow::Result<String> {
+    let Some(locale) = crate::settings::get(pool, crate::settings::SITE_LOCALE).await? else {
+        return Ok("en".to_owned());
+    };
+    if locale.trim().is_empty() {
+        return Ok("en".to_owned());
+    }
+    Ok(check_locale(&locale).unwrap_or_else(|_| "en".to_owned()))
+}
+
 pub(super) async fn list_builtin(
     conn: &mut Connection,
     list: ListId,
