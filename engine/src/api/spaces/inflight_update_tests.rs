@@ -331,7 +331,9 @@ async fn a_dropped_update_that_sets_a_git_remote_still_mirrors_the_space() {
         .unwrap();
     request.abort();
     assert!(request.await.is_err_and(|error| error.is_cancelled()));
-    resume.send(()).unwrap();
+    // A pause that ran in the request went with it; the mirror check below
+    // is what fails then.
+    let _ = resume.send(());
 
     let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
     while mirror_calls(SPACE) == 0 {
