@@ -3,10 +3,12 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getUploadUsage, uploadMedia } from '@/api/media'
+import { getMediaMetadata } from '@/api/media-metadata'
 import type { MediaEntry, UploadUsage } from '@/api/types'
 import MediaBrowser from './MediaBrowser.vue'
 
 vi.mock('@/api/media', () => ({ getUploadUsage: vi.fn(), uploadMedia: vi.fn() }))
+vi.mock('@/api/media-metadata', () => ({ getMediaMetadata: vi.fn() }))
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -38,6 +40,7 @@ describe('MediaBrowser upload usage and refusals', () => {
   beforeEach(() => {
     vi.mocked(getUploadUsage).mockReset().mockResolvedValue(usage({ used_bytes: 1.2 * GB, allowance_bytes: 2 * GB }))
     vi.mocked(uploadMedia).mockReset()
+    vi.mocked(getMediaMetadata).mockReset().mockResolvedValue({ can_edit: true })
   })
 
   it('shows the usage line in its own row under the header, above the space tabs', async () => {
@@ -99,8 +102,64 @@ describe('MediaBrowser upload usage and refusals', () => {
     const w = await render()
     await choose(w)
     expect(w.emitted('media-changed')).toHaveLength(1)
-    expect(w.emitted('select')).toEqual([['/media/blog/clip.mp4']])
+    expect(w.emitted('select')).toEqual([['/media/blog/clip.mp4', { alt: '', caption: '' }]])
     expect(getUploadUsage).toHaveBeenCalledTimes(2)
     expect(banner(w).exists()).toBe(false)
+  })
+})
+
+describe('MediaBrowser select', () => {
+  beforeEach(() => {
+    vi.mocked(getUploadUsage).mockReset().mockResolvedValue(usage({ used_bytes: GB }))
+    vi.mocked(getMediaMetadata).mockReset()
+  })
+  const pick = async (w: VueWrapper) => {
+    // The click lands on the picture and bubbles to its tile.
+    await w.get('img[alt="blog/cat.png"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('select_carries_library_alt_and_caption', async () => {
+    vi.mocked(getMediaMetadata).mockResolvedValue({ alt_text: 'A grey cat asleep', caption: 'Mochi, 2025', can_edit: true })
+    const w = await render()
+    await pick(w)
+    expect(getMediaMetadata).toHaveBeenCalledWith('blog/cat.png')
+    expect(w.emitted('select')).toEqual([['/media/blog/cat.png', { alt: 'A grey cat asleep', caption: 'Mochi, 2025' }]])
+  })
+
+  it('select_without_metadata_sends_null', async () => {
+    vi.mocked(getMediaMetadata).mockRejectedValue(new Error('offline'))
+    const w = await render()
+    await pick(w)
+    expect(w.emitted('select')).toEqual([['/media/blog/cat.png', null]])
+  })
+
+  it('double_click_inserts_once', async () => {
+    let finish!: (value: { alt_text: string; can_edit: boolean }) => void
+    vi.mocked(getMediaMetadata).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const w = await render()
+    const picture = w.get('img[alt="blog/cat.png"]')
+    await picture.trigger('click')
+    await picture.trigger('click')
+    expect(getMediaMetadata).toHaveBeenCalledTimes(1)
+    finish({ alt_text: 'A grey cat asleep', can_edit: true })
+    await flushPromises()
+    expect(w.emitted('select')).toEqual([['/media/blog/cat.png', { alt: 'A grey cat asleep', caption: '' }]])
+    // Once the read is done, the next click selects again.
+    vi.mocked(getMediaMetadata).mockResolvedValue({ alt_text: 'A grey cat asleep', can_edit: true })
+    await pick(w)
+    expect(w.emitted('select')).toHaveLength(2)
+  })
+
+  it('closing_during_the_read_inserts_nothing', async () => {
+    let finish!: (value: { alt_text: string; can_edit: boolean }) => void
+    vi.mocked(getMediaMetadata).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const w = await render()
+    await w.get('img[alt="blog/cat.png"]').trigger('click')
+    mounted.splice(mounted.indexOf(w), 1)
+    w.unmount()
+    finish({ alt_text: 'A grey cat asleep', can_edit: true })
+    await flushPromises()
+    expect(w.emitted('select')).toBeUndefined()
   })
 })

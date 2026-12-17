@@ -36,6 +36,8 @@ vi.mock('@/i18n/locales/writing-editor.en.json', async importOriginal => {
   return { default: wrap(original.default) }
 })
 const projectionState = vi.hoisted(() => ({ failed: false, loading: false }))
+// The image controls read the library's alt text for their placeholder.
+vi.mock('../../api/media-metadata', () => ({ getMediaMetadata: async () => ({ can_edit: true }) }))
 vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), failed: ref(projectionState.failed), loading: ref(projectionState.loading), dispose() {} }),
@@ -65,7 +67,7 @@ const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75
 const videoLink = 'https://www.youtube.com/watch?v=q8Hn3eWx2Lk'
 const videoData = [videoLink, 'clip.mp4', '48.2 MB']
 async function mountImageControls() {
-  return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
+  return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat', decorative: false },
     anchor: new DOMRect(0, 0, 400, 300), bounds: new DOMRect(0, 0, 1280, 800) }, global, attachTo: document.body }))
 }
 /** The video dialog after `act` has typed a link or chosen a file in it. */

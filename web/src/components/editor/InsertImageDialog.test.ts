@@ -51,6 +51,25 @@ describe('insert image dialog', () => {
     expect(wrapper.emitted('insert')).toEqual([[library[0]]])
   })
 
+  it('passes the library alt text and caption through when the host reads them', async () => {
+    const media = { ...operations(), details: vi.fn(async () => ({ alt: 'A grey cat', caption: 'Mochi' })) }
+    const wrapper = await fixture(media)
+    await cards(wrapper)[0]!.trigger('click')
+    await insertButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(media.details).toHaveBeenCalledWith('blog/cat.png', expect.any(AbortSignal))
+    expect(wrapper.emitted('insert')).toEqual([[{ ...library[0], alt: 'A grey cat', caption: 'Mochi' }]])
+  })
+
+  it('inserts without alt text and caption when the host cannot read them', async () => {
+    const media = { ...operations(), details: vi.fn(async () => { throw new Error('offline') }) }
+    const wrapper = await fixture(media)
+    await cards(wrapper)[0]!.trigger('click')
+    await insertButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('insert')).toEqual([[library[0]]])
+  })
+
   it('filters by name and by this post with counts', async () => {
     const wrapper = await fixture()
     expect(pill(wrapper, /^All media/).text()).toBe('All media (5)')

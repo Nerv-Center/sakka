@@ -30,9 +30,9 @@ it('filters the shared picker and rejects incompatible upload selections', async
   try {
     await vi.waitFor(()=>expect(wrapper.findComponent(MediaBrowser).props('mediaItems')).toHaveLength(1))
     const browser=wrapper.findComponent(MediaBrowser)
-    browser.vm.$emit('select','/media/picture.png')
+    browser.vm.$emit('select','/media/picture.png',null)
     expect(wrapper.emitted('select')).toBeUndefined()
-    browser.vm.$emit('select','/media/clip.webm')
-    expect(wrapper.emitted('select')).toEqual([['/media/clip.webm']])
+    browser.vm.$emit('select','/media/clip.webm',null)
+    expect(wrapper.emitted('select')).toEqual([['/media/clip.webm',null]])
   } finally {wrapper.unmount()}
 })

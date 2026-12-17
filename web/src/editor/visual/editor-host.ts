@@ -16,8 +16,11 @@ export type PasteMode = 'formatted' | 'plain'
 export type MediaSelection = { block: number; element: HTMLElement; state: MediaControlState }
 
 export type MediaKind = 'image' | 'video'
-/** A file in the host's media library; `name` is how the document refers to it. */
-export type MediaItem = { name: string; url: string; size: number; kind: MediaKind }
+/**
+ * A file in the host's media library; `name` is how the document refers to it.
+ * `alt` and `caption` are the library's text for the file, when the item was read with them.
+ */
+export type MediaItem = { name: string; url: string; size: number; kind: MediaKind; alt?: string; caption?: string }
 /** A file to add to the host's media library; without a name the host chooses one. The host may change a given name's extension to match the file's type. */
 export type MediaUpload = { file: File; name?: string; onProgress?(loaded: number, total: number): void }
 /**
@@ -55,6 +58,8 @@ export interface EditorMediaOperations {
   videoTitle?(videoId: string, signal?: AbortSignal): Promise<string | undefined>
   /** Adds a file to the library. The item carries the name the host stored, which can differ from the one asked for. An abort rejects with the abort reason; every other failure is a MediaUploadError. An abort after the file was sent may still leave it stored on the host. */
   upload(request: MediaUpload, signal?: AbortSignal): Promise<MediaItem>
+  /** The library's alt text and caption of a file, an unset value as an empty string. Rejects when the host cannot load them. */
+  details?(name: string, signal?: AbortSignal): Promise<{ alt: string; caption: string }>
   /** The signed-in user's upload total against the limit that applies; undefined when no limit applies. */
   uploadUsage?(signal?: AbortSignal): Promise<UploadUsageFigure | undefined>
 }

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import type { MediaChange, MediaControlState } from '../../editor/visual/media-edit'
 import { modKey } from '../../editor/visual/shortcut-keys'
+import { useLibraryAlt } from '../../composables/useLibraryAlt'
 import SegmentedControl, { type SegmentOption } from '../ui/SegmentedControl.vue'
 import RangeSlider from '../ui/RangeSlider.vue'
 
@@ -15,6 +16,8 @@ const PANEL_WIDTH = 280, MARGIN = 16, GAP = 16
 const SNAPS = [25, 50, 75, 100]
 const panel = ref<HTMLElement>(), height = ref(0)
 const name = computed(() => props.state.name.slice(props.state.name.lastIndexOf('/') + 1))
+/** Shown in the empty alt text field: what the page renders for a picture with no alt text of its own. */
+const libraryAlt = useLibraryAlt(computed(() => props.state.name))
 
 /** Emits `change` when the chosen value differs from `state`. */
 function commit<T>(value: T, current: T, change: MediaChange) { if (value !== current) emit('change', change) }
@@ -30,7 +33,8 @@ function draft<T>(read: () => T) {
 }
 // A width the slider cannot show, a length or `auto`, is drawn at the full column, as the writing view draws it.
 const stateWidth = () => props.state.widthPercent ?? 100
-const width = draft(stateWidth), alt = draft(() => props.state.alt), caption = draft(() => props.state.caption)
+// A decorative image shows no alt text, even when a hand-written call keeps some beside the flag.
+const width = draft(stateWidth), alt = draft(() => props.state.decorative ? '' : props.state.alt), caption = draft(() => props.state.caption)
 const widthValue = width.value, altText = alt.value, captionText = caption.value
 function moveWidth(value: number) { width.hold(); widthValue.value = value }
 /** A release at the source width changes nothing, and the slider follows the source again. */
@@ -114,7 +118,10 @@ function handleKeydown(event: KeyboardEvent) {
         <span>{{ t('imageControls.scaling') }}</span>
         <SegmentedControl :model-value="state.scaling" :options="scalings" :aria-label="t('imageControls.scaling')" @update:model-value="value => commit(value, state.scaling, { name: 'scaling', value: value as MediaControlState['scaling'] })" />
       </div>
-      <label class="image-controls-field">{{ t('imageControls.alt') }}<input v-model="altText" type="text" @focus="alt.hold()" @blur="alt.release()" @change="commit(altText, state.alt, { name: 'alt', text: altText })"></label>
+      <div class="image-controls-alt">
+        <label class="image-controls-field">{{ t('imageControls.alt') }}<input v-model="altText" type="text" :disabled="state.decorative" :placeholder="state.decorative ? undefined : libraryAlt || undefined" @focus="alt.hold()" @blur="alt.release()" @change="commit(altText, state.alt, { name: 'alt', text: altText })"></label>
+        <label class="image-controls-check"><input type="checkbox" :checked="state.decorative" @change="emit('change', { name: 'decorative', value: ($event.target as HTMLInputElement).checked })">{{ t('imageControls.decorative') }}</label>
+      </div>
       <label class="image-controls-field">{{ t('imageControls.caption') }}<input v-model="captionText" type="text" @focus="caption.hold()" @blur="caption.release()" @change="commit(captionText, state.caption, { name: 'caption', text: captionText })"></label>
       <div class="image-controls-actions">
         <button type="button" @click="emit('replace')">{{ t('imageControls.replace') }}</button>
@@ -141,6 +148,11 @@ function handleKeydown(event: KeyboardEvent) {
 .image-controls :deep(.rs-compact .rs-label) { color: var(--admin-muted); font-size: 12px; font-weight: 400; letter-spacing: normal; text-transform: none; }
 .image-controls-field { display: grid; gap: 4px; color: var(--admin-muted); }
 .image-controls-field input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; }
+.image-controls-alt { position: relative; }
+/* On the alt text label row, as the field's own label is. */
+.image-controls-check { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--admin-muted); cursor: pointer; }
+.image-controls-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--admin-accent); }
+.image-controls-field input:disabled { opacity: .55; }
 .image-controls-actions { display: flex; gap: 8px; padding-top: 10px; border-top: 1px solid var(--admin-border); }
 .image-controls-actions button { display: inline-flex; flex: 1; align-items: center; justify-content: center; min-height: 32px; padding: 4px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; cursor: pointer; }
 .image-controls-actions .danger-text { color: var(--admin-danger-text); }

@@ -6,7 +6,7 @@ const tableCapabilities = new Set(['tablePaste', 'tableRow', 'tableColumn', 'tab
 const roles = new Set(['heading', 'listItem', 'quote', 'rule'])
 const formats = new Set(['strong', 'emphasis', 'code', 'link'])
 const mediaArguments: Record<string, Set<unknown>> = {
-  media: new Set(['alt', 'caption', 'width', 'height', 'fit', 'scaling', 'align']),
+  media: new Set(['alt', 'caption', 'width', 'height', 'fit', 'scaling', 'align', 'decorative']),
   youtube: new Set(['width', 'height']),
 }
 const identifier = /^[\p{XID_Start}_][\p{XID_Continue}-]*$/u
@@ -125,6 +125,7 @@ export function isProjection(value: unknown): value is Projection {
     if (item.kind === 'auto') return size
     if (item.kind === 'none') return name === 'caption' || name === 'scaling'
     if (item.kind === 'content') return name === 'caption' && text(item.text)
+    if (item.kind === 'bool') return name === 'decorative' && typeof item.value === 'boolean'
     return item.kind === 'align' && name === 'align' && ['left', 'center', 'right'].includes(item.value as string)
   }
   // A media block has no text to edit; its arguments follow the source in order, each removable with the comma before it.

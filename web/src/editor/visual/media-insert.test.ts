@@ -77,6 +77,15 @@ describe('planMediaInsert', () => {
     expect(start.planned.edits).toEqual([{ range: { from: 0, to: 0 }, expected: '', insert: IMPORT + '#media("cat.png")\n\n' }])
     expect(start.planned.selectionAfter).toEqual(afterCall(start.body, '#media("cat.png")'))
   })
+  it('writes the alt text and caption it was given as escaped strings, and leaves empty ones out', () => {
+    const described: MediaInsert = { call: 'media', name: 'cat.png', alt: 'Say "hi" \\ ok', caption: 'Mochi, 2025' }
+    expect(insert('media-insert-paragraph', described, caret(2)).body)
+      .toBe(IMPORT + 'AB\n\n#media("cat.png", alt: "Say \\"hi\\" \\\\ ok", caption: "Mochi, 2025")\n\n')
+    expect(insert('media-insert-paragraph', { call: 'media', name: 'cat.png', alt: '', caption: 'Only' }, caret(2)).body)
+      .toBe(IMPORT + 'AB\n\n#media("cat.png", caption: "Only")\n\n')
+    expect(insert('media-insert-paragraph', { call: 'media', name: 'cat.png', alt: 'Only', caption: '' }, caret(2)).body)
+      .toBe(IMPORT + 'AB\n\n#media("cat.png", alt: "Only")\n\n')
+  })
   it('inserts after a paragraph holding a selection', () => {
     const { planned, body } = insert('media-insert-paragraph', CAT, range(0, 1))
     expect(body).toBe(IMPORT + 'AB\n\n#media("cat.png")\n\n')

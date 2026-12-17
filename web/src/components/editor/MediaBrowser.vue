@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MediaEntry } from '@/api/types'
 import { uploadMedia } from '@/api/media'
 import { isImageFile } from '@/utils/mediaTypes'
 import { toErrorMessage } from '@/utils/error'
+import { libraryDetails, type LibraryDetails } from '@/composables/useLibraryAlt'
 import UploadUsageLine from '@/components/media/UploadUsageLine.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -28,8 +29,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** Single image selected (single-select mode) */
-  select: [url: string]
+  /** Single image selected (single-select mode), with the library's alt text and caption at that moment, or `null` when they could not be read */
+  select: [url: string, details: LibraryDetails | null]
   /** Multiple images selected (multi-select mode) */
   'multi-select': [urls: string[], options?: { fit?: string }]
   /** Find this media in the editor */
@@ -96,8 +97,21 @@ function handleClick(file: MediaEntry) {
       selectedUrls.value.push(file.url)
     }
   } else {
-    emit('select', file.url)
+    void select(file)
   }
+}
+
+const reading = ref(false)
+const controller = new AbortController()
+onBeforeUnmount(() => { controller.abort() })
+
+/** Emits `select` once the file's alt text and caption are read; a failed read sends `null`. A click while a read runs is ignored, and a closed browser emits nothing. */
+async function select(file: { name: string; url: string }) {
+  if (reading.value) return
+  reading.value = true
+  let details: LibraryDetails | null
+  try { details = await libraryDetails(file.name) } finally { reading.value = false }
+  if (!controller.signal.aborted) emit('select', file.url, details)
 }
 
 function confirmMultiSelect() {
@@ -121,7 +135,7 @@ async function handleUpload(event: Event) {
   try {
     const entries = await uploadMedia(input.files)
     if (entries.length > 0 && !props.multiSelect) {
-      emit('select', entries[0]!.url)
+      void select(entries[0]!)
     }
   } catch (e: unknown) {
     uploadError.value = toErrorMessage(e, t('editor.mediaBrowser.uploadFailed'))

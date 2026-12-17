@@ -4,10 +4,12 @@ import type { Plugin } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PageFull } from '@/api/types'
+import { getMediaMetadata } from '@/api/media-metadata'
 import LegacyPageEditor from './LegacyPageEditor.vue'
 
 const api = vi.hoisted(() => ({ getPage: vi.fn(), updatePage: vi.fn(), triggerBuild: vi.fn() }))
 vi.mock('@/api/client', () => api)
+vi.mock('@/api/media-metadata', () => ({ getMediaMetadata: vi.fn() }))
 type Guard = () => boolean | Promise<boolean>
 const navigation = vi.hoisted(() => ({ leave: undefined as undefined | (() => boolean | Promise<boolean>), update: undefined as undefined | (() => boolean | Promise<boolean>) }))
 vi.mock('vue-router', () => ({
@@ -427,6 +429,50 @@ describe('block page editor publishing', () => {
       expect(publish(wrapper).attributes('disabled')).toBeDefined()
       expect(wrapper.text()).not.toContain('Published')
       expect(wrapper.find('[data-testid="publish-state"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('image block alt text', () => {
+  const altInput = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('input.image-alt')
+  const decorative = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.findAll('label').find(label => label.text() === 'Decorative image')!.get('input[type="checkbox"]')
+
+  it('shows the library alt text as the placeholder, and its own placeholder when the library has none', async () => {
+    vi.mocked(getMediaMetadata).mockResolvedValueOnce({ alt_text: 'The office front door', can_edit: true })
+    const wrapper = await render(undefined, page({ body: JSON.stringify([{ type: 'image', src: '/media/legacy/door.jpg', alt: '', caption: '', width: '' }, { type: 'image', src: 'legacy/none.jpg', alt: '', caption: '', width: '' }]) }))
+    try {
+      await flushPromises()
+      expect(getMediaMetadata).toHaveBeenCalledWith('legacy/door.jpg')
+      const fields = wrapper.findAll('input.image-alt')
+      expect(fields.map(field => field.attributes('placeholder'))).toEqual(['The office front door', 'Alt text'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('clears and disables the alt text when the image is marked decorative, and saves the flag', async () => {
+    vi.mocked(getMediaMetadata).mockResolvedValue({ can_edit: true })
+    const wrapper = await render()
+    try {
+      await decorative(wrapper).setValue(true)
+      expect((altInput(wrapper).element as HTMLInputElement).value).toBe('')
+      expect(altInput(wrapper).attributes('disabled')).toBeDefined()
+      api.updatePage.mockResolvedValue(page())
+      api.triggerBuild.mockResolvedValue(undefined)
+      await wrapper.get('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenCalledWith('contact', expect.objectContaining({
+        body: [blocks[0], { ...blocks[1], alt: '', alt_decorative: true }, ...blocks.slice(2)],
+      }))
+      await decorative(wrapper).setValue(false)
+      expect(altInput(wrapper).attributes('disabled')).toBeUndefined()
+      await wrapper.get('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(api.updatePage).toHaveBeenLastCalledWith('contact', expect.objectContaining({
+        body: [blocks[0], { ...blocks[1], alt: '' }, ...blocks.slice(2)],
+      }))
     } finally {
       wrapper.unmount()
     }

@@ -1,4 +1,5 @@
 import { getUploadUsage, listSpaceMedia } from '../../api/media'
+import { getMediaMetadata } from '../../api/media-metadata'
 import { usageFigure } from '../../components/media/upload-usage'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
@@ -171,6 +172,10 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
         if (signal?.aborted) throw error
         throw uploadError(error)
       }
+    },
+    async details(name, signal) {
+      const metadata = await abortable(gate(() => getMediaMetadata(name)), signal)
+      return { alt: metadata.alt_text ?? '', caption: metadata.caption ?? '' }
     },
     async uploadUsage(signal) {
       return usageFigure(await abortable(gate(() => getUploadUsage()), signal)) ?? undefined

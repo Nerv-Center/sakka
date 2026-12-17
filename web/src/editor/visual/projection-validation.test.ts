@@ -59,6 +59,21 @@ describe('media blocks', () => {
     for (const name of ['media-video', 'media-youtube', 'media-caption-content', 'image-call-opaque'])
       expect(isProjection(projectionFixture(name).projection)).toBe(true)
   })
+  it('accepts a boolean only as the decorative value of a media call', () => {
+    for (const name of ['media-decorative', 'media-alt-decorative-false']) expect(isProjection(projectionFixture(name).projection), name).toBe(true)
+    // `alt` is the first argument of `media-image`; the same value under another name, or a string flag, is refused.
+    const renamed = media()
+    renamed.nodes[1]!.media.arguments[0].value = { kind: 'bool', value: true }
+    expect(isProjection(renamed)).toBe(false)
+    const spelled = media()
+    spelled.nodes[1]!.media.arguments[0].name = 'decorative'
+    spelled.nodes[1]!.media.arguments[0].value = { kind: 'bool', value: 'true' }
+    expect(isProjection(spelled)).toBe(false)
+    const flag = media()
+    flag.nodes[1]!.media.arguments[0].name = 'decorative'
+    flag.nodes[1]!.media.arguments[0].value = { kind: 'bool', value: true }
+    expect(isProjection(flag)).toBe(true)
+  })
   it('rejects a source range that covers the callee', () => {
     for (const valueRange of [{ from: 28, to: 42 }, { from: 28, to: 35 }]) {
       const callee = media()

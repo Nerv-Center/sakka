@@ -223,10 +223,47 @@ describe('planMediaRemove', () => {
 
 describe('mediaControls', () => {
   it('reads every control as sakka.typ does', () => {
-    expect(mediaControls(fixture('media-edit-controls').node)).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat' })
+    expect(mediaControls(fixture('media-edit-controls').node)).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat', decorative: false })
   })
   it('fills in the defaults', () => {
-    expect(mediaControls(fixture('media-edit-bare').node)).toEqual({ name: 'a.jpg', align: 'left', fit: 'cover', scaling: 'smooth', alt: '', caption: '' })
+    expect(mediaControls(fixture('media-edit-bare').node)).toEqual({ name: 'a.jpg', align: 'left', fit: 'cover', scaling: 'smooth', alt: '', caption: '', decorative: false })
     expect(mediaControls(fixture('media-edit-align').node)).toMatchObject({ align: 'left', alt: 'x' })
+  })
+})
+
+// The two decorative fixtures are `#media("a.png", decorative: true)` and `#media("a.png", alt: "A cat", decorative: false)`;
+// expectations are written against each fixture's own body, so they hold whatever comes before the call.
+describe('the decorative flag', () => {
+  const DECORATIVE = 'media-decorative', NOT_DECORATIVE = 'media-alt-decorative-false'
+  it('reads the decorative argument into the controls', () => {
+    expect(mediaControls(fixture(DECORATIVE).node)).toMatchObject({ name: 'a.png', decorative: true, alt: '' })
+    expect(mediaControls(fixture(NOT_DECORATIVE).node)).toMatchObject({ name: 'a.png', decorative: false, alt: 'A cat' })
+    expect(mediaControls(fixture('media-edit-alt-width').node).decorative).toBe(false)
+  })
+  it('decorative_change_writes_flag_and_drops_alt', () => {
+    expect(change('media-edit-alt-width', { name: 'decorative', value: true }).body).toBe(IMPORT + '#media("a.jpg", decorative: true, width: 50%)')
+    expect(change('media-edit-bare', { name: 'decorative', value: true }).body).toBe(IMPORT + '#media("a.jpg", decorative: true)')
+    const { body } = fixture(NOT_DECORATIVE)
+    const { planned, body: changed } = change(NOT_DECORATIVE, { name: 'decorative', value: true })
+    expect(changed).toBe(body.replace('#media("a.png", alt: "A cat", decorative: false)', '#media("a.png", decorative: true)'))
+    // Edits run in source order: the alt text first, then the flag's value.
+    expect(planned.edits.map(edit => edit.insert)).toEqual(['', 'true'])
+  })
+  it('undecorative_change_removes_flag', () => {
+    const { body } = fixture(DECORATIVE)
+    expect(change(DECORATIVE, { name: 'decorative', value: false }).body).toBe(body.replace('#media("a.png", decorative: true)', '#media("a.png")'))
+    const plain = fixture(NOT_DECORATIVE)
+    expect(change(NOT_DECORATIVE, { name: 'decorative', value: false }).body).toBe(plain.body.replace(', decorative: false', ''))
+  })
+  it('records nothing when the flag is already as asked', () => {
+    for (const [name, value] of [[DECORATIVE, true], ['media-edit-bare', false]] as const) {
+      const { projection, owner, block } = fixture(name)
+      const planned = planMediaChange(projection, block, { name: 'decorative', value }, owner.snapshot()) as DocumentTransaction
+      expect(planned.edits).toEqual([])
+    }
+  })
+  it('refuses a value that is not a boolean', () => {
+    const { projection, owner, block } = fixture('media-edit-bare')
+    expect(rejected(planMediaChange(projection, block, { name: 'decorative', value: 'yes' } as unknown as MediaChange, owner.snapshot()))).toBe('unsupported_edit')
   })
 })

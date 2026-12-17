@@ -151,7 +151,8 @@ function postImages(): string[] {
 async function insertImage(item: MediaItem) {
   modal.value = null
   await settled(); if (!active) return
-  if (visual.value?.insertMedia({ call: 'media', name: item.name })) visual.value?.focus()
+  const described = { ...(item.alt ? { alt: item.alt } : {}), ...(item.caption ? { caption: item.caption } : {}) }
+  if (visual.value?.insertMedia({ call: 'media', name: item.name, ...described })) visual.value?.focus()
 }
 
 async function insertVideo(value: { kind: 'youtube'; videoId: string } | { kind: 'file'; file: File }) {

@@ -12,7 +12,9 @@ type Fit = 'contain' | 'cover' | 'stretch'
 type Scaling = 'smooth' | 'pixelated'
 export type MediaChange = { name: 'align'; value: Align } | { name: 'fit'; value: Fit } | { name: 'width'; percent: number }
   | { name: 'scaling'; value: Scaling } | { name: 'alt'; text: string } | { name: 'caption'; text: string } | { name: 'source'; value: string }
-export type MediaControlState = { name: string; align: Align; fit: Fit; widthPercent?: number; scaling: Scaling; alt: string; caption: string }
+  | { name: 'decorative'; value: boolean }
+/** `decorative` is `decorative: true` in the call: the page renders `alt=""` and never the library's alt text. */
+export type MediaControlState = { name: string; align: Align; fit: Fit; widthPercent?: number; scaling: Scaling; alt: string; caption: string; decorative: boolean }
 
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
 const size = (text: string) => encoder.encode(text).length
@@ -28,12 +30,12 @@ const reject = (snapshot: SourceSnapshot, code: EditRejected['code'] = 'unsuppor
 export function mediaControls(node: MediaNode): MediaControlState {
   const shown = readMediaArguments(node.media)
   const value = (name: string) => node.media.arguments.find(argument => argument.name === name)?.value
-  const fit = value('fit'), scaling = value('scaling')
+  const fit = value('fit'), scaling = value('scaling'), decorative = value('decorative')
   return { name: node.media.source.value, align: shown.align,
     fit: fit?.kind === 'string' && fits.includes(fit.value) ? fit.value as Fit : 'cover',
     ...(shown.widthPercent === null ? {} : { widthPercent: Math.round(shown.widthPercent) }),
     scaling: scaling?.kind === 'string' && scaling.value === 'pixelated' ? 'pixelated' : 'smooth',
-    alt: shown.alt, caption: shown.caption ?? '' }
+    alt: shown.alt, caption: shown.caption ?? '', decorative: decorative?.kind === 'bool' && decorative.value }
 }
 
 /** Rewrites one argument of an image call (or its source) and leaves every other byte of the call as written. */
@@ -46,6 +48,9 @@ export function planMediaChange(projection: Projection, block: number, change: M
   if (change.name === 'source') {
     if (typeof change.value !== 'string' || !change.value) return reject(snapshot)
     edits = [checked.edit(node.media.source.valueRange, typstString(change.value))]
+  } else if (change.name === 'decorative') {
+    if (typeof change.value !== 'boolean') return reject(snapshot)
+    edits = decorativeEdits(node, change.value, checked.edit)
   } else {
     const spelling = spell(change)
     if (spelling === null) return reject(snapshot)
@@ -151,8 +156,21 @@ function mediaNode(projection: Projection, block: number): MediaNode | undefined
   return node?.kind === 'editable' && node.role === 'media' && node.media ? node as MediaNode : undefined
 }
 
+/**
+ * Marking an image decorative writes `decorative: true` and removes its alt text: in place of the alt text when there is
+ * some, otherwise at the end. Unmarking removes the `decorative` argument, `false` included. Edits are in source order.
+ */
+function decorativeEdits(node: MediaNode, decorative: boolean, edit: (range: ByteRange, insert: string) => RawEdit): RawEdit[] {
+  const find = (name: string) => node.media.arguments.find(argument => argument.name === name)
+  const present = find('decorative'), alt = find('alt')
+  if (!decorative) return present ? [edit(present.removeRange, '')] : []
+  if (present) return [edit(present.valueRange, 'true'), ...alt ? [edit(alt.removeRange, '')] : []].sort((a, b) => a.range.from - b.range.from)
+  if (alt) return [edit(alt.removeRange, ', decorative: true')]
+  return [edit({ from: node.media.appendAt, to: node.media.appendAt }, ', decorative: true')]
+}
+
 /** The new spelling of an argument; undefined removes it, null refuses the value. */
-function spell(change: Exclude<MediaChange, { name: 'source' }>): string | undefined | null {
+function spell(change: Exclude<MediaChange, { name: 'source' | 'decorative' }>): string | undefined | null {
   switch (change.name) {
     case 'align': return aligns.includes(change.value) ? typstString(change.value) : null
     case 'fit': return fits.includes(change.value) ? typstString(change.value) : null

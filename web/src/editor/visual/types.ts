@@ -51,9 +51,9 @@ export type TableSelection = { revision: LocalRevision; node: TableNode; row: nu
 /** Literal media argument values; raw spelling remains in valueRange. */
 export type MediaValue = { kind: 'string'; value: string } | { kind: 'ratio'; percent: number }
   | { kind: 'length'; value: number; unit: 'pt' | 'mm' | 'cm' | 'in' | 'em' } | { kind: 'auto' | 'none' }
-  | { kind: 'align'; value: 'left' | 'center' | 'right' } | { kind: 'content'; text: string }
+  | { kind: 'align'; value: 'left' | 'center' | 'right' } | { kind: 'content'; text: string } | { kind: 'bool'; value: boolean }
 export type MediaArgument = {
-  name: 'alt' | 'caption' | 'width' | 'height' | 'fit' | 'scaling' | 'align'
+  name: 'alt' | 'caption' | 'width' | 'height' | 'fit' | 'scaling' | 'align' | 'decorative'
   /** `name: value`; removeRange adds the comma and whitespace before it. */
   range: ByteRange; valueRange: ByteRange; removeRange: ByteRange; value: MediaValue
 }

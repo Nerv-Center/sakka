@@ -255,7 +255,7 @@ describe('selected media blocks', () => {
   it('reads the controls of a picture from the installed view', () => {
     const { body, projection } = projectionFixture('media-edit-controls')
     const { bridge } = fixture(body, projection)
-    expect(bridge.mediaState(mediaBlock(projection))).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat' })
+    expect(bridge.mediaState(mediaBlock(projection))).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat', decorative: false })
     expect(bridge.mediaState(0)).toBeUndefined()
     const youtube = projectionFixture('media-youtube')
     expect(fixture(youtube.body, youtube.projection).bridge.mediaState(mediaBlock(youtube.projection))).toBeUndefined()

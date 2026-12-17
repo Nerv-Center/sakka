@@ -3,6 +3,7 @@ import { ref, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MediaBrowser from './MediaBrowser.vue'
 import type { MediaEntry } from '@/api/types'
+import type { LibraryDetails } from '@/composables/useLibraryAlt'
 
 defineProps<{
   body: string
@@ -12,7 +13,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'insert-at-cursor': [url: string]
+  'insert-at-cursor': [url: string, details: LibraryDetails | null]
   'media-changed': []
   'find-in-post': [media: MediaEntry]
 }>()
@@ -21,8 +22,8 @@ const { t } = useI18n()
 const toastMessage = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
-function handleSelect(url: string) {
-  emit('insert-at-cursor', url)
+function handleSelect(url: string, details: LibraryDetails | null) {
+  emit('insert-at-cursor', url, details)
   toastMessage.value = t('editor.attachmentsTab.inserted', { url })
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toastMessage.value = '' }, 2500)
