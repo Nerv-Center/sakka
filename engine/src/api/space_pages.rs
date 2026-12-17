@@ -234,21 +234,33 @@ async fn remove(
     Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     space_portals::authorize(&state, &user, &space).await?;
     load(&state, &space, &key).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("space-page-delete", &user.username).await;
+    let before = crate::builder::change_counters(&state.pool).await;
     let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
-    if !writer
-        .delete_space_page(&key)
-        .await
-        .map_err(errors::mutation)?
-    {
-        return Err(ApiError::not_found("Page not found"));
-    }
-    state.build_queue.build_background();
-    Ok(StatusCode::NO_CONTENT)
+    // The delete closes the publication gate; only a build opens it again.
+    // The delete runs in a task the request does not own, so a dropped
+    // request cannot come between its commit and the build request.
+    let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
+    crate::api::mutation::run_owned(async move {
+        let deleted = match writer.delete_space_page(&key).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                drop(sources);
+                crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                return Err(errors::mutation(error));
+            }
+        };
+        if !deleted {
+            return Err(ApiError::not_found("Page not found"));
+        }
+        queue.build_background();
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 async fn catalog(
     State(state): State<Arc<AppState>>,

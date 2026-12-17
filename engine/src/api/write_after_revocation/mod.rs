@@ -22,7 +22,31 @@
 //! transaction is granted, so the harness can show that a revocation waits for
 //! it.
 
+/// Tests each sharded mode splits `fixtures::all` across. Each test runs
+/// its fixtures one at a time, so libtest's thread count bounds how many
+/// fixture worlds hold database connections at once, as it does for every
+/// other harness test.
+const SHARDS: usize = 8;
+
+/// One `#[tokio::test]` per `name => shard` line, each running
+/// `check(shard)`; there must be one line per shard.
+macro_rules! shards {
+    ($check:path; $($test:ident => $shard:literal,)*) => {
+        const _: () = assert!(
+            [$($shard),*].len() == $crate::api::write_after_revocation::SHARDS,
+            "one test per shard"
+        );
+        $(
+            #[tokio::test]
+            async fn $test() {
+                $check($shard).await;
+            }
+        )*
+    };
+}
+
 mod audit_failure;
+mod cancellation;
 mod check_points;
 mod cover_scope;
 mod coverage;
@@ -38,6 +62,7 @@ mod fixtures_site;
 mod fixtures_site_layout;
 mod fixtures_space_pages;
 mod fixtures_theme_details;
+mod git_scan;
 mod harness;
 #[cfg(feature = "postgres")]
 mod lock_watch;
@@ -45,8 +70,10 @@ mod opener_check_points;
 pub(in crate::api) mod origin_check;
 mod restore;
 mod revocation;
+mod settle;
 pub(super) mod snapshot;
 mod space_fields;
+mod upload_privacy;
 mod world;
 
 pub(crate) use check_points::check_point;

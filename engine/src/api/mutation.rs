@@ -51,6 +51,27 @@ where
     crate::mutation_store::operation::run(state.project_dir.clone(), state.pool.clone(), work).await
 }
 
+/// Run `work` in its own task and wait for it. A request dropped while it
+/// waits (a route timeout or a client disconnect) leaves the task running to
+/// the end, so work that must follow a commit, such as resolving media
+/// filename claims or requesting the site build, is not lost. What the task
+/// holds, a project gate included, is held until the work ends, so a
+/// revocation waits for a stalled write even after its client has gone. If
+/// the request was dropped, the task's output is dropped when the task ends.
+/// A panic in `work` resumes in the caller.
+pub(crate) async fn run_owned<T, E, F>(work: F) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: From<ApiError> + Send + 'static,
+    F: Future<Output = Result<T, E>> + Send + 'static,
+{
+    match tokio::spawn(work).await {
+        Ok(result) => result,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(error) => Err(ApiError::internal_fault(error).into()),
+    }
+}
+
 pub(super) async fn read_sources(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     mut request: axum::extract::Request,

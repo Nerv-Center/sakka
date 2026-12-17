@@ -578,11 +578,13 @@ pub async fn update_config(
             )
             .await?;
     }
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
 
     // The settings are written into the built stylesheet and pages, so the
     // public site shows the save only after a rebuild.
-    state.build_queue.build_background();
+    drop(rebuild);
 
     // Re-read and return current state (same cascade as get_config).
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)

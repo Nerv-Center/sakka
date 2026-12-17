@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_db::media::MediaRow;
 use sakka_media::MediaEntry;
 
 use super::super::ApiError;
@@ -77,6 +78,19 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
+    let lease = super::operations::lease(&state).await?;
+    crate::api::mutation::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
+}
+
+/// [`move_file`], under `lease` from its first check to the claim's
+/// resolution. The reference update takes the project gate itself.
+async fn move_file_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: MoveMediaRequest,
+    lease: crate::mutation_store::ReadGate,
+) -> Result<Json<MoveMediaResponse>, ApiError> {
     if body.from == body.to {
         return Err(ApiError::bad_request(
             "Source and destination are the same".to_string(),
@@ -132,6 +146,9 @@ pub async fn move_file(
     let entry = media_backend.rename(&body.from, &body.to).await?;
     // No old derivative may become public if the source name is reused.
     super::operations::delete_variants(media_backend.as_ref(), &body.from).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-move-metadata", &auth_user.username)
+        .await;
 
     // Recheck the caller where the move commits. A revocation that finished
     // while the bytes moved refuses it, and the file goes back.
@@ -185,10 +202,11 @@ pub async fn move_file(
     )
     .await?;
     claim.release(&mut tx, true).await?;
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
     tx.commit().await?;
     claim.committed();
+    drop(lease);
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "media-move-commit-returned",
@@ -231,6 +249,19 @@ pub async fn bulk_move(
     headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
+    crate::api::mutation::run_owned(bulk_move_owned(state, auth_user, headers, body)).await
+}
+
+/// [`bulk_move`]. Each file is claimed and renamed under a lease of its own,
+/// and the batch commits or is put back under a fresh one, so revocations
+/// and file writes can run between files. The commit rechecks every file's
+/// authority. The reference update takes the project gate itself.
+async fn bulk_move_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: BulkMoveRequest,
+) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
@@ -268,6 +299,17 @@ pub async fn bulk_move(
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
     for filename in &body.filenames {
+        // Between files, where the batch holds no lease.
+        #[cfg(test)]
+        {
+            if !renamed.is_empty() {
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-move-next-file",
+                    &auth_user.username,
+                )
+                .await;
+            }
+        }
         // Extract just the base filename (strip any existing space prefix)
         let base_name = filename.rsplit('/').next().unwrap_or(filename);
         let new_name = if body.target_space.is_empty() {
@@ -286,6 +328,7 @@ pub async fn bulk_move(
             continue;
         }
 
+        let _lease = lease_or_put_back(&state, &mut renamed).await?;
         let claim = match super::operations::claim_current(
             &state,
             &auth_user,
@@ -405,6 +448,9 @@ pub async fn bulk_move(
             }
         }
     }
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-bulk-move-metadata", &auth_user.username)
+        .await;
 
     // Apply every DB row migration in one transaction (one commit instead of
     // 2N auto-committed writes), after rechecking the caller for every pair
@@ -413,7 +459,8 @@ pub async fn bulk_move(
     // sync; it is logged loudly and reported back (`db_sync_error`) so an
     // operator can run a resync, rather than passing silently.
     let mut db_sync_error = None;
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    let lease = lease_or_put_back(&state, &mut renamed).await?;
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
@@ -494,6 +541,7 @@ pub async fn bulk_move(
             }
         }
     }
+    drop(lease);
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
@@ -525,6 +573,22 @@ pub async fn bulk_move(
             db_sync_error,
         },
     })
+}
+
+/// A lease for the next step of a bulk move. When the gate cannot be taken,
+/// the files already renamed are put back first, so no claim is left
+/// unresolved.
+async fn lease_or_put_back(
+    state: &AppState,
+    renamed: &mut Vec<Renamed>,
+) -> Result<crate::mutation_store::ReadGate, ApiError> {
+    match super::operations::lease(state).await {
+        Ok(lease) => Ok(lease),
+        Err(error) => {
+            put_back(std::mem::take(renamed)).await?;
+            Err(error)
+        }
+    }
 }
 
 /// A file a bulk move renamed, held by its claim until the batch commits.
@@ -592,6 +656,39 @@ pub async fn migrate(
     headers: HeaderMap,
     Json(body): Json<MigrateRequest>,
 ) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
+    // The checks write nothing, so they run in the request: a request
+    // dropped during them leaves no work behind to finish after a
+    // revocation. Only the copies, which must reach the metadata commit
+    // that resolves their claims, run in a task of their own.
+    let (src, dst, files) = migrate_files(&state, &auth_user, &body).await?;
+    if body.dry_run {
+        let total_bytes: i64 = files.iter().map(|r| r.size).sum();
+        return Ok(super::batch::BatchReply {
+            status: StatusCode::OK,
+            error: None,
+            body: MigrateResponse {
+                migrated: files.len(),
+                skipped: 0,
+                failed: vec![],
+                total_bytes: Some(total_bytes),
+            },
+        });
+    }
+    crate::api::mutation::run_owned(migrate_owned(
+        state, auth_user, headers, body, src, dst, files,
+    ))
+    .await
+}
+
+type MediaBackendRef = Arc<dyn sakka_media::MediaBackend>;
+
+/// The source and destination backends of a migration and the files it
+/// copies, each checked as the caller.
+async fn migrate_files(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    body: &MigrateRequest,
+) -> Result<(MediaBackendRef, MediaBackendRef, Vec<MediaRow>), ApiError> {
     if body.source == body.destination {
         return Err(ApiError::bad_request(
             "Source and destination backends must be different",
@@ -606,7 +703,7 @@ pub async fn migrate(
         .clone();
     let dst = match state.backend(&body.destination) {
         Some(backend) => backend.clone(),
-        None => return Err(missing_destination(&state, &body.destination).await),
+        None => return Err(missing_destination(state, &body.destination).await),
     };
 
     // Named files are each checked before anything is written, in a dry
@@ -615,15 +712,15 @@ pub async fn migrate(
     // does not reveal which private names exist. An all-files migration
     // and its dry run skip the files the caller cannot read, so they do
     // not reveal private names or sizes either.
-    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+    let files: Vec<MediaRow> = if body.filenames.is_empty() {
         let rows = sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
             .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?;
         let mut files = Vec::with_capacity(rows.len());
         for row in rows {
             match crate::api::access::require_media_filename_read(
-                &state,
-                &auth_user,
+                state,
+                auth_user,
                 &row.filename,
                 Some(&row),
             )
@@ -651,13 +748,8 @@ pub async fn migrate(
             let Some(row) = found.get(name).filter(|row| row.backend == body.source) else {
                 return Err(missing());
             };
-            match crate::api::access::require_media_filename_read(
-                &state,
-                &auth_user,
-                name,
-                Some(row),
-            )
-            .await
+            match crate::api::access::require_media_filename_read(state, auth_user, name, Some(row))
+                .await
             {
                 Ok(()) => {}
                 Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
@@ -665,8 +757,7 @@ pub async fn migrate(
                 }
                 Err(error) => return Err(error),
             }
-            match super::operations::require_claim_policy(&state, &auth_user, name, Some(row)).await
-            {
+            match super::operations::require_claim_policy(state, auth_user, name, Some(row)).await {
                 Ok(()) => files.push(row.clone()),
                 Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => {
                     return Err(missing());
@@ -677,25 +768,25 @@ pub async fn migrate(
         files
     };
 
-    // Dry-run: just report what would be migrated
-    if body.dry_run {
-        let total_bytes: i64 = files.iter().map(|r| r.size).sum();
-        return Ok(super::batch::BatchReply {
-            status: StatusCode::OK,
-            error: None,
-            body: MigrateResponse {
-                migrated: files.len(),
-                skipped: 0,
-                failed: vec![],
-                total_bytes: Some(total_bytes),
-            },
-        });
-    }
+    Ok((src, dst, files))
+}
 
+/// [`migrate`] after its checks. Each file is claimed, copied and committed
+/// under a lease of its own, so revocations and file writes can run between
+/// files.
+async fn migrate_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: MigrateRequest,
+    src: MediaBackendRef,
+    dst: MediaBackendRef,
+    files: Vec<MediaRow>,
+) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
     let floor = super::upload::limits::load_floor(&state.pool)
@@ -703,6 +794,7 @@ pub async fn migrate(
         .map_err(super::upload_limits_error)?;
 
     for row in &files {
+        let _lease = super::operations::lease(&state).await?;
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
             .await
             .is_err()

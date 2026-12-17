@@ -7,6 +7,13 @@ mod gate;
 #[cfg(test)]
 pub(crate) use gate::observe as gate_observe;
 pub(crate) use gate::{ReadGate, WriteGate};
+
+/// Take the project gate shared without the source-recovery check that
+/// [`recovery::read`] adds. For work that reads no project source files but
+/// must be ordered against revocations, which take the gate exclusively.
+pub(crate) async fn shared_lease(project: &std::path::Path) -> anyhow::Result<ReadGate> {
+    gate::shared(project).await
+}
 mod journal;
 mod manifest;
 pub(crate) mod operation;

@@ -19,6 +19,19 @@ pub async fn public_pages_ready(pool: &Pool) -> Result<bool, sqlx::Error> {
     Ok(published >= privacy)
 }
 
+/// The public revision and the publication queue's admission clock. Every
+/// committed change to public content moves the revision, through the
+/// public tables' triggers, and every queued publication moves the clock. A
+/// transaction that rolled back moves neither.
+pub async fn change_counters(pool: &Pool) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT b.revision, q.last_created_at FROM public_build_state b \
+         CROSS JOIN publication_queue_state q WHERE b.id=1 AND q.id=1",
+    )
+    .fetch_one(pool)
+    .await
+}
+
 /// Mark an already-indexed loss of public readability in its write transaction.
 pub async fn mark_privacy_change_in(tx: &mut sqlx::Transaction<'_, Db>) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE public_build_state SET privacy_revision=revision WHERE id=1")

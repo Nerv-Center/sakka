@@ -41,8 +41,10 @@ pub async fn set_config(
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
             .await?;
     writer.set_theme_config(&theme, &scope, &key, &body).await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
-    state.build_queue.build_background();
+    drop(rebuild);
     Ok(Json(OkResponse { ok: true }))
 }
 

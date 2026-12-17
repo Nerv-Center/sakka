@@ -147,12 +147,14 @@ pub async fn put_structure(
             None,
         )
         .await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
 
     // Structure overrides bake into `<body data-*>` at render time, so a saved
     // change only reaches the public site after a rebuild — unlike token
     // overrides, which apply live via the dynamic stylesheet.
-    state.build_queue.build_background();
+    drop(rebuild);
 
     Ok(Json(SavedCountScope {
         saved: overrides.len() as i64,

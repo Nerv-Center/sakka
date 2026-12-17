@@ -3,37 +3,20 @@
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
-use std::sync::Arc;
 
-/// Request one build after any committed file change, including when a later
-/// file or a reference update fails. Retain the guard through all follow-up
-/// writes so the rebuild sees their committed state. Call `changed` before a
-/// commit is sent, so a request dropped while the commit is in flight still
-/// rebuilds; a build after a failed commit is harmless.
-pub(super) struct RebuildOnChange<'a> {
-    queue: &'a Arc<crate::builder::BuildQueue>,
-    changed: bool,
-}
-
-impl<'a> RebuildOnChange<'a> {
-    pub(super) fn new(queue: &'a Arc<crate::builder::BuildQueue>) -> Self {
-        Self {
-            queue,
-            changed: false,
-        }
-    }
-
-    pub(super) fn changed(&mut self) {
-        self.changed = true;
-    }
-}
-
-impl Drop for RebuildOnChange<'_> {
-    fn drop(&mut self) {
-        if self.changed {
-            self.queue.build_background_from_drop();
-        }
-    }
+/// A shared project gate lease for one step of media work: a claim's
+/// credential check and the storage work under it, or the metadata commit
+/// that resolves claims (bulk move commits all its claims under one later
+/// lease). Revocations take the gate exclusively, so a revocation waits for
+/// leased work, and a revocation that runs between two leases is refused by
+/// the next claim or metadata commit, which both recheck the caller. Never
+/// take a lease, or the exclusive gate (`mutation::run`,
+/// `references::update`), while holding one: the gate is fair, so a queued
+/// exclusive waiter would leave both waiting.
+pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::ReadGate, ApiError> {
+    crate::mutation_store::shared_lease(&state.project_dir)
+        .await
+        .map_err(ApiError::internal_fault)
 }
 
 pub(super) async fn delete_variants(
@@ -264,6 +247,3 @@ pub(super) async fn require_claim_policy(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

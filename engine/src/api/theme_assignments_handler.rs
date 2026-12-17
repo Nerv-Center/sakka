@@ -76,8 +76,10 @@ pub async fn set_assignment(
     writer
         .set_theme_assignment(&body.scope, &body.theme_slug)
         .await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
-    state.build_queue.build_background();
+    drop(rebuild);
 
     Ok(Json(OkResponse { ok: true }))
 }
@@ -116,8 +118,10 @@ pub async fn delete_assignment(
         return Err(ApiError::not_found("Space not found"));
     }
     writer.delete_theme_assignment(&scope).await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
-    state.build_queue.build_background();
+    drop(rebuild);
 
     Ok(Json(OkResponse { ok: true }))
 }

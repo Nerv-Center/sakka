@@ -207,7 +207,8 @@ enum Committed {
 }
 
 /// The client leaves while a commit returns: the request future is dropped
-/// there, after the database applied the commit.
+/// there, after the database applied the commit. The media change runs in a
+/// task of its own, which goes on once the pause is released.
 async fn assert_dropped_after_commit(change: Committed) {
     let world = World::build().await;
     let name = match change {
@@ -251,7 +252,7 @@ async fn assert_dropped_after_commit(change: Committed) {
     if moved_to.is_some() {
         world.grant_space_admin(Actor::Admin, PUBLIC_SPACE).await;
     }
-    let (started, _resume) =
+    let (started, resume) =
         crate::api::auth::credential_race_tests::install(flow, Actor::Admin.username());
     let app = world.app.clone();
     let session = admin.session.clone();
@@ -263,6 +264,15 @@ async fn assert_dropped_after_commit(change: Committed) {
         .unwrap();
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
+    drop(resume);
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while world.state.build_queue.requested() == before {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no build was requested after the dropped request"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 
     let row = sakka_db::media::find(&world.state.pool, &name)
         .await

@@ -4,7 +4,7 @@
 //! database, FTS tables and `sqlite_sequence` included.
 
 use super::Pools;
-use sqlx::sqlite::{SqliteOwnedBuf, SqlitePoolOptions};
+use sqlx::sqlite::SqliteOwnedBuf;
 use std::path::Path;
 
 /// Nothing outside the captured images: they are plain memory.
@@ -73,9 +73,9 @@ async fn image(pool: &sakka_db::Pool) -> Vec<u8> {
         .to_vec()
 }
 
+/// A new in-memory pool opened with `pool`'s connection options.
 async fn open_like(pool: &sakka_db::Pool) -> sakka_db::Pool {
-    SqlitePoolOptions::new()
-        .max_connections(1)
+    sakka_db::in_memory_pool_options()
         .connect_with((*pool.connect_options()).clone())
         .await
         .expect("open an in-memory database")

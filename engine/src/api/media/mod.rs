@@ -5,6 +5,8 @@ mod account_delete_tests;
 mod batch;
 #[cfg(test)]
 mod batch_status_tests;
+#[cfg(test)]
+mod dropped_request_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;
@@ -392,6 +394,18 @@ pub async fn delete(
     headers: HeaderMap,
     Path(filename): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
+    let lease = operations::lease(&state).await?;
+    crate::api::mutation::run_owned(delete_owned(state, auth_user, headers, filename, lease)).await
+}
+
+/// [`delete`], under `_lease` from its first check to the claim's resolution.
+async fn delete_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    filename: String,
+    _lease: crate::mutation_store::ReadGate,
+) -> Result<Json<DeletedName>, ApiError> {
     // RBAC: system admins can delete anything; everyone else only their own
     // uploads. Files not in the DB (legacy) have uploaded_by = None, which
     // require_owner_or_admin treats as admin-only.
@@ -465,6 +479,17 @@ pub async fn bulk_delete(
     headers: HeaderMap,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
+    crate::api::mutation::run_owned(bulk_delete_owned(state, auth_user, headers, body)).await
+}
+
+/// [`bulk_delete`]. Each file is claimed, deleted and committed under a lease
+/// of its own, so revocations and file writes can run between files.
+async fn bulk_delete_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: BulkDeleteRequest,
+) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
@@ -477,11 +502,12 @@ pub async fn bulk_delete(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
-    let mut rebuild = operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
+        let _lease = operations::lease(&state).await?;
         let mut claim = match operations::claim_current(
             &state,
             &auth_user,
@@ -783,6 +809,23 @@ pub async fn set_visibility(
     headers: HeaderMap,
     Path(path): Path<String>,
     Json(payload): Json<SetVisibilityRequest>,
+) -> Result<Json<SetVisibilityResponse>, ApiError> {
+    let lease = operations::lease(&state).await?;
+    crate::api::mutation::run_owned(set_visibility_owned(
+        state, auth_user, headers, path, payload, lease,
+    ))
+    .await
+}
+
+/// [`set_visibility`], under `_lease` from its first check to the claim's
+/// resolution.
+async fn set_visibility_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    path: String,
+    payload: SetVisibilityRequest,
+    _lease: crate::mutation_store::ReadGate,
 ) -> Result<Json<SetVisibilityResponse>, ApiError> {
     if auth_user.id == 0 {
         return Err(ApiError(

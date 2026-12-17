@@ -15,7 +15,7 @@
 //! the same when older; the tests below fail if another starts to be
 //! stamped.
 
-use sqlx::sqlite::{SqliteConnectOptions, SqliteOwnedBuf, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteOwnedBuf};
 use tokio::sync::OnceCell;
 
 static CONTENT: OnceCell<Vec<u8>> = OnceCell::const_new();
@@ -76,8 +76,7 @@ pub(super) async fn capture(pool: crate::Pool) -> (Vec<u8>, SqliteConnectOptions
 /// A new in-memory database on one connection opened with `options`,
 /// holding `image`.
 pub(super) async fn copy_captured(image: &[u8], options: &SqliteConnectOptions) -> crate::Pool {
-    let empty = SqlitePoolOptions::new()
-        .max_connections(1)
+    let empty = crate::in_memory_pool_options()
         .connect_with(options.clone())
         .await
         .unwrap();

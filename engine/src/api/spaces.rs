@@ -546,6 +546,7 @@ pub async fn update_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let before = crate::builder::change_counters(&state.pool).await;
     let mut writer = match sakka_db::spaces::authorized_write::begin_authorized_write(
         &state.pool,
         actor,
@@ -661,31 +662,47 @@ pub async fn update_authorized(
         }
     }
 
-    writer
-        .save(&row, theme_change, auth_user.account_id())
-        .await?;
-
-    if row.git_remote != old_git_remote
-        && let Some(ref codename) = row.git_remote
-    {
-        let project_dir = state.project_dir.clone();
-        let cn = codename.clone();
-        let sp = space.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _mutation = mutation;
-            #[cfg(test)]
-            inflight_update_tests::record_mirror(&sp);
-            if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
-                eprintln!(
-                    "Warning: initial mirror for space '{}' to '{}' failed: {}",
-                    sp, cn, e
-                );
+    // A space made private closes the publication gate in this save; only a
+    // build opens it again. The save and the full mirror of a newly set Git
+    // remote run in a task the request does not own: a dropped request
+    // cannot come between the commit and the build request, or leave a saved
+    // remote that never received the space. The build is armed only once the
+    // save committed.
+    let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
+    let (project_dir, slug) = (state.project_dir.clone(), space.clone());
+    let actor_id = auth_user.account_id();
+    #[cfg(test)]
+    let username = auth_user.username.clone();
+    let (row, rebuild) = crate::api::mutation::run_owned(async move {
+        if let Err(error) = writer.save(&row, theme_change, actor_id).await {
+            drop(mutation);
+            crate::builder::build_if_changed_since(&queue, &pool, before).await;
+            return Err(ApiError::from(error));
+        }
+        let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
+        rebuild.changed();
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("space-update-saved", &username).await;
+        match row.git_remote.clone() {
+            Some(codename) if row.git_remote != old_git_remote => {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _mutation = mutation;
+                    #[cfg(test)]
+                    inflight_update_tests::record_mirror(&slug);
+                    if let Err(e) = sakka_git::full_mirror_space(&project_dir, &codename, &slug) {
+                        eprintln!(
+                            "Warning: initial mirror for space '{}' to '{}' failed: {}",
+                            slug, codename, e
+                        );
+                    }
+                })
+                .await;
             }
-        })
-        .await;
-    } else {
-        drop(mutation);
-    }
+            _ => drop(mutation),
+        }
+        Ok((row, rebuild))
+    })
+    .await?;
 
     state
         .commit_queue
@@ -695,7 +712,7 @@ pub async fn update_authorized(
     // A space's theme / type / layout / visibility all change rendered output;
     // rebuild so the edit shows on the site (parity with /theme-assignments,
     // which already rebuilds — the space editor previously did not).
-    state.build_queue.build_background();
+    drop(rebuild);
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;

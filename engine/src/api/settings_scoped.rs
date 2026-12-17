@@ -776,8 +776,8 @@ pub async fn patch_space_settings_authorized(
         }
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
-    apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
-    drop(mutation);
+    let rebuild =
+        apply_space_authorized(&state, &auth_user, &headers, &space, entries, mutation).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -787,7 +787,7 @@ pub async fn patch_space_settings_authorized(
         .commit_queue
         .commit(format!("Update space settings {}", space))
         .await;
-    let build = state.build_queue.build_background_tracked();
+    let build = rebuild.request_tracked();
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
@@ -830,7 +830,8 @@ async fn apply_space_authorized(
     headers: &HeaderMap,
     slug: &str,
     entries: Vec<ValidatedEntry>,
-) -> Result<(), ApiError> {
+    mutation: crate::mutation_store::WriteGate,
+) -> Result<crate::builder::RebuildOnChange, ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
 
@@ -850,6 +851,7 @@ async fn apply_space_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let before = crate::builder::change_counters(&state.pool).await;
     let mut writer =
         match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
             .await?
@@ -893,14 +895,31 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
-    writer.save(&row, theme, auth_user.account_id()).await?;
+    // A space made private closes the publication gate in this save; only a
+    // build opens it again. The save runs in a task the request does not
+    // own, so a dropped request cannot come between its commit and the
+    // build request, and the build is armed only once the save committed.
+    let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
+    let actor_id = auth_user.account_id();
+    let rebuild = crate::api::mutation::run_owned(async move {
+        if let Err(error) = writer.save(&row, theme, actor_id).await {
+            drop(mutation);
+            crate::builder::build_if_changed_since(&queue, &pool, before).await;
+            return Err(ApiError::from(error));
+        }
+        drop(mutation);
+        let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
+        rebuild.changed();
+        Ok::<_, ApiError>(rebuild)
+    })
+    .await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "space-scope-committed",
         &format!("{}:{slug}", state.project_dir.display()),
     )
     .await;
-    Ok(())
+    Ok(rebuild)
 }
 
 #[cfg(test)]

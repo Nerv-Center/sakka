@@ -460,9 +460,11 @@ async fn put_appearance(
             None,
         )
         .await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
 
-    state.build_queue.build_background();
+    drop(rebuild);
     Ok(Json(SavedFlagScope {
         saved: !cleared,
         scope: scope.to_string(),

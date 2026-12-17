@@ -448,6 +448,120 @@ async fn stored_visibility(state: &AppState, slug: &str) -> String {
 }
 
 #[tokio::test]
+async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site() {
+    let tmp = TempDir::new().unwrap();
+    // The files a site build needs, for the one space this test changes.
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='Test'\nbase_url='http://localhost'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/open/general")).unwrap();
+    let state = make_state(tmp.path()).await;
+    sqlx::query(sakka_db::sq(
+        "INSERT INTO spaces (slug, name, visibility) VALUES ('open', 'open', 'public')",
+    ))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let admin = admin(&state).await;
+    state.build_queue.build().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    let requested = state.build_queue.requested();
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("space-update-saved", "admin");
+    let held = tokio::spawn(update(
+        State(state.clone()),
+        Extension(admin),
+        Path("open".into()),
+        Json(visibility_change("private")),
+    ));
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+        .await
+        .expect("the update must reach its save")
+        .unwrap();
+    held.abort();
+    assert!(held.await.unwrap_err().is_cancelled());
+    drop(resume);
+
+    // The save goes on in its own task once the request is gone; wait for
+    // it to request its build before waiting for the build.
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while state.build_queue.requested() == requested {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "a space made private by a dropped update requested no build"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, state.build_queue.idle())
+        .await
+        .expect("the build queue must go idle");
+    assert_eq!(stored_visibility(&state, "open").await, "private");
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "a space made private by a dropped update left the public site closed"
+    );
+}
+
+/// Close the publication gate as a privacy change does: a new revision that
+/// no activated build contains yet.
+async fn close_public_pages(state: &AppState) {
+    sqlx::query(
+        "UPDATE public_build_state SET revision = revision + 1, \
+         privacy_revision = revision + 1 WHERE id = 1",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    assert!(
+        !sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+}
+
+/// A save whose audit insert fails commits nothing, so it requests no site
+/// build, even while the public site is closed for an earlier change: the
+/// build would change the public output for a write that did not happen.
+#[tokio::test]
+async fn a_space_update_whose_audit_insert_fails_requests_no_build() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let admin = admin(&state).await;
+    close_public_pages(&state).await;
+    let requested = state.build_queue.requested();
+    sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+
+    let Err(error) = update(
+        State(state.clone()),
+        Extension(admin),
+        Path("open".into()),
+        Json(visibility_change("private")),
+    )
+    .await
+    else {
+        panic!("a space save whose audit insert fails answered success");
+    };
+    assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(stored_visibility(&state, "open").await, "public");
+    assert_eq!(
+        state.build_queue.requested(),
+        requested,
+        "a space save that committed nothing requested a site build"
+    );
+}
+
+#[tokio::test]
 async fn making_a_public_space_private_closes_the_public_output_gate() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

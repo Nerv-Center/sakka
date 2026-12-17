@@ -363,9 +363,15 @@ pub async fn delete(
     if !deleted {
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
+    // The delete closes the publication gate; only a build opens it again.
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer.commit().await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("page-delete-committed", &auth_user.username)
+        .await;
 
-    state.build_queue.build_background();
+    drop(rebuild);
 
     Ok(Json(DeletedName { deleted: slug }))
 }
