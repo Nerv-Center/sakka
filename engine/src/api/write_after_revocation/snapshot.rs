@@ -232,6 +232,12 @@ impl Snapshot {
         }
     }
 
+    /// Whether a file of this snapshot lies under `prefix`, a path relative
+    /// to the project directory with `/` separators.
+    pub(super) fn has_file_under(&self, prefix: &str) -> bool {
+        self.files.keys().any(|path| path.starts_with(prefix))
+    }
+
     /// Changes from `self` to `after`.
     pub(in crate::api) fn diff(&self, after: &Snapshot) -> Changes {
         debug_assert_eq!(self.scope, after.scope, "snapshots of different scopes");
@@ -551,7 +557,8 @@ fn dump_files(project: &Path, scope: Scope) -> BTreeMap<String, String> {
         {
             continue;
         }
-        let bytes = std::fs::read(entry.path()).expect("read project file");
+        let bytes = std::fs::read(entry.path())
+            .unwrap_or_else(|error| panic!("read project file {relative}: {error}"));
         let digest = Sha256::digest(&bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))

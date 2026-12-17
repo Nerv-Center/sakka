@@ -17,7 +17,7 @@
 //! recorded at that check point, and it then finishes once the request is
 //! released.
 
-mod revocation_wait;
+pub(super) mod revocation_wait;
 mod route_timeout_tests;
 
 use super::check_points;
@@ -33,7 +33,9 @@ use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
-use revocation_wait::{RevocationWait, revocation_deadline, wait_for_revocation};
+use revocation_wait::{
+    RevocationWait, Waited, classify_wait, revocation_deadline, wait_for_revocation,
+};
 use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_db::test_support::HANG_LIMIT;
 use std::pin::Pin;
@@ -77,7 +79,7 @@ enum Outcome {
 /// the revocation behind the request). A revocation that waits there on a
 /// lock the request's transaction holds, and finishes once the request is
 /// released, was ordered after the request's write: BLOCKED.
-const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
+pub(super) const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
 
 /// Routes that must succeed for a revoked credential as long as they write
 /// nothing after the revocation. Signing out answers 204 whether or not the
@@ -88,7 +90,7 @@ const SUCCEEDS_UNCHANGED: [(&str, &str); 1] = [("POST", "/auth/logout")];
 /// that waited for the project gate such a request held runs after it, and
 /// then finds the credential it presents gone (401): it was still ordered
 /// after the request, so the run is BLOCKED.
-const REVOKES_OWN_CREDENTIALS: [(&str, &str); 1] = [("PUT", "/auth/password")];
+pub(super) const REVOKES_OWN_CREDENTIALS: [(&str, &str); 1] = [("PUT", "/auth/password")];
 
 /// The outcome of a run that was released after the revocation finished.
 fn released_outcome(
@@ -127,15 +129,15 @@ impl Outcome {
     }
 }
 
-struct Line {
-    credential: &'static str,
-    kind: &'static str,
-    k: String,
-    label: String,
-    window: &'static str,
-    outcome: String,
-    status: String,
-    changes: String,
+pub(super) struct Line {
+    pub(super) credential: &'static str,
+    pub(super) kind: &'static str,
+    pub(super) k: String,
+    pub(super) label: String,
+    pub(super) window: &'static str,
+    pub(super) outcome: String,
+    pub(super) status: String,
+    pub(super) changes: String,
 }
 
 pub(super) fn route_level(method: &axum::http::Method, route: &str) -> AuthLevel {
@@ -222,7 +224,7 @@ fn describe_request(fixture: &Fixture, request: &FixtureRequest) -> String {
     format!("{} {} {body}", fixture.method, request.uri)
 }
 
-async fn read_response(response: Response) -> (StatusCode, String) {
+pub(super) async fn read_response(response: Response) -> (StatusCode, String) {
     let status = response.status();
     let bytes = response
         .into_body()
@@ -233,6 +235,19 @@ async fn read_response(response: Response) -> (StatusCode, String) {
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
     text.truncate(300);
     (status, text)
+}
+
+/// The status and the whole body of `response`, for checks that read all
+/// of it.
+pub(super) async fn read_full_response(response: Response) -> (StatusCode, Vec<u8>) {
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .map(|body| body.to_bytes().to_vec())
+        .unwrap_or_default();
+    (status, bytes)
 }
 
 pub(super) async fn send(world: &World, request: Request<Body>) -> (StatusCode, String) {
@@ -269,14 +284,14 @@ fn referenced_space_change(fixture: &Fixture, changed_files: &[String]) -> Optio
     })
 }
 
-struct Control {
-    labels: Vec<&'static str>,
+pub(super) struct Control {
+    pub(super) labels: Vec<&'static str>,
     /// Visibility of the space the request names, read before it ran.
-    target_space: Option<SpaceVisibility>,
+    pub(super) target_space: Option<SpaceVisibility>,
     /// Method, URI and body of the request.
-    request: String,
-    line: Line,
-    broken: Option<String>,
+    pub(super) request: String,
+    pub(super) line: Line,
+    pub(super) broken: Option<String>,
     /// The `+path`, `-path` and `~path` entries of the run's changes.
     changed_files: Vec<String>,
 }
@@ -369,7 +384,7 @@ impl<'a> PreparedWorlds<'a> {
     }
 }
 
-async fn control(
+pub(super) async fn control(
     fixture: &Fixture,
     credential: Credential,
     preparation: Preparation,
@@ -584,59 +599,17 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
             let after = after.expect("revocation after release");
             let (status, _) = read_response(response).await;
             line.status = status.as_u16().to_string();
-            return match (wait, after) {
-                (RevocationWait::GateBlocked, Ok(_)) => {
-                    line.changes = "revocation waited for the project gate".into();
+            let revokes_own =
+                REVOKES_OWN_CREDENTIALS.contains(&(fixture.method.as_str(), fixture.route));
+            return match classify_wait(wait, after, Some(status), revokes_own) {
+                Waited::Blocked(changes) => {
+                    line.changes = changes;
                     finish(line, Outcome::Blocked)
                 }
-                (RevocationWait::GateBlocked, Err(error)) if error.contains(" 504 ") => {
-                    line.changes =
-                        format!("revocation timed out waiting for the project gate: {error}");
-                    finish(line, Outcome::Blocked)
-                }
-                (RevocationWait::GateHeldExclusive, Ok(_)) => {
-                    line.changes =
-                        "revocation waited for the project gate the held request owns exclusively"
-                            .into();
-                    finish(line, Outcome::Blocked)
-                }
-                (RevocationWait::GateHeldExclusive, Err(error)) if error.contains(" 504 ") => {
-                    line.changes = format!(
-                        "revocation timed out waiting for the project gate the held request \
-                         owns exclusively: {error}"
-                    );
-                    finish(line, Outcome::Blocked)
-                }
-                (RevocationWait::TransactionLock, Ok(_)) => {
-                    line.changes =
-                        "revocation waited for the write transaction the held request opened"
-                            .into();
-                    finish(line, Outcome::Blocked)
-                }
-                (RevocationWait::Stuck(still), _) => {
-                    line.changes = format!(
-                        "revocation did not finish before the held request's route timeout \
-                         and was not waiting for the project gate or the held transaction, \
-                         {still}"
-                    );
+                Waited::Other(changes) => {
+                    line.changes = changes;
                     finish(line, Outcome::Other)
                 }
-                (RevocationWait::GateBlocked | RevocationWait::GateHeldExclusive, Err(error))
-                    if status.is_success()
-                        && error.contains(" 401 ")
-                        && REVOKES_OWN_CREDENTIALS
-                            .contains(&(fixture.method.as_str(), fixture.route)) =>
-                {
-                    line.changes = format!(
-                        "revocation waited for the project gate; the held request then revoked the credential it presented: {error}"
-                    );
-                    finish(line, Outcome::Blocked)
-                }
-                (_, Err(error)) => {
-                    line.changes = format!("revocation failed: {error}");
-                    finish(line, Outcome::Other)
-                }
-                (RevocationWait::Finished(_), Ok(_)) => unreachable!("matched above"),
             };
         }
     };
@@ -687,7 +660,7 @@ impl Release {
     }
 }
 
-fn render(route: &str, lines: &[Line]) -> String {
+pub(super) fn render(route: &str, lines: &[Line]) -> String {
     let mut table = String::new();
     for line in lines {
         table.push_str(&format!(

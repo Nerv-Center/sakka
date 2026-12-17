@@ -24,7 +24,7 @@ const GATE_POLL: Duration = Duration::from_millis(10);
 
 /// When to stop waiting for a revocation that neither the gate counters nor
 /// the lock watch explain, for a held request sent at `sent`.
-pub(super) fn revocation_deadline(sent: Instant) -> Instant {
+pub(in crate::api::write_after_revocation) fn revocation_deadline(sent: Instant) -> Instant {
     sent + ROUTE_TIMEOUT - RELEASE_MARGIN
 }
 
@@ -46,7 +46,7 @@ const GATE_HELD_EXCLUSIVE: GateCounts = GateCounts {
 
 /// How a revocation sent while the request is held ended.
 #[derive(Debug)]
-pub(super) enum RevocationWait {
+pub(in crate::api::write_after_revocation) enum RevocationWait {
     Finished(Result<String, String>),
     /// Waiting for the exclusive gate the held request owns shared.
     GateBlocked,
@@ -65,14 +65,14 @@ pub(super) enum RevocationWait {
 
 /// What a revocation still running at the deadline showed.
 #[derive(Debug)]
-pub(super) struct StillRunning {
+pub(in crate::api::write_after_revocation) struct StillRunning {
     /// Since the wait began.
-    pub(super) waited: Duration,
-    pub(super) counts: GateCounts,
-    pub(super) pool_connections: u32,
-    pub(super) pool_idle: usize,
+    pub(in crate::api::write_after_revocation) waited: Duration,
+    pub(in crate::api::write_after_revocation) counts: GateCounts,
+    pub(in crate::api::write_after_revocation) pool_connections: u32,
+    pub(in crate::api::write_after_revocation) pool_idle: usize,
     /// PostgreSQL only: every backend of the world's pool.
-    pub(super) backends: Vec<String>,
+    pub(in crate::api::write_after_revocation) backends: Vec<String>,
 }
 
 impl std::fmt::Display for StillRunning {
@@ -99,7 +99,7 @@ impl std::fmt::Display for StillRunning {
 /// backend of the request's write transaction when the request is held
 /// inside it. `deadline` bounds a wait that neither the gate counters nor the
 /// lock watch explain.
-pub(super) async fn wait_for_revocation<F>(
+pub(in crate::api::write_after_revocation) async fn wait_for_revocation<F>(
     project_dir: &std::path::Path,
     pool: &sakka_db::Pool,
     mut revocation: Pin<&mut F>,
@@ -144,6 +144,71 @@ where
     }
 }
 
+/// How a run whose revocation waited ended, once the held work was released
+/// and the revocation awaited again: the verdict and what the run's line
+/// says.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::api::write_after_revocation) enum Waited {
+    /// The revocation was ordered after the held work.
+    Blocked(String),
+    /// Anything else.
+    Other(String),
+}
+
+/// Classify a revocation that `wait_for_revocation` did not see finish,
+/// given `after`, its result once the held work was released. `status` is
+/// the held request's answer, or None when the request was dropped.
+/// `revokes_own_credentials` marks a route whose success revokes the
+/// credential the revocation presents: a revocation that waited for the
+/// gate such a request held then fails with 401, and was still ordered after
+/// it. That applies when the request answered 2xx, or when it was dropped
+/// and gave no answer.
+pub(in crate::api::write_after_revocation) fn classify_wait(
+    wait: RevocationWait,
+    after: Result<String, String>,
+    status: Option<axum::http::StatusCode>,
+    revokes_own_credentials: bool,
+) -> Waited {
+    match (wait, after) {
+        (RevocationWait::GateBlocked, Ok(_)) => {
+            Waited::Blocked("revocation waited for the project gate".into())
+        }
+        (RevocationWait::GateBlocked, Err(error)) if error.contains(" 504 ") => Waited::Blocked(
+            format!("revocation timed out waiting for the project gate: {error}"),
+        ),
+        (RevocationWait::GateHeldExclusive, Ok(_)) => Waited::Blocked(
+            "revocation waited for the project gate the held request owns exclusively".into(),
+        ),
+        (RevocationWait::GateHeldExclusive, Err(error)) if error.contains(" 504 ") => {
+            Waited::Blocked(format!(
+                "revocation timed out waiting for the project gate the held request \
+                 owns exclusively: {error}"
+            ))
+        }
+        (RevocationWait::TransactionLock, Ok(_)) => Waited::Blocked(
+            "revocation waited for the write transaction the held request opened".into(),
+        ),
+        (RevocationWait::Stuck(still), _) => Waited::Other(format!(
+            "revocation did not finish before the held request's route timeout \
+             and was not waiting for the project gate or the held transaction, \
+             {still}"
+        )),
+        (RevocationWait::GateBlocked | RevocationWait::GateHeldExclusive, Err(error))
+            if status.is_none_or(|status| status.is_success())
+                && error.contains(" 401 ")
+                && revokes_own_credentials =>
+        {
+            Waited::Blocked(format!(
+                "revocation waited for the project gate; the held request then revoked the credential it presented: {error}"
+            ))
+        }
+        (_, Err(error)) => Waited::Other(format!("revocation failed: {error}")),
+        (RevocationWait::Finished(_), Ok(_)) => {
+            unreachable!("a finished revocation did not wait")
+        }
+    }
+}
+
 async fn still_running(
     pool: &sakka_db::Pool,
     held: Option<i32>,
@@ -168,3 +233,25 @@ async fn still_running(
 
 #[cfg(feature = "postgres")]
 mod lock_wait_tests;
+
+#[test]
+fn a_dropped_request_that_revoked_its_own_credential_is_blocked() {
+    let refused = || Err("PUT /auth/password: 401 Unauthorized gone".to_owned());
+    assert!(matches!(
+        classify_wait(RevocationWait::GateBlocked, refused(), None, true),
+        Waited::Blocked(_)
+    ));
+    assert!(matches!(
+        classify_wait(
+            RevocationWait::GateBlocked,
+            refused(),
+            Some(axum::http::StatusCode::CONFLICT),
+            true
+        ),
+        Waited::Other(_)
+    ));
+    assert!(matches!(
+        classify_wait(RevocationWait::GateBlocked, refused(), None, false),
+        Waited::Other(_)
+    ));
+}
