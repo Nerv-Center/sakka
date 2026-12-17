@@ -6,6 +6,7 @@ use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
 use super::fixtures_operations::init_bare_repository;
 use super::world::{Actor, CATEGORY, DEFAULT_THEME, PUBLIC_POST, PUBLIC_SPACE, World};
 use axum::http::Method;
+use sakka_content::config::SiteConfig;
 use serde_json::{Value, json};
 
 const LIBRARY: &str = "waw-lib";
@@ -85,24 +86,28 @@ fn setup_assignment(world: &World) -> SetupFuture<'_> {
 fn setup_site_remote(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         let project = world.state.project_dir.clone();
-        let remote = project.join(SITE_REMOTE);
-        let url = remote.to_string_lossy().replace('\\', "/");
-        let lib = project.join("lib");
-        let manifest = project.join("sakka.toml");
-        tokio::task::spawn_blocking(move || {
-            init_bare_repository(&remote);
-            std::fs::create_dir_all(&lib).expect("lib directory");
-            std::fs::write(lib.join("seed.typ"), "#let seed = 1\n").expect("seed file");
-            let mut config = std::fs::read_to_string(&manifest).expect("site configuration");
-            config.push_str(&format!(
-                "\n[git]\nenabled = true\nremote_url = \"{url}\"\n"
-            ));
-            std::fs::write(&manifest, config).expect("site configuration");
-            sakka_git::commit_content(&project, "seed").expect("project commit");
-        })
-        .await
-        .expect("git setup");
+        tokio::task::spawn_blocking(move || add_site_remote(&project, SITE_REMOTE))
+            .await
+            .expect("git setup");
     })
+}
+
+/// Blocking: give the project at `project` the bare remote `remote` inside
+/// it, `lib/seed.typ`, site settings with Git on and the remote's URL, and a
+/// first commit. The settings are saved whole, as the settings routes save
+/// them, so a `[git]` table they already wrote is replaced, not repeated.
+pub(super) fn add_site_remote(project: &std::path::Path, remote: &str) {
+    let remote = project.join(remote);
+    let url = remote.to_string_lossy().replace('\\', "/");
+    let lib = project.join("lib");
+    init_bare_repository(&remote);
+    std::fs::create_dir_all(&lib).expect("lib directory");
+    std::fs::write(lib.join("seed.typ"), "#let seed = 1\n").expect("seed file");
+    let mut config = SiteConfig::load(project).expect("site configuration");
+    config.git.enabled = true;
+    config.git.remote_url = Some(url);
+    config.save(project).expect("site configuration");
+    sakka_git::commit_content(project, "seed").expect("project commit");
 }
 
 /// The public post, an older version of it in its codename repository, and

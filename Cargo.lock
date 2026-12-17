@@ -5403,6 +5403,7 @@ dependencies = [
  "event-listener",
  "flate2",
  "fs2",
+ "git2",
  "h2",
  "http-body-util",
  "include_dir",

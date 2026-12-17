@@ -47,6 +47,12 @@ pub(super) enum Preparation {
     /// The site-admin actor is also space-admin of `PUBLIC_SPACE` and
     /// `PRIVATE_SPACE`.
     SiteAdminAlsoSpaceAdmin,
+    /// Every seeded space mirrored to a codename repository with a bare
+    /// remote, a site remote for the project repository, every settable
+    /// instance secret set to a canary value, and a recovery journal path
+    /// staged in the project index and one codename index (see
+    /// `git_scan`). Not in `ALL`: only the Git scan runs it.
+    SpaceRemotes,
 }
 
 impl Preparation {
@@ -58,6 +64,7 @@ impl Preparation {
         match self {
             Preparation::Seeded => "control",
             Preparation::SiteAdminAlsoSpaceAdmin => "control (site admin also space admin)",
+            Preparation::SpaceRemotes => "control (space remotes)",
         }
     }
 
@@ -69,6 +76,7 @@ impl Preparation {
                     world.grant_space_admin(actor, space).await;
                 }
             }
+            Preparation::SpaceRemotes => super::git_scan::prepare_space_remotes(world).await,
         }
     }
 }
