@@ -79,7 +79,7 @@ const DECLARED_FIELDS: &[(&str, &str, &str, Declared)] = &[
         Declared::Reason(READ_ONLY),
     ),
     (
-        "src/api/media/mod.rs",
+        "src/api/media/archive.rs",
         "BulkDownloadRequest",
         "filenames",
         Declared::Reason(READ_ONLY),

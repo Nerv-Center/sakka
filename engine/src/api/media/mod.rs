@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod account_delete_tests;
+mod archive;
 mod batch;
 #[cfg(test)]
 mod batch_status_tests;
@@ -20,14 +21,14 @@ mod upload_usage;
 mod usage_scan;
 pub mod validation;
 
-use std::io::{Cursor, Write};
+pub use archive::download_zip;
+
 use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -627,88 +628,6 @@ async fn bulk_delete_owned(
         error,
         body: BulkDeleteResponse { deleted, failed },
     })
-}
-
-/// `POST /api/admin/media/download-zip`
-///
-/// Creates a ZIP archive of the requested files and returns it as a download.
-/// Requires admin role. Maximum 100 files per request.
-pub async fn download_zip(
-    State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
-    Json(body): Json<BulkDownloadRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    if body.filenames.is_empty() {
-        return Err(ApiError::bad_request("No filenames provided".to_string()));
-    }
-    if body.filenames.len() > 100 {
-        return Err(ApiError::bad_request(
-            "Cannot download more than 100 files at once".to_string(),
-        ));
-    }
-
-    let buf = Cursor::new(Vec::new());
-    let mut zip = zip::ZipWriter::new(buf);
-
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-
-    // Resolve every file's backend in one query instead of a `find` per file.
-    let rows = sakka_db::media::find_many(&state.pool, &body.filenames).await?;
-
-    // A ZIP must not become an alternate read path around /media. Check the
-    // whole request before fetching any bytes, including legacy scoped files.
-    for filename in &body.filenames {
-        crate::api::access::require_media_filename_read(
-            &state,
-            &auth_user,
-            filename,
-            rows.get(filename),
-        )
-        .await?;
-    }
-
-    for filename in &body.filenames {
-        let backend_name = rows
-            .get(filename)
-            .map(|r| r.backend.clone())
-            .unwrap_or_else(|| state.default_backend.clone());
-        let media_backend = state
-            .backend(&backend_name)
-            .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
-        let data = media_backend
-            .get(filename)
-            .await
-            .map_err(|e| ApiError::bad_request(format!("Failed to read '{}': {}", filename, e)))?;
-
-        // Use just the filename (strip _meta/ path for cleaner archive)
-        let archive_name = filename.rsplit('/').next().unwrap_or(filename);
-        zip.start_file(archive_name, options)
-            .map_err(|e| ApiError::internal(format!("ZIP error: {}", e)))?;
-        zip.write_all(&data)
-            .map_err(|e| ApiError::internal(format!("ZIP write error: {}", e)))?;
-    }
-
-    let cursor = zip
-        .finish()
-        .map_err(|e| ApiError::internal(format!("ZIP finalize error: {}", e)))?;
-    let bytes = cursor.into_inner();
-
-    Ok((
-        [
-            (axum::http::header::CONTENT_TYPE, "application/zip"),
-            (
-                axum::http::header::CONTENT_DISPOSITION,
-                "attachment; filename=\"media.zip\"",
-            ),
-        ],
-        bytes,
-    ))
-}
-
-#[derive(Deserialize)]
-pub struct BulkDownloadRequest {
-    pub filenames: Vec<String>,
 }
 
 #[derive(Deserialize)]
