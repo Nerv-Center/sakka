@@ -4,6 +4,31 @@ use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
 
+/// A shared project gate lease for media work that claims a filename.
+/// Revocations take the gate exclusively, so a revocation waits for work done
+/// under a lease. Never take a lease, or the exclusive gate (`mutation::run`,
+/// `references::update`), while holding one: the gate is fair, so a queued
+/// exclusive waiter would leave both waiting.
+pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::ReadGate, ApiError> {
+    crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await
+}
+
+/// Run a media mutation in its own task and wait for it. A request dropped
+/// while it waits (a route timeout or a client disconnect) leaves the task
+/// running to the end, so storage work is never left without the metadata
+/// commit that resolves its filename claims.
+pub(super) async fn run_owned<T, F>(work: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    match tokio::spawn(work).await {
+        Ok(result) => result,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(error) => Err(ApiError::internal_fault(error)),
+    }
+}
+
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,

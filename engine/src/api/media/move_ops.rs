@@ -77,6 +77,19 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
+    let lease = super::operations::lease(&state).await?;
+    super::operations::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
+}
+
+/// [`move_file`], under `lease` from its first check to the claim's
+/// resolution. The reference update takes the project gate itself.
+async fn move_file_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: MoveMediaRequest,
+    lease: crate::mutation_store::ReadGate,
+) -> Result<Json<MoveMediaResponse>, ApiError> {
     if body.from == body.to {
         return Err(ApiError::bad_request(
             "Source and destination are the same".to_string(),
@@ -189,6 +202,7 @@ pub async fn move_file(
     rebuild.changed();
     tx.commit().await?;
     claim.committed();
+    drop(lease);
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "media-move-commit-returned",
@@ -230,6 +244,20 @@ pub async fn bulk_move(
     Extension(auth_user): Extension<AuthUser>,
     headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
+) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
+    let lease = super::operations::lease(&state).await?;
+    super::operations::run_owned(bulk_move_owned(state, auth_user, headers, body, lease)).await
+}
+
+/// [`bulk_move`], under `lease` until the batch commits or every renamed
+/// file is put back; the renames are undone together, so they share one
+/// lease. The reference update takes the project gate itself.
+async fn bulk_move_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: BulkMoveRequest,
+    lease: crate::mutation_store::ReadGate,
 ) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
@@ -494,6 +522,7 @@ pub async fn bulk_move(
             }
         }
     }
+    drop(lease);
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
@@ -591,6 +620,20 @@ pub async fn migrate(
     Extension(auth_user): Extension<AuthUser>,
     headers: HeaderMap,
     Json(body): Json<MigrateRequest>,
+) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
+    let lease = super::operations::lease(&state).await?;
+    super::operations::run_owned(migrate_owned(state, auth_user, headers, body, lease)).await
+}
+
+/// [`migrate`]. The checks before the first file run under `lease`; each
+/// file is then claimed, copied and committed under a lease of its own, so
+/// revocations and file writes can run between files.
+async fn migrate_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: MigrateRequest,
+    lease: crate::mutation_store::ReadGate,
 ) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
     if body.source == body.destination {
         return Err(ApiError::bad_request(
@@ -701,8 +744,10 @@ pub async fn migrate(
     let floor = super::upload::limits::load_floor(&state.pool)
         .await
         .map_err(super::upload_limits_error)?;
+    drop(lease);
 
     for row in &files {
+        let _lease = super::operations::lease(&state).await?;
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
             .await
             .is_err()
@@ -969,6 +1014,7 @@ pub async fn migrate(
     // An empty or wholly failed real migration still requires current admin
     // authority, but has no file change to audit or write.
     if migrated == 0 {
+        let _lease = super::operations::lease(&state).await?;
         super::operations::require_current_admin(&state, &auth_user, presenting_hash.as_deref())
             .await?;
     }
