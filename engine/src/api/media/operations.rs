@@ -9,10 +9,10 @@ use axum::http::{HeaderMap, StatusCode};
 /// that resolves claims (bulk move commits all its claims under one later
 /// lease). Revocations take the gate exclusively, so a revocation waits for
 /// leased work, and a revocation that runs between two leases is refused by
-/// the next claim or metadata commit, which both recheck the caller. Never take a lease,
-/// or the exclusive gate (`mutation::run`, `references::update`), while
-/// holding one: the gate is fair, so a queued exclusive waiter would leave
-/// both waiting.
+/// the next claim or metadata commit, which both recheck the caller. Never
+/// take a lease, or the exclusive gate (`mutation::run`,
+/// `references::update`), while holding one: the gate is fair, so a queued
+/// exclusive waiter would leave both waiting.
 pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::ReadGate, ApiError> {
     crate::mutation_store::shared_lease(&state.project_dir)
         .await
