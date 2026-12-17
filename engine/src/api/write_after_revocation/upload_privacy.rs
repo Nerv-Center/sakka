@@ -183,15 +183,18 @@ async fn check(space: Option<&str>, name: &str) {
         Settled::Stable(_) => "settled".to_owned(),
         Settled::Unsettled(changes) => format!("did not settle: {changes}"),
     };
-    let retained = retained(&world, name).await;
+    let retain_authority = retained(&world, name).await;
     let on_disk = world.state.project_dir.join("media").join(name).is_file();
     let private = private_row(&world, name).await;
     table.push_str(&format!(
-        "DELETE /media/{{*filename}} with audit inserts failing | answered {}: {body} | retain_authority {retained:?} | bytes on disk {on_disk} | media row is_private {private:?} | {settled}\n",
+        "DELETE /media/{{*filename}} with audit inserts failing | answered {}: {body} | retain_authority {retain_authority:?} | bytes on disk {on_disk} | media row is_private {private:?} | {settled}\n",
         status.as_u16()
     ));
     assert!(
-        !status.is_success() && retained == Some(true) && !on_disk && private == Some(false),
+        !status.is_success()
+            && retain_authority == Some(true)
+            && !on_disk
+            && private == Some(false),
         "the delete did not leave {name} retained with its bytes gone and its public row kept:\n{table}"
     );
 

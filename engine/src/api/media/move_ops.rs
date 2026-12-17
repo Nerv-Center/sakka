@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_db::media::MediaRow;
 use sakka_media::MediaEntry;
 
 use super::super::ApiError;
@@ -679,7 +680,7 @@ pub async fn migrate(
     .await
 }
 
-type Backend = Arc<dyn sakka_media::MediaBackend>;
+type MediaBackendRef = Arc<dyn sakka_media::MediaBackend>;
 
 /// The source and destination backends of a migration and the files it
 /// copies, each checked as the caller.
@@ -687,7 +688,7 @@ async fn migrate_files(
     state: &Arc<AppState>,
     auth_user: &AuthUser,
     body: &MigrateRequest,
-) -> Result<(Backend, Backend, Vec<sakka_db::media::MediaRow>), ApiError> {
+) -> Result<(MediaBackendRef, MediaBackendRef, Vec<MediaRow>), ApiError> {
     if body.source == body.destination {
         return Err(ApiError::bad_request(
             "Source and destination backends must be different",
@@ -711,7 +712,7 @@ async fn migrate_files(
     // does not reveal which private names exist. An all-files migration
     // and its dry run skip the files the caller cannot read, so they do
     // not reveal private names or sizes either.
-    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+    let files: Vec<MediaRow> = if body.filenames.is_empty() {
         let rows = sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
             .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?;
@@ -778,9 +779,9 @@ async fn migrate_owned(
     auth_user: AuthUser,
     headers: HeaderMap,
     body: MigrateRequest,
-    src: Backend,
-    dst: Backend,
-    files: Vec<sakka_db::media::MediaRow>,
+    src: MediaBackendRef,
+    dst: MediaBackendRef,
+    files: Vec<MediaRow>,
 ) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
     let mut migrated = 0usize;
     let skipped = 0usize;
