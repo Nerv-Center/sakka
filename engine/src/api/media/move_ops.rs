@@ -96,6 +96,7 @@ async fn move_file_owned(
             "Source and destination are the same".to_string(),
         ));
     }
+    super::validation::require_allowed_extension(&body.to)?;
 
     let mut claim = super::operations::claim_current(
         &state,

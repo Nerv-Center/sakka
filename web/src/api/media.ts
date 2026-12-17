@@ -153,7 +153,7 @@ export function setMediaVisibility(
 ): Promise<{ is_private: boolean }> {
   // Encode each segment individually so slash separators are preserved.
   const encodedPath = path.split('/').map(encodeURIComponent).join('/')
-  return request(`/media/visibility/${encodedPath}`, {
+  return request(`/media-visibility/${encodedPath}`, {
     method: 'PUT',
     body: JSON.stringify({ is_private: isPrivate }),
   }, SetVisibilityResponseSchema)

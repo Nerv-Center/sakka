@@ -265,7 +265,7 @@ async fn space_media_anonymous_gets_401() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
-// ── Tests: GET /media, POST /media, DELETE /media, PUT /media/visibility ──────
+// ── Tests: GET /media, POST /media, DELETE /media, PUT /media-visibility ──────
 
 /// GET /media: unauthenticated caller → 401.
 #[tokio::test]
@@ -408,7 +408,7 @@ async fn media_delete_non_owner_denied() {
     );
 }
 
-/// PUT /media/visibility/{*path}: unauthenticated → 401.
+/// PUT /media-visibility/{*path}: unauthenticated → 401.
 #[tokio::test]
 async fn media_visibility_anonymous_gets_401() {
     let tmp = TempDir::new().unwrap();
@@ -416,7 +416,7 @@ async fn media_visibility_anonymous_gets_401() {
 
     let resp = router(state)
         .oneshot(put_request(
-            "/media/visibility/some-file.jpg",
+            "/media-visibility/some-file.jpg",
             None,
             serde_json::json!({ "is_private": true }),
         ))
@@ -426,7 +426,7 @@ async fn media_visibility_anonymous_gets_401() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
-/// PUT /media/visibility/{*path}: a user who neither owns the file nor has
+/// PUT /media-visibility/{*path}: a user who neither owns the file nor has
 /// space-write access cannot change its visibility.
 #[tokio::test]
 async fn media_visibility_non_owner_denied() {
@@ -456,7 +456,7 @@ async fn media_visibility_non_owner_denied() {
 
     let resp = router(state)
         .oneshot(put_request(
-            "/media/visibility/vis-file.jpg",
+            "/media-visibility/vis-file.jpg",
             Some(&other_token),
             serde_json::json!({ "is_private": true }),
         ))

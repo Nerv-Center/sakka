@@ -442,8 +442,8 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::GET, "/media/upload-usage"),
     // DELETE /media/{*filename}: media_delete_non_owner_denied
     (Method::DELETE, "/media/{*filename}"),
-    // PUT /media/visibility/{*path}: media_visibility_non_owner_denied
-    (Method::PUT, "/media/visibility/{*path}"),
+    // PUT /media-visibility/{*path}: media_visibility_non_owner_denied
+    (Method::PUT, "/media-visibility/{*path}"),
     // GET /media-metadata/{*path}: media_metadata_non_member_gets_404
     (Method::GET, "/media-metadata/{*path}"),
     // PUT /media-metadata/{*path}: other_user_cannot_set_root_file_metadata

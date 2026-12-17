@@ -361,6 +361,7 @@ mod history_access;
 mod invitation_tests;
 mod management_lists;
 mod media_access;
+mod media_route_clash;
 mod membership;
 mod post_lists;
 mod post_writes;

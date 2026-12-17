@@ -1,7 +1,7 @@
 /**
  * Media privacy E2E tests — verify that the serve_media gate enforces
  * is_private correctly for both authenticated and anonymous access, and
- * that the PUT /api/media/visibility/{path} toggle makes the change live.
+ * that the PUT /api/media-visibility/{path} toggle makes the change live.
  *
  * Auth pattern: the current worker's admin sakka_session cookie, carried by
  * apiFetch()/cookie() (from ./_helpers) against that worker's isolated server.
@@ -9,7 +9,7 @@
  * deliberately omit it to verify the 404 gate.
  *
  * Media is served at /media/{path}, not /api/media/.
- * Visibility toggle: PUT /api/media/visibility/{path}  (static-segment first).
+ * Visibility toggle: PUT /api/media-visibility/{path}.
  */
 
 import { test, expect, workerServer } from './fixtures'
@@ -78,7 +78,7 @@ async function uploadToSpace(spaceSlug: string, filename: string): Promise<strin
 async function setVisibility(storedPath: string, isPrivate: boolean): Promise<void> {
   const deadline = Date.now() + 10_000
   for (;;) {
-    const response = await apiFetch(`/media/visibility/${storedPath}`, {
+    const response = await apiFetch(`/media-visibility/${storedPath}`, {
       method: 'PUT', body: JSON.stringify({ is_private: isPrivate }),
     })
     const body = await response.json() as { is_private?: boolean; error?: string }

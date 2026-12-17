@@ -110,7 +110,7 @@ async fn a_view_claim_fences_updates_and_the_following_update_ends_access() {
         .send(
             Some(&f.member),
             "PUT",
-            "/media/visibility/vault/file.txt",
+            "/media-visibility/vault/file.txt",
             serde_json::json!({"is_private":false}),
         )
         .await
@@ -127,7 +127,7 @@ async fn a_view_claim_fences_updates_and_the_following_update_ends_access() {
         f.send(
             Some(&f.member),
             "PUT",
-            "/media/visibility/vault/file.txt",
+            "/media-visibility/vault/file.txt",
             serde_json::json!({"is_private":false})
         )
         .await

@@ -309,13 +309,13 @@ fn media_delete() -> Fixture {
 fn media_visibility() -> Fixture {
     fixture(
         Method::PUT,
-        "/media/visibility/{*path}",
+        "/media-visibility/{*path}",
         Actor::Writer,
         Some(uploaded),
         |world| {
             let private: bool = world.get("private").parse().expect("privacy flag");
             body(
-                format!("/media/visibility/{}", world.get("media")),
+                format!("/media-visibility/{}", world.get("media")),
                 json!({"is_private": !private}),
             )
         },
