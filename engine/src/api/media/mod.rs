@@ -5,6 +5,8 @@ mod account_delete_tests;
 mod batch;
 #[cfg(test)]
 mod batch_status_tests;
+#[cfg(test)]
+mod dropped_request_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;

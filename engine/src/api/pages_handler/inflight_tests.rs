@@ -328,3 +328,48 @@ async fn held_delete_cannot_remove_page_after_password_revokes_operator() {
             .is_some()
     );
 }
+
+#[tokio::test]
+async fn a_page_delete_dropped_after_its_commit_still_reopens_the_public_site() {
+    let (_tmp, state, _user_id, session) = fixture().await;
+    seed_page(&state).await;
+    state.build_queue.build().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+    let app = crate::api::router(state.clone());
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("page-delete-committed", "page-operator");
+    let request = Request::builder()
+        .method("DELETE")
+        .uri("/admin/pages/synthetic-page")
+        .header(header::COOKIE, format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let held = tokio::spawn(app.oneshot(request));
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+        .await
+        .expect("the delete must reach its commit")
+        .unwrap();
+    held.abort();
+    assert!(held.await.unwrap_err().is_cancelled());
+    drop(resume);
+
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, state.build_queue.idle())
+        .await
+        .expect("the build queue must go idle");
+    assert!(
+        sakka_db::pages::get_by_slug(&state.pool, "synthetic-page")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "a page delete dropped after its commit left the public site closed"
+    );
+}

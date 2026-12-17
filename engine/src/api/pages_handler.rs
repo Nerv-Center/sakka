@@ -364,6 +364,9 @@ pub async fn delete(
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
     writer.commit().await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("page-delete-committed", &auth_user.username)
+        .await;
 
     state.build_queue.build_background();
 

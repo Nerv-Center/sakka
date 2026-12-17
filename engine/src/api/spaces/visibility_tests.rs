@@ -448,6 +448,47 @@ async fn stored_visibility(state: &AppState, slug: &str) -> String {
 }
 
 #[tokio::test]
+async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let admin = admin(&state).await;
+    state.build_queue.build().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("space-update-saved", "admin");
+    let held = tokio::spawn(update(
+        State(state.clone()),
+        Extension(admin),
+        Path("open".into()),
+        Json(visibility_change("private")),
+    ));
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+        .await
+        .expect("the update must reach its save")
+        .unwrap();
+    held.abort();
+    assert!(held.await.unwrap_err().is_cancelled());
+    drop(resume);
+
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, state.build_queue.idle())
+        .await
+        .expect("the build queue must go idle");
+    assert_eq!(stored_visibility(&state, "open").await, "private");
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        "a space made private by a dropped update left the public site closed"
+    );
+}
+
+#[tokio::test]
 async fn making_a_public_space_private_closes_the_public_output_gate() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

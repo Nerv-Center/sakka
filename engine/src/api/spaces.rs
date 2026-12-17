@@ -664,6 +664,8 @@ pub async fn update_authorized(
     writer
         .save(&row, theme_change, auth_user.account_id())
         .await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("space-update-saved", &auth_user.username).await;
 
     if row.git_remote != old_git_remote
         && let Some(ref codename) = row.git_remote

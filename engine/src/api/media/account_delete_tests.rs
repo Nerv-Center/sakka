@@ -15,14 +15,19 @@ use std::sync::Arc;
 
 const FLOW: &str = "media-delete-metadata";
 
-struct Setup {
-    state: Arc<crate::serve::AppState>,
-    user: AuthUser,
-    filename: &'static str,
+pub(super) struct Setup {
+    pub(super) state: Arc<crate::serve::AppState>,
+    pub(super) user: AuthUser,
+    pub(super) filename: &'static str,
     _tmp: tempfile::TempDir,
 }
 
-async fn setup(username: &str, role: sakka_db::users::Role, filename: &'static str) -> Setup {
+/// A user, and a stored public file it uploaded, with its media row.
+pub(super) async fn setup(
+    username: &str,
+    role: sakka_db::users::Role,
+    filename: &'static str,
+) -> Setup {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = crate::api::posts::tests::make_state(tmp.path()).await;
     let id = sakka_db::users::create(&state.pool, username, "*", role)
