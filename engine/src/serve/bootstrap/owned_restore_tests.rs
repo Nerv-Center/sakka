@@ -147,3 +147,121 @@ async fn a_space_slug_the_build_rejects_does_not_stop_the_restore() {
         "the skipped space is logged: {logs}"
     );
 }
+
+/// A published menu that links to a post whose stored slug breaks the
+/// identifier rule is exported with that post's stored address. A first
+/// start restores the menu with the link, as the site database had it, and
+/// warns that the link goes to an address left out of the site.
+#[tokio::test]
+async fn a_menu_link_to_a_left_out_post_is_restored_with_a_warning() {
+    use sakka_content::navigation::{
+        ContentKey, Destination, NavigationDraft, NavigationItem, NavigationSnapshot,
+        SpaceSelector,
+        identity::{ContentKind, NavigationExport, ReferenceAddress},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let content = tmp.path().join("content");
+    std::fs::create_dir_all(content.join("game/news")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query(
+        "INSERT INTO spaces(slug,name,space_type,visibility) VALUES('game','Game','blog','public')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let long = "a".repeat(135);
+    sakka_db::posts::upsert(
+        &pool,
+        &sakka_db::posts::PostRow {
+            space: "game".into(),
+            category: "news".into(),
+            slug: long.clone(),
+            title: "Launch".into(),
+            date: "2026-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: sakka_content::content::post_visibility::PostVisibility::Public,
+            publish_at: None,
+            content_type: "post".into(),
+            parent_category: None,
+            parent_slug: None,
+            tags: "[]".into(),
+            license: None,
+            cover: None,
+            file_mtime: 0,
+            author_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    db::content_references::backfill(&pool).await.unwrap();
+    let owner = ContentKey::new();
+    let post = ContentKey::new();
+    let draft = NavigationDraft {
+        menus: [(
+            "header".into(),
+            vec![NavigationItem {
+                id: "launch".into(),
+                label: "Launch".into(),
+                target: Destination::Post {
+                    scope: SpaceSelector::ThisSpace {},
+                    key: post.clone(),
+                },
+                section_id: None,
+                new_tab: false,
+                icon: None,
+            }],
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let export = NavigationExport {
+        version: 1,
+        navigation: NavigationSnapshot {
+            space: "game".into(),
+            draft: draft.clone(),
+            revision: 3,
+        },
+        references: vec![
+            ReferenceAddress {
+                key: owner.clone(),
+                kind: ContentKind::Space,
+                owner_key: None,
+                category: String::new(),
+                slug: "game".into(),
+            },
+            ReferenceAddress {
+                key: post,
+                kind: ContentKind::Post,
+                owner_key: Some(owner),
+                category: "news".into(),
+                slug: long.clone(),
+            },
+        ],
+    };
+    std::fs::write(
+        content.join("game/_navigation.json"),
+        serde_json::to_vec(&export).unwrap(),
+    )
+    .unwrap();
+
+    let logs = crate::log_capture::LogCapture::start();
+    restore_owned_exports(&pool, &content).await.unwrap();
+    let logs = logs.text();
+    let restored: String =
+        sqlx::query_scalar("SELECT published_json FROM space_navigation WHERE space_slug='game'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let restored: serde_json::Value = serde_json::from_str(&restored).unwrap();
+    assert_eq!(
+        restored,
+        serde_json::to_value(&draft).unwrap(),
+        "the menu is restored with its link"
+    );
+    assert!(
+        logs.contains("WARN") && logs.contains(&format!("game/news/{long}")),
+        "the link to the left-out post is logged: {logs}"
+    );
+}

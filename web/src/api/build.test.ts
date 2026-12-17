@@ -19,7 +19,7 @@ it('waits for the accepted build and returns its final theme warnings', async ()
   const paths = server([
     { id: 'job-one', status: 'queued', result: null, error: null },
     { id: 'job-one', status: 'building', result: null, error: null },
-    { id: 'job-one', status: 'succeeded', result: { theme_exclusions: [{ theme: 'missing', reason: 'Unavailable' }], invalid_publish_times: [], invalid_addresses: [], links_to_left_out: [], exports_kept: [] }, error: null },
+    { id: 'job-one', status: 'succeeded', result: { theme_exclusions: [{ theme: 'missing', reason: 'Unavailable' }], invalid_publish_times: [], invalid_addresses: [], links_to_left_out: [] }, error: null },
   ])
   const outcome = triggerBuild()
   const result = expect(outcome).resolves.toEqual({ status: 'ok', theme_exclusions: [{ theme: 'missing', reason: 'Unavailable' }] })
@@ -58,7 +58,7 @@ it('waits for a build the server already started without submitting another', as
   vi.useFakeTimers()
   const paths = server([
     { id: 'job-three', status: 'building', result: null, error: null },
-    { id: 'job-three', status: 'succeeded', result: { theme_exclusions: [], invalid_publish_times: [], invalid_addresses: [], links_to_left_out: [], exports_kept: [] }, error: null },
+    { id: 'job-three', status: 'succeeded', result: { theme_exclusions: [], invalid_publish_times: [], invalid_addresses: [], links_to_left_out: [] }, error: null },
   ])
   const result = expect(waitForBuild('job-three')).resolves.toEqual({ status: 'ok', theme_exclusions: [] })
   await vi.runAllTimersAsync()

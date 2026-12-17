@@ -1,8 +1,8 @@
 //! Fixed-path exports from generation-pinned snapshots. Existing unrecognized
 //! files are conflicts, and a retry never consults mutable authoring drafts.
-//! A document that links to content the build left out keeps its previous
-//! file: its export could not carry that content's reference, which breaks
-//! the identifier rule the export readers check.
+//! A document that links to content the build left out is exported as
+//! published: the export carries that content's reference with its
+//! stored address, so a restore brings back the document the site had.
 use anyhow::{Context, Result, ensure};
 use sakka_content::navigation::{
     ContentKey, Destination, LinkDestination, SpaceSelector,
@@ -22,9 +22,8 @@ use std::{
 pub(in crate::builder) fn finalize_snapshot(
     project: &Path,
     snapshots: &OwnedSnapshots,
-    left_out: &HashSet<ContentKey>,
 ) -> Result<()> {
-    let prepared = prepare(project, snapshots, left_out)?;
+    let prepared = prepare(project, snapshots)?;
     for (path, bytes) in prepared.writes {
         write(&path, &bytes)?;
     }
@@ -34,56 +33,39 @@ pub(in crate::builder) fn finalize_snapshot(
     Ok(())
 }
 
-/// Write the exports and remove stale ones. Returns the export files kept at
-/// their previous version, relative to the content directory.
+/// Write the exports and remove stale ones.
 pub(in crate::builder) async fn apply_snapshot(
     operation: &crate::mutation_store::operation::Operation,
     project: &Path,
     snapshots: OwnedSnapshots,
-    left_out: HashSet<ContentKey>,
-) -> Result<Vec<String>> {
+) -> Result<()> {
     let project = project.to_owned();
-    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let record = kept.clone();
     operation
         .change(move |journal| {
             let project = project.canonicalize()?;
-            let prepared = prepare(&project, &snapshots, &left_out)?;
+            let prepared = prepare(&project, &snapshots)?;
             for (path, bytes) in prepared.writes {
                 journal.write(path.strip_prefix(&project)?, &bytes)?;
             }
             for path in prepared.removals {
                 journal.remove(path.strip_prefix(&project)?)?;
             }
-            *record.lock().expect("kept exports lock") = prepared.kept;
             Ok(())
         })
         .await
         .map_err(super::mutation_error)?;
-    let kept = std::mem::take(&mut *kept.lock().expect("kept exports lock"));
-    Ok(kept)
+    Ok(())
 }
 
-pub(in crate::builder) fn validate(
-    project: &Path,
-    snapshots: &OwnedSnapshots,
-    left_out: &HashSet<ContentKey>,
-) -> Result<()> {
-    prepare(project, snapshots, left_out).map(|_| ())
+pub(in crate::builder) fn validate(project: &Path, snapshots: &OwnedSnapshots) -> Result<()> {
+    prepare(project, snapshots).map(|_| ())
 }
 
 struct Prepared {
     writes: Vec<(PathBuf, Vec<u8>)>,
     removals: Vec<PathBuf>,
-    /// Existing export files left at their previous version, relative to the
-    /// content directory with forward slashes.
-    kept: Vec<String>,
 }
-fn prepare(
-    project: &Path,
-    snapshots: &OwnedSnapshots,
-    left_out: &HashSet<ContentKey>,
-) -> Result<Prepared> {
+fn prepare(project: &Path, snapshots: &OwnedSnapshots) -> Result<Prepared> {
     if snapshots.references.is_empty()
         && snapshots.portals.is_empty()
         && snapshots.pages.is_empty()
@@ -92,7 +74,6 @@ fn prepare(
         return Ok(Prepared {
             writes: vec![],
             removals: vec![],
-            kept: vec![],
         });
     }
     let content = project.join("content").canonicalize()?;
@@ -104,13 +85,12 @@ fn prepare(
     let owners: HashMap<_, _> = snapshots
         .references
         .iter()
-        .filter(|r| r.kind == ContentKind::Space)
+        .filter(|r| r.kind == ContentKind::Space && r.names_are_identifiers())
         .map(|r| (r.slug.as_str(), &r.key))
         .collect();
     let mut prepared = Prepared {
         writes: vec![],
         removals: vec![],
-        kept: vec![],
     };
     let mut wanted = HashSet::new();
     let mut total = 0usize;
@@ -122,10 +102,6 @@ fn prepare(
             .context("Export owner identity is missing")?;
         let links = sakka_db::content_dependencies::document_links(&portal.draft.document)?;
         let path = owner.join("_portal.json");
-        if keep_previous(&content, &path, owner_key, &links, left_out, &mut prepared)? {
-            wanted.insert(path);
-            continue;
-        }
         let export = PortalExport {
             version: 4,
             portal: portal.clone(),
@@ -151,10 +127,6 @@ fn prepare(
             .get(page.space.as_str())
             .context("Export owner identity is missing")?;
         let links = sakka_db::content_dependencies::document_links(&page.draft.document)?;
-        if keep_previous(&content, &path, owner_key, &links, left_out, &mut prepared)? {
-            wanted.insert(path);
-            continue;
-        }
         let export = SpacePageExport {
             version: 1,
             page: page.clone(),
@@ -182,10 +154,6 @@ fn prepare(
             })
             .collect::<Vec<_>>();
         let path = owner.join("_navigation.json");
-        if keep_previous(&content, &path, owner_key, &links, left_out, &mut prepared)? {
-            wanted.insert(path);
-            continue;
-        }
         let export = NavigationExport {
             version: 1,
             navigation: navigation.clone(),
@@ -256,45 +224,6 @@ fn prepare(
         }
     }
     Ok(prepared)
-}
-
-/// Whether a document's export keeps its previous file because one of its
-/// links reaches content the build left out, as its target or its space. An
-/// existing file is recorded as kept; with none, the document is not exported
-/// this build.
-fn keep_previous(
-    content: &Path,
-    path: &Path,
-    owner: &ContentKey,
-    links: &[LinkDestination],
-    left_out: &HashSet<ContentKey>,
-    prepared: &mut Prepared,
-) -> Result<bool> {
-    let reaches_left_out = links.iter().any(|link| {
-        let (scope, key) = match &link.target {
-            Destination::Url { .. } => return false,
-            Destination::Portal { scope } => (scope, None),
-            Destination::Page { scope, key }
-            | Destination::Post { scope, key }
-            | Destination::Category { scope, key } => (scope, Some(key)),
-        };
-        let space = match scope {
-            SpaceSelector::ThisSpace {} => owner,
-            SpaceSelector::Space { key } => key,
-        };
-        left_out.contains(space) || key.is_some_and(|key| left_out.contains(key))
-    });
-    if !reaches_left_out {
-        return Ok(false);
-    }
-    if metadata(path)?.is_some() {
-        prepared.kept.push(
-            path.strip_prefix(content)?
-                .to_string_lossy()
-                .replace('\\', "/"),
-        );
-    }
-    Ok(true)
 }
 
 // Directory renames leave the previous export's slug intact until activation.

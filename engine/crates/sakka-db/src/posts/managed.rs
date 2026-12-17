@@ -313,6 +313,24 @@ pub async fn read_move_file_state_in(
     )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_optional(conn).await
 }
 
+/// Whether the site's exports hold a file for the active post at `from`:
+/// it has a live version, its file was not removed outside the editor,
+/// and the Trash did not retire its public source. `None` when no active
+/// post is at `from`. The caller holds current content-write authority.
+pub async fn read_move_expects_file_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar(sq(
+        "SELECT h.live_version IS NOT NULL AND h.file_removed=FALSE AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id) FROM post_document_heads h WHERE h.space=$1 AND h.category=$2 AND h.slug=$3 AND h.deleted_at IS NULL",
+    ))
+    .bind(&from.space)
+    .bind(&from.category)
+    .bind(&from.slug)
+    .fetch_optional(conn)
+    .await
+}
+
 /// Retain all indexed fields when moving a source that has no file.
 /// The caller holds current content-write authority for this address.
 pub async fn read_move_row_in(
