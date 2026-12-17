@@ -495,7 +495,8 @@ pub(super) fn strip_js_comments(input: &str) -> String {
 }
 
 /// The largest CSS file [`minify_css_file`] minifies. A theme's imports are
-/// inlined before this step, so the file can reach the bundler's 16 MiB limit.
+/// inlined before this step, so the file can reach the bundler's limit,
+/// [`sakka_css::imports::MAX_BUNDLE_BYTES`].
 /// The parsed stylesheet takes memory in proportion to its source: about 60 to
 /// 90 bytes for each byte of ordinary rules, up to 205 in the worst case
 /// measured, so this limit holds it under about 205 MiB. Vanilla-base bundles
