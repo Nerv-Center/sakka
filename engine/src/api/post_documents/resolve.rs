@@ -134,39 +134,40 @@ pub(crate) async fn first_save(
     .map_err(file_read_error)?;
     let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
     let explicit = body.kind == store::SaveKind::Explicit;
-    let document = store::create_from_file_audited(
-        &state.pool,
-        writer(&state, &user, &headers)?.actor(),
-        store::CreateFromFileRequest {
-            draft_session_id: body.draft_session_id,
-            location,
-            file_raw: raw,
-            expected_source_hash: body.expected_source_hash,
-            request_id: body.request_id,
-            document: body.document,
-            mode: store::SaveMode {
-                kind: body.kind,
-                edit_session: body.edit_session,
+    let credential = writer(&state, &user, &headers)?;
+    // The save and its contributor row run in a task the request does not
+    // own, so a dropped request cannot leave the editor out of the post's
+    // contributors. The task holds the shared project gate until the save
+    // ends, so no file write lands between the read above and the save.
+    crate::api::mutation::run_owned(async move {
+        let _sources = sources;
+        let document = store::create_from_file_audited(
+            &state.pool,
+            credential.actor(),
+            store::CreateFromFileRequest {
+                draft_session_id: body.draft_session_id,
+                location,
+                file_raw: raw,
+                expected_source_hash: body.expected_source_hash,
+                request_id: body.request_id,
+                document: body.document,
+                mode: store::SaveMode {
+                    kind: body.kind,
+                    edit_session: body.edit_session,
+                },
             },
-        },
-        explicit.then_some(sakka_db::audit::PostEntry {
-            action: sakka_db::audit::actions::POST_UPDATE,
-            detail: None,
-        }),
-    )
-    .await?;
-    if explicit {
-        let location = &document.location;
-        crate::api::posts::record_contributor(
-            &state,
-            &user,
-            &location.space,
-            &location.category,
-            &location.slug,
+            explicit.then_some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: None,
+            }),
         )
-        .await;
-    }
-    Ok(PrivateJson(document))
+        .await?;
+        if explicit {
+            super::record_saved_contributor(&state, &user, &document).await;
+        }
+        Ok::<_, AuthoringError>(PrivateJson(document))
+    })
+    .await
 }
 
 fn file_read_error(error: DocumentError) -> DocumentError {

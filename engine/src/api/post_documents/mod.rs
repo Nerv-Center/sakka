@@ -78,40 +78,51 @@ pub(crate) async fn create(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::create_document_audited(
-        &state.pool,
-        writer(&state, &user, &headers)?.actor(),
-        store::CreateDocumentRequest {
-            mode: store::SaveMode {
-                kind: body.kind.into(),
-                edit_session: body.edit_session,
+    let credential = writer(&state, &user, &headers)?;
+    // The save and its contributor row run in a task the request does not
+    // own, so a dropped request cannot leave the editor out of the post's
+    // contributors.
+    crate::api::mutation::run_owned(async move {
+        let document = store::create_document_audited(
+            &state.pool,
+            credential.actor(),
+            store::CreateDocumentRequest {
+                mode: store::SaveMode {
+                    kind: body.kind.into(),
+                    edit_session: body.edit_session,
+                },
+                space,
+                request_id: body.request_id,
+                draft_session_id: body.draft_session_id,
+                category: body.category,
+                slug: body.slug.filter(|slug| !slug.is_empty()),
+                title_slug,
+                document: body.document,
             },
-            space,
-            request_id: body.request_id,
-            draft_session_id: body.draft_session_id,
-            category: body.category,
-            slug: body.slug.filter(|slug| !slug.is_empty()),
-            title_slug,
-            document: body.document,
-        },
-        Some(sakka_db::audit::PostEntry {
-            action: sakka_db::audit::actions::POST_CREATE,
-            detail: None,
-        }),
-    )
-    .await?;
-    if explicit {
-        let location = &document.location;
-        crate::api::posts::record_contributor(
-            &state,
-            &user,
-            &location.space,
-            &location.category,
-            &location.slug,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_CREATE,
+                detail: None,
+            }),
         )
-        .await;
-    }
-    Ok(PrivateJson(document))
+        .await?;
+        if explicit {
+            record_saved_contributor(&state, &user, &document).await;
+        }
+        Ok::<_, AuthoringError>(PrivateJson(document))
+    })
+    .await
+}
+/// Record `user` as a contributor of the post an explicit save wrote.
+async fn record_saved_contributor(state: &AppState, user: &AuthUser, document: &PostDocumentState) {
+    let location = &document.location;
+    crate::api::posts::record_contributor(
+        state,
+        user,
+        &location.space,
+        &location.category,
+        &location.slug,
+    )
+    .await;
 }
 /// The slug a first save without one gets, transliterated and cut the same
 /// way as the legacy create path so titles in any script and of any length
@@ -144,36 +155,33 @@ pub(crate) async fn save(
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
-    let document = store::save_document_once_audited(
-        &state.pool,
-        writer(&state, &user, &headers)?.actor(),
-        &post,
-        &body.expected_revision,
-        &body.request_id,
-        body.document,
-        store::SaveMode {
-            kind: body.kind.into(),
-            edit_session: body.edit_session,
-        },
-        title_slug,
-        explicit.then_some(sakka_db::audit::PostEntry {
-            action: sakka_db::audit::actions::POST_UPDATE,
-            detail: None,
-        }),
-    )
-    .await?;
-    if explicit {
-        let location = &document.location;
-        crate::api::posts::record_contributor(
-            &state,
-            &user,
-            &location.space,
-            &location.category,
-            &location.slug,
+    let credential = writer(&state, &user, &headers)?;
+    // Owned for the same reason as `create`.
+    crate::api::mutation::run_owned(async move {
+        let document = store::save_document_once_audited(
+            &state.pool,
+            credential.actor(),
+            &post,
+            &body.expected_revision,
+            &body.request_id,
+            body.document,
+            store::SaveMode {
+                kind: body.kind.into(),
+                edit_session: body.edit_session,
+            },
+            title_slug,
+            explicit.then_some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: None,
+            }),
         )
-        .await;
-    }
-    Ok(PrivateJson(document))
+        .await?;
+        if explicit {
+            record_saved_contributor(&state, &user, &document).await;
+        }
+        Ok::<_, AuthoringError>(PrivateJson(document))
+    })
+    .await
 }
 pub(crate) async fn list(
     State(state): State<Arc<AppState>>,
