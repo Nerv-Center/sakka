@@ -479,8 +479,7 @@ pub async fn bulk_delete(
     headers: HeaderMap,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
-    let lease = operations::lease(&state).await?;
-    operations::run_owned(bulk_delete_owned(state, auth_user, headers, body, lease)).await
+    operations::run_owned(bulk_delete_owned(state, auth_user, headers, body)).await
 }
 
 /// [`bulk_delete`]. Each file is claimed, deleted and committed under a lease
@@ -490,7 +489,6 @@ async fn bulk_delete_owned(
     auth_user: AuthUser,
     headers: HeaderMap,
     body: BulkDeleteRequest,
-    lease: crate::mutation_store::ReadGate,
 ) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
@@ -506,7 +504,6 @@ async fn bulk_delete_owned(
     let mut diverged = 0;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
-    drop(lease);
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {

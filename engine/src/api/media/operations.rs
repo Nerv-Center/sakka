@@ -4,13 +4,17 @@ use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
 
-/// A shared project gate lease for media work that claims a filename.
-/// Revocations take the gate exclusively, so a revocation waits for work done
-/// under a lease. Never take a lease, or the exclusive gate (`mutation::run`,
-/// `references::update`), while holding one: the gate is fair, so a queued
-/// exclusive waiter would leave both waiting.
+/// A shared project gate lease for media work on one claim, held from the
+/// claim's credential check to its resolution. Revocations take the gate
+/// exclusively, so a revocation waits for that work, and a revocation that
+/// runs between two leases is refused by the next claim. Never take a lease,
+/// or the exclusive gate (`mutation::run`, `references::update`), while
+/// holding one: the gate is fair, so a queued exclusive waiter would leave
+/// both waiting.
 pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::ReadGate, ApiError> {
-    crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await
+    crate::mutation_store::shared_lease(&state.project_dir)
+        .await
+        .map_err(ApiError::internal_fault)
 }
 
 /// Run a media mutation in its own task and wait for it. A request dropped
