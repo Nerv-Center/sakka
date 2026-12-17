@@ -497,7 +497,7 @@ async fn media_made_private_leaves_the_reader() {
     owner(
         &world,
         Method::PUT,
-        &format!("/media/visibility/{}", media_name(Kind::PublicMedia, space)),
+        &format!("/media-visibility/{}", media_name(Kind::PublicMedia, space)),
         json!({"is_private": true}),
     )
     .await;

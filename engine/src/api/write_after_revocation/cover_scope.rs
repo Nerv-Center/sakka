@@ -91,7 +91,7 @@ async fn a_cover_made_private_after_saving_leaves_the_card() {
         &world.app,
         &writer,
         "PUT",
-        &format!("/media/visibility/{name}"),
+        &format!("/media-visibility/{name}"),
         Some(serde_json::json!({"is_private": true})),
     )
     .await;
@@ -254,9 +254,9 @@ async fn media_writes_queue_a_build() {
         &world,
         &writer,
         "PUT",
-        "/media/visibility/waw-public/q-visibility.png",
+        "/media-visibility/waw-public/q-visibility.png",
         Some(serde_json::json!({"is_private": true})),
-        "/media/visibility",
+        "/media-visibility",
     )
     .await;
     assert_media_write_queues(

@@ -317,3 +317,31 @@ mod scope_param_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod media_route_tests {
+    use super::*;
+
+    /// `DELETE /media/{*filename}` takes any file path. A route under `/media/`
+    /// with a fixed segment followed by more path would match every file in a
+    /// space of that name before DELETE does, and a parameter segment would
+    /// match every root file. Such routes get their own top-level prefix, like
+    /// `/media-visibility/` and `/media-metadata/`.
+    #[test]
+    fn media_routes_leave_file_paths_to_the_catch_all() {
+        let shadowing: Vec<&str> = ROUTE_POLICIES
+            .iter()
+            .map(|route| route.path)
+            .chain(OTHER_AUTHED_ROUTES.iter().map(|route| route.path))
+            .filter(|path| *path != "/media/{*filename}")
+            .filter(|path| {
+                path.strip_prefix("/media/")
+                    .is_some_and(|rest| rest.contains('/') || rest.starts_with('{'))
+            })
+            .collect();
+        assert!(
+            shadowing.is_empty(),
+            "routes under /media/ that match file paths: {shadowing:?}"
+        );
+    }
+}

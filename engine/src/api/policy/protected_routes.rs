@@ -241,7 +241,7 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::PUT,
-        path: "/media/visibility/{*path}",
+        path: "/media-visibility/{*path}",
         auth: HandlerGated("inline space-write or upload-ownership"),
     },
     RoutePolicy {

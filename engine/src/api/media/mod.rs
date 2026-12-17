@@ -814,7 +814,7 @@ async fn can_edit_media(
     }
 }
 
-/// `PUT /api/media/visibility/{*path}`
+/// `PUT /api/media-visibility/{*path}`
 ///
 /// Toggles a media file's `is_private` flag. Authorization:
 ///   - File in a scoped path (`{space}/foo.png`): caller needs WRITE role

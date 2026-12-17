@@ -36,7 +36,7 @@ impl Case {
             ),
             Self::Visibility => (
                 "PUT",
-                "/media/visibility/ctf_media.svg",
+                "/media-visibility/ctf_media.svg",
                 Some(json!({"is_private":false})),
             ),
             Self::Move => (

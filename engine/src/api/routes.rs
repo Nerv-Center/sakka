@@ -342,9 +342,14 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         )
         .route("/media", get(media::list).post(media::upload))
         .route("/media/upload-usage", get(media::upload_usage))
+        // DELETE takes any file path, so no route may put a fixed segment
+        // followed by a path under `/media/`: it would match every file in a
+        // space of that name before DELETE does. Actions on one file sit at
+        // their own top-level paths, like `/media-visibility/` and
+        // `/media-metadata/`.
         .route("/media/{*filename}", axum::routing::delete(media::delete))
         .route(
-            "/media/visibility/{*path}",
+            "/media-visibility/{*path}",
             axum::routing::put(media::set_visibility),
         )
         .route(
