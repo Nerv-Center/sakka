@@ -7,6 +7,7 @@ mod css_routes;
 mod download_zip;
 mod hub_ended_jobs;
 mod media_list;
+mod scan;
 mod sidebar_previews;
 mod support;
 mod svg_uploads;
