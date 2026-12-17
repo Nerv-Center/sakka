@@ -22,10 +22,17 @@ describe('auditToLogEntries', () => {
     const [e] = auditToLogEntries([{ id: 1, user_id: null, action: 'x', created_at: 1 }], t) as [LogEntry]
     expect(e.actor).toBe('No user recorded')
   })
-  it('names the account of a row whose account was deleted', () => {
-    const [e] = auditToLogEntries([{ id: 1, user_id: null, username: 'alice', action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 }], t) as [LogEntry]
-    expect(e.actor).toBe('@alice')
-    expect(e.detail).toContainEqual({ label: 'User', value: '@alice' })
+  it('marks a deleted account only on rows that recorded its username', () => {
+    const [deleted, anonymous, unnamed] = auditToLogEntries([
+      { id: 1, user_id: null, username: 'alice', action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
+      { id: 2, user_id: null, username: null, action: 'user.login_fail', ip_addr: '203.0.113.6', created_at: 1 },
+      { id: 3, user_id: null, action: 'post.update', created_at: 1 },
+    ], t) as [LogEntry, LogEntry, LogEntry]
+    expect(deleted.actor).toBe('@alice (deleted account)')
+    expect(deleted.detail).toContainEqual({ label: 'User', value: '@alice (deleted account)' })
+    expect(anonymous.actor).toBe('203.0.113.6')
+    expect(unnamed.actor).toBe('No user recorded')
+    expect([anonymous, unnamed].flatMap(entry => entry.detail).map(item => item.label)).not.toContain('User')
   })
   it('renders observation budget findings as readable audit messages without actions', () => {
     const detail = JSON.stringify({

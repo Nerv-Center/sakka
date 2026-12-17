@@ -2842,6 +2842,7 @@
       "window90d": "Last 90 days",
       "searchPlaceholder": "Search logs...",
       "userById": "User #{id}",
+      "deletedUser": "{name} (deleted account)",
       "noRecordedUser": "No user recorded",
       "scopeSite": "Entire site",
       "scopeSpace": "Space: {space}",

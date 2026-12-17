@@ -67,8 +67,6 @@ function observationMeasure(finding: CrawlerObservation, t: TranslateFn): { coun
 }
 
 function auditActor(row: AuditEntry, t: TranslateFn): string {
-  // No user covers anonymous requests, and accounts deleted before the row
-  // recorded the username.
   return auditUserLabel(row, t) ?? (row.ip_addr || t('pages.logsPage.noRecordedUser'))
 }
 
@@ -187,11 +185,15 @@ function parseDetailObject(detail: string): Record<string, unknown> | null {
   }
 }
 
-/** The account a row names. The username stays after the account is
- *  deleted, when `user_id` is null. */
+/** The account a row names. A row keeps its username after the account is
+ *  deleted, with `user_id` null; usernames can be taken again, so those rows
+ *  say the account was deleted. A row with neither may be anonymous or from
+ *  an account deleted before usernames were stored, and names no account. */
 function auditUserLabel(row: AuditEntry, t: TranslateFn): string | null {
-  if (row.username) return `@${row.username}`
-  return row.user_id == null ? null : t('pages.logsPage.userById', { id: row.user_id })
+  if (row.user_id == null) {
+    return row.username ? t('pages.logsPage.deletedUser', { name: `@${row.username}` }) : null
+  }
+  return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
 }
 
 function roleLabel(role: unknown, t: TranslateFn): string {
