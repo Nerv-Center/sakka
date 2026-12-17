@@ -196,9 +196,10 @@ async fn a_bulk_move_dropped_after_its_storage_renames_leaves_both_names_usable(
 }
 
 /// Store `name` as a public file the setup's user uploaded, with its media
-/// row.
+/// row and the contents' real SHA-256.
 async fn store(setup: &Setup, name: &str) {
-    let contents = b"second file";
+    use sha2::Digest;
+    let contents = name.as_bytes();
     setup
         .state
         .backend("local")
@@ -212,7 +213,10 @@ async fn store(setup: &Setup, name: &str) {
             filename: name.into(),
             content_type: "image/png".into(),
             size: contents.len() as i64,
-            sha256: "second-file".into(),
+            sha256: sha2::Sha256::digest(contents)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
             uploaded_at: 1,
             uploaded_by: Some(setup.user.id),
             backend: "local".into(),
@@ -241,6 +245,9 @@ async fn a_bulk_move_revoked_between_files_puts_back_what_it_renamed() {
     crate::api::rbac_http_test::grant_space_role(pool, setup.user.id, "news", "author").await;
     let headers = super::test_session_headers(pool, setup.user.id).await;
     let (started, resume) = install("media-bulk-move-next-file", &setup.user.username);
+    // Reaching the batch commit would mean the next claim let the batch on.
+    let (mut batch_commit, go_on) = install("media-bulk-move-metadata", &setup.user.username);
+    drop(go_on);
     let request = tokio::spawn(bulk_move(
         State(setup.state.clone()),
         Extension(setup.user.clone()),
@@ -270,6 +277,10 @@ async fn a_bulk_move_revoked_between_files_puts_back_what_it_renamed() {
     let Err(error) = request.await.unwrap() else {
         panic!("a bulk move revoked between files answered success");
     };
+    assert!(
+        batch_commit.try_recv().is_err(),
+        "the batch commit refused the revoked bulk move, not the next file's claim"
+    );
     assert!(
         matches!(
             error.0,
