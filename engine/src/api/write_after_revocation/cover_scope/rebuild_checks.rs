@@ -90,7 +90,7 @@ async fn assert_partial_batch(migrate: bool) {
             "media-migrate-file-committed",
             "/admin/media/migrate",
             serde_json::json!({"source":"local", "destination":super::super::world::OTHER_BACKEND,"filenames":names}),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
+            sakka_db::audit::actions::MEDIA_MIGRATE,
         )
     } else {
         (

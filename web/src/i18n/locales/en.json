@@ -2853,6 +2853,7 @@
         "media_upload": "Uploaded {item}",
         "media_delete": "Deleted {item}",
         "media_move": "Moved {item}",
+        "media_migrate": "Migrated {item}",
         "user_login": "Signed in",
         "user_logout": "Signed out",
         "user_login_fail": "Sign-in failed",

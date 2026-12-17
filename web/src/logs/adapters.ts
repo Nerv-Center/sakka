@@ -135,7 +135,7 @@ function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: Tr
  *  key and its item. */
 export const AUDIT_EVENT_KEYS = [
   'post.create', 'post.update', 'post.delete', 'post.publish',
-  'media.upload', 'media.delete', 'media.move',
+  'media.upload', 'media.delete', 'media.move', 'media.migrate',
   'user.login', 'user.logout', 'user.login_fail', 'user.create', 'user.delete',
   'user.role_change', 'user.upload_allowance_change', 'user.password_change',
   'user.password_reset_by_admin', 'user.totp.remove',

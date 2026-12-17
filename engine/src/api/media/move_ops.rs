@@ -1008,7 +1008,7 @@ async fn migrate_owned(
         sakka_db::audit::log_in(
             &mut tx,
             auth_user.account_id(),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
+            sakka_db::audit::actions::MEDIA_MIGRATE,
             Some("media"),
             Some(&row.filename),
             Some(&detail),
