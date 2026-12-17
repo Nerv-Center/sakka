@@ -14,6 +14,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PublishState from '@/components/ui/PublishState.vue'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
+import { useLibraryAltLookup } from '@/composables/useLibraryAlt'
 
 const { t } = useI18n()
 const { t: publishText } = usePageEditorI18n()
@@ -176,6 +177,20 @@ function removeLinkItem(block: Record<string, unknown>, index: number) {
   items.splice(index, 1)
 }
 
+// ── Image block alt text ─────────────────────────────────────────────
+
+const libraryAlt = useLibraryAltLookup()
+
+/** Checking clears the alt text and marks the image decorative; unchecking drops the mark and leaves the field empty. */
+function setDecorative(block: Record<string, unknown>, decorative: boolean) {
+  if (decorative) {
+    block.alt = ''
+    block.alt_decorative = true
+  } else {
+    delete block.alt_decorative
+  }
+}
+
 const saveLabel = computed(() => saving.value ? publishText('publishing') : publishText('publish'))
 </script>
 
@@ -256,9 +271,16 @@ const saveLabel = computed(() => saving.value ? publishText('publishing') : publ
                   <!-- Image block -->
                   <template v-else-if="block.type === 'image'">
                     <input v-model="(block as any).src" type="text" class="input-base w-full text-sm" :placeholder="t('pages.pageEditorPage.imageFilenamePlaceholder')">
-                    <div class="flex flex-wrap gap-2">
-                      <input v-model="(block as any).alt" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.altTextPlaceholder')">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input
+                        v-model="(block as any).alt" type="text" class="image-alt input-base flex-1 text-sm" :disabled="block.alt_decorative === true"
+                        :placeholder="block.alt_decorative === true ? undefined : libraryAlt(String(block.src ?? '')) || t('pages.pageEditorPage.altTextPlaceholder')"
+                      >
                       <input v-model="(block as any).width" type="text" class="input-base w-24 text-sm" :placeholder="t('pages.pageEditorPage.widthPlaceholder')">
+                      <label class="flex items-center gap-1.5 text-xs text-admin-muted cursor-pointer">
+                        <input type="checkbox" class="accent-admin-accent" :checked="block.alt_decorative === true" @change="setDecorative(block, ($event.target as HTMLInputElement).checked)">
+                        {{ publishText('decorativeImage') }}
+                      </label>
                     </div>
                     <input v-model="(block as any).caption" type="text" class="input-base w-full text-sm" :placeholder="t('pages.pageEditorPage.captionPlaceholder')">
                   </template>

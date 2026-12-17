@@ -25,6 +25,7 @@ use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_content::media_scope::{CoverSource, cover_source, scoped_prefix};
+use sakka_content::render::library_media::{LibraryFacts, parse_focal_css};
 use sakka_content::render::og;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -88,6 +89,7 @@ pub(super) fn generate_og_images(
     output_dir: &Path,
     cards: &CompilerService,
     cover_rows: &dyn crate::media_read::LoadMediaRows,
+    library: &HashMap<String, LibraryFacts>,
 ) -> Result<Option<String>> {
     let config = graph.config();
 
@@ -180,25 +182,33 @@ pub(super) fn generate_og_images(
 
     // Each cover is read and hashed once: several cards can share one file.
     let mut cover_cache: HashMap<PathBuf, (CardImage, ImageHash)> = HashMap::new();
-    let mut new_card =
-        |kind: CardKind, out_file, text, page_space: &str, cover: Option<&String>| {
-            let (cover, cover_hash) = card_cover(
-                cover.map(String::as_str),
-                page_space,
-                kind.page(),
-                &spellings,
-                &facts,
-                &mut cover_cache,
-            );
-            let key = card_key(&text, &icon_hash, &cover_hash);
-            Card {
-                kind,
-                out_file,
-                text,
-                cover,
-                key,
-            }
-        };
+    let mut new_card = |kind: CardKind,
+                        out_file,
+                        mut text: CardText,
+                        page_space: &str,
+                        cover: Option<&String>,
+                        cover_focal: Option<&str>| {
+        let (cover, cover_hash, library_focal) = card_cover(
+            cover.map(String::as_str),
+            page_space,
+            kind.page(),
+            &spellings,
+            &facts,
+            &mut cover_cache,
+            library,
+        );
+        text.cover_focal = matches!(&cover, CardImage::Read(_))
+            .then(|| cover_focal.and_then(parse_focal_css).or(library_focal))
+            .flatten();
+        let key = card_key(&text, &icon_hash, &cover_hash);
+        Card {
+            kind,
+            out_file,
+            text,
+            cover,
+            key,
+        }
+    };
 
     let mut all_cards = Vec::new();
     for (cid, _, _) in graph.all_content() {
@@ -230,6 +240,7 @@ pub(super) fn generate_og_images(
             bg: colors.bg.clone(),
             fg: colors.fg.clone(),
             accent: colors.accent.clone(),
+            cover_focal: None,
         };
         let out_file = output_dir.join(&route).join("og-image.png");
         all_cards.push(new_card(
@@ -238,6 +249,7 @@ pub(super) fn generate_og_images(
             text,
             &space.slug,
             data.frontmatter.cover.as_ref(),
+            None,
         ));
     }
 
@@ -275,6 +287,7 @@ pub(super) fn generate_og_images(
             bg: colors_for_space.bg.clone(),
             fg: colors_for_space.fg.clone(),
             accent: colors_for_space.accent.clone(),
+            cover_focal: None,
         };
         let out_file = output_dir.join(&route).join("og-image.png");
         all_cards.push(new_card(
@@ -283,6 +296,7 @@ pub(super) fn generate_og_images(
             text,
             &space.slug,
             space.config.cover.as_ref(),
+            space.config.cover_focal.as_deref(),
         ));
     }
 
@@ -299,12 +313,14 @@ pub(super) fn generate_og_images(
         bg: colors.bg.clone(),
         fg: colors.fg.clone(),
         accent: colors.accent.clone(),
+        cover_focal: None,
     };
     all_cards.push(new_card(
         CardKind::Site,
         output_dir.join("og-image.png"),
         text,
         "",
+        None,
         None,
     ));
 
@@ -432,14 +448,19 @@ fn card_cover(
     spellings: &HashMap<String, Spelling>,
     facts: &CardFacts,
     cache: &mut HashMap<PathBuf, (CardImage, ImageHash)>,
-) -> (CardImage, ImageHash) {
+    library: &HashMap<String, LibraryFacts>,
+) -> (CardImage, ImageHash, Option<(u16, u16)>) {
     if let Some(name) = cover
         && let Some(spelling) = spellings.get(name)
     {
         if let Spelling::OnDisk(resolved) = spelling
             && cover_allowed(name, page_space, resolved, facts)
         {
-            return cached_card_image(cache, &resolved.path);
+            let (image, hash) = cached_card_image(cache, &resolved.path);
+            let focal = sakka_content::media_scope::canonical_filename_for_variant(&resolved.name)
+                .iter()
+                .find_map(|name| library.get(name).and_then(|facts| facts.focal));
+            return (image, hash, focal);
         }
         if !matches!(spelling, Spelling::Missing) {
             tracing::warn!(
@@ -449,7 +470,7 @@ fn card_cover(
             );
         }
     }
-    (CardImage::Missing, ImageHash::Missing)
+    (CardImage::Missing, ImageHash::Missing, None)
 }
 
 struct CardFacts {

@@ -92,7 +92,7 @@
 /// #media("pixel-art.png", scaling: "pixelated")            // crisp pixels
 /// #media("hero.jpg", width: 100%, height: 400pt, fit: "cover") // hero
 /// ```
-#let media(src, alt: "", caption: none, width: 100%, height: auto, fit: "cover", scaling: none, align: left) = {
+#let media(src, alt: "", decorative: false, caption: none, width: 100%, height: auto, fit: "cover", scaling: none, align: left) = {
   let url = if src.starts-with("http://") or src.starts-with("https://") {
     src
   } else {
@@ -116,6 +116,9 @@
   if fit != "cover" or has-height {
     let css-fit = if fit == "stretch" { "fill" } else { fit }
     style = style + "; object-fit:" + css-fit
+    if css-fit == "cover" {
+      style = style + "; object-position:var(--focal, 50% 50%)"
+    }
   }
   if scaling == "pixelated" {
     style = style + "; image-rendering:pixelated"
@@ -127,6 +130,13 @@
     style = style + "; display:block; margin-left:auto"
   }
 
+  let image-alt = if decorative {
+    ""
+  } else if alt.trim() == "" {
+    "\u{e000}library-alt\u{e000}"
+  } else {
+    alt
+  }
   let elem = if _is-video(src) {
     html.elem("video", attrs: (
       src: url,
@@ -137,7 +147,7 @@
   } else {
     html.elem("img", attrs: (
       src: url,
-      alt: alt,
+      alt: image-alt,
       style: style,
       loading: "lazy",
     ))
@@ -153,8 +163,8 @@
 }
 
 /// Deprecated — use #media() instead, which handles both URLs and filenames.
-#let web-img(url, alt: "", caption: none, width: "80%") = {
-  media(url, alt: alt, caption: caption, width: width)
+#let web-img(url, alt: "", decorative: false, caption: none, width: "80%") = {
+  media(url, alt: alt, decorative: decorative, caption: caption, width: width)
 }
 
 /// Create a collapsible accordion section using native <details>/<summary>.

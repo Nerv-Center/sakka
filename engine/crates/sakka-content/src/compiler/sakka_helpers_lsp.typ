@@ -38,7 +38,7 @@
 /// - fit: CSS object-fit: "cover" (default) | "contain" | "fill" | "stretch" | "pixelated".
 /// - scaling: Image rendering hint: none (default) | "pixelated".
 /// - align: Horizontal alignment: left (default) | center | right.
-#let media(src, alt: "", caption: none, width: 100%, height: auto, fit: "cover", scaling: none, align: left) = {
+#let media(src, alt: "", decorative: false, caption: none, width: 100%, height: auto, fit: "cover", scaling: none, align: left) = {
   [Media: #src]
 }
 

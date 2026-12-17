@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::library_media::LIBRARY_ALT;
 
 // --- preprocess_wikilinks tests ---
 
@@ -407,6 +408,42 @@ fn test_media_with_alt_and_caption() {
     assert!(html.contains("<figure"), "figure wrapper missing");
     assert!(html.contains("<figcaption"), "figcaption missing");
     assert!(html.contains("Photo by Someone"), "caption text missing");
+}
+
+#[test]
+fn media_without_alt_writes_placeholder() {
+    let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg")
+"#;
+    let html = compile_typst(source, &[], "", "/media").unwrap();
+    assert!(
+        html.contains(LIBRARY_ALT) || html.contains(&LIBRARY_ALT.replace('\u{E000}', "&#xE000;")),
+        "library alt placeholder missing: {html}"
+    );
+}
+
+#[test]
+fn media_decorative_writes_empty_alt() {
+    let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg", alt: "x", decorative: true)
+"#;
+    let html = compile_typst(source, &[], "", "/media").unwrap();
+    assert!(html.contains("alt=\"\""), "decorative alt missing: {html}");
+}
+
+#[test]
+fn cover_fit_reads_focal() {
+    let source = r#"
+#import "sakka.typ": media
+#media("a.png", height: 200pt)
+"#;
+    let html = compile_typst(source, &[], "", "/media").unwrap();
+    assert!(
+        html.contains("object-position:var(--focal, 50% 50%)"),
+        "cover focal fallback missing: {html}"
+    );
 }
 
 #[test]

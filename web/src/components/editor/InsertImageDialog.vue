@@ -90,7 +90,19 @@ function failure(error: unknown): string {
 function reason(error: MediaUploadError): string {
   return error.code === 'server' && error.detail ? serverDetailReason(error.detail) : t(`upload.reason.${error.code}`)
 }
-function insert() { if (selected.value && !upload.value) emit('insert', selected.value) }
+const reading = ref(false)
+/** Inserts the selected file with the library's alt text and caption when the host reads them; a failed read inserts it without them. */
+async function insert() {
+  const item = selected.value
+  if (!item || upload.value || reading.value) return
+  if (!props.media.details) { emit('insert', item); return }
+  reading.value = true
+  let details: { alt: string; caption: string } | undefined
+  try { details = await props.media.details(item.name, controller.signal) } catch { /* inserted without them */ }
+  reading.value = false
+  // A closed dialog inserts nothing.
+  if (!controller.signal.aborted) emit('insert', details ? { ...item, ...details } : item)
+}
 
 // Open while mounted; Escape closes it, a backdrop click does not.
 useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: searchInput.value }))
@@ -136,7 +148,7 @@ onBeforeUnmount(() => { controller.abort() })
     </div>
     <div class="modal-actions">
       <button type="button" @click="emit('close')">{{ t('imageDialog.cancel') }}</button>
-      <button type="button" class="primary" :disabled="!selected || !!upload" @click="insert">{{ confirmLabel }}</button>
+      <button type="button" class="primary" :disabled="!selected || !!upload || reading" @click="insert">{{ confirmLabel }}</button>
     </div>
   </dialog>
 </template>

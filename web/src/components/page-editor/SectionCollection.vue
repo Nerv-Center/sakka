@@ -9,6 +9,7 @@ import { LinkDestination } from '@/api/generated'
 import DestinationField from '@/components/navigation/DestinationField.vue'
 import type { TextLinks } from './rich-text-links'
 import { useDestinationOwner } from '@/components/navigation/destination-context'
+import { useLibraryAltLookup, type LibraryDetails } from '@/composables/useLibraryAlt'
 
 type Kind = 'layers' | 'slides' | 'buttons' | 'images'
 type Item = Record<string, unknown>
@@ -53,9 +54,32 @@ function move(index: number, offset: number) {
   items.splice(index + offset, 0, items.splice(index, 1)[0]!)
   emit('update', items)
 }
-function choose(url: string) {
-  if (picking.value) update(picking.value.index, picking.value.field, url.replace(/^\/?media\//, ''))
+// The image an item's alt text describes; choosing it copies the library's alt text, and a gallery image's caption too.
+const mainImage = computed(() => ({ layers: 'src', slides: 'image', images: 'src', buttons: undefined }[props.kind]))
+const libraryAlt = useLibraryAltLookup()
+const altId = useId()
+function choose(url: string, details?: LibraryDetails | null) {
+  const target = picking.value
   picking.value = null
+  if (!target) return
+  const copied: Item = {}
+  if (details && target.field === mainImage.value) {
+    const item = props.items[target.index]
+    // A decorative image keeps its empty alt text.
+    if (!item?.alt_decorative) copied.alt = details.alt
+    if (props.kind === 'images') copied.caption = details.caption
+  }
+  emit('update', props.items.map((item, i) => i === target.index ? { ...item, [target.field]: url.replace(/^\/?media\//, ''), ...copied } : item))
+}
+/** Checking clears the alt text and marks the image decorative; unchecking leaves the field empty and drops the mark. */
+function setDecorative(index: number, decorative: boolean) {
+  emit('update', props.items.map((item, i) => {
+    if (i !== index) return item
+    if (decorative) return { ...item, alt: '', alt_decorative: true }
+    const rest = { ...item }
+    delete rest.alt_decorative
+    return rest
+  }))
 }
 </script>
 
@@ -77,6 +101,14 @@ function choose(url: string) {
           </div>
         </div>
         <RichTextField v-else-if="field === 'body'" :model-value="string(item[field])" :label="label(field)" :links="links" @apply="(body, links) => emit('update', items.map((entry, i) => i === index ? { ...entry, body } : entry), links)" @update:model-value="update(index, field, $event)" />
+        <div v-else-if="field === 'alt'" class="field alt-field">
+          <div class="field-top">
+            <label :for="`${altId}-${index}`">{{ label(field) }}</label>
+            <label class="check"><input type="checkbox" :checked="item.alt_decorative === true" @change="setDecorative(index, ($event.target as HTMLInputElement).checked)">{{ t('decorativeImage') }}</label>
+          </div>
+          <input :id="`${altId}-${index}`" type="text" :value="item.alt_decorative === true ? '' : item.alt" :disabled="item.alt_decorative === true"
+            :placeholder="item.alt_decorative === true ? undefined : libraryAlt(string(mainImage ? item[mainImage] : '')) || undefined" @input="update(index, field, ($event.target as HTMLInputElement).value)">
+        </div>
         <DestinationField v-else-if="field === 'url' && destinationOwner" :model-value="destination(item)" :legacy-url="string(item.url)" removable :error="linkError(item)" @update:model-value="updateDestination(index, $event)" @update:legacy-url="update(index, 'url', $event)" />
         <label v-else class="field"><span>{{ label(field) }}</span>
           <select v-if="field === 'placement'" :value="item[field]" @change="update(index, field, ($event.target as HTMLSelectElement).value)">
@@ -99,6 +131,10 @@ function choose(url: string) {
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12px; }
 .field input, .field textarea, .field select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 14px; }
 .field textarea { resize: vertical; }
+.field-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--admin-muted); cursor: pointer; }
+.field .check input { width: auto; padding: 0; accent-color: var(--admin-accent); }
+.field input:disabled { opacity: .55; }
 .field-error { margin: -6px 0 12px; font-size: 12px; color: var(--admin-danger-text); }
 .row-actions, .media-field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .row-actions strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }

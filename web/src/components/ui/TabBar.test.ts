@@ -79,6 +79,15 @@ describe('TabBar', () => {
     expect(w.emitted('update:modelValue')).toEqual([['presets'], ['presets']])
   })
 
+  it('draws small tabs with size sm and leaves the default size alone', async () => {
+    const small = mount(TabBar, { props: { modelValue: 'jobs', tabs, label: 'Sections', size: 'sm' as const }, attachTo: document.body })
+    await flushPromises()
+    expect(small.findAll('[role="tab"]').map(t => t.classes().includes('tab-btn-sm'))).toEqual([true, true, true])
+    const normal = mountBar()
+    await flushPromises()
+    expect(normal.findAll('[role="tab"]').some(t => t.classes().includes('tab-btn-sm'))).toBe(false)
+  })
+
   describe('with link tabs', () => {
     async function mountLinks() {
       const router = createRouter({ history: createMemoryHistory(), routes: ['/a', '/b'].map(path => ({ path, component: { template: '<div />' } })) })

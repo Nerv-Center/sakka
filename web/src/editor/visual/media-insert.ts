@@ -7,7 +7,8 @@ import { byteSize, isBlankByte, rawBytes } from './raw-text'
 import type { DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { EditableNode, LiteralRun, Projection, RawEdit } from './types'
 
-export type MediaInsert = { call: 'media'; name: string } | { call: 'youtube'; videoId: string }
+/** A `media` call carries `alt` and `caption` as arguments when they are not empty. */
+export type MediaInsert = { call: 'media'; name: string; alt?: string; caption?: string } | { call: 'youtube'; videoId: string }
 /** `before` names a top-level node; `block === nodes.length` means the end of the body. */
 export type InsertPoint = { kind: 'caret'; selection: RawSelection } | { kind: 'before'; block: number }
 
@@ -82,7 +83,11 @@ function movableImport(projection: Projection, imported: NonNullable<Projection[
 }
 
 function callText(insert: MediaInsert): string | undefined {
-  if (insert.call === 'media') return typeof insert.name === 'string' && insert.name ? `#media(${typstString(insert.name)})` : undefined
+  if (insert.call === 'media') {
+    if (typeof insert.name !== 'string' || !insert.name) return undefined
+    const text = (name: 'alt' | 'caption', value: unknown) => typeof value === 'string' && value ? `, ${name}: ${typstString(value)}` : ''
+    return `#media(${typstString(insert.name)}${text('alt', insert.alt)}${text('caption', insert.caption)})`
+  }
   if (insert.call === 'youtube') return typeof insert.videoId === 'string' && YOUTUBE_ID.test(insert.videoId) ? `#youtube("https://www.youtube.com/watch?v=${insert.videoId}")` : undefined
   return undefined
 }

@@ -327,6 +327,235 @@ async fn batch_loading_uses_the_database_space_and_media_facts() {
     assert!(loaded.blocked.is_empty());
 }
 
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn library_facts_skip_private_files_and_spaces() {
+    use sakka_db::media::MediaRow;
+    use sakka_db::media::metadata::{FocalPoint, MetadataPatch, apply_in};
+
+    let pool = sakka_db::test_support::pool().await;
+    for (slug, visibility) in [("private-space", "private"), ("public-space", "public")] {
+        sqlx::query("INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, $3)")
+            .bind(slug)
+            .bind(slug)
+            .bind(visibility)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let rows = [
+        ("root.png", false, Some("Root alt")),
+        ("private.png", true, Some("Private alt")),
+        ("private-space/file.png", false, Some("Private space alt")),
+        ("public-space/file.png", false, Some("Public space alt")),
+        ("blocked.png", false, Some("Blocked alt")),
+    ];
+    for (filename, is_private, alt_text) in rows {
+        sakka_db::media::upsert(
+            &pool,
+            &MediaRow {
+                filename: filename.into(),
+                content_type: "image/png".into(),
+                size: 1,
+                sha256: format!("sha-{filename}"),
+                uploaded_at: 1,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+        apply_in(
+            &mut tx,
+            filename,
+            &MetadataPatch {
+                alt_text: Some(Some(alt_text.unwrap().into())),
+                focal: Some(Some(FocalPoint { x: 2500, y: 7500 })),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO media_uploads (filename, token, uploaded_by, pending, verified)
+         VALUES ('blocked.png', 'blocked-token', NULL, FALSE, FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let facts = library_facts(&pool).await.unwrap();
+    assert_eq!(
+        facts
+            .keys()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>(),
+        rows.iter()
+            .map(|row| row.0.to_string())
+            .collect::<std::collections::HashSet<_>>()
+    );
+    for filename in [
+        "root.png",
+        "private.png",
+        "private-space/file.png",
+        "public-space/file.png",
+        "blocked.png",
+    ] {
+        assert_eq!(facts[filename].focal, Some((2500, 7500)), "{filename}");
+    }
+    assert_eq!(facts["root.png"].alt_text.as_deref(), Some("Root alt"));
+    assert_eq!(
+        facts["public-space/file.png"].alt_text.as_deref(),
+        Some("Public space alt")
+    );
+    for filename in ["private.png", "private-space/file.png", "blocked.png"] {
+        assert_eq!(facts[filename].alt_text, None, "{filename}");
+    }
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn finish_rendered_html_fills_library_alt_and_focal() {
+    use sakka_db::media::MediaRow;
+    use sakka_db::media::metadata::{FocalPoint, MetadataPatch, apply_in};
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Preview'\nbase_url = 'http://localhost'\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::media::upsert(
+        &pool,
+        &MediaRow {
+            filename: "a.png".into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "finish-a".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+    apply_in(
+        &mut tx,
+        "a.png",
+        &MetadataPatch {
+            alt_text: Some(Some("A cat".into())),
+            focal: Some(Some(FocalPoint { x: 2500, y: 7500 })),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let html = finish_rendered_html(
+        &pool,
+        project.path(),
+        &format!(
+            r#"<img src="/media/a.png" alt="{}">"#,
+            sakka_content::render::library_media::LIBRARY_ALT
+        ),
+    )
+    .await;
+    assert_eq!(
+        html,
+        r#"<img src="/media/a.png" alt="A cat" style="--focal:25% 75%;">"#
+    );
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn finish_rendered_html_removes_placeholder_without_library_alt() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Preview'\nbase_url = 'http://localhost'\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let html = finish_rendered_html(
+        &pool,
+        project.path(),
+        &format!(
+            r#"<img src="/media/a.png" alt="{}">"#,
+            sakka_content::render::library_media::LIBRARY_ALT
+        ),
+    )
+    .await;
+    assert_eq!(html, r#"<img src="/media/a.png">"#);
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn library_focals_maps_cover_values() {
+    use sakka_db::media::MediaRow;
+    use sakka_db::media::metadata::{FocalPoint, MetadataPatch, apply_in};
+
+    let pool = sakka_db::test_support::pool().await;
+    for filename in ["a.png", "b.png"] {
+        sakka_db::media::upsert(
+            &pool,
+            &MediaRow {
+                filename: filename.into(),
+                content_type: "image/png".into(),
+                size: 1,
+                sha256: format!("sha-{filename}"),
+                uploaded_at: 1,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let mut tx = sakka_db::begin_write(&pool).await.unwrap();
+        apply_in(
+            &mut tx,
+            filename,
+            &MetadataPatch {
+                focal: Some(Some(if filename == "a.png" {
+                    FocalPoint { x: 2500, y: 7500 }
+                } else {
+                    FocalPoint { x: 1000, y: 9000 }
+                })),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let covers = vec![
+        "/media/a.png".to_owned(),
+        "media/b.png".to_owned(),
+        "https://x/a.png".to_owned(),
+    ];
+    assert_eq!(
+        library_focals(&pool, &covers).await.unwrap(),
+        HashMap::from([
+            ("/media/a.png".to_owned(), "25% 75%".to_owned()),
+            ("media/b.png".to_owned(), "10% 90%".to_owned()),
+        ])
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_canonicalized_outside_the_media_folder_is_refused() {

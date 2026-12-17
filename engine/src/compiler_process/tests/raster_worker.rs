@@ -58,6 +58,7 @@ fn card_text(site_card: bool) -> CardText {
         bg: "#101418".into(),
         fg: "#f4f4f4".into(),
         accent: "#d9467a".into(),
+        cover_focal: None,
     }
 }
 
@@ -197,6 +198,7 @@ fn a_post_card_matches_generate_og_image() {
         colors: &colors(&text),
         icon_png: Some(&prepared),
         cover_bytes: Some(&cover),
+        cover_focal: None,
     })
     .unwrap();
     let (png, warning) = drawn(card(text, Some(icon), Some(cover)));
@@ -274,6 +276,7 @@ fn a_cover_over_the_allocation_limit_refuses_the_card() {
             colors: &colors(&text),
             icon_png: None,
             cover_bytes: Some(cover),
+            cover_focal: None,
         })
         .unwrap_err()
     };

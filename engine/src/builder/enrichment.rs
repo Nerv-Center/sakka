@@ -335,14 +335,19 @@ pub(super) async fn build_in_generation(
         // cached so N spaces on one theme cost one config lookup.
         let mut card_default_by_theme: std::collections::HashMap<String, Option<String>> =
             std::collections::HashMap::new();
+        let covers: Vec<String> = space_rows
+            .iter()
+            .filter_map(|row| row.cover.clone())
+            .collect();
+        let library_focal = crate::media_read::library_focals(&pool, &covers).await?;
 
         for sr in &space_rows {
             let sections = sr
                 .sections_json
                 .as_deref()
                 .and_then(|json| serde_json::from_str(json).ok());
-            // Resolve cover focal point from linked remix.
-            let cover_focal = if let Some(rid) = sr.cover_remix_id {
+            // Prefer a linked remix focal point, then the library value.
+            let remix_focal = if let Some(rid) = sr.cover_remix_id {
                 sakka_db::media_remixes::get(&pool, rid)
                     .await?
                     .and_then(|r| {
@@ -352,6 +357,11 @@ pub(super) async fn build_in_generation(
             } else {
                 None
             };
+            let cover_focal = remix_focal.or_else(|| {
+                sr.cover
+                    .as_ref()
+                    .and_then(|cover| library_focal.get(cover).cloned())
+            });
 
             // Resolve theme from theme_assignments (single source of truth),
             // falling back to the site default when the assignment is

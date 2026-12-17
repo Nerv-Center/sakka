@@ -68,6 +68,9 @@
           "type": "string",
           "default": ""
         },
+        "alt_decorative": {
+          "type": "boolean"
+        },
         "body": {
           "type": "string",
           "default": ""
@@ -253,6 +256,9 @@
           "type": "string",
           "default": ""
         },
+        "alt_decorative": {
+          "type": "boolean"
+        },
         "caption": {
           "type": "string",
           "default": ""
@@ -294,6 +300,9 @@
         "alt": {
           "type": "string",
           "default": ""
+        },
+        "alt_decorative": {
+          "type": "boolean"
         },
         "id": {
           "type": "string"

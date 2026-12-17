@@ -13,6 +13,12 @@ describe('ErrorBanner', () => {
     expect(w.find('ul').text()).not.toContain('2 posts could not be deleted.')
   })
 
+  it('renders an action given in the slot next to the message', () => {
+    const w = mount(ErrorBanner, { props: { message: 'Not saved.' }, slots: { default: '<button class="action">Retry</button>' } })
+    expect(w.get('.action').text()).toBe('Retry')
+    expect(w.text()).toContain('Not saved.')
+  })
+
   it('renders no list without details', () => {
     const w = mount(ErrorBanner, { props: { message: 'Could not load posts.' } })
     expect(w.text()).toContain('Could not load posts.')

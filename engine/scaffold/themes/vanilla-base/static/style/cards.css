@@ -67,6 +67,7 @@
 .sakka-card-list--spaces[data-layout="list"] .sakka-card .sakka-card-media, .space-grid[data-layout="list"] .space-card .card-media {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: cover;
+    object-position: var(--focal, 50% 50%);
 }
 /* Text fields live in column 2, flattened out of ANY poster/overlay style:
    absolutely-positioned fields return to flow, overlay text recolors onto the
@@ -162,7 +163,7 @@
 .space-grid[data-layout="broadsheet"] .space-card::before,
 .space-grid[data-layout="broadsheet"] .space-card::after { display: none !important; }
 .sakka-card-list--spaces[data-layout="broadsheet"] .sakka-card .sakka-card-media, .space-grid[data-layout="broadsheet"] .space-card .card-media {
-    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--focal, 50% 50%);
 }
 .sakka-card-list--spaces[data-layout="broadsheet"] .sakka-card .sakka-card-desc, .space-grid[data-layout="broadsheet"] .space-card .card-desc { color: var(--muted); font-size: 0.88rem; }
 .sakka-card-list--spaces[data-layout="broadsheet"] .sakka-card .sakka-card-footer, .space-grid[data-layout="broadsheet"] .space-card .card-footer { color: var(--muted); font-size: 0.75rem; margin-top: 0.35rem; }
@@ -297,6 +298,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: var(--focal, 50% 50%);
     display: block;
 }
 .space-card--dominant .card-body::after {
@@ -499,7 +501,7 @@
     padding: 0;
 }
 .space-card--glass .card-body { position: absolute; inset: 0; z-index: 0; }
-.space-card--glass .card-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+.space-card--glass .card-media { width: 100%; height: 100%; object-fit: cover; object-position: var(--focal, 50% 50%); display: block; }
 /* Cover-less face: accent gradient fill + a faint corner monogram. */
 .space-card--glass .card-body[data-face="og"] .card-media,
 .space-card--glass .card-body[data-face="none"] .card-media { display: none; }
@@ -588,7 +590,7 @@
 .space-card--goo .card-body { position: absolute; inset: 0; z-index: 0; }
 .space-card--goo .card-media {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; display: block;
+    object-fit: cover; object-position: var(--focal, 50% 50%); display: block;
 }
 .space-card--goo .card-body[data-face="og"] .card-media,
 .space-card--goo .card-body[data-face="none"] .card-media { display: none; }
@@ -712,6 +714,7 @@
     width: 100%;
     aspect-ratio: 1 / 0.88;
     object-fit: cover;
+    object-position: var(--focal, 50% 50%);
     border-radius: calc(var(--radius) * 0.75);
     background: #000;
     display: block;

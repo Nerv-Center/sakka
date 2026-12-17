@@ -171,9 +171,9 @@ async fn move_file_owned(
     }
     if let Some(old_row) = db_row {
         let probe = old_row.probe_json.clone();
-        sakka_db::media::delete(&mut **tx, &body.from).await?;
-        sakka_db::media::upsert(
-            &mut **tx,
+        sakka_db::media::rename::rename_row(
+            &mut tx,
+            &body.from,
             &sakka_db::media::MediaRow {
                 filename: body.to.clone(),
                 content_type: old_row.content_type,
@@ -481,8 +481,7 @@ async fn bulk_move_owned(
                 }
             }
             for (old, row) in &db_moves {
-                sakka_db::media::delete(&mut **tx, old).await?;
-                sakka_db::media::upsert(&mut **tx, row).await?;
+                sakka_db::media::rename::rename_row(&mut tx, old, row).await?;
                 if let Some(probe) = &row.probe_json {
                     sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
                 }

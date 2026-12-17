@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use sakka_content::content::space_visibility::SpaceVisibility;
+use sakka_content::render::library_media::LibraryFacts;
 
 /// A media row as the read decision sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +298,12 @@ pub(crate) struct LoadedRows {
 /// Loads `LoadedRows` for a set of names and space slugs.
 pub(crate) trait LoadMediaRows {
     fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows>;
+
+    /// Library alt text and focal points by media filename. Builds without
+    /// a database have none.
+    fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
+        Ok(HashMap::new())
+    }
 }
 
 /// Loads rows from the database, blocking the calling thread; for the
@@ -335,6 +342,10 @@ impl LoadMediaRows for DbMediaRows {
             spaces: Some(spaces),
         })
     }
+
+    fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
+        self.handle.block_on(library_facts(&self.pool))
+    }
 }
 
 /// No media rows: for builds without a database.
@@ -344,6 +355,123 @@ impl LoadMediaRows for NoMediaRows {
     fn load(&self, _names: &[String], _spaces: &[String]) -> anyhow::Result<LoadedRows> {
         Ok(LoadedRows::default())
     }
+}
+
+/// Load the library values that an anonymous rendered page may use.
+#[cfg(feature = "serve")]
+pub(crate) async fn library_facts(
+    pool: &sakka_db::Pool,
+) -> anyhow::Result<HashMap<String, LibraryFacts>> {
+    let rendered = sakka_db::media::metadata::for_render(pool).await?;
+    let filenames: Vec<String> = rendered.keys().cloned().collect();
+    let blocked = sakka_db::media::uploads::read_blocked_many(pool, &filenames).await?;
+    let spaces: Vec<String> = rendered
+        .keys()
+        .filter_map(|filename| sakka_media::scoped_prefix(filename))
+        .map(str::to_owned)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let visibility = sakka_db::spaces::visibility_many(pool, &spaces).await?;
+
+    Ok(rendered
+        .into_iter()
+        .map(|(filename, facts)| {
+            let alt_allowed = !facts.is_private
+                && !blocked.contains(&filename)
+                && sakka_media::scoped_prefix(&filename).is_none_or(|slug| {
+                    visibility
+                        .get(slug)
+                        .is_some_and(|visibility| visibility.is_readable_without_role())
+                });
+            (
+                filename,
+                LibraryFacts {
+                    alt_text: if alt_allowed { facts.alt_text } else { None },
+                    focal: facts.focal.map(|focal| (focal.x, focal.y)),
+                },
+            )
+        })
+        .collect())
+}
+
+/// Complete rendered HTML for request paths with current library media values.
+/// The site build applies the same pass with a map loaded once per build in
+/// `builder::render::apply_library_media`.
+#[cfg(feature = "serve")]
+pub(crate) async fn finish_rendered_html(
+    pool: &sakka_db::Pool,
+    project_dir: &Path,
+    html: &str,
+) -> String {
+    let facts = match library_facts(pool).await {
+        Ok(facts) => facts,
+        Err(error) => {
+            tracing::warn!(%error, "preview library media lookup failed");
+            HashMap::new()
+        }
+    };
+    let prefixes = match crate::site_config::load(project_dir).await {
+        Ok(config) => media_prefixes(&config.media),
+        Err(error) => {
+            tracing::warn!(%error, "preview media configuration lookup failed");
+            vec!["/media".to_string()]
+        }
+    };
+    sakka_content::render::library_media::apply_to_html(html, &prefixes, &facts)
+}
+
+/// Read focal points for local space-cover values.
+#[cfg(feature = "serve")]
+pub(crate) async fn library_focals(
+    pool: &sakka_db::Pool,
+    covers: &[String],
+) -> anyhow::Result<HashMap<String, String>> {
+    let mut names = Vec::new();
+    let mut cover_names = Vec::new();
+    for cover in covers {
+        let name = cover
+            .strip_prefix("/media/")
+            .or_else(|| cover.strip_prefix("media/"))
+            .unwrap_or(cover);
+        if name.is_empty()
+            || cover.starts_with("http://")
+            || cover.starts_with("https://")
+            || name.starts_with('/')
+            || name.starts_with("http://")
+            || name.starts_with("https://")
+        {
+            continue;
+        }
+        names.push(name.to_owned());
+        cover_names.push((cover, name.to_owned()));
+    }
+    let metadata = sakka_db::media::metadata::get_many(pool, &names).await?;
+    Ok(cover_names
+        .into_iter()
+        .filter_map(|(cover, name)| {
+            let focal = metadata.get(&name)?.focal?;
+            Some((
+                cover.clone(),
+                sakka_content::render::library_media::focal_css(focal.x, focal.y),
+            ))
+        })
+        .collect())
+}
+
+/// Return every configured media URL prefix, longest first.
+pub(crate) fn media_prefixes(media: &sakka_content::config::MediaConfig) -> Vec<String> {
+    let mut prefixes = HashSet::from(["/media".to_owned()]);
+    prefixes.extend(
+        media
+            .resolved_backends()
+            .into_values()
+            .map(|backend| backend.base_url().trim_end_matches('/').to_owned())
+            .filter(|prefix| !prefix.is_empty()),
+    );
+    let mut prefixes: Vec<_> = prefixes.into_iter().collect();
+    prefixes.sort_by_key(|prefix| std::cmp::Reverse(prefix.len()));
+    prefixes
 }
 
 #[cfg(feature = "serve")]

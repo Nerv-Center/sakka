@@ -93,6 +93,7 @@ fn test_theme_color_stays_inside_its_attribute() {
         colors: &colors,
         icon_png: None,
         cover_bytes: None,
+        cover_focal: None,
     });
     assert!(!svg.contains("<circle"), "{svg}");
 }
@@ -123,6 +124,7 @@ fn test_generate_og_image_produces_png() {
         colors: &colors,
         icon_png: None,
         cover_bytes: None,
+        cover_focal: None,
     };
     let png = generate_og_image(&params).unwrap();
     // PNG magic bytes
@@ -152,6 +154,7 @@ fn test_space_identity_card_composes_png_with_and_without_cover() {
         colors: &colors,
         icon_png: None,
         cover_bytes: None,
+        cover_focal: None,
     };
     let png = generate_og_image(&no_cover).expect("no-cover space card");
     assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
@@ -174,6 +177,7 @@ fn test_space_identity_card_composes_png_with_and_without_cover() {
         colors: &colors,
         icon_png: None,
         cover_bytes: Some(&cover),
+        cover_focal: None,
     };
     let png = generate_og_image(&with_cover).expect("with-cover space card");
     assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
@@ -190,18 +194,37 @@ fn blank_png(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn cover_crop_is_the_centred_card_region() {
-    assert_eq!(cover_crop(1200, 630), (0, 0, 1200, 630));
+    assert_eq!(cover_crop(1200, 630, None), (0, 0, 1200, 630));
     // resize_to_fill scales 1600 x 900 to 1200 x 675 and drops 22 rows
     // above and 23 below, which is 30 and 30 rows of the source.
-    assert_eq!(cover_crop(1600, 900), (0, 30, 1600, 840));
-    assert_eq!(cover_crop(2400, 630), (600, 0, 1200, 630));
+    assert_eq!(cover_crop(1600, 900, None), (0, 30, 1600, 840));
+    assert_eq!(cover_crop(2400, 630, None), (600, 0, 1200, 630));
+}
+
+#[test]
+fn cover_crop_moves_to_focal_point() {
+    assert_eq!(
+        cover_crop(2400, 630, Some((10000, 5000))),
+        (1200, 0, 1200, 630)
+    );
+    assert_eq!(cover_crop(2400, 630, Some((0, 5000))), (0, 0, 1200, 630));
+    assert_eq!(cover_crop(2400, 630, Some((2500, 5000))), (0, 0, 1200, 630));
+    assert_eq!(cover_crop(1600, 900, Some((5000, 0))), (0, 0, 1600, 840));
+    assert_eq!(
+        cover_crop(1600, 900, Some((5000, 10000))),
+        (0, 60, 1600, 840)
+    );
+    assert_eq!(
+        cover_crop(1600, 900, Some((5000, 5000))),
+        cover_crop(1600, 900, None)
+    );
 }
 
 #[test]
 fn cover_crop_keeps_at_least_one_pixel() {
-    assert_eq!(cover_crop(20_000, 1), (9_999, 0, 2, 1));
-    assert_eq!(cover_crop(1, 20_000), (0, 9_999, 1, 1));
-    assert_eq!(cover_crop(1, 1), (0, 0, 1, 1));
+    assert_eq!(cover_crop(20_000, 1, None), (9_999, 0, 2, 1));
+    assert_eq!(cover_crop(1, 20_000, None), (0, 9_999, 1, 1));
+    assert_eq!(cover_crop(1, 1, None), (0, 0, 1, 1));
 }
 
 /// Smooth waves in every channel, like the shading of a photo. Per-pixel
@@ -226,7 +249,7 @@ fn an_ordinary_cover_fills_the_card_as_resize_to_fill_did() {
     let before = cover
         .resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3)
         .to_rgba8();
-    let after = fill_card(&cover);
+    let after = fill_card(&cover, None);
     assert_eq!(after.dimensions(), (WIDTH, HEIGHT));
     let total: u64 = before
         .as_raw()
@@ -259,6 +282,7 @@ fn a_one_row_cover_draws_a_card() {
             colors: &colors,
             icon_png: None,
             cover_bytes: Some(&cover),
+            cover_focal: None,
         }));
     });
     let png = drawn
@@ -355,6 +379,7 @@ fn contrast_card<'a>(
         colors,
         icon_png: None,
         cover_bytes: cover,
+        cover_focal: None,
     }
 }
 

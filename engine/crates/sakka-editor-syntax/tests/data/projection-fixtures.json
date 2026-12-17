@@ -24284,5 +24284,184 @@
         "wildcard": false
       }
     }
+  },
+  {
+    "name": "media-decorative",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"a.png\", decorative: true)",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 61,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 61
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 61,
+            "to": 61
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.png",
+              "valueRange": {
+                "from": 35,
+                "to": 42
+              }
+            },
+            "arguments": [
+              {
+                "name": "decorative",
+                "range": {
+                  "from": 44,
+                  "to": 60
+                },
+                "valueRange": {
+                  "from": 56,
+                  "to": 60
+                },
+                "removeRange": {
+                  "from": 42,
+                  "to": 60
+                },
+                "value": {
+                  "kind": "bool",
+                  "value": true
+                }
+              }
+            ],
+            "appendAt": 60
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 61,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-alt-decorative-false",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"a.png\", alt: \"A cat\", decorative: false)",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 76,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 76
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 76,
+            "to": 76
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.png",
+              "valueRange": {
+                "from": 35,
+                "to": 42
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 44,
+                  "to": 56
+                },
+                "valueRange": {
+                  "from": 49,
+                  "to": 56
+                },
+                "removeRange": {
+                  "from": 42,
+                  "to": 56
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "A cat"
+                }
+              },
+              {
+                "name": "decorative",
+                "range": {
+                  "from": 58,
+                  "to": 75
+                },
+                "valueRange": {
+                  "from": 70,
+                  "to": 75
+                },
+                "removeRange": {
+                  "from": 56,
+                  "to": 75
+                },
+                "value": {
+                  "kind": "bool",
+                  "value": false
+                }
+              }
+            ],
+            "appendAt": 75
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 76,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
   }
 ]

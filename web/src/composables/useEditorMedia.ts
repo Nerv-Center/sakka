@@ -1,9 +1,17 @@
 import { ref, type ShallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
+import { typstString } from '@/editor/typst-string'
 import { mediaFilename } from '@/utils/mediaPath'
+import type { LibraryDetails } from '@/composables/useLibraryAlt'
 import { listMedia } from '@/api/media'
 import type { MediaEntry } from '@/api/types'
+
+/** A `#media` call for a media URL, with the library's alt text and caption as arguments when they are not empty. */
+export function mediaSnippet(url: string, details?: LibraryDetails | null): string {
+  const text = (name: string, value: string | undefined) => value ? `, ${name}: ${typstString(value)}` : ''
+  return `#media(${typstString(mediaFilename(url))}${text('alt', details?.alt)}${text('caption', details?.caption)})`
+}
 
 interface UseEditorMediaOptions {
   editorView: ShallowRef<EditorView | null>
@@ -30,15 +38,15 @@ export function useEditorMedia(opts: UseEditorMediaOptions) {
     ensureSakkaImportUtil(opts.editorView.value, symbol)
   }
 
-  function handleMediaSelect(url: string) {
+  function handleMediaSelect(url: string, details?: LibraryDetails | null) {
     ensureSakkaImport('media')
-    insertSnippet(`#media("${mediaFilename(url)}")`)
+    insertSnippet(mediaSnippet(url, details))
     showMediaPicker.value = false
   }
 
-  function handleMediaInsert(url: string) {
+  function handleMediaInsert(url: string, details?: LibraryDetails | null) {
     ensureSakkaImport('media')
-    insertSnippet(`#media("${mediaFilename(url)}")`)
+    insertSnippet(mediaSnippet(url, details))
   }
 
   function handleMediaFind(media: MediaEntry) {

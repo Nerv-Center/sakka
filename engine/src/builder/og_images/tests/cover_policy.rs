@@ -68,13 +68,14 @@ fn card_images_are_read_and_cached_by_the_resolved_path() {
         rows: LoadedRows::default(),
     };
     let mut cache = HashMap::new();
-    let (image, _) = card_cover(
+    let (image, _, _) = card_cover(
         Some("cover.png"),
         "journal",
         "journal",
         &spellings,
         &facts,
         &mut cache,
+        &HashMap::new(),
     );
     assert_eq!(image.bytes().unwrap().unwrap().as_slice(), b"card fixture");
     assert!(cache.contains_key(&path));

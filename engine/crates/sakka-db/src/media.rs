@@ -5,7 +5,9 @@ use super::{Pool, q};
 use anyhow::Result;
 
 mod listing;
+pub mod metadata;
 mod read_facts;
+pub mod rename;
 pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
@@ -253,7 +255,7 @@ pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>
 }
 
 /// Executor-generic so callers can pass either `&Pool` or a `&mut Transaction`
-/// (see [`move_rows`], which batches its delete+upsert pairs into one commit).
+/// (see [`rename::rename_row`], which runs it inside a move's transaction).
 pub async fn delete(
     executor: impl sqlx::Executor<'_, Database = crate::Db>,
     filename: &str,
@@ -267,11 +269,10 @@ pub async fn delete(
 
 /// Atomically migrate a batch of media rows for a bulk move.
 ///
-/// For each `(old_filename, new_row)` pair the old row is deleted and the new
-/// row upserted, all inside **one transaction** — turning the `2 × N`
-/// individually-committed writes a naïve loop would issue into a single commit.
-/// (The executor-generic [`delete`]/[`upsert`] above are what let this reuse
-/// them against the transaction handle.)
+/// For each `(old_filename, new_row)` pair, [`rename::rename_row`] writes the new
+/// row, moves the file's metadata to it and deletes the old row, all inside **one transaction**.
+/// (The executor-generic [`delete`]/[`upsert`] above are what let
+/// `rename_row` reuse them against the transaction handle.)
 ///
 /// The batch is all-or-nothing: on the first failing statement the `?` returns,
 /// dropping the transaction and rolling back every prior migration, and the
@@ -284,19 +285,20 @@ pub async fn move_rows(pool: &Pool, moves: &[(String, MediaRow)]) -> Result<()> 
     if moves.is_empty() {
         return Ok(());
     }
-
     let mut tx = pool
         .begin()
         .await
         .context("opening transaction for media bulk-move")?;
 
     for (old_filename, new_row) in moves {
-        delete(&mut *tx, old_filename)
+        rename::rename_row(&mut tx, old_filename, new_row)
             .await
-            .with_context(|| format!("removing old media row '{old_filename}'"))?;
-        upsert(&mut *tx, new_row)
-            .await
-            .with_context(|| format!("writing moved media row '{}'", new_row.filename))?;
+            .with_context(|| {
+                format!(
+                    "moving media row '{old_filename}' to '{}'",
+                    new_row.filename
+                )
+            })?;
     }
 
     tx.commit().await.context("committing media bulk-move")?;

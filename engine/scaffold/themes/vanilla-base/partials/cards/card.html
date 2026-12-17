@@ -37,7 +37,7 @@
       {%- elif sb.card_visual.kind == "animation" %}
     <div class="card-media sakka-card-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
       {%- elif sb.card_visual.kind == "cover" or sb.card_visual.kind == "og" %}
-    <img class="card-media sakka-card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
+    <img class="card-media sakka-card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if sb.card_visual.kind == "cover" and sb.cover_focal %} style="--focal:{{ sb.cover_focal }}"{% endif %} loading="lazy">
       {%- endif %}
     <span class="card-nameplate sakka-card-nameplate" data-mono="{{ sb.name | truncate(length=1, end='') | upper }}"><span class="card-nameplate-text sakka-card-nameplate-text">{{ sb.name }}</span>{% if sb.description | default(value="") %}<span class="card-nameplate-tagline sakka-card-nameplate-tagline">{{ sb.description }}</span>{% endif %}</span>
   </span>

@@ -20,6 +20,7 @@ fn card_text() -> CardText {
         bg: "#101418".into(),
         fg: "#f4f4f4".into(),
         accent: "#d9467a".into(),
+        cover_focal: None,
     }
 }
 

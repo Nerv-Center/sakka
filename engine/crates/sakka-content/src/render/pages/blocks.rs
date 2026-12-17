@@ -1,5 +1,7 @@
 //! Render standalone JSON page blocks and escape their HTML attributes.
 
+use crate::render::library_media::placement_alt;
+
 /// Escape a string for use inside an HTML attribute value.
 ///
 /// Unlike `ammonia::clean` (which sanitizes HTML body content), this
@@ -72,7 +74,10 @@ pub(super) fn render_block_image(out: &mut String, block: &serde_json::Value) {
     if src.is_empty() {
         return;
     }
-    let alt = block["alt"].as_str().unwrap_or("");
+    let alt = placement_alt(
+        block["alt"].as_str().unwrap_or(""),
+        block["alt_decorative"].as_bool().unwrap_or(false),
+    );
     let caption = block["caption"].as_str().unwrap_or("");
 
     out.push_str("<figure class=\"page-block page-block--image\">");

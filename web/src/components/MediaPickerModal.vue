@@ -7,11 +7,13 @@ import { toErrorMessage } from '@/utils/error'
 import BaseModal from './ui/BaseModal.vue'
 import MediaBrowser from './editor/MediaBrowser.vue'
 import { fileExtension } from '@/utils/mediaTypes'
+import type { LibraryDetails } from '@/composables/useLibraryAlt'
 
 const props = defineProps<{ extensions?: string[]; title?: string }>()
 
 const emit = defineEmits<{
-  select: [url: string]
+  /** The chosen file, with the library's alt text and caption at that moment, or `null` when they could not be read */
+  select: [url: string, details: LibraryDetails | null]
   close: []
 }>()
 const { t } = useI18n()
@@ -21,8 +23,8 @@ const loading = ref(true)
 const error = ref('')
 const accepted = (name: string) => !props.extensions || props.extensions.includes(fileExtension(name))
 const matchingFiles = computed(() => files.value.filter(file => accepted(file.name)))
-function select(url: string) {
-  if (accepted(url)) emit('select', url)
+function select(url: string, details: LibraryDetails | null) {
+  if (accepted(url)) emit('select', url, details)
 }
 
 onMounted(async () => {

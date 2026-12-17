@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, HashMap};
 
 pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
+    let covers: Vec<String> = rows.iter().filter_map(|row| row.cover.clone()).collect();
+    let library_focal = crate::media_read::library_focals(&state.pool, &covers).await?;
     let metadata = sakka_db::page_drafts::context::load(&state.pool).await?;
     let category_rows = metadata.categories;
     let site_default = crate::site_themes::default_theme(&state.pool, &state.project_dir).await?;
@@ -83,6 +85,15 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
         let spaces = rows
             .into_iter()
             .map(|row| {
+                let cover = row.cover;
+                let cover_focal = row
+                    .cover_remix_id
+                    .and_then(|id| focal_by_id.get(&id).cloned())
+                    .or_else(|| {
+                        cover
+                            .as_ref()
+                            .and_then(|cover| library_focal.get(cover).cloned())
+                    });
                 let theme = assignments
                     .get(&format!("space.{}", row.slug))
                     .cloned()
@@ -101,10 +112,8 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
                     sections: row
                         .sections_json
                         .and_then(|json| serde_json::from_str(&json).ok()),
-                    cover: row.cover,
-                    cover_focal: row
-                        .cover_remix_id
-                        .and_then(|id| focal_by_id.get(&id).cloned()),
+                    cover,
+                    cover_focal,
                     cover_video: row.cover_video,
                     theme_card_default: card_defaults.get(&theme).cloned().flatten(),
                     card_label: row.card_label,

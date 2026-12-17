@@ -271,6 +271,7 @@ impl CardSite {
             output,
             cards,
             rows,
+            &rows.library()?,
         )
     }
     /// Loads the content graph again, after its sources changed.

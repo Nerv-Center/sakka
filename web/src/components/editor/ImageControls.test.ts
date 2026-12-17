@@ -1,14 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { config, mount, type VueWrapper } from '@vue/test-utils'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import ImageControls from './ImageControls.vue'
 import RangeSlider from '../ui/RangeSlider.vue'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import type { MediaControlState } from '../../editor/visual/media-edit'
+import { getMediaMetadata } from '@/api/media-metadata'
+vi.mock('@/api/media-metadata', () => ({ getMediaMetadata: vi.fn().mockResolvedValue({ can_edit: true }) }))
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
-const state: MediaControlState = { name: 'blog/karens-prison-1.png', align: 'center', fit: 'contain', widthPercent: 75, scaling: 'smooth', alt: 'The east wing', caption: 'Wait…' }
+const state: MediaControlState = { name: 'blog/karens-prison-1.png', align: 'center', fit: 'contain', widthPercent: 75, scaling: 'smooth', alt: 'The east wing', caption: 'Wait…', decorative: false }
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
 function mountControls(props: { state?: MediaControlState; anchor?: DOMRect; bounds?: DOMRect } = {}) {
@@ -247,4 +249,48 @@ it('leaves undo in the text fields to the field', async () => {
   expect(number.defaultPrevented).toBe(false)
   expect(wrapper.emitted('undo')).toBeUndefined()
   expect(wrapper.emitted('redo')).toBeUndefined()
+})
+
+it('empty_alt_shows_library_placeholder', async () => {
+  vi.mocked(getMediaMetadata).mockResolvedValueOnce({ alt_text: 'The east wing from the yard', can_edit: true })
+  const wrapper = mountControls({ state: { ...state, name: 'blog/library-alt.png', alt: '' } })
+  await flushPromises()
+  expect(getMediaMetadata).toHaveBeenCalledWith('blog/library-alt.png')
+  const alt = field(wrapper, 'Alt text')
+  expect((alt.element as HTMLInputElement).value).toBe('')
+  expect(alt.attributes('placeholder')).toBe('The east wing from the yard')
+  // The caption field gets no placeholder.
+  expect(field(wrapper, 'Caption').attributes('placeholder')).toBeUndefined()
+})
+
+const decorativeBox = (wrapper: VueWrapper) => wrapper.findAll('label').find(item => item.text() === 'Decorative image')!.get('input[type="checkbox"]')
+
+it('decorative_emits_and_disables_field', async () => {
+  const wrapper = mountControls()
+  const box = decorativeBox(wrapper)
+  expect((box.element as HTMLInputElement).checked).toBe(false)
+  expect(field(wrapper, 'Alt text').attributes('disabled')).toBeUndefined()
+  await box.setValue(true)
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'decorative', value: true }]])
+  // The document now has the flag and no alt text.
+  await wrapper.setProps({ state: { ...state, alt: '', decorative: true } })
+  const alt = field(wrapper, 'Alt text')
+  expect(alt.attributes('disabled')).toBeDefined()
+  expect((alt.element as HTMLInputElement).value).toBe('')
+  await decorativeBox(wrapper).setValue(false)
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'decorative', value: true }], [{ name: 'decorative', value: false }]])
+  await wrapper.setProps({ state: { ...state, alt: '', decorative: false } })
+  expect(field(wrapper, 'Alt text').attributes('disabled')).toBeUndefined()
+})
+
+it('shows a decorative image with the box checked and the alt text field empty and disabled', async () => {
+  vi.mocked(getMediaMetadata).mockResolvedValueOnce({ alt_text: 'Not shown on a decorative image', can_edit: true })
+  // A hand-written call can keep alt text beside the flag; the page renders alt="" all the same.
+  const wrapper = mountControls({ state: { ...state, name: 'blog/decorative.png', alt: 'Left over', decorative: true } })
+  await flushPromises()
+  expect((decorativeBox(wrapper).element as HTMLInputElement).checked).toBe(true)
+  const alt = field(wrapper, 'Alt text')
+  expect(alt.attributes('disabled')).toBeDefined()
+  expect((alt.element as HTMLInputElement).value).toBe('')
+  expect(alt.attributes('placeholder')).toBeUndefined()
 })

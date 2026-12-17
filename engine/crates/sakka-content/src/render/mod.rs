@@ -1,5 +1,6 @@
 pub mod card_blocks;
 pub mod feed;
+pub mod library_media;
 pub mod manifest;
 pub mod og;
 pub mod pages;

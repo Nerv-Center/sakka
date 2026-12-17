@@ -23,6 +23,8 @@ import type { SourceSession } from '../../editor/visual/document-types'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
 const parsed = vi.hoisted(() => ({ projection: undefined as Projection | undefined, current: undefined as { value: Projection } | undefined }))
+// The image controls read the library's alt text for their placeholder.
+vi.mock('../../api/media-metadata', () => ({ getMediaMetadata: async () => ({ can_edit: true }) }))
 vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => {
     const projection = shallowRef<Projection>(parsed.projection ?? { revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] })

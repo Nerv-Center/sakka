@@ -323,6 +323,22 @@ fn media_visibility() -> Fixture {
     .in_space(PRIVATE_SPACE)
 }
 
+fn media_metadata() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/media-metadata/{*path}",
+        Actor::Writer,
+        Some(uploaded),
+        |world| {
+            body(
+                format!("/media-metadata/{}", world.get("media")),
+                json!({"alt_text": "Revocation check"}),
+            )
+        },
+    )
+    .in_space(PRIVATE_SPACE)
+}
+
 pub(super) fn all() -> Vec<Fixture> {
     vec![
         space_create(),
@@ -340,6 +356,7 @@ pub(super) fn all() -> Vec<Fixture> {
         media_upload(),
         media_delete(),
         media_visibility(),
+        media_metadata(),
     ]
 }
 
@@ -359,4 +376,5 @@ refuses! {
     media_upload_refuses_after_revocation => media_upload,
     media_delete_refuses_after_revocation => media_delete,
     media_visibility_refuses_after_revocation => media_visibility,
+    media_metadata_refuses_after_revocation => media_metadata,
 }

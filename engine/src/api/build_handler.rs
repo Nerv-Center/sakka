@@ -79,7 +79,7 @@ pub async fn preview(
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = preview_spoiler_labels(&state.pool).await;
     let project = state.project_dir.clone();
-    run_preview_compile(state.compiler.clone(), permit, move || {
+    let html = run_preview_compile(state.compiler.clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
         let media_base = sakka_content::config::SiteConfig::load(&project)
             .map(|c| c.media.base_url())
@@ -93,8 +93,10 @@ pub async fn preview(
             media_base,
         })
     })
-    .await
-    .map(|html| Json(PreviewResult { html }))
+    .await?;
+    let html =
+        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, &html).await;
+    Ok(Json(PreviewResult { html }))
 }
 
 /// Existing reveal labels shared by both article preview routes.

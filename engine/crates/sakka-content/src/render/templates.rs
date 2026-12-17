@@ -453,6 +453,8 @@ fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 #[cfg(test)]
+mod cover_focal_tests;
+#[cfg(test)]
 mod inheritance_tests;
 #[cfg(test)]
 mod load_lenient_tests;

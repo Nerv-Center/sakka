@@ -236,6 +236,8 @@ pub struct GalleryImage {
     pub src: String,
     #[serde(default)]
     pub alt: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alt_decorative: bool,
     #[serde(default)]
     pub caption: String,
     #[serde(default)]

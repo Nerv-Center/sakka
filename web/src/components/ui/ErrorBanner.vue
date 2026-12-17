@@ -15,6 +15,11 @@ defineEmits<{
   dismiss: []
 }>()
 
+defineSlots<{
+  /** An action next to the message, for example a retry button. */
+  default?: () => unknown
+}>()
+
 const { t } = useI18n()
 </script>
 
@@ -24,6 +29,7 @@ const { t } = useI18n()
     :class="{ 'error-banner--details': details.length }"
   >
     {{ message }}
+    <slot />
     <button
       v-if="dismissible"
       class="error-banner-dismiss ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs"

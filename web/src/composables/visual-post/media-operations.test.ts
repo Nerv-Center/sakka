@@ -4,11 +4,13 @@ import { getUploadUsage, listSpaceMedia } from '../../api/media'
 import { NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError } from '../../editor/visual/editor-host'
+import { getMediaMetadata } from '../../api/media-metadata'
 import { createPostMediaOperations, nextMediaName } from './media-operations'
 import { deferred } from './test-fixtures'
 import type { SpaceMediaEntry } from '../../api/types'
 
 vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn(), getUploadUsage: vi.fn() }))
+vi.mock('../../api/media-metadata', () => ({ getMediaMetadata: vi.fn() }))
 vi.mock('../../api/media-upload', async original => ({ ...await original<typeof import('../../api/media-upload')>(), uploadMediaFile: vi.fn() }))
 const list = vi.mocked(listSpaceMedia)
 const upload = vi.mocked(uploadMediaFile)
@@ -312,4 +314,15 @@ it('reports the upload usage the server applies, through the gate', async () => 
   const pending = media.uploadUsage!(controller.signal)
   controller.abort(reason)
   await expect(pending).rejects.toBe(reason)
+})
+
+it('reads the library alt text and caption of a file, empty when unset', async () => {
+  const metadata = vi.mocked(getMediaMetadata)
+  metadata.mockReset().mockResolvedValueOnce({ alt_text: 'A grey cat', caption: 'Mochi', can_edit: true }).mockResolvedValueOnce({ alt_text: null, can_edit: true })
+  const media = operations()
+  expect(await media.details!('blog/cat.jpg')).toEqual({ alt: 'A grey cat', caption: 'Mochi' })
+  expect(metadata).toHaveBeenLastCalledWith('blog/cat.jpg')
+  expect(await media.details!('blog/bare.jpg')).toEqual({ alt: '', caption: '' })
+  metadata.mockRejectedValueOnce(new Error('offline'))
+  await expect(media.details!('blog/cat.jpg')).rejects.toThrow('offline')
 })

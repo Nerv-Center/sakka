@@ -2,6 +2,7 @@
 //! Theme partials receive normalized media and sanitized text, never raw scripts.
 use super::*;
 use crate::page_document::{PageSection, video_source};
+use crate::render::library_media::placement_alt;
 use std::collections::HashSet;
 
 pub(super) struct Sections<'a> {
@@ -157,6 +158,14 @@ impl Sections<'_> {
                         data["layers"][i]["src"] = normalize_media_src(&layer.src).into();
                         data["layers"][i]["mobile_src"] =
                             normalize_media_src(&layer.mobile_src).into();
+                        let alt = placement_alt(
+                            data["layers"][i]["alt"].as_str().unwrap_or(""),
+                            data["layers"][i]["alt_decorative"]
+                                .as_bool()
+                                .unwrap_or(false),
+                        )
+                        .to_owned();
+                        data["layers"][i]["alt"] = alt.into();
                     }
                     for (i, button) in buttons.iter().enumerate() {
                         data["buttons"][i]["image"] = normalize_media_src(&button.image).into();
@@ -165,6 +174,14 @@ impl Sections<'_> {
                 PageSectionProps::Gallery { images, .. } => {
                     for (i, image) in images.iter().enumerate() {
                         data["images"][i]["src"] = normalize_media_src(&image.src).into();
+                        let alt = placement_alt(
+                            data["images"][i]["alt"].as_str().unwrap_or(""),
+                            data["images"][i]["alt_decorative"]
+                                .as_bool()
+                                .unwrap_or(false),
+                        )
+                        .to_owned();
+                        data["images"][i]["alt"] = alt.into();
                     }
                 }
                 PageSectionProps::Carousel { slides, .. } => {
@@ -176,6 +193,14 @@ impl Sections<'_> {
                             normalize_media_src(&slide.mobile_image).into();
                         data["slides"][i]["thumbnail"] =
                             normalize_media_src(&slide.thumbnail).into();
+                        let alt = placement_alt(
+                            data["slides"][i]["alt"].as_str().unwrap_or(""),
+                            data["slides"][i]["alt_decorative"]
+                                .as_bool()
+                                .unwrap_or(false),
+                        )
+                        .to_owned();
+                        data["slides"][i]["alt"] = alt.into();
                     }
                 }
                 PageSectionProps::Video { url, poster, .. } => {

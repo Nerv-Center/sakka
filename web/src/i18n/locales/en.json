@@ -1033,7 +1033,8 @@
         "noMediaInSpace": "No media in this space yet.",
         "noMatchingMedia": "No matching media.",
         "private": "private",
-        "loadError": "Could not load media. Reload the page to try again."
+        "loadError": "Could not load media. Reload the page to try again.",
+        "visibilityError": "Visibility not changed. Try again."
       },
       "membersSurface": {
         "title": "Members",
@@ -3174,12 +3175,10 @@
       "settingsTitle": "Settings",
       "labelLabel": "Label",
       "placeholderLabel": "e.g. face crop",
-      "labelFocalPoint": "Focal point",
-      "resetToCenter": "Reset to center",
       "usedByTitle": "Used by",
       "notUsedByAnySpace": "Not used by any space.",
       "deleteRemixTitle": "Delete remix",
-      "deleteRemixMsg": "Delete this remix? Spaces using it will fall back to center positioning.",
+      "deleteRemixMsg": "Delete this remix? Spaces using it will use the image's focal point, or its center.",
       "delete": "Delete"
     },
     "sectionEditorPage": {

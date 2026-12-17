@@ -29,6 +29,7 @@ mod base_url;
 mod cache_retention;
 mod content;
 mod home;
+mod library_media;
 mod markup;
 mod owned_pages;
 mod recovery;
