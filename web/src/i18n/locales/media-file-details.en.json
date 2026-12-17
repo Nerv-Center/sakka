@@ -1,0 +1,31 @@
+{
+  "mediaFileDetails": {
+    "tabsLabel": "File details",
+    "tabDescription": "Description",
+    "tabFile": "File",
+    "altText": "Alt text",
+    "caption": "Caption",
+    "loadFailed": "Alt text, caption and focal point not loaded: {reason}",
+    "saveFailed": "Not saved: {reason}",
+    "unknownError": "unknown error",
+    "retry": "Retry",
+    "conflict": "Another change to this file is in progress. Try again.",
+    "otherAltTextFailed": "Alt text for {file} not saved: {reason}",
+    "otherCaptionFailed": "Caption for {file} not saved: {reason}",
+    "otherFocalFailed": "Focal point for {file} not saved: {reason}",
+    "public": "Public",
+    "private": "Private",
+    "openPreview": "Open preview"
+  },
+  "focalPoint": {
+    "label": "Focal point",
+    "notSet": "Not set",
+    "value": "{x}%, {y}%",
+    "pickerLabel": "Focal point {x}% across, {y}% down",
+    "pickerLabelNotSet": "Focal point not set",
+    "set": "Set",
+    "change": "Change",
+    "clear": "Clear",
+    "done": "Done"
+  }
+}

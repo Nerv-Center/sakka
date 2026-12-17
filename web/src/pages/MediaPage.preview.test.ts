@@ -12,7 +12,7 @@ import { dialogCall, fakeUseDialog } from '../../test/fake-use-dialog'
 
 // Focus, Escape and focus return are mood-web's, tested there in real browsers.
 const useDialog = vi.hoisted(() => vi.fn())
-vi.mock('mood-web/vue', () => ({ useDialog }))
+vi.mock('mood-web/vue', async importOriginal => ({ ...await importOriginal<typeof import('mood-web/vue')>(), useDialog }))
 // happy-dom has no :modal; here every rendered <dialog> stands for an open modal one.
 vi.mock('@/utils/modal-dialog', () => ({ isModalDialogOpen: () => document.querySelector('dialog') !== null }))
 

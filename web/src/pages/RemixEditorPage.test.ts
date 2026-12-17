@@ -24,10 +24,10 @@ beforeEach(() => {
   api.getRemixUsage.mockImplementation(async (id: number) => ({ spaces: id === 1 ? ['example'] : [] }))
 })
 
-async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } })) {
+async function render(i18n: Plugin = createI18n({ legacy: false, locale: 'en', messages: { en } }), stubs: Record<string, unknown> = {}) {
   const wrapper = mount(RemixEditorPage, { global: {
     plugins: [i18n],
-    stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' } },
+    stubs: { RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' }, ...stubs },
   } })
   await flushPromises()
   return wrapper
@@ -57,7 +57,7 @@ describe('image remix editor colours', () => {
     expect(wrapper.text()).toContain('Remix: photo.jpg')
     expect(wrapper.text()).toContain('Face crop')
     expect(wrapper.text()).toContain('Used by')
-    expect(wrapper.text()).toContain('30% 40%')
+    expect(wrapper.text()).toContain('30%, 40%')
 
     expect(fixedColours(chromeOf(wrapper))).toEqual([])
   })
@@ -78,12 +78,11 @@ describe('image remix editor colours', () => {
     }
   })
 
-  it('keeps the focal point and guide lines white so they show over the photo', async () => {
+  it('keeps the focal point ring white so it shows over the photo', async () => {
     const wrapper = await render()
     const overlay = wrapper.get('img').element.parentElement!
-    const classes = Array.from(overlay.querySelectorAll('*')).flatMap(el => Array.from(el.classList))
-    expect(classes).toContain('border-white')
-    expect(classes.filter(c => c === 'bg-white/30')).toHaveLength(2)
+    const ring = overlay.querySelector('[data-testid="focal-picker-point"]')!
+    expect(Array.from(ring.classList)).toContain('border-white')
   })
 
   it('colours the empty state with admin tokens', async () => {
@@ -101,20 +100,26 @@ function testLocale(strings: Record<string, string>) {
   return createI18n({ legacy: false, locale: 'xx', messages: { en, xx } })
 }
 
+/** Renders in the `xx` test locale. The focal point picker's strings sit in its own scope, which has
+ *  English only, so under `xx` they fall back with a warning; the picker is stubbed. */
+function renderInLocale(strings: Record<string, string>) {
+  return render(testLocale(strings), { FocalPointPicker: true })
+}
+
 describe('image remix editor labels', () => {
   it('names the icon-only back link in the active locale', async () => {
-    const wrapper = await render(testLocale({ backToMedia: 'xx Back to media' }))
+    const wrapper = await renderInLocale({ backToMedia: 'xx Back to media' })
     expect(wrapper.get('a[href="/media"]').attributes('aria-label')).toBe('xx Back to media')
   })
 
   it('names each icon-only delete button in the active locale', async () => {
-    const wrapper = await render(testLocale({ deleteRemix: 'xx Delete remix' }))
+    const wrapper = await renderInLocale({ deleteRemix: 'xx Delete remix' })
     const rows = wrapper.findAll('span.truncate').map(label => label.element.closest('.remix-row')!)
     expect(rows.map(row => row.querySelector('.remix-delete')?.getAttribute('aria-label'))).toEqual(['xx Delete remix', 'xx Delete remix'])
   })
 
   it('titles its cards in the active locale', async () => {
-    const wrapper = await render(testLocale({ remixesTitle: 'xx Remixes', settingsTitle: 'xx Settings', usedByTitle: 'xx Used by' }))
+    const wrapper = await renderInLocale({ remixesTitle: 'xx Remixes', settingsTitle: 'xx Settings', usedByTitle: 'xx Used by' })
     expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['xx Remixes', 'xx Settings', 'xx Used by'])
   })
 })
@@ -126,13 +131,13 @@ describe('image remix editor messages', () => {
 
   it('reports a failed load in the active locale', async () => {
     api.listRemixesForFile.mockRejectedValue(failure)
-    const wrapper = await render(testLocale({ loadFailed: 'xx Failed to load remixes' }))
+    const wrapper = await renderInLocale({ loadFailed: 'xx Failed to load remixes' })
     expect(wrapper.text()).toContain('xx Failed to load remixes')
   })
 
   it('reports a failed save in the active locale', async () => {
     api.updateRemix.mockRejectedValue(failure)
-    const wrapper = await render(testLocale({ saveFailed: 'xx Failed to save' }))
+    const wrapper = await renderInLocale({ saveFailed: 'xx Failed to save' })
     await button(wrapper, 'Save').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('xx Failed to save')
@@ -140,7 +145,7 @@ describe('image remix editor messages', () => {
 
   it('reports a failed create in the active locale', async () => {
     api.createRemix.mockRejectedValue(failure)
-    const wrapper = await render(testLocale({ createFailed: 'xx Failed to create' }))
+    const wrapper = await renderInLocale({ createFailed: 'xx Failed to create' })
     await button(wrapper, 'New remix').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('xx Failed to create')
@@ -148,10 +153,10 @@ describe('image remix editor messages', () => {
 
   it('names a new remix in the active locale', async () => {
     api.createRemix.mockResolvedValue(remix(3, 'xx New remix'))
-    const wrapper = await render(testLocale({ defaultLabel: 'xx New remix' }))
+    const wrapper = await renderInLocale({ defaultLabel: 'xx New remix' })
     await button(wrapper, 'New remix').trigger('click')
     await flushPromises()
-    expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'xx New remix', transforms: { focal: '50% 50%' } })
+    expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'xx New remix', transforms: {} })
   })
 })
 
@@ -165,7 +170,7 @@ describe('image remix list', () => {
     expect(buttons.map(button => button.attributes('aria-current'))).toEqual(['true', undefined])
 
     await buttons[1]!.trigger('click')
-    expect(wrapper.text()).toContain('70% 20%')
+    expect(wrapper.text()).toContain('70%, 20%')
     expect(buttons.map(button => button.attributes('aria-current'))).toEqual([undefined, 'true'])
   })
 })
@@ -189,5 +194,62 @@ describe('image remix usage list', () => {
     const wrapper = await render()
     const links = wrapper.findAll('a').filter(a => a.text() === 'example')
     expect(links.map(a => a.attributes('href'))).toEqual(['/s/example'])
+  })
+})
+
+describe('image remix focal point', () => {
+  const button = (wrapper: VueWrapper, text: string) => wrapper.findAll('button').find(b => b.text() === text)!
+
+  /** Gives the photo a 400x200 layout at the top left of the page, as jsdom lays nothing out. */
+  function stubPhoto(wrapper: VueWrapper) {
+    const box = wrapper.get('[data-testid="focal-picker-image"]')
+    box.element.getBoundingClientRect = () => ({
+      left: 0, top: 0, right: 400, bottom: 200, width: 400, height: 200, x: 0, y: 0, toJSON: () => ({}),
+    })
+    return box
+  }
+
+  it('saves a picked point as whole percentages', async () => {
+    api.updateRemix.mockImplementation(async (id: number, data: { label: string; transforms: Record<string, unknown> }) =>
+      ({ ...remix(id, data.label), transforms: JSON.stringify(data.transforms) }))
+    const wrapper = await render()
+    await button(wrapper, 'Change').trigger('click')
+    await stubPhoto(wrapper).trigger('click', { clientX: 101, clientY: 149 })
+    await button(wrapper, 'Done').trigger('click')
+    expect(wrapper.text()).toContain('25%, 75%')
+
+    await button(wrapper, 'Save').trigger('click')
+    await flushPromises()
+    expect(api.updateRemix).toHaveBeenCalledWith(1, { label: 'Face crop', transforms: { focal: '25% 75%' } })
+  })
+
+  it('saves a cleared point as a remix without its own focal point', async () => {
+    api.updateRemix.mockImplementation(async (id: number) => ({ ...remix(id, 'Face crop'), transforms: '{}' }))
+    const wrapper = await render()
+    await button(wrapper, 'Change').trigger('click')
+    await button(wrapper, 'Clear').trigger('click')
+    expect(wrapper.text()).toContain('Not set')
+
+    await button(wrapper, 'Save').trigger('click')
+    await flushPromises()
+    expect(api.updateRemix).toHaveBeenCalledWith(1, { label: 'Face crop', transforms: {} })
+  })
+
+  it('shows a remix without a focal point as not set', async () => {
+    api.listRemixesForFile.mockResolvedValue([{ ...remix(1, 'Face crop'), transforms: '{}' }])
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('Not set')
+    expect(button(wrapper, 'Set')).toBeDefined()
+  })
+
+  // A focal point of its own would override the image's for every new remix.
+  it('creates a remix without a focal point of its own', async () => {
+    api.createRemix.mockImplementation(async (data: { label: string; transforms: Record<string, unknown> }) =>
+      ({ ...remix(3, data.label), transforms: JSON.stringify(data.transforms) }))
+    const wrapper = await render()
+    await button(wrapper, 'New remix').trigger('click')
+    await flushPromises()
+    expect(api.createRemix).toHaveBeenCalledWith({ filename: 'photo.jpg', label: 'New remix', transforms: {} })
+    expect(wrapper.text()).toContain('Not set')
   })
 })

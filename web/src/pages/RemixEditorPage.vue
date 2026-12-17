@@ -11,6 +11,8 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import FocalPointPicker from '@/components/media/FocalPointPicker.vue'
+import type { FocalPoint } from '@/api/media-metadata'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,9 +26,10 @@ const saving = ref(false)
 const saved = ref(false)
 const usageMap = ref<Record<number, RemixUsage>>({})
 
-// Editable state for the selected remix
+// Editable state for the selected remix. A remix stores its focal point as
+// "X% Y%" in whole percent; without one it uses the image's own focal point.
 const editLabel = ref('')
-const editFocal = ref('50% 50%')
+const editFocal = ref<string | null>(null)
 
 onMounted(async () => {
   try {
@@ -49,15 +52,19 @@ function selectRemix(remix: Remix) {
   selectedId.value = remix.id
   editLabel.value = remix.label
   const transforms = JSON.parse(remix.transforms || '{}')
-  editFocal.value = transforms.focal || '50% 50%'
+  editFocal.value = typeof transforms.focal === 'string' ? transforms.focal : null
 }
 
-async function handleImageClick(event: MouseEvent) {
-  const target = event.currentTarget as HTMLElement
-  const rect = target.getBoundingClientRect()
-  const x = Math.round(((event.clientX - rect.left) / rect.width) * 100)
-  const y = Math.round(((event.clientY - rect.top) / rect.height) * 100)
-  editFocal.value = `${x}% ${y}%`
+/** "X% Y%" on the picker's 0 to 10000 scale; null when there is no point or it does not parse. */
+function focalFromRemix(focal: string | null): FocalPoint | null {
+  const match = focal?.trim().match(/^(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%$/)
+  return match ? { x: Math.round(parseFloat(match[1]!) * 100), y: Math.round(parseFloat(match[2]!) * 100) } : null
+}
+
+const focalPoint = computed(() => focalFromRemix(editFocal.value))
+
+function handleFocalChange(point: FocalPoint | null) {
+  editFocal.value = point ? `${Math.round(point.x / 100)}% ${Math.round(point.y / 100)}%` : null
 }
 
 async function saveRemix() {
@@ -67,7 +74,7 @@ async function saveRemix() {
   try {
     const updated = await updateRemix(selectedId.value, {
       label: editLabel.value,
-      transforms: { focal: editFocal.value },
+      transforms: editFocal.value === null ? {} : { focal: editFocal.value },
     })
     // Update in list
     const idx = remixes.value.findIndex(r => r.id === updated.id)
@@ -87,7 +94,8 @@ async function createNew() {
     const remix = await createRemix({
       filename,
       label: t('pages.remixEditorPage.defaultLabel'),
-      transforms: { focal: '50% 50%' },
+      // Without a focal point of its own, a remix uses the image's.
+      transforms: {},
     })
     remixes.value.push(remix)
     selectRemix(remix)
@@ -110,16 +118,6 @@ async function executeDelete() {
     }
   })
 }
-
-// Parse focal point for crosshair positioning
-const focalX = computed(() => {
-  const match = editFocal.value.match(/^(\d+)%/)
-  return match ? parseInt(match[1]!) : 50
-})
-const focalY = computed(() => {
-  const match = editFocal.value.match(/\s(\d+)%/)
-  return match ? parseInt(match[1]!) : 50
-})
 
 const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving') : saved.value ? t('pages.remixEditorPage.saved') : t('pages.remixEditorPage.save'))
 </script>
@@ -155,31 +153,7 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
 
         <EmptyState v-if="!selectedId" compact :action-label="t('pages.remixEditorPage.createFirstRemix')" @action="createNew">{{ t('pages.remixEditorPage.noRemixesYet') }}</EmptyState>
 
-        <div v-else class="relative inline-block cursor-crosshair select-none" @click="handleImageClick">
-          <img
-            :src="`/media/${filename}`"
-            class="max-w-full max-h-[70vh] rounded-lg"
-            :style="{ objectPosition: editFocal }"
-            draggable="false"
-          >
-          <!-- Crosshair -->
-          <div
-            class="absolute w-6 h-6 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-            :style="{ left: focalX + '%', top: focalY + '%' }"
-          >
-            <div class="absolute inset-0 rounded-full border-2 border-white shadow-lg"></div>
-            <div class="absolute inset-[3px] rounded-full border border-black/30"></div>
-          </div>
-          <!-- Crosshair lines -->
-          <div
-            class="absolute top-0 bottom-0 w-px bg-white/30 pointer-events-none"
-            :style="{ left: focalX + '%' }"
-          />
-          <div
-            class="absolute left-0 right-0 h-px bg-white/30 pointer-events-none"
-            :style="{ top: focalY + '%' }"
-          />
-        </div>
+        <FocalPointPicker v-else :src="`/media/${filename}`" :model-value="focalPoint" @update:model-value="handleFocalChange" />
       </div>
 
       <!-- Sidebar: remix list + settings, once the image has a remix -->
@@ -214,14 +188,6 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
             <div>
               <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelLabel') }}</label>
               <input v-model="editLabel" type="text" class="input-base w-full text-sm" :placeholder="t('pages.remixEditorPage.placeholderLabel')">
-            </div>
-            <div>
-              <label class="block text-xs text-admin-muted mb-1">{{ t('pages.remixEditorPage.labelFocalPoint') }}</label>
-              <div class="text-xs text-admin-fg font-mono">{{ editFocal }}</div>
-              <button
-                class="text-xs text-admin-muted hover:text-admin-fg mt-1"
-                @click="editFocal = '50% 50%'"
-              >{{ t('pages.remixEditorPage.resetToCenter') }}</button>
             </div>
           </div>
         </SectionCard>
