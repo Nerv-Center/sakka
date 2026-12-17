@@ -72,6 +72,7 @@ mod revocation;
 mod settle;
 pub(super) mod snapshot;
 mod space_fields;
+mod upload_privacy;
 mod world;
 
 pub(crate) use check_points::check_point;
