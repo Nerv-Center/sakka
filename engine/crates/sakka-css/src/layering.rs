@@ -109,14 +109,15 @@ pub fn declare_layer_order(css: &str) -> String {
 
     let above_theme = &LAYER_ORDER[1..];
     let mut order: Vec<&str> = Vec::new();
+    let mut named = std::collections::HashSet::new();
     for statement in &statements {
         for name in top_level_layers(text(statement)) {
-            if !order.contains(&name) && !above_theme.contains(&name) {
+            if !above_theme.contains(&name) && named.insert(name) {
                 order.push(name);
             }
         }
     }
-    if !order.contains(&THEME_LAYER) {
+    if named.insert(THEME_LAYER) {
         order.push(THEME_LAYER);
     }
     order.extend(above_theme);
