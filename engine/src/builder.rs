@@ -116,6 +116,24 @@ impl BuildReport {
     }
 }
 
+/// The shared sidebars of one render, from their published (or overriding)
+/// snapshots. [`SharedSidebars::new`] checks each sidebar's document again,
+/// CSS included, so it runs on the blocking pool.
+///
+/// [`SharedSidebars::new`]: sakka_content::render::pages::SharedSidebars::new
+#[cfg(feature = "serve")]
+pub(crate) async fn shared_sidebars(
+    snapshots: Vec<sakka_content::sidebar_document::SidebarSnapshot>,
+    snippets: Vec<sakka_content::page_document::ManagedSnippet>,
+    run_scripts: bool,
+    preview: bool,
+) -> anyhow::Result<sakka_content::render::pages::SharedSidebars> {
+    crate::blocking::run(move || {
+        sakka_content::render::pages::SharedSidebars::new(snapshots, snippets, run_scripts, preview)
+    })
+    .await
+}
+
 /// Build one theme's editor assets outside the public output generation.
 /// The preview token owns the destination and removes it when it expires.
 #[cfg(feature = "serve")]
