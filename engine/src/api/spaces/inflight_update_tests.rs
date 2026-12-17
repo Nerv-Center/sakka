@@ -1,6 +1,7 @@
-//! A space administrator removed after handler admission cannot finish a write.
+//! Space updates in flight: a space administrator removed after handler
+//! admission cannot finish a write, and an update dropped after its save
+//! still starts the full mirror of the Git remote it saved.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::body::{Body, to_bytes};
@@ -15,7 +16,8 @@ struct PauseHook {
 }
 
 static PAUSE: OnceLock<Mutex<Option<PauseHook>>> = OnceLock::new();
-static MIRROR_CALLS: AtomicUsize = AtomicUsize::new(0);
+/// The space of every full mirror started, in order.
+static MIRRORED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn pause_slot() -> &'static Mutex<Option<PauseHook>> {
     PAUSE.get_or_init(|| Mutex::new(None))
@@ -35,9 +37,16 @@ pub(super) async fn pause_after_auth(slug: &str) {
 }
 
 pub(super) fn record_mirror(slug: &str) {
-    if slug == "held-legacy-space" {
-        MIRROR_CALLS.fetch_add(1, Ordering::SeqCst);
-    }
+    MIRRORED.lock().unwrap().push(slug.to_owned());
+}
+
+fn mirror_calls(slug: &str) -> usize {
+    MIRRORED
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|mirrored| *mirrored == slug)
+        .count()
 }
 
 #[tokio::test]
@@ -141,7 +150,6 @@ async fn removed_admin_cannot_finish_legacy_update_or_start_mirror() {
         reached: reached.clone(),
         resume: resume.clone(),
     });
-    MIRROR_CALLS.store(0, Ordering::SeqCst);
 
     let held_request = Request::builder()
         .method(Method::PUT)
@@ -207,9 +215,9 @@ async fn removed_admin_cannot_finish_legacy_update_or_start_mirror() {
     let theme = sakka_db::theme_assignments::get(&pool, "space.held-legacy-space")
         .await
         .unwrap();
-    let mirror_calls = MIRROR_CALLS.load(Ordering::SeqCst);
+    let mirrors = mirror_calls("held-legacy-space");
     eprintln!(
-        "stored visibility={}, theme={theme:?}, remote={:?}, mirror calls={mirror_calls}",
+        "stored visibility={}, theme={theme:?}, remote={:?}, mirror calls={mirrors}",
         saved.visibility, saved.git_remote
     );
     *pause_slot().lock().unwrap() = None;
@@ -217,7 +225,7 @@ async fn removed_admin_cannot_finish_legacy_update_or_start_mirror() {
     assert_eq!(saved.visibility.as_str(), "private");
     assert_eq!(theme.as_deref(), Some("old-theme"));
     assert_eq!(saved.git_remote, None);
-    assert_eq!(mirror_calls, 0);
+    assert_eq!(mirrors, 0);
     let anonymous = Request::builder()
         .uri("/spaces/held-legacy-space")
         .body(Body::empty())
@@ -255,4 +263,82 @@ async fn removed_admin_cannot_finish_legacy_update_or_start_mirror() {
             .as_deref(),
         Some("new-theme")
     );
+}
+
+/// A space update that sets a Git remote and is dropped after its save still
+/// starts the space's full mirror. The save committed the remote, and later
+/// commits mirror only the files they change, so a mirror skipped here never
+/// happens.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_update_that_sets_a_git_remote_still_mirrors_the_space() {
+    const SPACE: &str = "dropped-mirror-space";
+    let temporary = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query(sakka_db::sq(
+        "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $1, 'public')",
+    ))
+    .bind(SPACE)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sakka_db::git_remotes::insert(
+        &pool,
+        &sakka_db::git_remotes::GitRemoteRow {
+            codename: "dropped-mirror-remote".into(),
+            remote_url: "file:///nonexistent/sakka-dropped-mirror".into(),
+            auth_method: "none".into(),
+            username: String::new(),
+            token: String::new(),
+            created_at: 1,
+            updated_at: 1,
+        },
+    )
+    .await
+    .unwrap();
+    let id = sakka_db::users::create(
+        &pool,
+        "dropped-mirror-admin",
+        "hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let admin = crate::api::auth::AuthUser {
+        id,
+        username: "dropped-mirror-admin".into(),
+        role: "admin".into(),
+    };
+    std::fs::write(
+        temporary.path().join("sakka.toml"),
+        "title = \"Dropped Mirror\"\nbase_url = \"http://localhost\"\n",
+    )
+    .unwrap();
+    let state = Arc::new(crate::serve::test_app_state(temporary.path(), pool).await);
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("space-update-saved", &admin.username);
+    let request = tokio::spawn(super::update(
+        axum::extract::State(state),
+        axum::Extension(admin),
+        axum::extract::Path(SPACE.into()),
+        axum::Json(
+            serde_json::from_value(serde_json::json!({"git_remote": "dropped-mirror-remote"}))
+                .unwrap(),
+        ),
+    ));
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+        .await
+        .expect("the update must reach its save")
+        .unwrap();
+    request.abort();
+    assert!(request.await.is_err_and(|error| error.is_cancelled()));
+    resume.send(()).unwrap();
+
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while mirror_calls(SPACE) == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "an update dropped after saving a Git remote never mirrored the space"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }

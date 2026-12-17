@@ -662,12 +662,17 @@ pub async fn update_authorized(
     }
 
     // A space made private closes the publication gate in this save; only a
-    // build opens it again. The save runs in a task the request does not
-    // own, so a dropped request cannot come between its commit and the
-    // build request, and the build is armed only once the save committed.
+    // build opens it again. The save and the full mirror of a newly set Git
+    // remote run in a task the request does not own: a dropped request
+    // cannot come between the commit and the build request, or leave a saved
+    // remote that never received the space. The build is armed only once the
+    // save committed.
     let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
+    let (project_dir, slug) = (state.project_dir.clone(), space.clone());
     let actor_id = auth_user.account_id();
-    let (row, mutation, rebuild) = crate::api::mutation::run_owned(async move {
+    #[cfg(test)]
+    let username = auth_user.username.clone();
+    let (row, rebuild) = crate::api::mutation::run_owned(async move {
         if let Err(error) = writer.save(&row, theme_change, actor_id).await {
             drop(mutation);
             crate::builder::build_after_failed_write(&queue, &pool).await;
@@ -675,33 +680,28 @@ pub async fn update_authorized(
         }
         let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
         rebuild.changed();
-        Ok::<_, ApiError>((row, mutation, rebuild))
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("space-update-saved", &username).await;
+        match row.git_remote.clone() {
+            Some(codename) if row.git_remote != old_git_remote => {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _mutation = mutation;
+                    #[cfg(test)]
+                    inflight_update_tests::record_mirror(&slug);
+                    if let Err(e) = sakka_git::full_mirror_space(&project_dir, &codename, &slug) {
+                        eprintln!(
+                            "Warning: initial mirror for space '{}' to '{}' failed: {}",
+                            slug, codename, e
+                        );
+                    }
+                })
+                .await;
+            }
+            _ => drop(mutation),
+        }
+        Ok((row, rebuild))
     })
     .await?;
-    #[cfg(test)]
-    crate::api::auth::credential_race_tests::pause("space-update-saved", &auth_user.username).await;
-
-    if row.git_remote != old_git_remote
-        && let Some(ref codename) = row.git_remote
-    {
-        let project_dir = state.project_dir.clone();
-        let cn = codename.clone();
-        let sp = space.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _mutation = mutation;
-            #[cfg(test)]
-            inflight_update_tests::record_mirror(&sp);
-            if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
-                eprintln!(
-                    "Warning: initial mirror for space '{}' to '{}' failed: {}",
-                    sp, cn, e
-                );
-            }
-        })
-        .await;
-    } else {
-        drop(mutation);
-    }
 
     state
         .commit_queue
