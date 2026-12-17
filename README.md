@@ -369,3 +369,5 @@ Sakka is dual-licensed:
 
 - **AGPL-3.0-or-later** for open-source use ([LICENSE-AGPL](LICENSE-AGPL))
 - **Commercial license** for proprietary use ([LICENSE-COMMERCIAL](LICENSE-COMMERCIAL))
+
+This software is based in part on the work of the Independent JPEG Group.

@@ -18,6 +18,10 @@ use tokio::sync::Semaphore;
 const NOT_PROCESSED: &str = "Image file 'x.png' could not be processed";
 const BUSY: &str = "Image processing is busy. Try again.";
 const UNAVAILABLE: &str = "Image processing is unavailable.";
+/// A 32 x 24 8-bit AVIF, and the same file with ten bytes of its AV1 data
+/// changed so that the frame fails to decode.
+const AVIF: &[u8] = include_bytes!("testdata/rgb8.avif");
+const AVIF_FRAME_DECODE_ERROR: &[u8] = include_bytes!("testdata/rgb8-frame-decode-error.avif");
 
 fn fault_service(operation: &str, limits: ProcessLimits, timeout: Duration) -> CompilerService {
     CompilerService::fixture_limited(
@@ -114,6 +118,48 @@ async fn a_png_is_cleaned_by_the_worker() {
         .collect::<String>();
     assert_eq!(digest, expected_digest);
     assert_ne!(raster.last_pid(), 0);
+}
+
+#[tokio::test]
+async fn an_avif_is_cleaned_by_the_worker() {
+    let raster = CompilerService::standalone_raster_uploads();
+    let expected = baitai_media::sanitize_image(AVIF, "x.avif")
+        .unwrap()
+        .unwrap();
+    let (data, _digest) = prepare_file(&raster, AVIF.to_vec(), "x.avif")
+        .await
+        .unwrap();
+    assert_eq!(&data[..], &expected[..]);
+    assert_ne!(raster.last_pid(), 0);
+}
+
+/// The published rav1d 1.1.0 panics inside its C API on an AV1 frame that
+/// fails to decode, which aborts the worker and answers "could not be
+/// processed". baitai's copy of rav1d returns an error instead, so the
+/// uploader gets the decoder's reason and nothing is stored.
+#[tokio::test]
+async fn an_avif_whose_frame_fails_to_decode_is_refused_with_the_reason() {
+    let project = tempfile::TempDir::new().unwrap();
+    let state = Arc::new(state_with(&project, CompilerService::standalone_raster_uploads()).await);
+    let (status, body) = upload(router(state.clone()), "x.avif", AVIF_FRAME_DECODE_ERROR).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body:?}");
+    let message = error_message(&body);
+    assert_ne!(
+        message, "Image file 'x.avif' could not be processed",
+        "the worker did not finish"
+    );
+    let reason = baitai_media::sanitize_image(AVIF_FRAME_DECODE_ERROR, "x.avif").unwrap_err();
+    assert!(format!("{reason:#}").contains("rav1d error"), "{reason:#}");
+    assert_eq!(
+        message,
+        format!("image sanitization failed for 'x.avif': {reason}")
+    );
+    assert!(
+        sakka_db::media::find(&state.pool, "x.avif")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
