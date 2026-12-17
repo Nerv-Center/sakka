@@ -1,6 +1,7 @@
 //! The drop-at-every-await mode: each fixture's request dropped after each
 //! of its `Pending`s in turn, then the world settled and compared with the
-//! states before and after the control run.
+//! states before and after the control run. A state listed in [`ACCEPTED`]
+//! passes for its route.
 
 use super::{CountPending, DropAfterPending, Ended, MAX_DROP_POINTS, journal_dir, request_future};
 use crate::api::write_after_revocation::fixtures::{self, Fixture};
@@ -11,8 +12,47 @@ use crate::api::write_after_revocation::revocation::Preparation;
 use crate::api::write_after_revocation::settle::{QUIET, RECHECK_QUIET, Settled, settle_admitted};
 use crate::api::write_after_revocation::snapshot::{Changes, Snapshot};
 use crate::api::write_after_revocation::world::{Credential, World};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
+
+/// States a dropped request leaves by design, as `(route, state, why)`:
+/// `route` as the table prints it, `state` a dropped run's changes rendered
+/// by [`comparable`]. A dropped run of `route` that settles to exactly
+/// `state` passes as ACCEPTED instead of PARTIAL. Each entry must be met by
+/// a run of its route, so an entry whose state no longer occurs fails the
+/// shard that runs the route.
+const ACCEPTED: &[(&str, &str, &str)] = &[(
+    "POST /spaces/{space}/table-sources/{id}/snapshot",
+    "main.authoring_sessions: +1 -0",
+    "the snapshot claims its authoring session in one commit, fetches the \
+     source and stores the candidate in a second commit; a session left \
+     without a candidate expires after a day, and its owner's next snapshot \
+     deletes it",
+)];
+
+/// The index in [`ACCEPTED`] of the entry for `route` and `state`, if any.
+fn accepted(route: &str, state: &str) -> Option<usize> {
+    ACCEPTED
+        .iter()
+        .position(|(accepted_route, accepted_state, _)| {
+            *accepted_route == route && *accepted_state == state
+        })
+}
+
+/// A failure for each entry of [`ACCEPTED`] for `route` whose index is not
+/// in `met`: no dropped run left its state any more.
+fn unmet(route: &str, met: &BTreeSet<usize>) -> Vec<String> {
+    ACCEPTED
+        .iter()
+        .enumerate()
+        .filter(|(entry, (accepted_route, ..))| *accepted_route == route && !met.contains(entry))
+        .map(|(_, (_, state, _))| {
+            format!(
+                "{route}: no dropped run left the accepted state {state}; remove it from ACCEPTED"
+            )
+        })
+        .collect()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DropVerdict {
@@ -20,6 +60,8 @@ enum DropVerdict {
     Whole,
     Completed,
     Partial,
+    /// A partial state named in [`ACCEPTED`], by its index there.
+    Accepted(usize),
     Journal,
     Unsettled,
     Other,
@@ -32,6 +74,7 @@ impl DropVerdict {
             DropVerdict::Whole => "WHOLE",
             DropVerdict::Completed => "COMPLETED",
             DropVerdict::Partial => "PARTIAL",
+            DropVerdict::Accepted(_) => "ACCEPTED",
             DropVerdict::Journal => "JOURNAL",
             DropVerdict::Unsettled => "UNSETTLED",
             DropVerdict::Other => "OTHER",
@@ -270,7 +313,12 @@ async fn drop_run(
             if ended.is_err() {
                 DropVerdict::Other
             } else {
-                drop_verdict(completed, journal, &comparable(&changes), control)
+                let state = comparable(&changes);
+                match drop_verdict(completed, journal, &state, control) {
+                    DropVerdict::Partial => accepted(&route_of(fixture), &state)
+                        .map_or(DropVerdict::Partial, DropVerdict::Accepted),
+                    verdict => verdict,
+                }
             }
         }
     };
@@ -278,10 +326,15 @@ async fn drop_run(
     (verdict, line)
 }
 
+/// `fixture`'s route as the table prints it: the method, then the template.
+fn route_of(fixture: &Fixture) -> String {
+    format!("{} {}", fixture.method, fixture.route)
+}
+
 /// The control run and every drop run of `fixture`; the table lines and the
 /// failed runs.
 async fn part_way(fixture: &Fixture) -> (String, Vec<String>) {
-    let route = format!("{} {}", fixture.method, fixture.route);
+    let route = route_of(fixture);
     let mut prepared = PreparedWorlds::new(fixture);
     let run = prepared.get(Preparation::Seeded).await;
     let (verdict, control, pending, key) = control_run(fixture, &prepared, run).await;
@@ -298,9 +351,10 @@ async fn part_way(fixture: &Fixture) -> (String, Vec<String>) {
     if verdict != DropVerdict::Completed {
         failed.push(format!("{route} control: {}", control.verdict));
     } else {
+        let mut met = BTreeSet::new();
         for n in drop_points(pending) {
             let (first, line) = drop_run(fixture, &prepared, run, n, QUIET, &key).await;
-            let line = if first.rechecked() {
+            let (verdict, line) = if first.rechecked() {
                 let (again, mut line) =
                     drop_run(fixture, &prepared, run, n, RECHECK_QUIET, &key).await;
                 if !again.rechecked() {
@@ -310,18 +364,19 @@ async fn part_way(fixture: &Fixture) -> (String, Vec<String>) {
                         first.name()
                     );
                 }
-                if again.failed() {
-                    failed.push(format!("{route} n={n} of P={pending}: {}", again.name()));
-                }
-                line
+                (again, line)
             } else {
-                if first.failed() {
-                    failed.push(format!("{route} n={n} of P={pending}: {}", first.name()));
-                }
-                line
+                (first, line)
             };
+            if verdict.failed() {
+                failed.push(format!("{route} n={n} of P={pending}: {}", verdict.name()));
+            }
+            if let DropVerdict::Accepted(entry) = verdict {
+                met.insert(entry);
+            }
             push(&line);
         }
+        failed.extend(unmet(&route, &met));
     }
     prepared.worlds.release().await;
     (table, failed)
@@ -383,6 +438,25 @@ fn a_settled_drop_run_is_classified_by_its_state() {
         DropVerdict::Partial
     );
     assert_eq!(drop_verdict(false, true, c, c), DropVerdict::Journal);
+}
+
+#[test]
+fn an_accepted_state_passes_only_for_its_route_and_must_still_occur() {
+    let (route, state, _) = ACCEPTED[0];
+    assert_eq!(accepted(route, state), Some(0));
+    assert_eq!(accepted(route, "main.authoring_sessions: +2 -0"), None);
+    assert_eq!(accepted("POST /spaces/{space}/post-documents", state), None);
+    assert!(unmet(route, &BTreeSet::from([0])).is_empty());
+    assert_eq!(unmet(route, &BTreeSet::new()).len(), 1);
+    assert!(unmet("POST /git/sync", &BTreeSet::new()).is_empty());
+}
+
+#[test]
+fn every_accepted_state_names_a_fixture_route() {
+    let routes: BTreeSet<String> = fixtures::all().iter().map(route_of).collect();
+    for (route, ..) in ACCEPTED {
+        assert!(routes.contains(*route), "{route} is no fixture's route");
+    }
 }
 
 #[test]
