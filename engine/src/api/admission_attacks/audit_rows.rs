@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 const ORIGIN: &str = "http://localhost:8080";
 const CREDENTIAL_ID: &[u8] = b"audit-row-enrolled-credential";
 
-async fn fail_audit_inserts(h: &Harness) {
+pub(super) async fn fail_audit_inserts(h: &Harness) {
     sakka_db::test_support::reject_write(h.pool(), "audit_log", "INSERT").await;
 }
 

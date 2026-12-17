@@ -17,8 +17,6 @@ pub(super) struct ClearedAccount {
     password_hash: String,
     role: Role,
     client: Option<String>,
-    /// Write the `USER_CREATE` audit row in the insert's transaction.
-    audit_creation: bool,
     extra: Extra,
 }
 
@@ -42,18 +40,16 @@ impl ClearedAccount {
         .bind(now)
         .fetch_one(&mut ***tx)
         .await?;
-        if self.audit_creation {
-            crate::audit::log_in(
-                tx,
-                Some(user_id),
-                crate::audit::actions::USER_CREATE,
-                Some("user"),
-                Some(&self.username),
-                None,
-                self.client.as_deref(),
-            )
-            .await?;
-        }
+        crate::audit::log_in(
+            tx,
+            Some(user_id),
+            crate::audit::actions::USER_CREATE,
+            Some("user"),
+            Some(&self.username),
+            None,
+            self.client.as_deref(),
+        )
+        .await?;
         let invitation = match self.extra {
             Extra::None => None,
             Extra::OidcLink { provider, subject } => {
@@ -90,20 +86,11 @@ pub(super) async fn clear(
 ) -> Result<Result<ClearedAccount, Refusal>> {
     let zone = origin.zone();
     let client = origin.client().map(|ip| ip.to_string());
-    // Registration through `POST /auth/register` records the new account;
-    // OIDC provisioning and the local account command record no row.
-    let audit_creation = matches!(
-        account,
-        NewAccount::Bootstrap { .. }
-            | NewAccount::OpenRegistration { .. }
-            | NewAccount::Invitation { .. }
-    );
     let cleared = |username: &str, password_hash: &str, role: Role, extra: Extra| ClearedAccount {
         username: username.to_owned(),
         password_hash: password_hash.to_owned(),
         role,
         client: client.clone(),
-        audit_creation,
         extra,
     };
     match account {
@@ -371,28 +358,16 @@ async fn record_redemption(
         "role": invitation.role,
     })
     .to_string();
-    let audit_scope = crate::audit::visibility::scope_key(
+    crate::audit::log_in(
         tx,
-        "invite.redeem",
+        Some(user_id),
+        crate::audit::actions::INVITE_REDEEM,
         Some("invitation"),
         Some(&invitation.token_hash),
         Some(&detail),
+        client,
     )
-    .await?;
-    sqlx::query(sq("INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"))
-    .bind(Some(user_id))
-    .bind("invite.redeem")
-    .bind("invitation")
-    .bind(&invitation.token_hash)
-    .bind(detail)
-    .bind(client)
-    .bind(now)
-    .bind(audit_scope)
-    .execute(&mut ***tx)
-    .await?;
-    Ok(())
+    .await
 }
 
 /// Claim the one bootstrap slot. Concurrent setups cannot both create an

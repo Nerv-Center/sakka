@@ -267,7 +267,6 @@ pub async fn register(
         sakka_db::admission::Grant::Session {
             proof,
             ttl_secs: SESSION_TTL_SECS,
-            audit_login: false,
         },
     )
     .await?;

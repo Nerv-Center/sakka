@@ -364,6 +364,54 @@ mod setup_tests {
     }
 
     #[tokio::test]
+    async fn test_setup_records_the_new_admin() {
+        let pool = sakka_db::test_support::pool().await;
+        let uid = create_admin(
+            &pool,
+            &sakka_db::test_support::firewall_pool().await,
+            "recorded-admin",
+            "securepass123",
+        )
+        .await
+        .unwrap();
+        let rows: Vec<(String, Option<i64>, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT action, user_id, resource_id, ip_addr FROM audit_log")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            [(
+                sakka_db::audit::actions::USER_CREATE.to_owned(),
+                Some(uid),
+                Some("recorded-admin".to_owned()),
+                None
+            )],
+            "(action, user, resource id, client address)"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_setup_without_its_row_creates_no_admin() {
+        let pool = sakka_db::test_support::pool().await;
+        sakka_db::test_support::reject_write(&pool, "audit_log", "INSERT").await;
+        let created = create_admin(
+            &pool,
+            &sakka_db::test_support::firewall_pool().await,
+            "unrecorded-admin",
+            "securepass123",
+        )
+        .await;
+        assert!(created.is_err(), "{created:?}");
+        assert!(
+            sakka_db::users::find_by_username(&pool, "unrecorded-admin")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn test_setup_rejects_duplicate_username() {
         let pool = sakka_db::test_support::pool().await;
         create_admin(
