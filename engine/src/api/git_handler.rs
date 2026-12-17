@@ -439,24 +439,29 @@ pub async fn trigger_sync(
 
     let auth = build_auth_method(git_config);
     let (project_dir, remote_url) = (state.project_dir.clone(), remote_url.to_owned());
-    // Configure the remote and push in one task off the runtime.
-    crate::blocking::run(move || {
-        git::configure_remote(&project_dir, &remote_url)?;
-        git::push_to_remote(&project_dir, &auth)
-    })
-    .await?;
-
+    let (pool, actor) = (state.pool.clone(), auth_user.account_id());
     // The push cannot be undone, so its row is written after it and before
-    // the response; a failed insert answers 500.
-    sakka_db::audit::log(
-        &state.pool,
-        auth_user.account_id(),
-        sakka_db::audit::actions::GIT_SYNC,
-        Some("git"),
-        None,
-        None,
-        None,
-    )
+    // the response; a failed insert answers 500. Both run in a task the
+    // request does not own, so a dropped request cannot push without the row.
+    crate::api::mutation::run_owned(async move {
+        // Configure the remote and push in one task off the runtime.
+        crate::blocking::run(move || {
+            git::configure_remote(&project_dir, &remote_url)?;
+            git::push_to_remote(&project_dir, &auth)
+        })
+        .await?;
+        sakka_db::audit::log(
+            &pool,
+            actor,
+            sakka_db::audit::actions::GIT_SYNC,
+            Some("git"),
+            None,
+            None,
+            None,
+        )
+        .await?;
+        Ok::<_, ApiError>(())
+    })
     .await?;
 
     Ok(Json(SyncResponse {

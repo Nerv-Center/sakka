@@ -283,7 +283,6 @@ pub async fn sync(
     write
         .audit("git_remote.sync", Some("git_remote"), Some(&codename), None)
         .await?;
-    write.commit().await?;
 
     let auth = match row.auth_method.as_str() {
         "token" => AuthMethod::Token {
@@ -296,10 +295,18 @@ pub async fn sync(
     let dir = state.project_dir.clone();
     let cn = codename.clone();
     let url = row.remote_url.clone();
-    tokio::task::spawn_blocking(move || sakka_git::push_codename(&dir, &cn, &url, &auth))
-        .await
-        .map_err(|e| ApiError::bad_request(format!("Push task failed: {}", e)))?
-        .map_err(|e| ApiError::bad_request(format!("Push failed: {}", e)))?;
+    // The audit row's commit and the push run in a task the request does not
+    // own, so a dropped request cannot leave a recorded sync that never
+    // pushed.
+    crate::api::mutation::run_owned(async move {
+        write.commit().await?;
+        tokio::task::spawn_blocking(move || sakka_git::push_codename(&dir, &cn, &url, &auth))
+            .await
+            .map_err(|e| ApiError::bad_request(format!("Push task failed: {}", e)))?
+            .map_err(|e| ApiError::bad_request(format!("Push failed: {}", e)))?;
+        Ok::<_, ApiError>(())
+    })
+    .await?;
 
     Ok(Json(GitRemoteSyncResponse {
         success: true,
