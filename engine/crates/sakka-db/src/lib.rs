@@ -79,6 +79,9 @@ pub mod grant_authority;
 pub mod health;
 pub mod home_portal;
 pub mod honeypot;
+#[cfg(test)]
+#[cfg(feature = "sqlite")]
+mod in_memory_tests;
 pub mod investigations;
 pub mod invitations;
 pub mod mac;
@@ -280,10 +283,22 @@ pub async fn init_in_memory() -> Result<Pool> {
 #[cfg(feature = "sqlite")]
 pub(crate) async fn open_in_memory() -> Result<Pool> {
     let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
-    Ok(SqlitePoolOptions::new()
+    Ok(in_memory_pool_options().connect_with(options).await?)
+}
+
+/// Options for a pool over an in-memory database. The database lives only
+/// on the connection that opened it, so the pool holds that one connection
+/// and never closes it on its own: no ping before each acquire (a request
+/// dropped during the ping closes the connection), no idle timeout and no
+/// lifetime limit. A connection the pool opened in its place would hold a
+/// new, empty database.
+#[cfg(feature = "sqlite")]
+pub fn in_memory_pool_options() -> SqlitePoolOptions {
+    SqlitePoolOptions::new()
         .max_connections(1)
-        .connect_with(options)
-        .await?)
+        .test_before_acquire(false)
+        .idle_timeout(None)
+        .max_lifetime(None)
 }
 
 /// With memory statistics on, every SQLite allocation in the process takes

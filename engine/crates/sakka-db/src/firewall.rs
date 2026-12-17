@@ -65,11 +65,10 @@ pub async fn init_in_memory() -> Result<Pool> {
 /// [`init_in_memory`] opens it.
 #[cfg(feature = "sqlite")]
 pub(crate) async fn open_in_memory() -> Result<Pool> {
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::sqlite::SqliteConnectOptions;
 
     let options = SqliteConnectOptions::new().pragma("foreign_keys", "ON");
-    Ok(SqlitePoolOptions::new()
-        .max_connections(1)
+    Ok(crate::in_memory_pool_options()
         .connect_with(options)
         .await?)
 }
