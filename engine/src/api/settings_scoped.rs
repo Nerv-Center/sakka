@@ -777,10 +777,18 @@ pub async fn patch_space_settings_authorized(
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
     // A space made private closes the publication gate in this commit; only a
-    // build opens it again.
+    // build opens it again. A refused write commits nothing, so a client error
+    // requests no build; a server error may follow a commit whose reply was
+    // lost.
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
-    apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
+    apply_space_authorized(&state, &auth_user, &headers, &space, entries)
+        .await
+        .inspect_err(|error| {
+            if error.status().is_client_error() {
+                rebuild.unchanged();
+            }
+        })?;
     drop(mutation);
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered

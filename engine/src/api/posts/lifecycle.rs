@@ -266,7 +266,14 @@ pub async fn delete(
             }),
         )
         .await
-        .map_err(managed::record_write_error)?;
+        .map_err(managed::record_write_error)
+        // A client error means the removal was refused and nothing was
+        // committed.
+        .inspect_err(|error| {
+            if error.status().is_client_error() {
+                rebuild.unchanged();
+            }
+        })?;
         if !matches!(operation.status.as_str(), "queued" | "building") {
             rebuild.unchanged();
         }

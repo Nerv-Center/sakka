@@ -269,9 +269,16 @@ pub(crate) async fn restore(
             detail: Some(&detail),
         }),
     )
-    .await?;
-    if !operation
-        .is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
+    .await
+    .map_err(AuthoringError::from)
+    // Authority is checked inside the restore. A client error means it was
+    // refused and nothing was committed.
+    .inspect_err(|error| {
+        if error.status.is_client_error() {
+            rebuild.unchanged();
+        }
+    })?;
+    if operation.is_none_or(|operation| !matches!(operation.status.as_str(), "queued" | "building"))
     {
         rebuild.unchanged();
     }

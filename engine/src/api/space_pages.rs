@@ -242,10 +242,16 @@ async fn remove(
     let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
+    // A client error means the delete was refused and nothing was committed.
     if !writer
         .delete_space_page(&key)
         .await
-        .map_err(errors::mutation)?
+        .map_err(errors::mutation)
+        .inspect_err(|error| {
+            if error.status().is_client_error() {
+                rebuild.unchanged();
+            }
+        })?
     {
         rebuild.unchanged();
         return Err(ApiError::not_found("Page not found"));
