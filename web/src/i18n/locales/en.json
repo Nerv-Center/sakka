@@ -1033,7 +1033,8 @@
         "noMediaInSpace": "No media in this space yet.",
         "noMatchingMedia": "No matching media.",
         "private": "private",
-        "loadError": "Could not load media. Reload the page to try again."
+        "loadError": "Could not load media. Reload the page to try again.",
+        "visibilityError": "Visibility not changed. Try again."
       },
       "membersSurface": {
         "title": "Members",
