@@ -24,6 +24,19 @@ pub fn has_allowed_extension(filename: &str) -> bool {
         .any(|ext| lower.ends_with(&format!(".{}", ext)))
 }
 
+/// Refuses a media name without an allowed extension. Uploads and single
+/// moves check it. Besides limiting file types, it keeps a root file from
+/// being named like a fixed `/media/...` route such as `config`, which
+/// `DELETE /media/{*filename}` could not reach.
+pub fn require_allowed_extension(filename: &str) -> Result<(), ApiError> {
+    if has_allowed_extension(filename) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(format!(
+        "File type not allowed: '{filename}'. Allowed: images, PDF, audio, video, fonts, archives."
+    )))
+}
+
 /// Validates that file content matches expected magic bytes for its extension.
 /// Prevents disguised files (e.g., an .exe renamed to .png).
 pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError> {

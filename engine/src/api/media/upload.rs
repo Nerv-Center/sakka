@@ -84,12 +84,7 @@ pub async fn upload(
 
         let file_name = sanitize_filename(&raw_name)?;
 
-        if !has_allowed_extension(&file_name) {
-            return Err(ApiError::bad_request(format!(
-                "File type not allowed: '{}'. Allowed: images, PDF, audio, video, fonts, archives.",
-                file_name
-            )));
-        }
+        require_allowed_extension(&file_name)?;
 
         // Derive the Content-Type from the (extension-allow-listed, magic-checked
         // below) filename rather than the client-supplied multipart field. The

@@ -386,7 +386,7 @@ async fn insert_uploaded_media_row(
 }
 
 pub use move_ops::{bulk_move, migrate, move_file};
-use validation::has_allowed_extension;
+use validation::require_allowed_extension;
 pub(crate) use validation::{MAX_FILE_SIZE, sanitize_filename};
 
 pub async fn delete(
