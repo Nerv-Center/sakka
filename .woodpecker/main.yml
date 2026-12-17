@@ -211,7 +211,7 @@ steps:
     commands:
       # The image installs the minimal rustup profile, which has no clippy.
       - rustup component add clippy
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 pkg-config libssl-dev
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 pkg-config libssl-dev nasm
       - eval "$(python3 scripts/_compile_cache.py env clippy)"
       - python3 scripts/_clippy.py --runs hosted
       - python3 scripts/_compile_cache.py stats clippy
@@ -241,7 +241,7 @@ steps:
     when: *rust_changes
     environment: *cargo_network
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign nasm
       - eval "$(python3 scripts/_compile_cache.py env dev)"
       - python3 -W error -m unittest discover -s scripts -p 'test_ci_*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_repair_image.py'
@@ -312,7 +312,7 @@ steps:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/amd64
     commands:
-      - apt-get update -qq && apt-get install -yqq python3 pkg-config libssl-dev
+      - apt-get update -qq && apt-get install -yqq python3 pkg-config libssl-dev nasm
       - eval "$(python3 scripts/_compile_cache.py env release-amd64)"
       - cargo build --release --locked -p sakka --features s3,analytics,monitor
       - python3 scripts/_compile_cache.py stats release-amd64
