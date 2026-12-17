@@ -450,8 +450,21 @@ async fn stored_visibility(state: &AppState, slug: &str) -> String {
 #[tokio::test]
 async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site() {
     let tmp = TempDir::new().unwrap();
+    // The files a site build needs, for the one space this test changes.
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='Test'\nbase_url='http://localhost'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/open/general")).unwrap();
     let state = make_state(tmp.path()).await;
-    seed_spaces(&state).await;
+    sqlx::query(sakka_db::sq(
+        "INSERT INTO spaces (slug, name, visibility) VALUES ('open', 'open', 'public')",
+    ))
+    .execute(&state.pool)
+    .await
+    .unwrap();
     let admin = admin(&state).await;
     state.build_queue.build().await.unwrap();
     assert!(

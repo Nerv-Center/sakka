@@ -331,7 +331,9 @@ async fn held_delete_cannot_remove_page_after_password_revokes_operator() {
 
 #[tokio::test]
 async fn a_page_delete_dropped_after_its_commit_still_reopens_the_public_site() {
-    let (_tmp, state, _user_id, session) = fixture().await;
+    let (tmp, state, _user_id, session) = fixture().await;
+    // A site build needs a theme; the fixture writes only the config.
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
     seed_page(&state).await;
     state.build_queue.build().await.unwrap();
     assert!(
