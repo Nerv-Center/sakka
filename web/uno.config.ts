@@ -375,6 +375,11 @@ export default defineConfig({
     'select-trigger-active': 'ring-admin-accent! bg-admin-accent-soft!',
     // Divs do not receive the button border reset: declare the popup's border style.
     'select-dropdown': 'bg-admin-surface text-admin-fg border border-solid border-admin-border rounded-lg shadow-lg',
+    // Tag kind colours. The element sets --kf, --ki and --kl to one hue's
+    // --kind-<hue>-fill, -ink and -line variables, which useAdminTheme sets.
+    'kind-chip': 'bg-[var(--kf)] text-[var(--ki)]',
+    'kind-dot': 'inline-block w-2 h-2 rounded-full flex-none bg-[var(--kl)]',
+    'kind-chip-suggested': 'bg-transparent border border-dashed border-[var(--kl)] text-[var(--ki)]',
   },
   theme: {
     colors: {
