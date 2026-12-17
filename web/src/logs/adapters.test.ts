@@ -23,13 +23,15 @@ describe('auditToLogEntries', () => {
     expect(e.actor).toBe('No user recorded')
   })
   it('marks a deleted account only on rows that recorded its username', () => {
-    const [deleted, anonymous, unnamed] = auditToLogEntries([
-      { id: 1, user_id: null, username: 'alice', action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
-      { id: 2, user_id: null, username: null, action: 'user.login_fail', ip_addr: '203.0.113.6', created_at: 1 },
-      { id: 3, user_id: null, action: 'post.update', created_at: 1 },
-    ], t) as [LogEntry, LogEntry, LogEntry]
-    expect(deleted.actor).toBe('@alice (deleted account)')
-    expect(deleted.detail).toContainEqual({ label: 'User', value: '@alice (deleted account)' })
+    const [deleted, later, anonymous, unnamed] = auditToLogEntries([
+      { id: 1, user_id: null, username: 'alice', account_id: 42, action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
+      { id: 2, user_id: null, username: 'alice', account_id: 57, action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
+      { id: 3, user_id: null, username: null, action: 'user.login_fail', ip_addr: '203.0.113.6', created_at: 1 },
+      { id: 4, user_id: null, action: 'post.update', created_at: 1 },
+    ], t) as [LogEntry, LogEntry, LogEntry, LogEntry]
+    expect(deleted.actor).toBe('@alice#42 (deleted account)')
+    expect(deleted.detail).toContainEqual({ label: 'User', value: '@alice#42 (deleted account)' })
+    expect(later.actor).toBe('@alice#57 (deleted account)')
     expect(anonymous.actor).toBe('203.0.113.6')
     expect(unnamed.actor).toBe('No user recorded')
     expect([anonymous, unnamed].flatMap(entry => entry.detail).map(item => item.label)).not.toContain('User')

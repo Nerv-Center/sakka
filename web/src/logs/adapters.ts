@@ -185,13 +185,16 @@ function parseDetailObject(detail: string): Record<string, unknown> | null {
   }
 }
 
-/** The account a row names. A row keeps its username after the account is
- *  deleted, with `user_id` null; usernames can be taken again, so those rows
- *  say the account was deleted. A row with neither may be anonymous or from
- *  an account deleted before usernames were stored, and names no account. */
+/** The account a row names. A row keeps its username and account id after
+ *  the account is deleted, with `user_id` null; usernames can be taken again,
+ *  so those rows add the id and say the account was deleted. A row with no
+ *  username may be anonymous or from an account deleted before usernames were
+ *  stored, and names no account. */
 function auditUserLabel(row: AuditEntry, t: TranslateFn): string | null {
   if (row.user_id == null) {
-    return row.username ? t('pages.logsPage.deletedUser', { name: `@${row.username}` }) : null
+    if (!row.username) return null
+    const id = row.account_id == null ? '' : `#${row.account_id}`
+    return t('pages.logsPage.deletedUser', { name: `@${row.username}${id}` })
   }
   return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
 }

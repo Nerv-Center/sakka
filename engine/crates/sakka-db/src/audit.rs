@@ -10,6 +10,9 @@ pub struct AuditRow {
     /// The account's username when the row was written. It stays after the
     /// account is deleted.
     pub username: Option<String>,
+    /// The account's id when the row was written. Unlike `user_id` it stays
+    /// after the account is deleted; account ids are never reused.
+    pub account_id: Option<i64>,
     pub action: String,
     pub resource_type: Option<String>,
     pub resource_id: Option<String>,
@@ -208,9 +211,9 @@ pub async fn log_in(
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key,
-          post_space, post_category, post_slug, username)
+          post_space, post_category, post_slug, username, account_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                 (SELECT username FROM users WHERE id = $12))",
+                 (SELECT username FROM users WHERE id = $12), $13)",
     ))
     .bind(user_id)
     .bind(action)
@@ -223,6 +226,7 @@ pub async fn log_in(
     .bind(post.map(|(space, _, _)| space))
     .bind(post.map(|(_, category, _)| category))
     .bind(post.map(|(_, _, slug)| slug))
+    .bind(user_id)
     .bind(user_id)
     .execute(&mut **tx)
     .await?;
@@ -324,7 +328,9 @@ mod tests {
         let all = list(&pool, 10, 0).await.unwrap();
         assert_eq!(all.len(), 2);
         assert!(all[0].username.is_none());
+        assert!(all[0].account_id.is_none());
         assert_eq!(all[1].username.as_deref(), Some("alice"));
+        assert_eq!(all[1].account_id, Some(uid));
         let user = list_for_user(&pool, uid, 10, 0).await.unwrap();
         assert_eq!(user.len(), 1);
         assert_eq!(user[0].username.as_deref(), Some("alice"));
@@ -332,13 +338,14 @@ mod tests {
         assert_eq!(resource.len(), 1);
         assert_eq!(resource[0].username.as_deref(), Some("alice"));
 
-        // Deleting an account keeps its audit events and the name that wrote
-        // them.
+        // Deleting an account keeps its audit events and the name and id of
+        // the account that wrote them.
         crate::users::delete(&pool, uid).await.unwrap();
         let all = list(&pool, 10, 0).await.unwrap();
         assert_eq!(all.len(), 2);
         assert!(all[1].user_id.is_none());
         assert_eq!(all[1].username.as_deref(), Some("alice"));
+        assert_eq!(all[1].account_id, Some(uid));
         assert_eq!(
             list_for_resource(&pool, "post", "hello")
                 .await
@@ -354,8 +361,9 @@ mod tests {
             .unwrap()
     }
 
-    /// Rows written before the username column get their account's name;
-    /// rows of accounts already deleted, and rows with no account, get none.
+    /// Rows written before the username and account id columns get their
+    /// account's name and id; rows of accounts already deleted, and rows with
+    /// no account, get neither.
     #[tokio::test]
     async fn upgrade_records_the_username_of_existing_rows() {
         let pool = crate::test_support::pool_at_version(132).await;
@@ -374,12 +382,19 @@ mod tests {
 
         crate::test_support::finish_migrations(&pool).await;
 
-        let names: Vec<Option<String>> =
-            sqlx::query_scalar("SELECT username FROM audit_log ORDER BY id")
+        let rows: Vec<(Option<String>, Option<i64>)> =
+            sqlx::query_as("SELECT username, account_id FROM audit_log ORDER BY id")
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(names, [Some("kept".to_owned()), None, None]);
+        assert_eq!(
+            rows,
+            [
+                (Some("kept".to_owned()), Some(kept)),
+                (None, None),
+                (None, None)
+            ]
+        );
     }
 
     #[tokio::test]

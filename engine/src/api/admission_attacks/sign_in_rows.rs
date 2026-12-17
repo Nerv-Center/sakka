@@ -273,7 +273,7 @@ async fn first_admin_setup_records_the_account_and_the_login() {
 }
 
 /// Deleting an account clears the user id of its rows; the admin audit log
-/// still names the account.
+/// still names the account by username and id.
 #[tokio::test]
 async fn audit_log_names_a_deleted_account() {
     let h = Harness::new().await;
@@ -317,4 +317,5 @@ async fn audit_log_names_a_deleted_account() {
         .unwrap();
     assert_eq!(login["user_id"], serde_json::Value::Null);
     assert_eq!(login["username"], "row-deleted");
+    assert_eq!(login["account_id"], id);
 }

@@ -3,6 +3,14 @@
   "title": "AuditEntry",
   "type": "object",
   "properties": {
+    "account_id": {
+      "description": "The account's id when the row was written; it stays after the account is deleted.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
     "action": {
       "type": "string"
     },
