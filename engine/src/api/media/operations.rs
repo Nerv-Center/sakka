@@ -4,10 +4,12 @@ use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
 
-/// A shared project gate lease for media work on one claim, held from the
-/// claim's credential check to its resolution. Revocations take the gate
-/// exclusively, so a revocation waits for that work, and a revocation that
-/// runs between two leases is refused by the next claim. Never take a lease,
+/// A shared project gate lease for one step of media work: a claim's
+/// credential check and the storage work under it, or the metadata commit
+/// that resolves claims (bulk move commits all its claims under one later
+/// lease). Revocations take the gate exclusively, so a revocation waits for
+/// leased work, and a revocation that runs between two leases is refused by
+/// the next claim or metadata commit, which both recheck the caller. Never take a lease,
 /// or the exclusive gate (`mutation::run`, `references::update`), while
 /// holding one: the gate is fair, so a queued exclusive waiter would leave
 /// both waiting.

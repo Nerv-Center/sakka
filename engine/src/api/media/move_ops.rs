@@ -298,6 +298,17 @@ async fn bulk_move_owned(
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
     for filename in &body.filenames {
+        // Between files, where the batch holds no lease.
+        #[cfg(test)]
+        {
+            if !renamed.is_empty() {
+                crate::api::auth::credential_race_tests::pause(
+                    "media-bulk-move-next-file",
+                    &auth_user.username,
+                )
+                .await;
+            }
+        }
         // Extract just the base filename (strip any existing space prefix)
         let base_name = filename.rsplit('/').next().unwrap_or(filename);
         let new_name = if body.target_space.is_empty() {
