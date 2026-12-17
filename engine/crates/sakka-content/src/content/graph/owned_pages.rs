@@ -17,6 +17,10 @@ mod tests;
 #[derive(Debug, Default)]
 pub(super) struct OwnedContent {
     snapshots: OwnedSnapshots,
+    /// References the build left out (see [`identity::left_out`]). They
+    /// match nothing in the build, but exports carry them for links to
+    /// that content.
+    left_out_references: Vec<ReferenceAddress>,
     index: PublishedDestinationIndex,
     owners: HashMap<String, ContentKey>,
     navigation_lookup: HashMap<String, usize>,
@@ -45,11 +49,6 @@ impl ContentGraph {
     /// links were dropped; the list grows as pages render.
     pub fn links_to_left_out(&self) -> Vec<String> {
         self.owned.index.unlinked()
-    }
-    /// Keys of the references this build left out. Owned exports that link
-    /// to one keep their previous version.
-    pub fn left_out_keys(&self) -> HashSet<ContentKey> {
-        self.owned.index.left_out_keys()
     }
     pub fn reference_addresses(&self) -> &[ReferenceAddress] {
         &self.owned.snapshots.references
@@ -87,6 +86,7 @@ impl ContentGraph {
                 .references
                 .iter()
                 .filter(|r| self.owned.index.get(&r.key).is_some())
+                .chain(&self.owned.left_out_references)
                 .cloned()
                 .collect(),
         }
@@ -94,13 +94,16 @@ impl ContentGraph {
 
     pub fn set_owned_snapshots(&mut self, mut snapshots: OwnedSnapshots) -> Result<()> {
         // `load` leaves out content whose stored names break the identifier
-        // rule, so their references match nothing. Drop them, and those of
-        // a dropped space's categories and posts, instead of failing. Links to
-        // them are dropped too, so keep each one's address for the report.
+        // rule, so their references match nothing. Set them aside, with those
+        // of a left-out space's categories and posts, instead of failing.
+        // Links to them are dropped from the site, so keep each one's address
+        // for the report, and keep the references for the exports.
         let left_out = identity::left_out(&snapshots.references);
-        snapshots
-            .references
-            .retain(|r| !left_out.contains_key(&r.key));
+        let (left_out_references, references): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut snapshots.references)
+                .into_iter()
+                .partition(|r| left_out.contains_key(&r.key));
+        snapshots.references = references;
         let mut refs = HashMap::new();
         let mut addresses = std::collections::HashSet::new();
         for reference in &snapshots.references {
@@ -277,6 +280,7 @@ impl ContentGraph {
         }
         self.owned = OwnedContent {
             snapshots,
+            left_out_references,
             index,
             owners,
             navigation_lookup,

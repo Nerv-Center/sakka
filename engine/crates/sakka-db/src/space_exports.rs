@@ -1,56 +1,38 @@
 //! Generation-pinned public export receipts. Private drafts are never selected.
 
 use crate::{Pool, sq};
-use sakka_content::navigation::ContentKey;
 use sakka_content::navigation::identity::{ContentKind, OwnedSnapshots, ReferenceAddress};
-use std::collections::HashSet;
 pub mod restore;
-
-/// A generation's export snapshot and the content keys its build left out
-/// of the site, so recovery keeps the same export files that build kept.
-pub struct StoredExports {
-    pub snapshots: OwnedSnapshots,
-    pub left_out: HashSet<ContentKey>,
-}
 
 pub async fn capture(
     pool: &Pool,
     generation: &str,
     snapshots: &OwnedSnapshots,
-    left_out: &HashSet<ContentKey>,
 ) -> anyhow::Result<()> {
     let json = serde_json::to_string(snapshots)?;
     anyhow::ensure!(
         json.len() <= 64 * 1024 * 1024,
         "Owned exports exceed build limits"
     );
-    let mut keys: Vec<&ContentKey> = left_out.iter().collect();
-    keys.sort();
     sqlx::query(sq(
-        "INSERT INTO space_export_generations(generation,snapshot_json,left_out_json) VALUES($1,$2,$3)",
+        "INSERT INTO space_export_generations(generation,snapshot_json) VALUES($1,$2)",
     ))
     .bind(generation)
     .bind(json)
-    .bind(serde_json::to_string(&keys)?)
     .execute(pool)
     .await?;
     Ok(())
 }
 
-pub async fn get(pool: &Pool, generation: &str) -> anyhow::Result<Option<StoredExports>> {
-    let row: Option<(String, String)> = sqlx::query_as(sq(
-        "SELECT snapshot_json,left_out_json FROM space_export_generations WHERE generation=$1",
+pub async fn get(pool: &Pool, generation: &str) -> anyhow::Result<Option<OwnedSnapshots>> {
+    let row: Option<String> = sqlx::query_scalar(sq(
+        "SELECT snapshot_json FROM space_export_generations WHERE generation=$1",
     ))
     .bind(generation)
     .fetch_optional(pool)
     .await?;
-    row.map(|(snapshots, left_out)| {
-        Ok(StoredExports {
-            snapshots: serde_json::from_str(&snapshots)?,
-            left_out: serde_json::from_str(&left_out)?,
-        })
-    })
-    .transpose()
+    row.map(|snapshots| Ok(serde_json::from_str(&snapshots)?))
+        .transpose()
 }
 
 /// Called while holding the output writer, after recovering the active receipt.

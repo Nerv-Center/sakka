@@ -412,6 +412,7 @@ mod contributors;
 mod left_out;
 mod left_out_trash;
 mod left_out_writes;
+mod legacy_trash;
 mod listing;
 mod navigation_mutations;
 mod pagination;

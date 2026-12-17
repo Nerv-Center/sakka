@@ -1,6 +1,6 @@
 //! Portable reference metadata for database-free builds; never an access grant.
 use crate::{
-    navigation::{ContentKey, NavigationSnapshot},
+    navigation::{ContentKey, Destination, NavigationSnapshot, SpaceSelector},
     page_document::valid_identifier,
     space_page::SpacePageSnapshot,
 };
@@ -42,6 +42,31 @@ impl ReferenceAddress {
         ensure!(
             if self.kind == ContentKind::Post {
                 valid_identifier(&self.category)
+            } else {
+                self.category.is_empty()
+            },
+            "Invalid reference category"
+        );
+        Ok(())
+    }
+
+    /// [`Self::validate`] for a reference read from an export. An export
+    /// also carries the references of content the build left out because
+    /// its stored names break the identifier rule (see [`left_out`]); those
+    /// are checked for shape only: a non-empty slug, an owner exactly when
+    /// the kind needs one, and a category on a post and on nothing else.
+    pub fn validate_exported(&self) -> Result<()> {
+        if self.names_are_identifiers() {
+            return self.validate();
+        }
+        ensure!(!self.slug.is_empty(), "Invalid reference slug");
+        ensure!(
+            (self.kind == ContentKind::Space) == self.owner_key.is_none(),
+            "Invalid reference owner"
+        );
+        ensure!(
+            if self.kind == ContentKind::Post {
+                !self.category.is_empty()
             } else {
                 self.category.is_empty()
             },
@@ -135,6 +160,33 @@ pub fn left_out(references: &[ReferenceAddress]) -> HashMap<ContentKey, String> 
         .collect()
 }
 
+/// The stored address of the left-out content a link reaches: the
+/// link's space when that space was left out, otherwise its target when
+/// the target was. `current` is the key of the space whose document
+/// holds the link, for links to "this space". `None` for a URL and for
+/// a link that reaches no left-out content.
+pub fn left_out_target<'a>(
+    left_out: &'a HashMap<ContentKey, String>,
+    target: &Destination,
+    current: Option<&ContentKey>,
+) -> Option<&'a str> {
+    let (scope, key) = match target {
+        Destination::Url { .. } => return None,
+        Destination::Portal { scope } => (scope, None),
+        Destination::Page { scope, key }
+        | Destination::Category { scope, key }
+        | Destination::Post { scope, key } => (scope, Some(key)),
+    };
+    let owner = match scope {
+        SpaceSelector::ThisSpace {} => current,
+        SpaceSelector::Space { key } => Some(key),
+    };
+    owner
+        .and_then(|owner| left_out.get(owner))
+        .or_else(|| key.and_then(|key| left_out.get(key)))
+        .map(String::as_str)
+}
+
 /// The stored address of a left-out reference: `space`, `space/category` or
 /// `space/category/slug`, with the space slug taken from its owner reference.
 fn left_out_address(
@@ -152,3 +204,6 @@ fn left_out_address(
         ContentKind::Category | ContentKind::Page => format!("{space}/{}", reference.slug),
     }
 }
+
+#[cfg(test)]
+mod tests;

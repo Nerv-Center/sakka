@@ -217,6 +217,15 @@ fn name_slug(name: &str) -> Result<String> {
     Ok(slug)
 }
 
+/// The text of a `_space.toml` or `_category.toml` that sets only `name`.
+fn name_file(name: &str) -> Result<String> {
+    #[derive(serde::Serialize)]
+    struct NameFile<'a> {
+        name: &'a str,
+    }
+    Ok(toml::to_string(&NameFile { name })?)
+}
+
 fn new_space(project_dir: &Path, name: &str) -> Result<()> {
     let slug = name_slug(name)?;
     let dir = project_dir.join("content").join(&slug);
@@ -226,7 +235,7 @@ fn new_space(project_dir: &Path, name: &str) -> Result<()> {
     }
 
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("_space.toml"), format!("name = \"{}\"\n", name))?;
+    std::fs::write(dir.join("_space.toml"), name_file(name)?)?;
 
     println!("Created space: content/{}/", slug);
     Ok(())
@@ -256,10 +265,7 @@ fn new_category(project_dir: &Path, path: &str) -> Result<()> {
     }
 
     std::fs::create_dir_all(&cat_dir)?;
-    std::fs::write(
-        cat_dir.join("_category.toml"),
-        format!("name = \"{}\"\n", category_name),
-    )?;
+    std::fs::write(cat_dir.join("_category.toml"), name_file(category_name)?)?;
 
     println!(
         "Created category: content/{}/{}/",
@@ -276,6 +282,10 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
 
     let space_slug = parts[0];
     let category_slug = parts[1];
+    for (part, value) in [("Space", space_slug), ("Category", category_slug)] {
+        sakka_content::identifier::check_identifier(value)
+            .map_err(|error| anyhow!("{part} '{value}' {error}"))?;
+    }
     let post_slug = name_slug(title)?;
 
     let cat_dir = project_dir
@@ -296,23 +306,21 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
     }
 
     let today = sakka_content::dates::local_today();
+    #[derive(serde::Serialize)]
+    struct NewPostFrontmatter<'a> {
+        title: &'a str,
+        date: &'a str,
+        tags: Vec<String>,
+        draft: bool,
+    }
+    let frontmatter = toml::to_string(&NewPostFrontmatter {
+        title,
+        date: &today,
+        tags: Vec::new(),
+        draft: true,
+    })?;
     let content = format!(
-        r#"---
-title = "{}"
-date = "{}"
-tags = []
-draft = true
-# type = "page"
-# series = "series-slug"
-# episode = 1
-# refs = ["{}/{}/some-post"]
----
-
-= {}
-
-Write your content here.
-"#,
-        title, today, space_slug, category_slug, title
+        "---\n{frontmatter}# type = \"page\"\n# series = \"series-slug\"\n# episode = 1\n# refs = [\"{space_slug}/{category_slug}/some-post\"]\n---\n\n= {title}\n\nWrite your content here.\n"
     );
 
     std::fs::write(&post_path, content)?;

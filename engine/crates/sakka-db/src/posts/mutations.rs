@@ -86,6 +86,9 @@ pub(crate) async fn remove_row_in(
     .await?
     {
         references::set_state(&mut *conn, &record.key, state).await?;
+        if matches!(state, ReferenceState::Trashed) {
+            save_trashed_author_in(&mut *conn, &record.key, space, category, slug).await?;
+        }
     }
     sqlx::query(sq(
         "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
@@ -93,6 +96,52 @@ pub(crate) async fn remove_row_in(
     .bind(space)
     .bind(category)
     .bind(slug)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Keep the author of the post row at this address under the post's
+/// reference key, replacing any author kept for that key before, so a
+/// restore from the trash can give the post its author back.
+async fn save_trashed_author_in(
+    conn: &mut Connection,
+    key: &str,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<()> {
+    forget_trashed_author_in(&mut *conn, key).await?;
+    sqlx::query(sq(
+        "INSERT INTO trashed_post_authors (reference_key, author_id) SELECT $1, author_id FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND author_id IS NOT NULL",
+    ))
+    .bind(key)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Take the author kept for this reference key, removing the kept row.
+async fn take_trashed_author_in(conn: &mut Connection, key: &str) -> Result<Option<i64>> {
+    let author = sqlx::query_scalar(sq(
+        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id",
+    ))
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(author)
+}
+
+/// Drop the author kept for a trashed post whose reference leaves the
+/// trash without a restore.
+pub(crate) async fn forget_trashed_author_in(conn: &mut Connection, key: &str) -> Result<()> {
+    sqlx::query(sq(
+        "DELETE FROM trashed_post_authors WHERE reference_key=$1",
+    ))
+    .bind(key)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -163,6 +212,7 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .fetch_one(&mut *conn)
     .await?;
     ensure!(exists == 0, "A post already occupies the restore path");
+    let mut saved_author = None;
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -174,8 +224,13 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .await?
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
+        saved_author = take_trashed_author_in(&mut *conn, &record.key).await?;
     }
-    upsert_index_in(&mut *conn, row).await?;
+    let row = PostRow {
+        author_id: row.author_id.or(saved_author),
+        ..row.clone()
+    };
+    upsert_index_in(&mut *conn, &row).await?;
     Ok(())
 }
 
@@ -206,6 +261,7 @@ pub(crate) async fn forget_trashed_row_in(
     .await?
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Deleted).await?;
+        forget_trashed_author_in(&mut *conn, &record.key).await?;
     }
     let replacement: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",

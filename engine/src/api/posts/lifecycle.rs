@@ -98,14 +98,15 @@ pub(crate) async fn move_post_core(
         .join(&from.category)
         .join(format!("{}.typ", from.slug));
     let has_file = src_path.exists();
-    if !has_file {
-        let head = sakka_db::posts::read_move_file_state_in(&mut tx, from).await?;
-        if !head.is_some_and(|(live, removed)| live.is_none() || removed) {
-            return Err(ApiError::not_found(format!(
-                "Post not found: {}/{}/{}",
-                from.space, from.category, from.slug
-            )));
-        }
+    // A post with no file moves as a row when the exports hold no file for
+    // it: never published, its file removed outside the editor, or taken
+    // down by the Trash and restored.
+    if !has_file && sakka_db::posts::read_move_expects_file_in(&mut tx, from).await? != Some(false)
+    {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            from.space, from.category, from.slug
+        )));
     }
     let target_dir = content_dir.join(&to.space).join(&to.category);
     if has_file && !target_dir.exists() {

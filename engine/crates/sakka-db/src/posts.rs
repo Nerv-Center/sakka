@@ -59,7 +59,8 @@ mod portable;
 pub(crate) use date_order::backfill as backfill_date_order;
 pub use managed::{
     active_heads_in_category_in, carry_category_records_in, guard_legacy_in, managed_at_in,
-    read_move_draft_source_in, read_move_file_state_in, read_move_row_in,
+    read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
+    read_move_row_in,
 };
 pub(crate) use managed::{category_has_heads_in, guard_category_in, index_published_in};
 pub(crate) use portable::backfill as backfill_portable_keys;
@@ -73,15 +74,16 @@ pub(crate) use mutations::rename_category_in;
 pub use mutations::{
     delete, move_category_posts, relocate, rename_category, restore, trash, upsert,
 };
+pub(crate) use mutations::{
+    forget_trashed_author_in, forget_trashed_row_in, relocate_row_in, remove_row_in,
+    restore_row_in, upsert_index_in,
+};
 pub use mutations::{
     forget_trashed_authorized, relocate_authorized, restore_authorized,
     update_file_mtime_authorized,
 };
 pub use mutations::{
     forget_trashed_in, relocate_in, remove_in, restore_in, update_file_mtime_in, upsert_in,
-};
-pub(crate) use mutations::{
-    forget_trashed_row_in, relocate_row_in, remove_row_in, restore_row_in, upsert_index_in,
 };
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
@@ -837,5 +839,7 @@ mod record_move_tests;
 mod row_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trashed_author_tests;
 #[cfg(test)]
 mod visibility_tests;

@@ -89,7 +89,7 @@ pub(super) fn render_into(
         &[],
         None,
     )
-    .map(|(report, _, _)| report)
+    .map(|(report, _)| report)
 }
 
 pub(super) fn render_with_portals(
@@ -112,7 +112,6 @@ pub(super) fn render_with_portals(
 ) -> Result<(
     BuildReport,
     sakka_content::navigation::identity::OwnedSnapshots,
-    std::collections::HashSet<sakka_content::navigation::ContentKey>,
 )> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -804,15 +803,9 @@ pub(super) fn render_with_portals(
         invalid_addresses: graph.invalid_addresses().to_vec(),
         // Read after rendering: pages record the links they dropped.
         links_to_left_out: graph.links_to_left_out(),
-        // Filled when the exports are applied.
-        exports_kept: Vec::new(),
     };
 
-    Ok((
-        report,
-        graph.public_owned_snapshots(),
-        graph.left_out_keys(),
-    ))
+    Ok((report, graph.public_owned_snapshots()))
 }
 
 pub(super) fn run_hooks(
