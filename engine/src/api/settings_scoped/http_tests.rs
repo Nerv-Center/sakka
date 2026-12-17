@@ -869,6 +869,34 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     );
 }
 
+/// Authority over a space is checked inside the settings write. A refused
+/// write commits nothing, so it must not start a site build: otherwise any
+/// signed-in account could start full builds at will.
+#[tokio::test]
+async fn refused_space_settings_patch_requests_no_build() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    seed_space(&state, "blog").await;
+    let author = author_auth(&state).await;
+    let before = state.build_queue.requested();
+
+    let err = patch_space_settings(
+        State(state.clone()),
+        Extension(author),
+        Path("blog".to_string()),
+        Json(patch_body(&[("description", serde_json::json!("refused"))])),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN);
+    assert_eq!(
+        state.build_queue.requested(),
+        before,
+        "a refused space settings write requested a site build"
+    );
+}
+
 #[tokio::test]
 async fn get_space_settings_unknown_space_404() {
     let tmp = tempfile::TempDir::new().unwrap();

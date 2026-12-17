@@ -145,6 +145,9 @@ async fn move_file_owned(
     let entry = media_backend.rename(&body.from, &body.to).await?;
     // No old derivative may become public if the source name is reused.
     super::operations::delete_variants(media_backend.as_ref(), &body.from).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-move-metadata", &auth_user.username)
+        .await;
 
     // Recheck the caller where the move commits. A revocation that finished
     // while the bytes moved refuses it, and the file goes back.
@@ -433,6 +436,9 @@ async fn bulk_move_owned(
             }
         }
     }
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-bulk-move-metadata", &auth_user.username)
+        .await;
 
     // Apply every DB row migration in one transaction (one commit instead of
     // 2N auto-committed writes), after rechecking the caller for every pair

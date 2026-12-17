@@ -1,19 +1,20 @@
-//! Media deletes whose request is dropped after the stored bytes are gone.
+//! Media writes whose request is dropped between the storage step and the
+//! metadata commit.
 //!
 //! A route timeout or a client disconnect drops the handler future. Once the
-//! storage delete is done, the metadata commit that resolves the filename
-//! claim must still run, or the claim is left unverified and the name stays
-//! blocked for every reader.
+//! stored bytes are deleted or renamed, the metadata commit that resolves the
+//! filename claims must still run, or the claims are left unverified and the
+//! names stay blocked for every reader.
 
 use super::account_delete_tests::{Setup, setup};
-use super::{BulkDeleteRequest, bulk_delete, delete};
+use super::move_ops::{BulkMoveRequest, MoveMediaRequest};
+use super::{BulkDeleteRequest, bulk_delete, bulk_move, delete, move_file};
 use crate::api::auth::credential_race_tests::install;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
+use sakka_db::test_support::HANG_LIMIT;
 use std::time::Duration;
-
-const FLOW: &str = "media-delete-metadata";
 
 /// Wait at the metadata pause, drop the request there, then let any work
 /// still waiting at the pause go on.
@@ -22,33 +23,71 @@ async fn drop_at_metadata<T: Send + 'static>(
     started: tokio::sync::oneshot::Receiver<()>,
     resume: tokio::sync::oneshot::Sender<()>,
 ) {
-    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+    tokio::time::timeout(HANG_LIMIT, started)
         .await
-        .expect("the delete must reach its metadata transaction")
+        .expect("the request must reach its metadata transaction")
         .unwrap();
     request.abort();
-    assert!(request.await.unwrap_err().is_cancelled());
+    assert!(request.await.is_err_and(|error| error.is_cancelled()));
     let _ = resume.send(());
 }
 
-/// The media row and the stored bytes are gone and no claim blocks the name.
-async fn assert_deleted_and_usable(setup: &Setup) {
+/// What the database and the store hold for one filename.
+#[derive(Debug, PartialEq)]
+struct Name {
+    row: bool,
+    stored: bool,
+    blocked: bool,
+}
+
+const GONE: Name = Name {
+    row: false,
+    stored: false,
+    blocked: false,
+};
+
+const PRESENT: Name = Name {
+    row: true,
+    stored: true,
+    blocked: false,
+};
+
+async fn observe(setup: &Setup, name: &str) -> Name {
     let pool = &setup.state.pool;
-    let backend = setup.state.backend("local").unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let row = sakka_db::media::find(pool, setup.filename).await.unwrap();
-        let blocked = sakka_db::media::uploads::read_blocked(pool, setup.filename)
+    Name {
+        row: sakka_db::media::find(pool, name).await.unwrap().is_some(),
+        stored: setup
+            .state
+            .backend("local")
+            .unwrap()
+            .get(name)
             .await
-            .unwrap();
-        let stored = backend.get(setup.filename).await.is_ok();
-        if row.is_none() && !blocked && !stored {
+            .is_ok(),
+        blocked: sakka_db::media::uploads::read_blocked(pool, name)
+            .await
+            .unwrap(),
+    }
+}
+
+/// Wait until every name is in its expected state. The work the dropped
+/// request started may still be finishing.
+async fn assert_settled(setup: &Setup, expected: &[(&str, Name)]) {
+    let deadline = tokio::time::Instant::now() + HANG_LIMIT;
+    loop {
+        let mut observed = Vec::new();
+        for (name, _) in expected {
+            observed.push((*name, observe(setup, name).await));
+        }
+        if observed
+            .iter()
+            .zip(expected)
+            .all(|((_, seen), (_, wanted))| seen == wanted)
+        {
             return;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "after the dropped delete: media row present {}, name blocked {blocked}, bytes stored {stored}",
-            row.is_some()
+            "after the dropped request: {observed:?}"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -63,7 +102,7 @@ async fn a_media_delete_dropped_after_its_storage_delete_leaves_the_name_usable(
     )
     .await;
     let headers = super::test_session_headers(&setup.state.pool, setup.user.id).await;
-    let (started, resume) = install(FLOW, &setup.user.username);
+    let (started, resume) = install("media-delete-metadata", &setup.user.username);
     let request = tokio::spawn(delete(
         State(setup.state.clone()),
         Extension(setup.user.clone()),
@@ -71,7 +110,7 @@ async fn a_media_delete_dropped_after_its_storage_delete_leaves_the_name_usable(
         Path(setup.filename.into()),
     ));
     drop_at_metadata(request, started, resume).await;
-    assert_deleted_and_usable(&setup).await;
+    assert_settled(&setup, &[(setup.filename, GONE)]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -83,7 +122,7 @@ async fn a_bulk_delete_dropped_after_its_storage_delete_leaves_the_name_usable()
     )
     .await;
     let headers = super::test_session_headers(&setup.state.pool, setup.user.id).await;
-    let (started, resume) = install(FLOW, &setup.user.username);
+    let (started, resume) = install("media-delete-metadata", &setup.user.username);
     let request = tokio::spawn(bulk_delete(
         State(setup.state.clone()),
         Extension(setup.user.clone()),
@@ -93,5 +132,65 @@ async fn a_bulk_delete_dropped_after_its_storage_delete_leaves_the_name_usable()
         }),
     ));
     drop_at_metadata(request, started, resume).await;
-    assert_deleted_and_usable(&setup).await;
+    assert_settled(&setup, &[(setup.filename, GONE)]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_dropped_after_its_storage_rename_leaves_both_names_usable() {
+    let setup = setup(
+        "dropped-mover",
+        sakka_db::users::Role::Admin,
+        "dropped-move.png",
+    )
+    .await;
+    let headers = super::test_session_headers(&setup.state.pool, setup.user.id).await;
+    let (started, resume) = install("media-move-metadata", &setup.user.username);
+    let request = tokio::spawn(move_file(
+        State(setup.state.clone()),
+        Extension(setup.user.clone()),
+        headers,
+        Json(MoveMediaRequest {
+            from: setup.filename.into(),
+            to: "dropped-moved.png".into(),
+        }),
+    ));
+    drop_at_metadata(request, started, resume).await;
+    assert_settled(
+        &setup,
+        &[(setup.filename, GONE), ("dropped-moved.png", PRESENT)],
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bulk_move_dropped_after_its_storage_renames_leaves_both_names_usable() {
+    let setup = setup(
+        "dropped-bulk-mover",
+        sakka_db::users::Role::Admin,
+        "dropped-bulk-move.png",
+    )
+    .await;
+    let pool = &setup.state.pool;
+    crate::api::rbac_http_test::seed_space(pool, &setup.state.project_dir, "news", "public").await;
+    crate::api::rbac_http_test::grant_space_role(pool, setup.user.id, "news", "author").await;
+    let headers = super::test_session_headers(pool, setup.user.id).await;
+    let (started, resume) = install("media-bulk-move-metadata", &setup.user.username);
+    let request = tokio::spawn(bulk_move(
+        State(setup.state.clone()),
+        Extension(setup.user.clone()),
+        headers,
+        Json(BulkMoveRequest {
+            filenames: vec![setup.filename.into()],
+            target_space: "news".into(),
+        }),
+    ));
+    drop_at_metadata(request, started, resume).await;
+    assert_settled(
+        &setup,
+        &[
+            (setup.filename, GONE),
+            ("news/dropped-bulk-move.png", PRESENT),
+        ],
+    )
+    .await;
 }
