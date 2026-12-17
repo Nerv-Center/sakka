@@ -1,5 +1,6 @@
 //! Shared fixtures for builder regression tests.
 
+use crate::builder::assets::MAX_MINIFIED_CSS_BYTES;
 use crate::builder::assets::copy_dir_recursive;
 use crate::builder::assets::copy_theme_static_assets;
 use crate::builder::assets::inject_theme_identity;

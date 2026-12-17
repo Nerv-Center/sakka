@@ -494,14 +494,31 @@ pub(super) fn strip_js_comments(input: &str) -> String {
     }
 }
 
+/// The largest CSS file [`minify_css_file`] minifies. A theme's imports are
+/// inlined before this step, so the file can reach the bundler's 16 MiB limit.
+/// The parsed stylesheet takes memory in proportion to its source: about 60 to
+/// 90 bytes for each byte of ordinary rules, up to 205 in the worst case
+/// measured, so this limit holds it under about 205 MiB. Vanilla-base bundles
+/// to about 235 KB and a child theme of it to about 275 KB.
+pub(super) const MAX_MINIFIED_CSS_BYTES: u64 = 1024 * 1024;
+
 /// Minify a CSS file in-place through sakka-css (lightningcss). Files already
-/// minified (*.min.css) are skipped. Parse recoveries are surfaced on stderr:
-/// each one names a construct browsers silently drop (an early-terminated
-/// comment, a selector typo) — a build should be loud about those instead of
-/// shipping the mangled bytes.
+/// minified (*.min.css) are skipped, and files over [`MAX_MINIFIED_CSS_BYTES`]
+/// are left as written with a warning. Parse recoveries are surfaced on
+/// stderr: each one names a construct browsers silently drop (an
+/// early-terminated comment, a selector typo) — a build should be loud about
+/// those instead of shipping the mangled bytes.
 pub(super) fn minify_css_file(path: &Path) -> Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".min.css") {
+        return Ok(());
+    }
+    if std::fs::metadata(path)?.len() > MAX_MINIFIED_CSS_BYTES {
+        eprintln!(
+            "warning: {}: CSS is over {} MiB; file left unminified",
+            path.display(),
+            MAX_MINIFIED_CSS_BYTES / (1024 * 1024)
+        );
         return Ok(());
     }
     let source = std::fs::read_to_string(path)?;
