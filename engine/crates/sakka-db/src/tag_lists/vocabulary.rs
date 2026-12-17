@@ -332,6 +332,16 @@ pub enum EditError {
     /// The session's store lost a kind or a group. Ribotag has no change that
     /// removes either, so this means a bug.
     Removed { what: &'static str, id: i64 },
+    /// A tag or kind name is already used in its kind or list.
+    NameTaken { name: String },
+    /// A tag is being merged into itself.
+    SameTag { id: i64 },
+    /// An id from the caller does not belong to the edited list.
+    NotInList { what: &'static str, id: i64 },
+    /// The built-in Rating list does not permit this structural edit.
+    Builtin,
+    /// Text failed the tag-list name rules.
+    InvalidText { field: &'static str },
     /// A database write or read failed.
     Database(anyhow::Error),
 }
@@ -348,6 +358,16 @@ impl std::fmt::Display for EditError {
                 formatter,
                 "the edit removed {what} {id}; tag lists never remove kinds or groups"
             ),
+            Self::NameTaken { name } => {
+                write!(formatter, "the name {name} is already taken")
+            }
+            Self::SameTag { .. } => write!(formatter, "a tag cannot be merged into itself"),
+            Self::NotInList { what, id } => write!(formatter, "{what} {id} is not in this list"),
+            Self::Builtin => write!(formatter, "the Rating list does not allow this change"),
+            Self::InvalidText { field } => write!(
+                formatter,
+                "{field} is empty, longer than 200 characters or contains a control character"
+            ),
             Self::Database(error) => write!(formatter, "{error}"),
         }
     }
@@ -360,6 +380,11 @@ impl std::error::Error for EditError {
             Self::Vocabulary(error) => Some(error),
             Self::UnknownList(_) => None,
             Self::Removed { .. } => None,
+            Self::NameTaken { .. } => None,
+            Self::SameTag { .. } => None,
+            Self::NotInList { .. } => None,
+            Self::Builtin => None,
+            Self::InvalidText { .. } => None,
             Self::Database(error) => Some(error.as_ref()),
         }
     }
@@ -389,6 +414,38 @@ impl From<sqlx::Error> for EditError {
     }
 }
 
+/// Locks a list for the caller's write transaction and advances its revision.
+pub(super) async fn lock_list(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+) -> Result<(), EditError> {
+    let updated = sqlx::query(crate::sq(
+        "UPDATE tag_lists SET revision = revision + 1, updated_at = $2 WHERE id = $1",
+    ))
+    .bind(list.0)
+    .bind(sakka_content::dates::now_seconds())
+    .execute(&mut ***tx)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(EditError::UnknownList(list));
+    }
+    Ok(())
+}
+
+/// Runs an edit after the caller has locked the list in this transaction.
+pub(super) async fn edit_locked_list_in<T>(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    edit: impl FnOnce(&mut ribotag::Session<ribotag::MemoryStore>) -> Result<T, EditError>,
+) -> Result<(T, IdMap), EditError> {
+    let before = load_snapshot(tx, list).await?;
+    let mut session = ribotag::Session::open(ribotag::MemoryStore::from_snapshot(before.clone()))?;
+    let value = edit(&mut session)?;
+    let after = session.store().snapshot().clone();
+    let ids = super::diff::write_in(tx, list, &before, &after).await?;
+    Ok((value, ids))
+}
+
 /// Runs an edit inside the caller's write transaction.
 ///
 /// It updates the list revision first, locking the row so PostgreSQL edits run
@@ -404,20 +461,6 @@ pub async fn edit_list_in<T>(
     list: ListId,
     edit: impl FnOnce(&mut ribotag::Session<ribotag::MemoryStore>) -> Result<T, EditError>,
 ) -> Result<(T, IdMap), EditError> {
-    let updated = sqlx::query(crate::sq(
-        "UPDATE tag_lists SET revision = revision + 1, updated_at = $2 WHERE id = $1",
-    ))
-    .bind(list.0)
-    .bind(sakka_content::dates::now_seconds())
-    .execute(&mut ***tx)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err(EditError::UnknownList(list));
-    }
-    let before = load_snapshot(tx, list).await?;
-    let mut session = ribotag::Session::open(ribotag::MemoryStore::from_snapshot(before.clone()))?;
-    let value = edit(&mut session)?;
-    let after = session.store().snapshot().clone();
-    let ids = super::diff::write_in(tx, list, &before, &after).await?;
-    Ok((value, ids))
+    lock_list(tx, list).await?;
+    edit_locked_list_in(tx, list, edit).await
 }

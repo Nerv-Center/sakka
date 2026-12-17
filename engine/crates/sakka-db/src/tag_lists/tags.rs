@@ -1,0 +1,280 @@
+//! Creation and editing of tag-list tags and their relationships.
+//!
+//! Every function locks the list first; on any error the caller drops the transaction.
+
+use anyhow::anyhow;
+use ribotag::{AssignedId, Change, Origin};
+
+use super::rules::{
+    check_locale, check_text, existing_kind, existing_tag, refuse_builtin, tag_name_taken,
+};
+use super::vocabulary::{edit_locked_list_in, lock_list};
+use super::{EditError, ListId};
+
+/// Creates a curated tag with a localized display name.
+pub async fn create_tag(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    kind: ribotag::KindId,
+    name: &str,
+    locale: &str,
+) -> Result<ribotag::TagId, EditError> {
+    let locale = check_locale(locale)?;
+    let name = check_text("tag name", name)?;
+    lock_list(tx, list).await?;
+    refuse_builtin(tx, list).await?;
+    let (memory_tag, ids) = edit_locked_list_in(tx, list, |session| {
+        existing_kind(session, kind)?;
+        if tag_name_taken(session, kind, &name, None) {
+            return Err(EditError::NameTaken { name: name.clone() });
+        }
+        let group = session.vocabulary().unsorted_group(kind)?;
+        let applied = session.apply(vec![Change::CreateTag {
+            kind,
+            group,
+            canonical: ribotag::normalize(&name),
+            origin: Origin::Curated,
+        }])?;
+        let tag = match applied.assigned.first().copied().flatten() {
+            Some(AssignedId::Tag(tag)) => tag,
+            found => {
+                return Err(EditError::Database(anyhow!(
+                    "Ribotag assigned {found:?} for a new tag"
+                )));
+            }
+        };
+        session.apply(vec![Change::SetName {
+            tag,
+            locale: locale.clone(),
+            name: name.clone(),
+            origin: Origin::Curated,
+        }])?;
+        Ok(tag)
+    })
+    .await?;
+    Ok(ids.tag(memory_tag))
+}
+
+/// Replaces a tag's display name without changing its canonical name.
+pub async fn rename_tag(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    name: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
+    let name = check_text("tag name", name)?;
+    lock_list(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        let row = existing_tag(session, tag)?;
+        if tag_name_taken(session, row.kind, &name, Some(tag)) {
+            return Err(EditError::NameTaken { name: name.clone() });
+        }
+        session.apply(vec![Change::SetName {
+            tag,
+            locale: locale.clone(),
+            name: name.clone(),
+            origin: Origin::Curated,
+        }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Adds a curated alias (other name) to a tag.
+pub async fn add_alias(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
+    let alias = check_text("alias", alias)?;
+    lock_list(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        let row = existing_tag(session, tag)?;
+        if tag_name_taken(session, row.kind, &alias, Some(tag)) {
+            return Err(EditError::NameTaken {
+                name: alias.clone(),
+            });
+        }
+        let normalized = ribotag::normalize(&alias);
+        if session
+            .vocabulary()
+            .tags_named(row.kind, &normalized)
+            .contains(&tag)
+        {
+            return Ok(());
+        }
+        session.apply(vec![Change::AddOtherName {
+            tag,
+            locale: locale.clone(),
+            name: alias.clone(),
+            origin: Origin::Curated,
+        }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Removes an exact alias when the tag holds one.
+pub async fn remove_alias(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
+    let alias = alias.trim().to_owned();
+    lock_list(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, tag)?;
+        if !session
+            .store()
+            .snapshot()
+            .other_names
+            .iter()
+            .any(|row| row.tag == tag && row.locale == locale && row.name == alias)
+        {
+            return Ok(());
+        }
+        session.apply(vec![Change::RemoveOtherName {
+            tag,
+            locale: locale.clone(),
+            name: alias.clone(),
+        }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Adds an implication edge between two tags.
+pub async fn add_implication(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    lock_list(tx, list).await?;
+    refuse_builtin(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, tag)?;
+        existing_tag(session, implies)?;
+        session.apply(vec![Change::AddImplication { tag, implies }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Removes an implication edge when the vocabulary has that implication.
+pub async fn remove_implication(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    lock_list(tx, list).await?;
+    refuse_builtin(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, tag)?;
+        existing_tag(session, implies)?;
+        if !session
+            .store()
+            .snapshot()
+            .implications
+            .iter()
+            .any(|edge| edge.tag == tag && edge.implies == implies)
+        {
+            return Ok(());
+        }
+        session.apply(vec![Change::RemoveImplication { tag, implies }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Merges `from` into `into`, preserving media links without duplicates.
+pub async fn merge_tag(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    from: ribotag::TagId,
+    into: ribotag::TagId,
+) -> Result<(), EditError> {
+    lock_list(tx, list).await?;
+    refuse_builtin(tx, list).await?;
+    if from == into {
+        return Err(EditError::SameTag { id: from.0 });
+    }
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3) FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3)";
+    let ids: Vec<i64> = sqlx::query_scalar(crate::sq(sql))
+        .bind(list.0)
+        .bind(from.0)
+        .bind(into.0)
+        .fetch_all(&mut ***tx)
+        .await?;
+    if !ids.contains(&from.0) {
+        return Err(EditError::NotInList {
+            what: "tag",
+            id: from.0,
+        });
+    }
+    if !ids.contains(&into.0) {
+        return Err(EditError::NotInList {
+            what: "tag",
+            id: into.0,
+        });
+    }
+
+    sqlx::query(crate::sq(
+        "UPDATE media_tags
+         SET tag_id = $2
+         WHERE tag_id = $1
+           AND filename NOT IN (
+               SELECT filename FROM media_tags WHERE tag_id = $2
+           )",
+    ))
+    .bind(from.0)
+    .bind(into.0)
+    .execute(&mut ***tx)
+    .await?;
+    sqlx::query(crate::sq("DELETE FROM media_tags WHERE tag_id = $1"))
+        .bind(from.0)
+        .execute(&mut ***tx)
+        .await?;
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, from)?;
+        existing_tag(session, into)?;
+        session.apply(vec![Change::MergeTag { from, into }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Deletes a tag and lets the database cascade remove its media links.
+pub async fn delete_tag(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+) -> Result<(), EditError> {
+    lock_list(tx, list).await?;
+    refuse_builtin(tx, list).await?;
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, tag)?;
+        session.apply(vec![Change::DeleteTag { tag }])?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}

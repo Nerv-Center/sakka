@@ -3,10 +3,21 @@
 //! is written in the caller's write transaction. Database ids are never reused.
 
 mod diff;
+mod rules;
 #[cfg(test)]
 mod tests;
+
+pub mod impact;
+pub mod kinds;
+pub mod tags;
 pub mod vocabulary;
 
+pub use impact::{Impact, ListImpact, list_impact, tag_impact};
+pub use kinds::{KindHue, KindPatch, create_kind, update_kind};
+pub use tags::{
+    add_alias, add_implication, create_tag, delete_tag, merge_tag, remove_alias,
+    remove_implication, rename_tag,
+};
 pub use vocabulary::{EditError, IdMap, edit_list_in, load_snapshot};
 
 /// The id of a row in `tag_lists`.
