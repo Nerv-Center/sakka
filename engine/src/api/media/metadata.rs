@@ -180,6 +180,24 @@ pub async fn set_metadata(
     Path(path): Path<String>,
     Json(body): Json<MediaMetadataPatch>,
 ) -> Result<Json<MediaMetadataResponse>, ApiError> {
+    let lease = super::operations::lease(&state).await?;
+    crate::api::mutation::run_owned(set_metadata_owned(
+        state, auth_user, headers, path, body, lease,
+    ))
+    .await
+}
+
+/// [`set_metadata`], under `_lease` from its first check to the claim's
+/// resolution. It runs in a task the request does not own, so a dropped
+/// request cannot leave the filename claim unresolved.
+async fn set_metadata_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    path: String,
+    body: MediaMetadataPatch,
+    _lease: crate::mutation_store::ReadGate,
+) -> Result<Json<MediaMetadataResponse>, ApiError> {
     if auth_user.id == 0 {
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
