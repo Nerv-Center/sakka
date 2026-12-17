@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::source_scan::test_only;
+
 /// Field names that hold a media file name, which may start with a space.
 const MEDIA_NAME_FIELDS: &[&str] = &[
     "filename",
@@ -293,26 +295,21 @@ fn field_name(line: &str) -> Option<&str> {
     .then_some(name)
 }
 
-fn is_test_path(path: &Path) -> bool {
-    path.components().any(|component| {
-        let name = component.as_os_str().to_string_lossy();
-        let stem = name.strip_suffix(".rs").unwrap_or(&name);
-        name == "tests" || stem == "tests" || stem.ends_with("_tests") || stem.ends_with("_test")
-    })
-}
-
-fn sources(root: &Path, files: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(root).expect("source directory") {
+/// Every `.rs` file under `dir`, a folder inside the crate source folder
+/// `src`, that is not compiled only for tests.
+fn sources(src: &Path, dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("source directory") {
         let path = entry.expect("source entry").path();
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy())
-            .unwrap_or_default();
-        if name == "write_after_revocation" || is_test_path(Path::new(name.as_ref())) {
+        let relative = path
+            .strip_prefix(src)
+            .expect("under the source folder")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if test_only(src, &relative) {
             continue;
         }
         if path.is_dir() {
-            sources(&path, files);
+            sources(src, &path, files);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             files.push(path);
         }
@@ -325,9 +322,9 @@ fn display_hit(hit: &Hit) -> String {
 
 #[test]
 fn every_space_field_in_a_request_body_is_declared() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
-    sources(&root, &mut files);
+    sources(&src, &src.join("api"), &mut files);
     let mut found = Vec::new();
     for path in files {
         let file = path
@@ -442,4 +439,36 @@ enum D {\n\
             },
         ]
     );
+}
+
+#[test]
+fn the_scan_reads_no_file_compiled_only_for_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path();
+    for (relative, text) in [
+        ("main.rs", "mod api;\n"),
+        ("api/mod.rs", "mod posts;\n#[cfg(test)]\nmod attacks;\n"),
+        ("api/posts.rs", ""),
+        ("api/posts_tests.rs", ""),
+        ("api/tests/x.rs", ""),
+        ("api/attacks/mod.rs", ""),
+        ("api/attacks/x.rs", ""),
+    ] {
+        let path = src.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let mut files = Vec::new();
+    sources(src, &src.join("api"), &mut files);
+    let mut read: Vec<String> = files
+        .iter()
+        .map(|path| {
+            path.strip_prefix(src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    read.sort();
+    assert_eq!(read, ["api/mod.rs", "api/posts.rs"]);
 }
