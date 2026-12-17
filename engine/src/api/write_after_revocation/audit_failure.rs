@@ -26,12 +26,6 @@ use super::revocation::{Preparation, credentials};
 use super::snapshot::Snapshot;
 use super::world::World;
 
-/// Tests the fixtures are split across. Each test classifies its fixtures
-/// one at a time, so libtest's thread count bounds how many fixture worlds
-/// hold database connections at once, as it does for every other harness
-/// test.
-const SHARDS: usize = 8;
-
 /// Routes that answer non-2xx with their change in place when the audit
 /// insert fails, as `(method, route, why)`. The change is a file or git
 /// write the request has finished before it writes the audit row.
@@ -329,7 +323,7 @@ async fn classify(fixture: &Fixture) -> Row {
 /// order.
 async fn classify_shard(shard: usize) -> Vec<Row> {
     let mut rows = Vec::new();
-    for fixture in fixtures::all().iter().skip(shard).step_by(SHARDS) {
+    for fixture in fixtures::all().iter().skip(shard).step_by(super::SHARDS) {
         rows.push(classify(fixture).await);
     }
     rows
@@ -425,23 +419,9 @@ async fn check_shard(shard: usize) {
     );
 }
 
-/// One test per shard, named `shard_<n>`.
-macro_rules! shards {
-    ($($test:ident => $shard:literal,)*) => {
-        const _: () = assert!([$($shard),*].len() == SHARDS, "one test per shard");
-        $(
-            #[tokio::test]
-            async fn $test() {
-                super::check_shard($shard).await;
-            }
-        )*
-    };
-}
-
 mod a_failed_audit_insert_never_answers_success {
-    use super::SHARDS;
-
     shards! {
+        super::check_shard;
         shard_0 => 0,
         shard_1 => 1,
         shard_2 => 2,

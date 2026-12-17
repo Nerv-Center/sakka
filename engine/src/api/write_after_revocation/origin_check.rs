@@ -36,9 +36,6 @@ use super::snapshot::Snapshot;
 use super::world::Credential;
 use axum::http::{HeaderValue, StatusCode, header};
 
-/// Tests the fixtures are split across, as in `audit_failure`.
-const SHARDS: usize = 8;
-
 /// The base URL `test_app_state_over` gives the harness state, which the
 /// origin check compares against.
 const SITE_ORIGIN: &str = "http://localhost";
@@ -237,7 +234,7 @@ fn render(rows: &[Row]) -> String {
 
 async fn check_shard(shard: usize) {
     let mut rows = Vec::new();
-    for fixture in sent().iter().skip(shard).step_by(SHARDS) {
+    for fixture in sent().iter().skip(shard).step_by(super::SHARDS) {
         rows.extend(classify(fixture).await);
     }
     let table = render(&rows);
@@ -263,23 +260,9 @@ async fn check_shard(shard: usize) {
     );
 }
 
-/// One test per shard, named `shard_<n>`.
-macro_rules! shards {
-    ($($test:ident => $shard:literal,)*) => {
-        const _: () = assert!([$($shard),*].len() == SHARDS, "one test per shard");
-        $(
-            #[tokio::test]
-            async fn $test() {
-                super::check_shard($shard).await;
-            }
-        )*
-    };
-}
-
 mod a_session_write_from_another_origin_is_refused {
-    use super::SHARDS;
-
     shards! {
+        super::check_shard;
         shard_0 => 0,
         shard_1 => 1,
         shard_2 => 2,
