@@ -473,6 +473,7 @@ async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site(
             .unwrap()
     );
 
+    let requested = state.build_queue.requested();
     let (started, resume) =
         crate::api::auth::credential_race_tests::install("space-update-saved", "admin");
     let held = tokio::spawn(update(
@@ -489,6 +490,16 @@ async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site(
     assert!(held.await.unwrap_err().is_cancelled());
     drop(resume);
 
+    // The save goes on in its own task once the request is gone; wait for
+    // it to request its build before waiting for the build.
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while state.build_queue.requested() == requested {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "a space made private by a dropped update requested no build"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, state.build_queue.idle())
         .await
         .expect("the build queue must go idle");
