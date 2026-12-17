@@ -120,3 +120,43 @@ async fn an_attached_caller_receives_the_original_panic() {
     );
     run(state, |_| operation()).await.unwrap();
 }
+
+/// A caller dropped while it waits on `run_owned` leaves the work running to
+/// the end, and what the work returns is dropped once it ends, so a build
+/// guard or project gate handed back by the work is still released.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owned_work_outlives_its_dropped_caller_and_drops_its_output() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Released(Arc<AtomicBool>);
+    impl Drop for Released {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    let released = Arc::new(AtomicBool::new(false));
+    let (started, work_started) = oneshot::channel();
+    let (resume, resumed) = oneshot::channel::<()>();
+    let caller = tokio::spawn(run_owned::<_, crate::api::ApiError, _>({
+        let released = released.clone();
+        async move {
+            started.send(()).unwrap();
+            let _ = resumed.await;
+            Ok(Released(released))
+        }
+    }));
+    work_started.await.unwrap();
+    caller.abort();
+    assert!(caller.await.err().is_some_and(|error| error.is_cancelled()));
+    assert!(!released.load(Ordering::SeqCst));
+    resume
+        .send(())
+        .expect("dropping the caller must not cancel its owned work");
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while !released.load(Ordering::SeqCst) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the output of owned work whose caller was dropped was never dropped"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
