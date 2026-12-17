@@ -665,10 +665,14 @@ pub async fn update_authorized(
     // build opens it again. The save runs in a task the request does not
     // own, so a dropped request cannot come between its commit and the
     // build request, and the build is armed only once the save committed.
-    let queue = state.build_queue.clone();
+    let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
     let actor_id = auth_user.account_id();
     let (row, mutation, rebuild) = crate::api::mutation::run_owned(async move {
-        writer.save(&row, theme_change, actor_id).await?;
+        if let Err(error) = writer.save(&row, theme_change, actor_id).await {
+            drop(mutation);
+            crate::builder::build_after_failed_write(&queue, &pool).await;
+            return Err(ApiError::from(error));
+        }
         let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
         rebuild.changed();
         Ok::<_, ApiError>((row, mutation, rebuild))

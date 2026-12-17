@@ -501,15 +501,34 @@ async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site(
     );
 }
 
-/// A save whose audit insert fails commits nothing, so it requests no site
-/// build: the build would change the public output for a write that did not
-/// happen.
+/// Open or close the publication gate directly: closed means a privacy change
+/// no activated build contains yet.
+async fn set_public_pages_ready(state: &AppState, ready: bool) {
+    let sql = if ready {
+        "UPDATE public_build_state SET published_revision = privacy_revision WHERE id = 1"
+    } else {
+        "UPDATE public_build_state SET revision = revision + 1, \
+         privacy_revision = revision + 1 WHERE id = 1"
+    };
+    sqlx::query(sql).execute(&state.pool).await.unwrap();
+    assert_eq!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap(),
+        ready
+    );
+}
+
+/// A save whose audit insert fails commits nothing, so while the public site
+/// is open it requests no site build: the build would change the public
+/// output for a write that did not happen.
 #[tokio::test]
 async fn a_space_update_whose_audit_insert_fails_requests_no_build() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_spaces(&state).await;
     let admin = admin(&state).await;
+    set_public_pages_ready(&state, true).await;
     let requested = state.build_queue.requested();
     sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
 
@@ -529,6 +548,38 @@ async fn a_space_update_whose_audit_insert_fails_requests_no_build() {
         state.build_queue.requested(),
         requested,
         "a space save that committed nothing requested a site build"
+    );
+}
+
+/// A failed save requests a build while the public site is closed. On
+/// PostgreSQL a COMMIT whose reply was lost may have landed and closed the
+/// gate, and the handler cannot tell that from a rollback; only a build opens
+/// the gate again.
+#[tokio::test]
+async fn a_failed_space_update_requests_a_build_while_the_public_site_is_closed() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let admin = admin(&state).await;
+    set_public_pages_ready(&state, false).await;
+    let requested = state.build_queue.requested();
+    sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+
+    let Err(error) = update(
+        State(state.clone()),
+        Extension(admin),
+        Path("open".into()),
+        Json(visibility_change("private")),
+    )
+    .await
+    else {
+        panic!("a space save whose audit insert fails answered success");
+    };
+    assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        state.build_queue.requested(),
+        requested + 1,
+        "a failed space save left the public site closed with no build requested"
     );
 }
 

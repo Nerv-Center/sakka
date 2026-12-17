@@ -11,7 +11,8 @@
 //! `Drop`. Armed before the write's other awaits, it would request a build
 //! for a write that was dropped or refused before its commit. A build after
 //! a commit that failed is harmless, and a build that reads the database
-//! before the commit lands sees the revision move and builds again.
+//! before the commit lands sees the revision move and builds again. A write
+//! armed only after its commit uses [`build_after_failed_write`] when it fails.
 
 use crate::builder::BuildQueue;
 use std::sync::Arc;
@@ -42,6 +43,20 @@ impl RebuildOnChange {
     pub(crate) fn request_tracked(mut self) -> Option<crate::builder::BuildOperation> {
         self.changed = false;
         self.queue.build_background_tracked()
+    }
+}
+
+/// Request a build after a write that changes public output failed, if one is
+/// owed: the publication gate is closed or a publication is queued. A write
+/// that rolled back left both as they were, but a commit whose reply was lost
+/// (the database connection dropped during COMMIT) may have landed, and only
+/// a build opens the gate or runs the publication. A state that cannot be
+/// read counts as owing a build.
+pub(crate) async fn build_after_failed_write(queue: &Arc<BuildQueue>, pool: &sakka_db::Pool) {
+    let ready = sakka_db::build_revision::public_pages_ready(pool).await;
+    let queued = sakka_db::publications::next_queued_id(pool).await;
+    if !matches!((ready, queued), (Ok(true), Ok(None))) {
+        queue.build_background();
     }
 }
 

@@ -256,7 +256,7 @@ pub async fn delete(
         // request cannot come between its commit and the build request.
         let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
         crate::api::mutation::run_owned(async move {
-            let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
+            let removal = sakka_db::publications::posts::enqueue_post_removal_audited(
                 &pool,
                 credential.actor(),
                 &document.post_id,
@@ -267,8 +267,14 @@ pub async fn delete(
                     detail: Some("Moved to trash"),
                 }),
             )
-            .await
-            .map_err(managed::record_write_error)?;
+            .await;
+            let operation = match removal {
+                Ok(operation) => operation,
+                Err(error) => {
+                    crate::builder::build_after_failed_write(&queue, &pool).await;
+                    return Err(managed::record_write_error(error));
+                }
+            };
             if matches!(operation.status.as_str(), "queued" | "building") {
                 queue.build_background();
             }

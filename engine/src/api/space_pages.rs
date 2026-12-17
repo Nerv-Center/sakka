@@ -243,14 +243,17 @@ async fn remove(
     // The delete closes the publication gate; only a build opens it again.
     // The delete runs in a task the request does not own, so a dropped
     // request cannot come between its commit and the build request.
-    let queue = state.build_queue.clone();
+    let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
     crate::api::mutation::run_owned(async move {
-        let _sources = sources;
-        if !writer
-            .delete_space_page(&key)
-            .await
-            .map_err(errors::mutation)?
-        {
+        let deleted = match writer.delete_space_page(&key).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                drop(sources);
+                crate::builder::build_after_failed_write(&queue, &pool).await;
+                return Err(errors::mutation(error));
+            }
+        };
+        if !deleted {
             return Err(ApiError::not_found("Page not found"));
         }
         queue.build_background();

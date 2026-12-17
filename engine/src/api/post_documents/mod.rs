@@ -259,19 +259,27 @@ pub(crate) async fn restore(
     // The restore runs in a task the request does not own, so a dropped
     // request cannot come between its commit and the build request.
     let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
+    let expected_revision = body.expected_revision;
     crate::api::mutation::run_owned(async move {
-        let (document, operation) = store::restore_version_audited(
+        let restored = store::restore_version_audited(
             &pool,
             credential.actor(),
             &post,
-            &body.expected_revision,
+            &expected_revision,
             source,
             Some(sakka_db::audit::PostEntry {
                 action: sakka_db::audit::actions::POST_UPDATE,
                 detail: Some(&detail),
             }),
         )
-        .await?;
+        .await;
+        let (document, operation) = match restored {
+            Ok(restored) => restored,
+            Err(error) => {
+                crate::builder::build_after_failed_write(&queue, &pool).await;
+                return Err(AuthoringError::from(error));
+            }
+        };
         if operation
             .is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
         {
