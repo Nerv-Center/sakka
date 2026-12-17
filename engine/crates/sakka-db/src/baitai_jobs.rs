@@ -151,7 +151,8 @@ const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 const MAX_FAILURE_STAGE_CHARS: usize = 64;
 const MAX_FAILURE_SUMMARY_CHARS: usize = 2000;
-const MAX_TERMINAL_JOBS_PER_CREATOR: i64 = 1000;
+/// How many ended jobs are kept for each creator: the newest, by id.
+pub const MAX_TERMINAL_JOBS_PER_CREATOR: i64 = 1000;
 
 /// Retain bounded diagnostics for each creator cohort; active jobs are never deleted.
 async fn prune_terminal_for_creator(
