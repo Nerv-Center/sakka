@@ -22,6 +22,11 @@ describe('auditToLogEntries', () => {
     const [e] = auditToLogEntries([{ id: 1, user_id: null, action: 'x', created_at: 1 }], t) as [LogEntry]
     expect(e.actor).toBe('No user recorded')
   })
+  it('names the account of a row whose account was deleted', () => {
+    const [e] = auditToLogEntries([{ id: 1, user_id: null, username: 'alice', action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 }], t) as [LogEntry]
+    expect(e.actor).toBe('@alice')
+    expect(e.detail).toContainEqual({ label: 'User', value: '@alice' })
+  })
   it('renders observation budget findings as readable audit messages without actions', () => {
     const detail = JSON.stringify({
       reason: 'requests', scope: 'client',

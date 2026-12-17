@@ -36,10 +36,10 @@ export const AuditEntry = /* @__PURE__ */ (() => (Type.Object(
     username: Type.Optional(
       Type.Union([
         Type.String({
-          description: "Current username, when the account still exists.",
+          description: "The username when the row was written; it stays after the account is deleted.",
         }),
         Type.Null({
-          description: "Current username, when the account still exists.",
+          description: "The username when the row was written; it stays after the account is deleted.",
         }),
       ])
     ),

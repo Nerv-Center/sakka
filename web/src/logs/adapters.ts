@@ -67,11 +67,9 @@ function observationMeasure(finding: CrawlerObservation, t: TranslateFn): { coun
 }
 
 function auditActor(row: AuditEntry, t: TranslateFn): string {
-  if (row.user_id != null) {
-    return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
-  }
-  // NULL also covers anonymous requests and accounts removed since the event.
-  return row.ip_addr || t('pages.logsPage.noRecordedUser')
+  // No user covers anonymous requests, and accounts deleted before the row
+  // recorded the username.
+  return auditUserLabel(row, t) ?? (row.ip_addr || t('pages.logsPage.noRecordedUser'))
 }
 
 function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: TranslateFn): LogEntry {
@@ -189,9 +187,11 @@ function parseDetailObject(detail: string): Record<string, unknown> | null {
   }
 }
 
+/** The account a row names. The username stays after the account is
+ *  deleted, when `user_id` is null. */
 function auditUserLabel(row: AuditEntry, t: TranslateFn): string | null {
-  if (row.user_id == null) return null
-  return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
+  if (row.username) return `@${row.username}`
+  return row.user_id == null ? null : t('pages.logsPage.userById', { id: row.user_id })
 }
 
 function roleLabel(role: unknown, t: TranslateFn): string {

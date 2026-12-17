@@ -20,7 +20,7 @@ pub struct AuditQuery {
 pub struct AuditEntry {
     pub id: i64,
     pub user_id: Option<i64>,
-    /// Current username, when the account still exists.
+    /// The username when the row was written; it stays after the account is deleted.
     pub username: Option<String>,
     pub action: String,
     pub resource_type: Option<String>,

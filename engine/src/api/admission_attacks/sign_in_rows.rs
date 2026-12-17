@@ -271,3 +271,50 @@ async fn first_admin_setup_records_the_account_and_the_login() {
         [row(USER_CREATE, id, LOCAL), row(USER_LOGIN, id, LOCAL)]
     );
 }
+
+/// Deleting an account clears the user id of its rows; the admin audit log
+/// still names the account.
+#[tokio::test]
+async fn audit_log_names_a_deleted_account() {
+    let h = Harness::new().await;
+    let id = h.user("row-deleted", Role::User).await;
+    let reply = h
+        .send(request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(login_body("row-deleted")),
+        ))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = h
+        .send(request(
+            Method::DELETE,
+            &format!("/admin/users/{id}"),
+            LOCAL,
+            Some(&h.operator_session),
+            None,
+        ))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let reply = h
+        .send(request(
+            Method::GET,
+            "/admin/audit?limit=200",
+            LOCAL,
+            Some(&h.operator_session),
+            None,
+        ))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let entries = reply.json();
+    let login = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["action"] == USER_LOGIN && entry["ip_addr"] == WAN)
+        .unwrap();
+    assert_eq!(login["user_id"], serde_json::Value::Null);
+    assert_eq!(login["username"], "row-deleted");
+}

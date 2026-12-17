@@ -46,7 +46,7 @@
       "format": "int64"
     },
     "username": {
-      "description": "Current username, when the account still exists.",
+      "description": "The username when the row was written; it stays after the account is deleted.",
       "type": [
         "string",
         "null"
