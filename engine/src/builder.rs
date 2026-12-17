@@ -31,7 +31,7 @@ pub use pipeline::build;
 #[cfg(feature = "serve")]
 pub use queue::BuildQueue;
 #[cfg(feature = "serve")]
-pub(crate) use rebuild_on_change::{RebuildOnChange, build_after_failed_write};
+pub(crate) use rebuild_on_change::{RebuildOnChange, build_if_changed_since, change_counters};
 
 #[cfg(test)]
 mod test_config;

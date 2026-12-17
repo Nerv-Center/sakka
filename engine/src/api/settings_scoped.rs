@@ -851,6 +851,7 @@ async fn apply_space_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let before = crate::builder::change_counters(&state.pool).await;
     let mut writer =
         match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
             .await?
@@ -903,7 +904,7 @@ async fn apply_space_authorized(
     let rebuild = crate::api::mutation::run_owned(async move {
         if let Err(error) = writer.save(&row, theme, actor_id).await {
             drop(mutation);
-            crate::builder::build_after_failed_write(&queue, &pool).await;
+            crate::builder::build_if_changed_since(&queue, &pool, before).await;
             return Err(ApiError::from(error));
         }
         drop(mutation);

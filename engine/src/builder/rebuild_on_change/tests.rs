@@ -1,4 +1,5 @@
-//! A rebuild guard dropped where no build can be requested never panics.
+//! A rebuild guard dropped where no build can be requested never panics,
+//! and a failed write builds only when its commit may have landed.
 
 use super::*;
 
@@ -38,4 +39,41 @@ async fn a_changed_guard_dropped_with_a_poisoned_queue_does_not_panic() {
 
     // No worker could finish a build here, so none is requested.
     assert_eq!(queue.requested(), before);
+}
+
+/// After a failed write, a build is requested only when the public change
+/// counters moved since the write started, as a commit whose reply was lost
+/// moves them. A public table change moves them through its trigger.
+#[tokio::test]
+async fn a_failed_write_builds_only_when_the_public_counters_moved() {
+    let directory = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let queue = BuildQueue::new(
+        directory.path().into(),
+        directory.path().join("public"),
+        pool.clone(),
+    );
+    let before = change_counters(&pool).await;
+    assert!(before.is_some());
+    let requested = queue.requested();
+
+    build_if_changed_since(&queue, &pool, before).await;
+    assert_eq!(
+        queue.requested(),
+        requested,
+        "a write that changed nothing requested a build"
+    );
+
+    sqlx::query(
+        "INSERT INTO spaces (slug, name, visibility) VALUES ('landed', 'landed', 'public')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    build_if_changed_since(&queue, &pool, before).await;
+    assert_eq!(
+        queue.requested(),
+        requested + 1,
+        "a failed write whose change landed requested no build"
+    );
 }

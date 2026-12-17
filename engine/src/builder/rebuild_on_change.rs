@@ -12,7 +12,7 @@
 //! for a write that was dropped or refused before its commit. A build after
 //! a commit that failed is harmless, and a build that reads the database
 //! before the commit lands sees the revision move and builds again. A write
-//! armed only after its commit uses [`build_after_failed_write`] when it fails.
+//! armed only after its commit uses [`build_if_changed_since`] when it fails.
 
 use crate::builder::BuildQueue;
 use std::sync::Arc;
@@ -46,16 +46,26 @@ impl RebuildOnChange {
     }
 }
 
-/// Request a build after a write that changes public output failed, if one is
-/// owed: the publication gate is closed or a publication is queued. A write
-/// that rolled back left both as they were, but a commit whose reply was lost
-/// (the database connection dropped during COMMIT) may have landed, and only
-/// a build opens the gate or runs the publication. A state that cannot be
-/// read counts as owing a build.
-pub(crate) async fn build_after_failed_write(queue: &Arc<BuildQueue>, pool: &sakka_db::Pool) {
-    let ready = sakka_db::build_revision::public_pages_ready(pool).await;
-    let queued = sakka_db::publications::next_queued_id(pool).await;
-    if !matches!((ready, queued), (Ok(true), Ok(None))) {
+/// The public change counters a write starts from, read before it opens its
+/// transaction; `None` when they cannot be read. See
+/// [`build_if_changed_since`].
+pub(crate) async fn change_counters(pool: &sakka_db::Pool) -> Option<(i64, i64)> {
+    sakka_db::build_revision::change_counters(pool).await.ok()
+}
+
+/// Request a build after a write that changes public output failed, if the
+/// public change counters moved since `before`. A commit whose reply was
+/// lost (the database connection dropped during COMMIT) may have landed,
+/// and only a build opens the publication gate or runs a queued
+/// publication. A write that rolled back moved nothing, so it builds
+/// nothing, whatever state the site was in. Counters that cannot be read
+/// count as moved.
+pub(crate) async fn build_if_changed_since(
+    queue: &Arc<BuildQueue>,
+    pool: &sakka_db::Pool,
+    before: Option<(i64, i64)>,
+) {
+    if before.is_none() || change_counters(pool).await != before {
         queue.build_background();
     }
 }

@@ -259,6 +259,7 @@ pub(crate) async fn restore(
     // The restore runs in a task the request does not own, so a dropped
     // request cannot come between its commit and the build request.
     let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
+    let before = crate::builder::change_counters(&state.pool).await;
     let expected_revision = body.expected_revision;
     crate::api::mutation::run_owned(async move {
         let restored = store::restore_version_audited(
@@ -276,7 +277,7 @@ pub(crate) async fn restore(
         let (document, operation) = match restored {
             Ok(restored) => restored,
             Err(error) => {
-                crate::builder::build_after_failed_write(&queue, &pool).await;
+                crate::builder::build_if_changed_since(&queue, &pool, before).await;
                 return Err(AuthoringError::from(error));
             }
         };

@@ -239,6 +239,7 @@ async fn remove(
     load(&state, &space, &key).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("space-page-delete", &user.username).await;
+    let before = crate::builder::change_counters(&state.pool).await;
     let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
     // The delete closes the publication gate; only a build opens it again.
     // The delete runs in a task the request does not own, so a dropped
@@ -249,7 +250,7 @@ async fn remove(
             Ok(deleted) => deleted,
             Err(error) => {
                 drop(sources);
-                crate::builder::build_after_failed_write(&queue, &pool).await;
+                crate::builder::build_if_changed_since(&queue, &pool, before).await;
                 return Err(errors::mutation(error));
             }
         };
