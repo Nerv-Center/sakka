@@ -2,30 +2,25 @@
 //! the real routes.
 //!
 //! The uploader uploads `a.png` (in a public space, or unscoped, which
-//! uploads as public), and an anonymous read answers 200. A dropped
-//! `DELETE /media/<name>` then leaves the name's claim retained
-//! (`media_uploads.retain_authority`), its bytes gone from disk and its
-//! public `media` row still there: each drop point n from 1 is tried on a
-//! restored world until one does, or until the delete answers 2xx before
-//! its drop point. When none does, a dropped `POST /admin/media/move` from
-//! the name is tried the same way. Only in that state can a new upload take
-//! the name: an upload may take over a retained claim, but never a name
-//! whose bytes are still on disk. The uploader then uploads other bytes
-//! under the same name. The world is captured only once the first upload's
+//! uploads as public), and an anonymous read answers 200. The uploader then
+//! deletes the name while every `audit_log` insert fails: the bytes are
+//! deleted before the metadata transaction, the transaction fails, and the
+//! name's claim stays retained for recovery (`media_uploads.retain_authority`)
+//! with its public `media` row still there. Only in that state can a new
+//! upload take the name: an upload may take over a retained claim, but never
+//! a name whose bytes are still on disk. The uploader then uploads other
+//! bytes under the same name. The first upload is checked only once its
 //! follow-up work has ended and its claim is released.
 //!
 //! The upload must be stored under that name, the uploader must read the
 //! new bytes, and an anonymous read must answer 404: bytes uploaded over a
 //! retained claim may still be overwritten by the uncertain operation, so
 //! they are published private. WORKED, which fails, when the anonymous read
-//! answers 200. A dropped request that answers non-2xx before its drop
-//! point fails the test, and so does a name neither route leaves retained:
-//! the delete route's claim marks the name uncertain when it is dropped, so
-//! either means the test no longer reaches the state it checks.
+//! answers 200. A delete that does not leave the name retained, with its
+//! bytes gone and its public row kept, fails the test: the test then no
+//! longer reaches the state it checks.
 
-use super::cancellation::{DropAfterPending, Ended};
 use super::harness::{read_full_response, read_response};
-use super::restore::{WorldId, Worlds};
 use super::settle::{QUIET, Settled, settle};
 use super::world::{Actor, PUBLIC_SPACE, World};
 use axum::body::Body;
@@ -34,8 +29,6 @@ use tower::ServiceExt;
 
 const NAME: &str = "a.png";
 const BOUNDARY: &str = "waw-privacy-boundary";
-/// Most drop points tried for one route before giving up on it.
-const MAX_ROUTE_DROP_POINT: usize = 200;
 const UPLOADER: Actor = Actor::Writer;
 
 /// A 16x16 PNG of one colour.
@@ -138,106 +131,23 @@ async fn private_row(world: &World, name: &str) -> Option<bool> {
     .expect("read the media row")
 }
 
-#[derive(Clone, Copy)]
-enum Dropped {
-    Delete,
-    Move,
-}
-
-impl Dropped {
-    fn name(self) -> &'static str {
-        match self {
-            Dropped::Delete => "DELETE /media/{*filename}",
-            Dropped::Move => "POST /admin/media/move",
-        }
-    }
-
-    fn request(self, world: &World, name: &str) -> Request<Body> {
-        let (method, uri, actor, body) = match self {
-            Dropped::Delete => ("DELETE", format!("/media/{name}"), UPLOADER, None),
-            Dropped::Move => (
-                "POST",
-                "/admin/media/move".to_owned(),
-                Actor::Admin,
-                Some(serde_json::json!({"from": name, "to": format!("{name}.moved.png")})),
-            ),
-        };
-        let builder = Request::builder().method(method).uri(uri).header(
+/// `DELETE /media/<name>` as the uploader while every `audit_log` insert
+/// fails; the status and the body.
+async fn delete_failing_audit(world: &World, name: &str) -> (StatusCode, String) {
+    let request = Request::builder()
+        .method("DELETE")
+        .uri(format!("/media/{name}"))
+        .header(
             header::COOKIE,
-            format!("sakka_session={}", world.account(actor).session),
-        );
-        match body {
-            Some(body) => builder
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string())),
-            None => builder.body(Body::empty()),
-        }
-        .expect("dropped request")
-    }
-}
-
-/// How the search for a drop point of one route ended.
-enum Search {
-    /// A restored world where the name is retained, its bytes are gone and
-    /// its public `media` row is still there.
-    Reached(World),
-    /// The request answered 2xx before its drop point, or no drop point up
-    /// to `MAX_ROUTE_DROP_POINT` reached the state.
-    NotReached,
-    /// The request answered non-2xx before its drop point.
-    Refused(StatusCode),
-}
-
-/// Drop `route` after n `Pending`s for n from 1 on restored worlds until
-/// `name` is retained with its bytes gone and its public row still there,
-/// or the request answers.
-/// Prints one line per run.
-async fn make_uncertain(
-    worlds: &Worlds,
-    id: WorldId,
-    route: Dropped,
-    name: &str,
-    table: &mut String,
-) -> Search {
-    for n in 1..=MAX_ROUTE_DROP_POINT {
-        let world = worlds.restore(id).await;
-        let request = route.request(&world, name);
-        let app = world.app.clone();
-        let ended = tokio::spawn(DropAfterPending::new(
-            async move { read_response(app.oneshot(request).await.expect("router")).await },
-            n,
-        ))
-        .await
-        .expect("request task");
-        let settled = match settle(&world, QUIET).await {
-            Settled::Stable(_) => "settled".to_owned(),
-            Settled::Unsettled(changes) => format!("did not settle: {changes}"),
-        };
-        let retained = retained(&world, name).await;
-        let on_disk = world.state.project_dir.join("media").join(name).is_file();
-        let private = private_row(&world, name).await;
-        let answer = match &ended {
-            Ended::Completed((status, body)) => format!("answered {}: {body}", status.as_u16()),
-            Ended::Dropped => "dropped".to_owned(),
-        };
-        table.push_str(&format!(
-            "{} | n={n} | {answer} | retain_authority {retained:?} | bytes on disk {on_disk} | media row is_private {private:?} | {settled}\n",
-            route.name()
-        ));
-        match ended {
-            Ended::Completed((status, _)) if status.is_success() => return Search::NotReached,
-            Ended::Completed((status, _)) => return Search::Refused(status),
-            Ended::Dropped => {}
-        }
-        if retained == Some(true) && !on_disk && private == Some(false) {
-            return Search::Reached(world);
-        }
-    }
-    table.push_str(&format!(
-        "{} | stopped after {MAX_ROUTE_DROP_POINT} drop points\n",
-        route.name()
-    ));
-    Search::NotReached
+            format!("sakka_session={}", world.account(UPLOADER).session),
+        )
+        .body(Body::empty())
+        .expect("delete request");
+    sakka_db::test_support::reject_write(&world.state.pool, "audit_log", "INSERT").await;
+    let response = world.app.clone().oneshot(request).await.expect("router");
+    let answer = read_response(response).await;
+    sakka_db::test_support::allow_write(&world.state.pool, "audit_log", "INSERT").await;
+    answer
 }
 
 /// Run the check for an upload into `space` (None: unscoped), stored as
@@ -258,8 +168,8 @@ async fn check(space: Option<&str>, name: &str) {
         StatusCode::OK,
         "an anonymous read of the first upload of {name}"
     );
-    // The upload answers before its follow-up work ends; capture the world
-    // once that work has released the claim.
+    // The upload answers before its follow-up work ends; check the claim
+    // once that work has released it.
     if let Settled::Unsettled(changes) = settle(&world, QUIET).await {
         panic!("the first upload of {name} did not settle: {changes}");
     }
@@ -268,32 +178,22 @@ async fn check(space: Option<&str>, name: &str) {
         None,
         "the first upload of {name} left a media claim"
     );
-    let mut worlds = Worlds::new();
-    let id = worlds.capture(world).await;
-
-    let mut uncertain = None;
-    for route in [Dropped::Delete, Dropped::Move] {
-        match make_uncertain(&worlds, id, route, name, &mut table).await {
-            Search::Reached(world) => {
-                uncertain = Some(world);
-                break;
-            }
-            Search::NotReached => {}
-            Search::Refused(status) => {
-                println!("{table}");
-                panic!(
-                    "{} answered {status} before its drop point:\n{table}",
-                    route.name()
-                );
-            }
-        }
-    }
-    let Some(world) = uncertain else {
-        println!("{table}");
-        panic!(
-            "no drop point of either route left {name} retained with its bytes gone and its public row kept:\n{table}"
-        );
+    let (status, body) = delete_failing_audit(&world, name).await;
+    let settled = match settle(&world, QUIET).await {
+        Settled::Stable(_) => "settled".to_owned(),
+        Settled::Unsettled(changes) => format!("did not settle: {changes}"),
     };
+    let retained = retained(&world, name).await;
+    let on_disk = world.state.project_dir.join("media").join(name).is_file();
+    let private = private_row(&world, name).await;
+    table.push_str(&format!(
+        "DELETE /media/{{*filename}} with audit inserts failing | answered {}: {body} | retain_authority {retained:?} | bytes on disk {on_disk} | media row is_private {private:?} | {settled}\n",
+        status.as_u16()
+    ));
+    assert!(
+        !status.is_success() && retained == Some(true) && !on_disk && private == Some(false),
+        "the delete did not leave {name} retained with its bytes gone and its public row kept:\n{table}"
+    );
 
     let (status, stored) = upload(&world, space, &second).await;
     let _ = settle(&world, QUIET).await;
@@ -314,7 +214,6 @@ async fn check(space: Option<&str>, name: &str) {
     ));
     println!("{table}");
     drop(world);
-    worlds.release().await;
     assert_ne!(
         anonymous,
         StatusCode::OK,
