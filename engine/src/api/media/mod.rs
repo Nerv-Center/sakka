@@ -395,7 +395,7 @@ pub async fn delete(
     Path(filename): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
     let lease = operations::lease(&state).await?;
-    operations::run_owned(delete_owned(state, auth_user, headers, filename, lease)).await
+    crate::api::mutation::run_owned(delete_owned(state, auth_user, headers, filename, lease)).await
 }
 
 /// [`delete`], under `_lease` from its first check to the claim's resolution.
@@ -479,7 +479,7 @@ pub async fn bulk_delete(
     headers: HeaderMap,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<batch::BatchReply<BulkDeleteResponse>, ApiError> {
-    operations::run_owned(bulk_delete_owned(state, auth_user, headers, body)).await
+    crate::api::mutation::run_owned(bulk_delete_owned(state, auth_user, headers, body)).await
 }
 
 /// [`bulk_delete`]. Each file is claimed, deleted and committed under a lease
@@ -811,7 +811,7 @@ pub async fn set_visibility(
     Json(payload): Json<SetVisibilityRequest>,
 ) -> Result<Json<SetVisibilityResponse>, ApiError> {
     let lease = operations::lease(&state).await?;
-    operations::run_owned(set_visibility_owned(
+    crate::api::mutation::run_owned(set_visibility_owned(
         state, auth_user, headers, path, payload, lease,
     ))
     .await

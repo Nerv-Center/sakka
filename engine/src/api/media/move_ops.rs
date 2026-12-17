@@ -78,7 +78,7 @@ pub async fn move_file(
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
     let lease = super::operations::lease(&state).await?;
-    super::operations::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
+    crate::api::mutation::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
 }
 
 /// [`move_file`], under `lease` from its first check to the claim's
@@ -248,7 +248,7 @@ pub async fn bulk_move(
     headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
-    super::operations::run_owned(bulk_move_owned(state, auth_user, headers, body)).await
+    crate::api::mutation::run_owned(bulk_move_owned(state, auth_user, headers, body)).await
 }
 
 /// [`bulk_move`]. Each file is claimed and renamed under a lease of its own,
@@ -644,7 +644,7 @@ pub async fn migrate(
     headers: HeaderMap,
     Json(body): Json<MigrateRequest>,
 ) -> Result<super::batch::BatchReply<MigrateResponse>, ApiError> {
-    super::operations::run_owned(migrate_owned(state, auth_user, headers, body)).await
+    crate::api::mutation::run_owned(migrate_owned(state, auth_user, headers, body)).await
 }
 
 /// [`migrate`]. Each file is claimed, copied and committed under a lease of

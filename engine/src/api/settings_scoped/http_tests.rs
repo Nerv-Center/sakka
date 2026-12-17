@@ -869,9 +869,8 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     );
 }
 
-/// Authority over a space is checked inside the settings write. A refused
-/// write commits nothing, so it must not start a site build: otherwise any
-/// signed-in account could start full builds at will.
+/// Authority over a space is checked again inside the settings write. A
+/// write refused there commits nothing, so it must not start a site build.
 #[tokio::test]
 async fn refused_space_settings_patch_requests_no_build() {
     let tmp = tempfile::TempDir::new().unwrap();

@@ -776,20 +776,8 @@ pub async fn patch_space_settings_authorized(
         }
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
-    // A space made private closes the publication gate in this commit; only a
-    // build opens it again. A refused write commits nothing, so a client error
-    // requests no build; a server error may follow a commit whose reply was
-    // lost.
-    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
-    rebuild.changed();
-    apply_space_authorized(&state, &auth_user, &headers, &space, entries)
-        .await
-        .inspect_err(|error| {
-            if error.status().is_client_error() {
-                rebuild.unchanged();
-            }
-        })?;
-    drop(mutation);
+    let rebuild =
+        apply_space_authorized(&state, &auth_user, &headers, &space, entries, mutation).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -842,7 +830,8 @@ async fn apply_space_authorized(
     headers: &HeaderMap,
     slug: &str,
     entries: Vec<ValidatedEntry>,
-) -> Result<(), ApiError> {
+    mutation: crate::mutation_store::WriteGate,
+) -> Result<crate::builder::RebuildOnChange, ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
 
@@ -905,14 +894,27 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
-    writer.save(&row, theme, auth_user.account_id()).await?;
+    // A space made private closes the publication gate in this save; only a
+    // build opens it again. The save runs in a task the request does not
+    // own, so a dropped request cannot come between its commit and the
+    // build request, and the build is armed only once the save committed.
+    let queue = state.build_queue.clone();
+    let actor_id = auth_user.account_id();
+    let rebuild = crate::api::mutation::run_owned(async move {
+        writer.save(&row, theme, actor_id).await?;
+        drop(mutation);
+        let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
+        rebuild.changed();
+        Ok::<_, ApiError>(rebuild)
+    })
+    .await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "space-scope-committed",
         &format!("{}:{slug}", state.project_dir.display()),
     )
     .await;
-    Ok(())
+    Ok(rebuild)
 }
 
 #[cfg(test)]

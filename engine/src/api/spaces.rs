@@ -662,12 +662,18 @@ pub async fn update_authorized(
     }
 
     // A space made private closes the publication gate in this save; only a
-    // build opens it again.
-    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
-    rebuild.changed();
-    writer
-        .save(&row, theme_change, auth_user.account_id())
-        .await?;
+    // build opens it again. The save runs in a task the request does not
+    // own, so a dropped request cannot come between its commit and the
+    // build request, and the build is armed only once the save committed.
+    let queue = state.build_queue.clone();
+    let actor_id = auth_user.account_id();
+    let (row, mutation, rebuild) = crate::api::mutation::run_owned(async move {
+        writer.save(&row, theme_change, actor_id).await?;
+        let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
+        rebuild.changed();
+        Ok::<_, ApiError>((row, mutation, rebuild))
+    })
+    .await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("space-update-saved", &auth_user.username).await;
 

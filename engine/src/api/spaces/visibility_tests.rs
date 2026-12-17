@@ -501,6 +501,37 @@ async fn a_space_made_private_by_a_dropped_update_still_reopens_the_public_site(
     );
 }
 
+/// A save whose audit insert fails commits nothing, so it requests no site
+/// build: the build would change the public output for a write that did not
+/// happen.
+#[tokio::test]
+async fn a_space_update_whose_audit_insert_fails_requests_no_build() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_spaces(&state).await;
+    let admin = admin(&state).await;
+    let requested = state.build_queue.requested();
+    sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+
+    let Err(error) = update(
+        State(state.clone()),
+        Extension(admin),
+        Path("open".into()),
+        Json(visibility_change("private")),
+    )
+    .await
+    else {
+        panic!("a space save whose audit insert fails answered success");
+    };
+    assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(stored_visibility(&state, "open").await, "public");
+    assert_eq!(
+        state.build_queue.requested(),
+        requested,
+        "a space save that committed nothing requested a site build"
+    );
+}
+
 #[tokio::test]
 async fn making_a_public_space_private_closes_the_public_output_gate() {
     let tmp = TempDir::new().unwrap();

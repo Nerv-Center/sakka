@@ -256,34 +256,30 @@ pub(crate) async fn restore(
         store::RestoreSource::DraftSlot(slot) => format!("Restored draft slot {slot}"),
     };
     let credential = writer(&state, &user, &headers)?;
-    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
-    rebuild.changed();
-    let (document, operation) = store::restore_version_audited(
-        &state.pool,
-        credential.actor(),
-        &post,
-        &body.expected_revision,
-        source,
-        Some(sakka_db::audit::PostEntry {
-            action: sakka_db::audit::actions::POST_UPDATE,
-            detail: Some(&detail),
-        }),
-    )
-    .await
-    .map_err(AuthoringError::from)
-    // Authority is checked inside the restore. A client error means it was
-    // refused and nothing was committed.
-    .inspect_err(|error| {
-        if error.status.is_client_error() {
-            rebuild.unchanged();
+    // The restore runs in a task the request does not own, so a dropped
+    // request cannot come between its commit and the build request.
+    let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
+    crate::api::mutation::run_owned(async move {
+        let (document, operation) = store::restore_version_audited(
+            &pool,
+            credential.actor(),
+            &post,
+            &body.expected_revision,
+            source,
+            Some(sakka_db::audit::PostEntry {
+                action: sakka_db::audit::actions::POST_UPDATE,
+                detail: Some(&detail),
+            }),
+        )
+        .await?;
+        if operation
+            .is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
+        {
+            queue.build_background();
         }
-    })?;
-    if operation.is_none_or(|operation| !matches!(operation.status.as_str(), "queued" | "building"))
-    {
-        rebuild.unchanged();
-    }
-    drop(rebuild);
-    Ok(PrivateJson(document))
+        Ok::<_, AuthoringError>(PrivateJson(document))
+    })
+    .await
 }
 mod preview;
 mod preview_page;

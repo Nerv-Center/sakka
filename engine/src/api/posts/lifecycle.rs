@@ -252,32 +252,29 @@ pub async fn delete(
         }
         let credential = crate::api::post_documents::writer(&state, &auth_user, &headers)
             .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-        let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
-        rebuild.changed();
-        let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
-            &state.pool,
-            credential.actor(),
-            &document.post_id,
-            &document.draft_revision,
-            &uuid::Uuid::new_v4().to_string(),
-            Some(sakka_db::audit::PostEntry {
-                action: sakka_db::audit::actions::POST_DELETE,
-                detail: Some("Moved to trash"),
-            }),
-        )
-        .await
-        .map_err(managed::record_write_error)
-        // A client error means the removal was refused and nothing was
-        // committed.
-        .inspect_err(|error| {
-            if error.status().is_client_error() {
-                rebuild.unchanged();
+        // The removal runs in a task the request does not own, so a dropped
+        // request cannot come between its commit and the build request.
+        let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
+        crate::api::mutation::run_owned(async move {
+            let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
+                &pool,
+                credential.actor(),
+                &document.post_id,
+                &document.draft_revision,
+                &uuid::Uuid::new_v4().to_string(),
+                Some(sakka_db::audit::PostEntry {
+                    action: sakka_db::audit::actions::POST_DELETE,
+                    detail: Some("Moved to trash"),
+                }),
+            )
+            .await
+            .map_err(managed::record_write_error)?;
+            if matches!(operation.status.as_str(), "queued" | "building") {
+                queue.build_background();
             }
-        })?;
-        if !matches!(operation.status.as_str(), "queued" | "building") {
-            rebuild.unchanged();
-        }
-        drop(rebuild);
+            Ok::<_, ApiError>(())
+        })
+        .await?;
         return Ok(Json(DeletedName { deleted: slug }));
     }
     crate::api::mutation::run(state.clone(), move |operation| async move {

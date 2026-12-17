@@ -17,22 +17,6 @@ pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::Rea
         .map_err(ApiError::internal_fault)
 }
 
-/// Run a media mutation in its own task and wait for it. A request dropped
-/// while it waits (a route timeout or a client disconnect) leaves the task
-/// running to the end, so storage work is never left without the metadata
-/// commit that resolves its filename claims.
-pub(super) async fn run_owned<T, F>(work: F) -> Result<T, ApiError>
-where
-    T: Send + 'static,
-    F: std::future::Future<Output = Result<T, ApiError>> + Send + 'static,
-{
-    match tokio::spawn(work).await {
-        Ok(result) => result,
-        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-        Err(error) => Err(ApiError::internal_fault(error)),
-    }
-}
-
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,
