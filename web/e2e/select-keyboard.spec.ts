@@ -77,6 +77,23 @@ test('filter selects expose multi-state and allow clearing and tabbing through f
   await expect(date).toHaveText(oldLabel)
 })
 
+test('date filter chooses the highlighted preset on Enter and closes', async ({ page }) => {
+  await page.goto('/_kanri/admin/users')
+  const trigger = page.locator('main .select-trigger[aria-haspopup="dialog"]')
+  await expect(trigger).toHaveText('Joined')
+  await trigger.focus()
+  await trigger.press('ArrowDown')
+  const list = page.getByRole('listbox', { name: 'Joined', exact: true })
+  await expect(list).toBeFocused()
+  await list.press('ArrowDown')
+  await list.press('ArrowDown')
+  await list.press('Enter')
+  await expect(trigger).toHaveText('Last 90 days')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(list).toBeHidden()
+  await expect(trigger).toBeFocused()
+})
+
 test('mobile filter-sheet choices expose pressed state', async ({ page }) => {
   await page.setViewportSize({ width: 540, height: 900 })
   await page.goto('/_kanri/admin/users')
