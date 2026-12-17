@@ -3,38 +3,6 @@
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
-use std::sync::Arc;
-
-/// Request one build after any committed file change, including when a later
-/// file or a reference update fails. Retain the guard through all follow-up
-/// writes so the rebuild sees their committed state. Call `changed` before a
-/// commit is sent, so a request dropped while the commit is in flight still
-/// rebuilds; a build after a failed commit is harmless.
-pub(super) struct RebuildOnChange<'a> {
-    queue: &'a Arc<crate::builder::BuildQueue>,
-    changed: bool,
-}
-
-impl<'a> RebuildOnChange<'a> {
-    pub(super) fn new(queue: &'a Arc<crate::builder::BuildQueue>) -> Self {
-        Self {
-            queue,
-            changed: false,
-        }
-    }
-
-    pub(super) fn changed(&mut self) {
-        self.changed = true;
-    }
-}
-
-impl Drop for RebuildOnChange<'_> {
-    fn drop(&mut self) {
-        if self.changed {
-            self.queue.build_background_from_drop();
-        }
-    }
-}
 
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
@@ -264,6 +232,3 @@ pub(super) async fn require_claim_policy(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

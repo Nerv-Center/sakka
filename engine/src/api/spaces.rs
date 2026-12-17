@@ -661,6 +661,10 @@ pub async fn update_authorized(
         }
     }
 
+    // A space made private closes the publication gate in this save; only a
+    // build opens it again.
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     writer
         .save(&row, theme_change, auth_user.account_id())
         .await?;
@@ -697,7 +701,7 @@ pub async fn update_authorized(
     // A space's theme / type / layout / visibility all change rendered output;
     // rebuild so the edit shows on the site (parity with /theme-assignments,
     // which already rebuilds — the space editor previously did not).
-    state.build_queue.build_background();
+    drop(rebuild);
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;

@@ -776,6 +776,10 @@ pub async fn patch_space_settings_authorized(
         }
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
+    // A space made private closes the publication gate in this commit; only a
+    // build opens it again.
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
     drop(mutation);
 
@@ -787,7 +791,7 @@ pub async fn patch_space_settings_authorized(
         .commit_queue
         .commit(format!("Update space settings {}", space))
         .await;
-    let build = state.build_queue.build_background_tracked();
+    let build = rebuild.request_tracked();
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;

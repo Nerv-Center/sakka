@@ -479,7 +479,7 @@ pub async fn bulk_delete(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
-    let mut rebuild = operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.

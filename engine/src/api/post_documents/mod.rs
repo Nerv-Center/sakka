@@ -255,9 +255,12 @@ pub(crate) async fn restore(
         }
         store::RestoreSource::DraftSlot(slot) => format!("Restored draft slot {slot}"),
     };
+    let credential = writer(&state, &user, &headers)?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     let (document, operation) = store::restore_version_audited(
         &state.pool,
-        writer(&state, &user, &headers)?.actor(),
+        credential.actor(),
         &post,
         &body.expected_revision,
         source,
@@ -267,10 +270,12 @@ pub(crate) async fn restore(
         }),
     )
     .await?;
-    if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
+    if !operation
+        .is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
     {
-        state.build_queue.build_background();
+        rebuild.unchanged();
     }
+    drop(rebuild);
     Ok(PrivateJson(document))
 }
 mod preview;

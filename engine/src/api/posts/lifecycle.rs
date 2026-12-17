@@ -252,6 +252,8 @@ pub async fn delete(
         }
         let credential = crate::api::post_documents::writer(&state, &auth_user, &headers)
             .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
+        let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+        rebuild.changed();
         let operation = sakka_db::publications::posts::enqueue_post_removal_audited(
             &state.pool,
             credential.actor(),
@@ -265,9 +267,10 @@ pub async fn delete(
         )
         .await
         .map_err(managed::record_write_error)?;
-        if matches!(operation.status.as_str(), "queued" | "building") {
-            state.build_queue.build_background();
+        if !matches!(operation.status.as_str(), "queued" | "building") {
+            rebuild.unchanged();
         }
+        drop(rebuild);
         return Ok(Json(DeletedName { deleted: slug }));
     }
     crate::api::mutation::run(state.clone(), move |operation| async move {

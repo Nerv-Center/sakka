@@ -2,9 +2,9 @@
 
 use super::*;
 
-async fn queue(directory: &std::path::Path) -> Arc<crate::builder::BuildQueue> {
+async fn queue(directory: &std::path::Path) -> Arc<BuildQueue> {
     let pool = sakka_db::test_support::pool().await;
-    crate::builder::BuildQueue::new(directory.into(), directory.join("public"), pool)
+    BuildQueue::new(directory.into(), directory.join("public"), pool)
 }
 
 #[test]

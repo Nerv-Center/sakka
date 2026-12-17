@@ -240,14 +240,17 @@ async fn remove(
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("space-page-delete", &user.username).await;
     let writer = space_portals::begin_current_write(&state, &user, &headers, &space).await?;
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    rebuild.changed();
     if !writer
         .delete_space_page(&key)
         .await
         .map_err(errors::mutation)?
     {
+        rebuild.unchanged();
         return Err(ApiError::not_found("Page not found"));
     }
-    state.build_queue.build_background();
+    drop(rebuild);
     Ok(StatusCode::NO_CONTENT)
 }
 async fn catalog(

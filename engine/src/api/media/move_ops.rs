@@ -185,7 +185,7 @@ pub async fn move_file(
     )
     .await?;
     claim.release(&mut tx, true).await?;
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
     tx.commit().await?;
     claim.committed();
@@ -413,7 +413,7 @@ pub async fn bulk_move(
     // sync; it is logged loudly and reported back (`db_sync_error`) so an
     // operator can run a resync, rather than passing silently.
     let mut db_sync_error = None;
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
@@ -695,7 +695,7 @@ pub async fn migrate(
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
-    let mut rebuild = super::operations::RebuildOnChange::new(&state.build_queue);
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
     let floor = super::upload::limits::load_floor(&state.pool)
