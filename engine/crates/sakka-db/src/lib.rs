@@ -118,6 +118,7 @@ pub mod space_pages;
 pub mod space_portals;
 pub mod spaces;
 pub mod table_sources;
+pub mod tag_lists;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod theme_assignments;
