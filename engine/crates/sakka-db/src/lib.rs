@@ -118,6 +118,7 @@ pub mod space_pages;
 pub mod space_portals;
 pub mod spaces;
 pub mod table_sources;
+pub mod tag_lists;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod theme_assignments;
@@ -235,6 +236,7 @@ pub(crate) async fn upgrade_data(pool: &Pool) -> Result<post_documents::UpgradeR
     posts::backfill_portable_keys(pool).await?;
     let report = post_documents::upgrade_documents(pool).await?;
     post_schedules::normalize_legacy_due_times(pool).await?;
+    tag_lists::rating::ensure(pool).await?;
     Ok(report)
 }
 

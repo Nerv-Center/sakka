@@ -8,4 +8,10 @@ describe('settings sections', () => {
     expect(settingsSections.map(s => [s.id, s.labelKey]))
       .toEqual(settingsSections.map(s => [s.id, navKeys.get(`/admin/settings/${s.id}`)]))
   })
+
+  it('puts Tag lists between Publishing and Branding', () => {
+    const ids = settingsSections.map(s => s.id)
+    expect(ids.indexOf('tag-lists')).toBe(ids.indexOf('content') + 1)
+    expect(ids.indexOf('branding')).toBe(ids.indexOf('tag-lists') + 1)
+  })
 })

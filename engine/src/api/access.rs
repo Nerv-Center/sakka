@@ -27,6 +27,7 @@ use crate::serve::AppState;
 
 mod space_scope;
 mod visible_post;
+pub(crate) mod visible_spaces;
 
 pub(crate) use space_scope::{Need, SpaceScope};
 pub(crate) use visible_post::{

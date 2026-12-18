@@ -174,14 +174,10 @@ pub async fn list(
     // (so a member still sees "their" spaces, but neither kind is discoverable
     // to an outsider).
     let rows = if let Some(user) = &auth_user {
-        // Collect this user's per-space roles in one query.
-        let user_perms = sakka_db::permissions::list_for_user(&state.pool, user.id)
-            .await
-            .unwrap_or_default();
-        let user_spaces: std::collections::HashSet<String> =
-            user_perms.into_iter().map(|p| p.space_slug).collect();
+        let with_role =
+            crate::api::access::visible_spaces::role_space_slugs(&state.pool, user).await?;
         rows.into_iter()
-            .filter(|r| r.visibility.is_listed() || user_spaces.contains(&r.slug))
+            .filter(|r| crate::api::access::visible_spaces::is_visible(r, &with_role))
             .collect::<Vec<_>>()
     } else {
         rows.into_iter()

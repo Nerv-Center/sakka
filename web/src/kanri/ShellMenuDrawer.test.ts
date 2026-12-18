@@ -3,11 +3,12 @@ import { config, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils
 import { createI18n } from 'vue-i18n'
 import base from '@/i18n/locales/en.json'
 import investigations from '@/i18n/locales/investigations.en.json'
+import tagLists from '@/i18n/locales/tag-lists.en.json'
 import ShellMenuDrawer from './ShellMenuDrawer.vue'
 import { deriveShell } from './useShellNav'
 import { spaceViewPath } from './shell-nav-map'
 
-const en = { ...base, investigations }
+const en = { ...base, investigations, tagLists }
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
 config.global.plugins = [i18n]

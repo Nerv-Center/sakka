@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, config, RouterLinkStub, type Stubs } from '@vue/test-utils'
 import { type Component } from 'vue'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import base from '@/i18n/locales/en.json'
+import tagLists from '@/i18n/locales/tag-lists.en.json'
+const en = { ...base, tagLists }
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // Union of every '@/api/client', '@/api/settings-export' and '@/api/media' export the six section components import.

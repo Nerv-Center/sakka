@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
 import { ICON_COLLECTIONS, iconPackage } from './build/icon-collections'
+import { LIST_ICONS } from './src/components/tag-lists/list-icons'
 
 type IconSet = typeof import('@iconify-json/carbon').icons
 
@@ -51,7 +52,10 @@ export default defineConfig({
       ],
     },
   },
-  safelist: [
+  // A class two groups both need is listed in both; the Set keeps one.
+  safelist: [...new Set([
+    // List icons: a list stores the bare name, so the classes come from data.
+    ...LIST_ICONS.map(icon => `i-carbon-${icon}`),
     'i-carbon-color-palette',
     'i-sakka-img-align-left',
     'i-sakka-img-align-center',
@@ -153,7 +157,7 @@ export default defineConfig({
     'text-admin-accent',
     'text-admin-accent-fg',
     'border-admin-border',
-  ],
+  ])],
   presets: [
     presetWind(),
     presetAttributify(),
@@ -375,6 +379,11 @@ export default defineConfig({
     'select-trigger-active': 'ring-admin-accent! bg-admin-accent-soft!',
     // Divs do not receive the button border reset: declare the popup's border style.
     'select-dropdown': 'bg-admin-surface text-admin-fg border border-solid border-admin-border rounded-lg shadow-lg',
+    // Tag kind colours. The element sets --kf, --ki and --kl to one hue's
+    // --kind-<hue>-fill, -ink and -line variables, which useAdminTheme sets.
+    'kind-chip': 'bg-[var(--kf)] text-[var(--ki)]',
+    'kind-dot': 'inline-block w-2 h-2 rounded-full flex-none bg-[var(--kl)]',
+    'kind-chip-suggested': 'bg-transparent border border-dashed border-[var(--kl)] text-[var(--ki)]',
   },
   theme: {
     colors: {

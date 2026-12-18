@@ -84,3 +84,71 @@ describe('SearchSelect unavailable options', () => {
     expect(option(w, 'Local').get('[data-suffix]').text()).toBe('local')
   })
 })
+
+describe('SearchSelect remote options', () => {
+  const options = [{ name: 'Alpha', slug: 'a' }, { name: 'Beta', slug: 'b' }]
+
+  it('emits search with empty text when opened, and keeps every option the parent supplies', async () => {
+    const w = mount(SearchSelect, { props: { modelValue: '', options, remote: true } })
+    await w.get('.select-trigger').trigger('click')
+    expect(w.emitted('search')).toEqual([['']])
+    await w.get('input[role="combobox"]').setValue('zzz')
+    expect(w.emitted('search')).toEqual([[''], ['zzz']])
+    expect(w.findAll('[role="option"]').map(o => o.text())).toEqual(['Alpha', 'Beta'])
+  })
+
+  it('filters the options itself, and emits no search, when not remote', async () => {
+    const w = mount(SearchSelect, { props: { modelValue: '', options } })
+    await w.get('.select-trigger').trigger('click')
+    await w.get('input[role="combobox"]').setValue('alp')
+    expect(w.emitted('search')).toBeUndefined()
+    expect(w.findAll('[role="option"]').map(o => o.text())).toEqual(['Alpha'])
+  })
+})
+
+describe('SearchSelect inline tag input', () => {
+  const mountInline = (extra: Record<string, unknown> = {}) =>
+    mount(SearchSelect, { props: { modelValue: ['kitty'], options: [], multiple: true, creatable: true, ...extra }, attachTo: document.body })
+
+  it('adds the typed text on a click outside, and removes the last chip on Backspace, by default', async () => {
+    const w = mountInline()
+    await w.get('input').setValue('felis')
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect(w.emitted('update:modelValue')).toEqual([[['kitty', 'felis']]])
+    const empty = mountInline()
+    await empty.get('input').trigger('keydown', { key: 'Backspace' })
+    expect(empty.emitted('update:modelValue')).toEqual([[[]]])
+  })
+
+  it('with enter-only, adds on Enter and nothing else', async () => {
+    const w = mountInline({ enterOnly: true })
+    const input = w.get('input')
+    await input.setValue('felis')
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await input.trigger('keydown', { key: ',' })
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await input.setValue('')
+    await input.trigger('keydown', { key: 'Backspace' })
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await input.setValue('felis')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:modelValue')).toEqual([[['kitty', 'felis']]])
+  })
+
+  it('names a chip remove button with the label function', () => {
+    const w = mountInline({ chipRemoveLabel: (value: string) => `Remove alias ${value}` })
+    expect(w.find('button[aria-label="Remove alias kitty"]').exists()).toBe(true)
+  })
+})
+
+describe('SearchSelect loading state', () => {
+  it('shows a loading row, not No results, while a remote search is pending', async () => {
+    const w = mount(SearchSelect, { props: { modelValue: '', options: [], remote: true, loading: true } })
+    await w.get('.select-trigger').trigger('click')
+    expect(w.text()).toContain('Loading...')
+    expect(w.text()).not.toContain('No results')
+    await w.setProps({ loading: false })
+    expect(w.text()).toContain('No results')
+  })
+})
+

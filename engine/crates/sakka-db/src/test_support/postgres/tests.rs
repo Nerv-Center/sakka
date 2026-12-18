@@ -16,7 +16,12 @@ const MIGRATION_RUN_COLUMNS: [(&str, &str); 2] = [
 /// copy keeps from when the template was made. The publication queue clock
 /// only moves to the larger of itself plus one and the current time
 /// (`sidebars::lock_queue`), so an older value gives the same next value.
-const UPGRADE_TIME_COLUMNS: [(&str, &str); 1] = [("publication_queue_state", "last_created_at")];
+/// The Rating list's row is stamped too, so both timestamps are ignored.
+const UPGRADE_TIME_COLUMNS: [(&str, &str); 3] = [
+    ("publication_queue_state", "last_created_at"),
+    ("tag_lists", "created_at"),
+    ("tag_lists", "updated_at"),
+];
 
 /// Settings rows migration 0062 inserts with `updated_at` set to the current
 /// time, which a copy keeps from when the template was made. `updated_at` is

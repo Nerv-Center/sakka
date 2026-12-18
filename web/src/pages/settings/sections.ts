@@ -25,6 +25,12 @@ export const settingsSections: SettingsSection[] = [
     component: () => import('./ContentSettings.vue'),
   },
   {
+    id: 'tag-lists',
+    labelKey: 'tagLists.nav.tagLists',
+    icon: 'i-carbon-tag-group',
+    component: () => import('./TagListsSettings.vue'),
+  },
+  {
     id: 'branding',
     labelKey: 'kanri.shell.nav.views.branding',
     icon: 'i-carbon-star',

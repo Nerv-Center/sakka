@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EditorListResponse",
+  "type": "object",
+  "properties": {
+    "builtin": {
+      "description": "The built-in list's identifier (`rating`); `None` for other lists.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "can_delete_or_merge": {
+      "description": "Whether the caller may delete the list and delete or merge its tags.",
+      "type": "boolean"
+    },
+    "icon": {
+      "type": "string"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/KindItem"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "offered_to_all": {
+      "type": "boolean"
+    },
+    "other_spaces_using": {
+      "description": "Spaces, and root files counted as one, that use the list.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "owner": {
+      "$ref": "#/$defs/EditorOwner"
+    },
+    "tags": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "icon",
+    "owner",
+    "offered_to_all",
+    "tags",
+    "kinds",
+    "other_spaces_using",
+    "can_delete_or_merge"
+  ],
+  "$defs": {
+    "EditorOwner": {
+      "description": "Who owns the list, as the editor shows it.",
+      "type": "string",
+      "enum": [
+        "instance",
+        "space"
+      ]
+    },
+    "KindItem": {
+      "description": "One kind of the list.",
+      "type": "object",
+      "properties": {
+        "cardinality": {
+          "description": "`one` or `many`.",
+          "type": "string"
+        },
+        "hue": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "key": {
+          "description": "The key `kind:` searches use; it never changes.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "tags": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "name",
+        "hue",
+        "cardinality",
+        "sort",
+        "tags"
+      ]
+    }
+  }
+}

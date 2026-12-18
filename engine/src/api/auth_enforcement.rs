@@ -122,6 +122,12 @@ fn test_uri(pattern: &str) -> String {
         .replace("{identity}", "alice%40localhost")
         .replace("{scope}", "default")
         .replace("{key}", "k")
+        // No tag list has id 0. List 1 is the built-in Rating list, whose
+        // delete answers 403 to an instance admin.
+        .replace("{list}", "0")
+        .replace("{kind}", "1")
+        .replace("{tag}", "1")
+        .replace("{target}", "t")
         .replace("{*path}", "a/b.txt")
         .replace("{*filename}", "f.jpg")
 }
@@ -448,6 +454,12 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::GET, "/media-metadata/{*path}"),
     // PUT /media-metadata/{*path}: other_user_cannot_set_root_file_metadata
     (Method::PUT, "/media-metadata/{*path}"),
+    // GET /media-tags/{*path}: non_member_of_public_space_cannot_read_tags
+    (Method::GET, "/media-tags/{*path}"),
+    // PUT /media-tags/{*path}: space_reader_cannot_tag_media
+    (Method::PUT, "/media-tags/{*path}"),
+    // POST /media-tag-options: tag_options_only_from_editable_files
+    (Method::POST, "/media-tag-options"),
     // GET /git/status: user_without_editorial_grant_cannot_read_git_version_metadata
     (Method::GET, "/git/status"),
     // GET /git/history/...: git_history_no_role_private_space_gets_404

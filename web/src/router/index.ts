@@ -117,6 +117,7 @@ const generalRoutes: RouteRecordRaw[] = [
   // so it is NOT bareLayout. App.vue routes it to HybridShell via isShellRoute.
   { path: '/home', name: 'home', component: () => import('../kanri/NonAdminHome.vue') },
   { path: '/s/:space/:view(pages)/:key', name: 'space-page-editor', component: () => import('../kanri/SpaceView.vue'), meta: { ownScroll: true } },
+  { path: '/s/:space/:view(media-tags)/:key', name: 'space-media-tags-editor', component: () => import('../kanri/SpaceView.vue') },
   {
     // NOT ownScroll: the space panels (Overview/Posts/Media/Write/Settings) are
     // block content, so the shell surface scrolls them. (ownScroll is for pages
@@ -244,6 +245,7 @@ const atomSubRoutes: RouteRecordRaw[] = [
         name: `settings-${s.id}`,
         component: s.component,
       })),
+      { path: 'tag-lists/:list', name: 'settings-tag-list', component: () => import('../pages/settings/TagListsSettings.vue') },
       { path: 'site', redirect: '/admin/settings/general' },
       { path: 'preferences', redirect: '/admin/settings/general' },
       { path: 'editor', redirect: '/admin/settings/content' },

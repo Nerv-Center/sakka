@@ -170,6 +170,12 @@ pub(super) fn exemptions() -> Vec<Exemption> {
         ),
         exempt(
             Method::POST,
+            "/media-tag-options",
+            NoLastingWrite,
+            "searches tags; writes nothing",
+        ),
+        exempt(
+            Method::POST,
             "/post-documents/{postId}/preview",
             NoLastingWrite,
             "renders a saved document with unsaved changes",

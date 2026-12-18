@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ListSpacesResponse",
+  "type": "object",
+  "properties": {
+    "hidden_added": {
+      "description": "Spaces the caller cannot see that added the list.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "offered_to_all": {
+      "type": "boolean"
+    },
+    "spaces": {
+      "description": "Spaces the caller can see that the list is offered to or that added\nit, by slug.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ListSpace"
+      }
+    }
+  },
+  "required": [
+    "offered_to_all",
+    "spaces",
+    "hidden_added"
+  ],
+  "$defs": {
+    "ListSpace": {
+      "description": "A space the list is offered to or that added it.",
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offered": {
+          "type": "boolean"
+        },
+        "slug": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "name",
+        "offered",
+        "added"
+      ]
+    }
+  }
+}

@@ -19,6 +19,7 @@ import {
   type AdminFocusRing,
 } from '@/utils/admin-tokens'
 import { generateAdminPalette, surfaceRelativeTokens } from '@/utils/admin-palette'
+import { kindColours } from '@/utils/kind-colours'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { getUserPreferences } from '@/api/client'
 import {
@@ -212,6 +213,14 @@ function applyPalette() {
     '--admin-font-display',
     fontDisplay.value === 'sans' ? FONT_DISPLAY_SANS : FONT_DISPLAY_SERIF,
   )
+
+  // Tag kind colours come from the default seed, so they stay the same
+  // under every seed, background preset and contrast setting.
+  for (const [hue, colour] of Object.entries(kindColours(resolvedMode.value))) {
+    html.style.setProperty(`--kind-${hue}-fill`, colour.fill)
+    html.style.setProperty(`--kind-${hue}-ink`, colour.ink)
+    html.style.setProperty(`--kind-${hue}-line`, colour.line)
+  }
 
   // High-contrast: overrides everything above. WCAG AAA palette applied
   // wholesale for the resolved mode, ignoring seed/bg-preset/rail-style

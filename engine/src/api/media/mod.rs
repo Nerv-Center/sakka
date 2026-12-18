@@ -16,6 +16,7 @@ pub mod move_ops;
 mod operations;
 #[cfg(test)]
 mod revocation_tests;
+mod tags;
 mod upload;
 mod upload_usage;
 mod usage_scan;
@@ -715,8 +716,8 @@ pub struct SetVisibilityResponse {
     pub is_private: bool,
 }
 
-/// Whether `user` may change `row`'s visibility, alt text, caption and
-/// focal point: a write role in the file's space, or for a file outside
+/// Whether `user` may change `row`'s visibility, alt text, caption, focal
+/// point and tags: a write role in the file's space, or for a file outside
 /// any space, its uploader.
 async fn can_edit_media(
     pool: &sakka_db::Pool,
@@ -865,6 +866,9 @@ pub use listing::{list, list_admin, list_for_space};
 #[cfg(test)]
 pub use metadata::MediaMetadataResponse;
 pub use metadata::{get_metadata, set_metadata};
+#[cfg(test)]
+pub use tags::{MediaTagOptionsResponse, MediaTagsResponse};
+pub use tags::{get_media_tags, media_tag_options, set_media_tags};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
 pub use upload::upload;
 #[allow(

@@ -139,3 +139,22 @@ describe('DataTable header labels', () => {
     expect(await labelDeclarations()).toContain('text-align:left')
   })
 })
+
+describe('DataTable sort bar on cards', () => {
+  const cards = (columns: Array<{ key: string; label: string; sortable?: boolean }>, extra: Record<string, unknown> = {}) =>
+    mount(DataTable, { props: { ...props, columns, layout: 'cards', ...extra }, global, slots: { card: '<p>Card</p>' } })
+
+  it('draws no Sort by bar when no column can be sorted', () => {
+    const w = cards([{ key: 'name', label: 'Name', sortable: false }])
+    expect(w.find('select').exists()).toBe(false)
+    expect(w.text()).not.toContain('Sort by')
+  })
+
+  it('draws the bar when a column can be sorted', () => {
+    expect(cards([{ key: 'name', label: 'Name' }]).text()).toContain('Sort by')
+  })
+
+  it('keeps the bar for Select all when rows are selectable', () => {
+    expect(cards([{ key: 'name', label: 'Name', sortable: false }], { selectable: true }).text()).toContain('Select all')
+  })
+})

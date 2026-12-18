@@ -262,6 +262,26 @@ pub(crate) const SCOPE_PARAMS: &[(&str, ScopeParam)] = &[
         "operationId",
         ScopeParam::Opaque("publication operation of a managed document the store resolves"),
     ),
+    (
+        "list",
+        ScopeParam::Opaque(
+            "tag list id: the handler checks it against the route's owner (instance or the resolved space)",
+        ),
+    ),
+    (
+        "kind",
+        ScopeParam::Opaque("kind id inside the list the handler resolved"),
+    ),
+    (
+        "tag",
+        ScopeParam::Opaque("tag id inside the list the handler resolved"),
+    ),
+    (
+        "target",
+        ScopeParam::Opaque(
+            "space a tag list is offered to: the handler answers one the caller cannot see as missing",
+        ),
+    ),
 ];
 
 /// How `name` is declared, or `None` for a name no one classified.

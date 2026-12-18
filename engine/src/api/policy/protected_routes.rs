@@ -254,6 +254,21 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/media-metadata/{*path}",
         auth: HandlerGated("inline space-write or upload-ownership"),
     },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/media-tags/{*path}",
+        auth: HandlerGated("inline media tag read rule"),
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/media-tags/{*path}",
+        auth: HandlerGated("inline space-write or upload-ownership"),
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/media-tag-options",
+        auth: HandlerGated("inline space-write or upload-ownership per file"),
+    },
     // ── Protected: settings & themes ─────────────────────────────────
     // Scoped settings API (manifest-driven): instance scope is Admin-gated
     // (GET returns secrets_set — an existence-fingerprint of configured
@@ -303,6 +318,109 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     RoutePolicy {
         method: Method::PATCH,
         path: "/settings/space/{space}",
+        auth: SpaceAdmin,
+    },
+    // ── Protected: a space's tag lists ───────────────────────────────
+    // The attachment routes reach lists the space uses or is offered; the
+    // editor routes reach only lists the space owns.
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}/attachment",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists/{list}/attachment",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/settings/space/{space}/tag-lists/{list}/attachment",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/settings/space/{space}/tag-lists/{list}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/settings/space/{space}/tag-lists/{list}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}/delete-impact",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists/{list}/kinds",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/settings/space/{space}/tag-lists/{list}/kinds/{kind}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}/tags",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists/{list}/tags",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/settings/space/{space}/tag-lists/{list}/tags/{tag}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/settings/space/{space}/tag-lists/{list}/tags/{tag}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}/tags/{tag}/impact",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists/{list}/tags/{tag}/merge",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/settings/space/{space}/tag-lists/{list}/spaces",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/settings/space/{space}/tag-lists/{list}/offers/{target}",
+        auth: SpaceAdmin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/settings/space/{space}/tag-lists/{list}/offers/{target}",
         auth: SpaceAdmin,
     },
     RoutePolicy {

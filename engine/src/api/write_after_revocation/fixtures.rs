@@ -196,6 +196,7 @@ pub(super) fn all() -> Vec<Fixture> {
     fixtures.extend(super::fixtures_site::all());
     fixtures.extend(super::fixtures_site_layout::all());
     fixtures.extend(super::fixtures_space_pages::all());
+    fixtures.extend(super::fixtures_tag_lists::all());
     fixtures.extend(super::fixtures_theme_details::all());
     fixtures
 }
@@ -213,6 +214,7 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
     fixtures.extend(super::fixtures_site::no_write_all());
     fixtures.extend(super::fixtures_site_layout::no_write_all());
     fixtures.extend(super::fixtures_space_pages::no_write_all());
+    fixtures.extend(super::fixtures_tag_lists::no_write_all());
     fixtures.extend(super::fixtures_theme_details::no_write_all());
     fixtures
 }

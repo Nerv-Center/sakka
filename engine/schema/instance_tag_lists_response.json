@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InstanceTagListsResponse",
+  "type": "object",
+  "properties": {
+    "lists": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InstanceListRow"
+      }
+    }
+  },
+  "required": [
+    "lists"
+  ],
+  "$defs": {
+    "InstanceListRow": {
+      "description": "One instance list on the Tag lists page.",
+      "type": "object",
+      "properties": {
+        "builtin": {
+          "description": "The built-in list's identifier (`rating`); `None` for other lists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden_offers": {
+          "description": "Spaces the list is offered to that the caller cannot see.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "icon": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offered_to": {
+          "description": "Spaces the list is offered to that the caller can see.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpaceName"
+          }
+        },
+        "offered_to_all": {
+          "type": "boolean"
+        },
+        "spaces_using": {
+          "description": "Spaces that added the list or whose files carry its tags.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tags": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "icon",
+        "tags",
+        "spaces_using",
+        "offered_to_all",
+        "offered_to",
+        "hidden_offers"
+      ]
+    },
+    "SpaceName": {
+      "description": "A space the caller can see.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "name"
+      ]
+    }
+  }
+}

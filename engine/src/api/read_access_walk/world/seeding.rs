@@ -515,6 +515,69 @@ Managed body {}
             .await;
         self.sidebar = sidebar["slug"].as_str().expect("sidebar slug").to_owned();
         self.seed_home_portal().await;
+        self.seed_tag_lists().await;
+    }
+
+    /// Seeds an instance tag list offered to and added by every space, and a
+    /// list of each space's own named with the space's text marker, each
+    /// with one tag.
+    async fn seed_tag_lists(&mut self) {
+        let instance = self
+            .seed(
+                Method::POST,
+                "/admin/tag-lists",
+                json!({"name": "Walk list"}),
+            )
+            .await["id"]
+            .as_i64()
+            .expect("instance tag list id");
+        let tag = self.seed_tag("/admin/tag-lists", instance).await;
+        self.tag_lists.insert(None, (instance, tag));
+        for space in Space::ALL {
+            let slug = space.slug();
+            let prefix = format!("/settings/space/{slug}/tag-lists");
+            self.seed(
+                Method::POST,
+                &format!("/admin/tag-lists/{instance}/offers/{slug}"),
+                json!({}),
+            )
+            .await;
+            self.seed(
+                Method::POST,
+                &format!("{prefix}/{instance}/attachment"),
+                json!({}),
+            )
+            .await;
+            let own = self
+                .seed(
+                    Method::POST,
+                    &prefix,
+                    json!({"name": Marker::Item(Kind::Space, space).text()}),
+                )
+                .await["id"]
+                .as_i64()
+                .expect("space tag list id");
+            let tag = self.seed_tag(&prefix, own).await;
+            self.tag_lists.insert(Some(space), (own, tag));
+        }
+    }
+
+    /// Creates a tag of `list`'s first kind through the editor under
+    /// `prefix`.
+    async fn seed_tag(&self, prefix: &str, list: i64) -> i64 {
+        let editor = self
+            .call(Actor::Owner, Method::GET, &format!("{prefix}/{list}"), None)
+            .await
+            .json();
+        let kind = editor["kinds"][0]["id"].as_i64().expect("General kind id");
+        self.seed(
+            Method::POST,
+            &format!("{prefix}/{list}/tags"),
+            json!({"name": "walk tag", "kind": kind}),
+        )
+        .await["id"]
+            .as_i64()
+            .expect("tag id")
     }
 
     /// Publishes a home Portal without a marker, then saves a draft that

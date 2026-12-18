@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
+import en from '@/i18n/messages'
 import { SETTINGS_MANIFEST } from '@/api/generated/settings-manifest'
 import { settingsSections } from '@/pages/settings/sections'
 import { buildInstanceIndex, buildEditorIndex, typeChipFor } from './search-index'

@@ -11,7 +11,8 @@ import { settingsSections } from '@/pages/settings/sections'
 
 // Read the JSON source: imported locale files are compiled to message ASTs.
 const localeRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../i18n/locales')
-const en: unknown = { ...JSON.parse(readFileSync(resolve(localeRoot, 'en.json'), 'utf8')), investigations: JSON.parse(readFileSync(resolve(localeRoot, 'investigations.en.json'), 'utf8')) }
+const readLocale = (file: string): unknown => JSON.parse(readFileSync(resolve(localeRoot, file), 'utf8'))
+const en: unknown = { ...readLocale('en.json') as object, investigations: readLocale('investigations.en.json'), tagLists: readLocale('tag-lists.en.json') }
 
 /** The English text for a locale key, or undefined when the key does not resolve to text. */
 function english(key: unknown): string | undefined {
@@ -179,6 +180,28 @@ describe('space invitations view', () => {
   it('resolveNav maps /s/tech/invitations to the space admin domain', () => {
     const nav = resolveNav('/s/tech/invitations', undefined)
     expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'invitations', space: 'tech' })
+  })
+})
+
+describe('tag list views', () => {
+  const ids = (domains: typeof HOUSE_DOMAINS, group: string) =>
+    domains.flatMap(d => d.groups).find(g => g.id === group)!.views.map(v => v.id)
+
+  it('puts Tag lists after Publishing in the Configuration group', () => {
+    const configuration = ids(HOUSE_DOMAINS, 'configuration')
+    expect(configuration.indexOf('tag-lists')).toBe(configuration.indexOf('content') + 1)
+  })
+
+  it('resolves the Tag lists page and a list editor to the Tag lists item', () => {
+    expect(resolveNav('/admin/settings/tag-lists', 'settings')).toMatchObject({ domain: 'admin', view: 'tag-lists', group: 'configuration' })
+    expect(resolveNav('/admin/settings/tag-lists/7', 'settings')).toMatchObject({ domain: 'admin', view: 'tag-lists' })
+  })
+
+  it('puts Media tags after Access & publishing in the space Settings area', () => {
+    const thisSpace = ids(SPACE_DOMAINS, 'this space')
+    expect(thisSpace.indexOf('media-tags')).toBe(thisSpace.indexOf('settings') + 1)
+    expect(resolveNav('/s/alpha/media-tags', undefined)).toMatchObject({ level: 'space', domain: 'admin', view: 'media-tags', space: 'alpha' })
+    expect(resolveNav('/s/alpha/media-tags/3', undefined)).toMatchObject({ view: 'media-tags' })
   })
 })
 

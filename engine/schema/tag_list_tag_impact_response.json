@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TagImpactResponse",
+  "type": "object",
+  "properties": {
+    "implications": {
+      "description": "Implications that name the tag on either side.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "other_items": {
+      "description": "Files in other spaces carrying the tag.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "visible_items": {
+      "description": "Files in spaces the caller can see, and root files, carrying the tag.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "visible_items",
+    "other_items",
+    "implications"
+  ]
+}

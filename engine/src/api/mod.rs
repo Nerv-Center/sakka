@@ -106,6 +106,7 @@ pub mod space_role_handler;
 pub mod spaces;
 pub mod stats;
 pub mod table_sources;
+pub mod tag_lists;
 pub mod tags;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;

@@ -92,4 +92,4 @@ skip-tree = []
 unknown-registry = "warn"
 unknown-git = "warn"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = ["https://codeberg.org/0xdev/kiban", "https://codeberg.org/0xdev/baitai"]
+allow-git = ["https://codeberg.org/0xdev/kiban", "https://codeberg.org/0xdev/baitai", "https://codeberg.org/0xdev/crateyard"]

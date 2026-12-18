@@ -91,10 +91,30 @@ impl Store {
                 .execute(&mut *snapshot)
                 .await
                 .expect("copy a world table");
+                // A generated column is left out: the target computes it
+                // again from the columns the refill writes.
+                let columns: Vec<String> = sqlx::query_scalar(
+                    "SELECT a.attname::text FROM pg_attribute a
+                     JOIN pg_class c ON c.oid = a.attrelid
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE n.nspname = $1 AND c.relname = $2
+                       AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+                     ORDER BY a.attnum",
+                )
+                .bind(&schema)
+                .bind(&table)
+                .fetch_all(&mut *snapshot)
+                .await
+                .expect("list a world table's columns");
+                let columns = columns
+                    .iter()
+                    .map(|column| quote_ident(column))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let target_table = qualified(&target_schema, &table);
                 script.push_str(&format!("DELETE FROM {target_table};\n"));
                 refill.push_str(&format!(
-                    "INSERT INTO {target_table} SELECT * FROM {base_table};\n"
+                    "INSERT INTO {target_table} ({columns}) SELECT {columns} FROM {base_table};\n"
                 ));
             }
             let names: Vec<String> = sqlx::query_scalar(
@@ -231,11 +251,6 @@ const UNRESTORABLE_TABLES: &str = "
     WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
       AND a.attnum > 0 AND NOT a.attisdropped AND a.attidentity = 'a'
     UNION ALL
-    SELECT format('%s.%s is a generated column', c.relname, a.attname)
-    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
-      AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated IN ('s', 'v')
-    UNION ALL
     SELECT format('%s.%s has type %s, defined in the world schema',
                   c.relname, a.attname, t.typname)
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_type t ON t.oid = a.atttypid
@@ -257,8 +272,9 @@ const UNRESTORABLE_TABLES: &str = "
 /// as a built world has it:
 /// - an inherited or partitioned table: DELETE and SELECT * on a parent
 ///   also reach its children's rows, which are then refilled twice;
-/// - an identity column that always generates its value, or a generated
-///   column: INSERT ... SELECT * cannot write it;
+/// - an identity column that always generates its value: the refill
+///   cannot write it (a generated column is left out of the refill and
+///   computed again);
 /// - a column whose type is defined in the world schema: a later world's
 ///   copy holds that world's type, which does not cast to the target's;
 /// - a trigger or rule that fires in replica mode, which the refill would
@@ -467,7 +483,6 @@ mod tests {
             "CREATE TABLE waw_parent (v integer);
              CREATE TABLE waw_child () INHERITS (waw_parent);
              CREATE TABLE waw_always (id integer GENERATED ALWAYS AS IDENTITY);
-             CREATE TABLE waw_computed (v integer, w integer GENERATED ALWAYS AS (v + 1) STORED);
              CREATE TYPE waw_mood AS ENUM ('calm');
              CREATE TABLE waw_typed (mood waw_mood);
              CREATE FUNCTION waw_unchanged() RETURNS trigger LANGUAGE plpgsql
@@ -503,13 +518,40 @@ mod tests {
             "waw_parent",
             "waw_child",
             "waw_always.id is an identity column",
-            "waw_computed.w is a generated column",
             "waw_typed",
             "trigger waw_fires_always",
             "rule waw_rule_fires_always",
         ] {
             assert!(message.contains(name), "{name} is not named: {message}");
         }
+    }
+
+    /// A stored generated column comes back computed from the restored
+    /// columns. Before the refill named its columns, the capture refused the
+    /// table, and an `INSERT ... SELECT *` could not write the column.
+    #[tokio::test]
+    async fn a_restore_brings_back_a_generated_column() {
+        let pools = world_pools().await;
+        sqlx::raw_sql(
+            "CREATE TABLE waw_computed (v integer, w integer GENERATED ALWAYS AS (v + 1) STORED);
+             INSERT INTO waw_computed (v) VALUES (41);",
+        )
+        .execute(&pools.main)
+        .await
+        .expect("add a table with a generated column");
+        let mut store = Store::new();
+        let base = store.capture(0, &pools, &pools).await;
+        sqlx::raw_sql("UPDATE waw_computed SET v = 1")
+            .execute(&pools.main)
+            .await
+            .expect("change the row");
+        base.load(&pools).await;
+        let row: (i32, i32) = sqlx::query_as("SELECT v, w FROM waw_computed")
+            .fetch_one(&pools.main)
+            .await
+            .expect("read the restored row");
+        assert_eq!(row, (41, 42));
+        store.release().await;
     }
 
     /// Dropping an unreleased store gives up when another session holds a

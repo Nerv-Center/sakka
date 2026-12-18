@@ -125,6 +125,12 @@ const DECLARED_FIELDS: &[(&str, &str, &str, Declared)] = &[
         Declared::Fixture("POST", "/admin/media/migrate"),
     ),
     (
+        "src/api/media/tags.rs",
+        "MediaTagOptionsRequest",
+        "filenames",
+        Declared::Reason(READ_ONLY),
+    ),
+    (
         "src/api/posts/lifecycle.rs",
         "MovePost",
         "target_space",
@@ -175,6 +181,45 @@ const DECLARED_FIELDS: &[(&str, &str, &str, Declared)] = &[
         Declared::Reason(LOADED_THROUGH_MEDIA),
     ),
     (
+        "src/api/tag_lists/editor.rs",
+        "ListPath",
+        "space",
+        Declared::Fixture("PATCH", "/settings/space/{space}/tag-lists/{list}"),
+    ),
+    (
+        "src/api/tag_lists/editor.rs",
+        "KindPath",
+        "space",
+        Declared::Fixture(
+            "PATCH",
+            "/settings/space/{space}/tag-lists/{list}/kinds/{kind}",
+        ),
+    ),
+    (
+        "src/api/tag_lists/editor.rs",
+        "TagPath",
+        "space",
+        Declared::Fixture(
+            "PATCH",
+            "/settings/space/{space}/tag-lists/{list}/tags/{tag}",
+        ),
+    ),
+    (
+        "src/api/tag_lists/editor.rs",
+        "OfferPath",
+        "space",
+        Declared::Fixture(
+            "POST",
+            "/settings/space/{space}/tag-lists/{list}/offers/{target}",
+        ),
+    ),
+    (
+        "src/api/tag_lists/editor.rs",
+        "ListPatch",
+        "icon",
+        Declared::Reason(LIST_ICON),
+    ),
+    (
         "src/api/themes/catalog.rs",
         "CreateTheme",
         "from",
@@ -186,6 +231,8 @@ const ONE_READ_CHECKED_FILE: &str =
     "the handler checks that the caller may read each named file (`require_media_source_read`)";
 const LOADED_THROUGH_MEDIA: &str = "the site build does not read the file; readers load it      through `/media`, which checks the role in its space";
 const READ_ONLY: &str = "writes nothing; reads are the read-access walk's subject";
+const LIST_ICON: &str =
+    "a tag list icon name; the store refuses any name outside `tag_lists::LIST_ICONS`";
 const COVER: &str =
     "a cover is a media name of any space; `cover_scope.rs` checks the public cards";
 

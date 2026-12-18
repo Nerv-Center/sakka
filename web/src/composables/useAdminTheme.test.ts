@@ -117,6 +117,22 @@ describe('useAdminTheme', () => {
     expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('light')
   })
 
+  it('sets the tag kind colour variables for the resolved mode', () => {
+    mockMatchMedia(false)
+    const { setMode, setContrast } = useAdminTheme()
+    const style = document.documentElement.style
+    setMode('dark')
+    expect(style.getPropertyValue('--kind-blue-fill')).toBe('#144278')
+    expect(style.getPropertyValue('--kind-blue-ink')).toBe('#c9e0ff')
+    expect(style.getPropertyValue('--kind-teal-line')).toBe('#3caeae')
+    setMode('light')
+    expect(style.getPropertyValue('--kind-blue-fill')).toBe('#dfedff')
+    expect(style.getPropertyValue('--kind-grey-ink')).toBe('#4b483c')
+    // High contrast replaces the admin palette, not the kind colours.
+    setContrast('high')
+    expect(style.getPropertyValue('--kind-teal-line')).toBe('#008383')
+  })
+
   it('sets the document colour scheme from the OS in auto mode', () => {
     mockMatchMedia(true)
     const { mode } = useAdminTheme()

@@ -4,7 +4,9 @@ import BaseModal from './BaseModal.vue'
 
 withDefaults(defineProps<{
   title: string
-  message: string
+  message?: string
+  /** Further sentences, each in its own paragraph after the message. */
+  details?: string[]
   confirmLabel?: string
   cancelLabel?: string
   variant?: 'danger' | 'primary'
@@ -24,7 +26,11 @@ const { t } = useI18n()
 <template>
   <BaseModal :title="title" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted">
-      {{ message }}
+      <template v-if="details?.length">
+        <p v-if="message" class="m-0">{{ message }}</p>
+        <p v-for="(sentence, i) in details" :key="i" class="m-0 mt-2 first:mt-0">{{ sentence }}</p>
+      </template>
+      <template v-else>{{ message }}</template>
     </div>
 
     <template #footer>

@@ -43,6 +43,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
     { id: 'configuration', titleKey: 'kanri.shell.nav.groups.configuration', views: [
       { id: 'general',      labelKey: 'kanri.shell.nav.views.general',      icon: 'i-carbon-settings', path: '/admin/settings/general' },
       { id: 'content',      labelKey: 'kanri.shell.nav.views.publishing',   icon: 'i-carbon-document', path: '/admin/settings/content' },
+      { id: 'tag-lists',    labelKey: 'tagLists.nav.tagLists',              icon: 'i-carbon-tag-group', path: '/admin/settings/tag-lists' },
       { id: 'integrations', labelKey: 'kanri.shell.nav.views.integrations', icon: 'i-carbon-api',      path: '/admin/settings/integrations' },
     ] },
     { id: 'access', titleKey: 'kanri.shell.nav.groups.access', views: [
@@ -95,6 +96,7 @@ export const SPACE_DOMAINS: DomainDef[] = [
   { id: 'admin', labelKey: 'kanri.shell.nav.areas.settings', icon: 'i-carbon-settings', groups: [
     { id: 'this space', titleKey: 'kanri.shell.nav.groups.thisSpace', views: [
       { id: 'settings',    labelKey: 'kanri.shell.nav.views.accessPublishing', icon: 'i-carbon-settings',      path: '' },
+      { id: 'media-tags',  labelKey: 'tagLists.nav.mediaTags',                 icon: 'i-carbon-tag-group',     path: '' },
       { id: 'activity', labelKey: 'investigations.activityTitle', icon: 'i-carbon-recently-viewed', path: '' },
       { id: 'members',     labelKey: 'kanri.shell.nav.views.members',          icon: 'i-carbon-user-multiple', path: '' },
       { id: 'invitations', labelKey: 'kanri.shell.nav.views.invitations',      icon: 'i-carbon-send-alt',      path: '' },

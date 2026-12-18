@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 import http from 'node:http'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
+import { LOCALE_CHUNK_FILES } from './build/locale-chunk'
 import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
 import { parserAssets, parserBuild, postFileAssets, postFileBuild } from './build/editor-syntax-assets'
@@ -114,7 +115,7 @@ export default defineConfig(({ command }) => ({
         manualChunks: {
           // Locale data changes independently of application code and can be
           // reused from cache across ordinary UI releases.
-          'locale-en': [fileURLToPath(new URL('./src/i18n/locales/en.json', import.meta.url))],
+          'locale-en': LOCALE_CHUNK_FILES.map(file => fileURLToPath(new URL(`./src/i18n/locales/${file}`, import.meta.url))),
           // API validation is shared by every route and changes with the
           // dependency version, independently of application releases.
           'vendor-contracts': ['@sinclair/typebox', '@sinclair/typebox/value'],

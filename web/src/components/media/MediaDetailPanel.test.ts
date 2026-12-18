@@ -2,6 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+vi.mock('@/api/media-tags', () => ({ getMediaTags: vi.fn().mockResolvedValue({ tags: [], rating: null, rating_options: [], can_edit: false, editable_lists: [] }), updateMediaTags: vi.fn(), searchMediaTagOptions: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 const api = vi.hoisted(() => ({
   getMediaMetadata: vi.fn(async () => ({ alt_text: null, caption: null, focal: null, can_edit: false })),

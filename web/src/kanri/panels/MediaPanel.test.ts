@@ -17,6 +17,7 @@ vi.mock('@/api/media-metadata', () => ({
   getMediaMetadata: vi.fn(),
   updateMediaMetadata: vi.fn(),
 }))
+vi.mock('@/api/media-tags', () => ({ getMediaTags: vi.fn().mockResolvedValue({ tags: [], rating: null, rating_options: [], can_edit: false, editable_lists: [] }), updateMediaTags: vi.fn(), searchMediaTagOptions: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 import MediaPanel from './MediaPanel.vue'

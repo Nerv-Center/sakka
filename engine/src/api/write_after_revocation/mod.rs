@@ -61,6 +61,7 @@ mod fixtures_self_service;
 mod fixtures_site;
 mod fixtures_site_layout;
 mod fixtures_space_pages;
+mod fixtures_tag_lists;
 mod fixtures_theme_details;
 mod git_scan;
 mod harness;

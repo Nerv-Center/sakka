@@ -23,5 +23,7 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    post_documents::no_write_all()
+    let mut fixtures = post_documents::no_write_all();
+    fixtures.extend(content::no_write_all());
+    fixtures
 }
