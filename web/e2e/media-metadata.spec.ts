@@ -67,6 +67,8 @@ async function selectInMediaPage(page: Page, name: string) {
   await page.goto('/_kanri/media')
   await page.locator('.media-card', { hasText: name }).click()
   await expect(page.getByTestId('media-file-details')).toContainText(name)
+  // Details open on the Tags tab; alt text and caption are on Description.
+  await page.getByTestId('media-file-details').getByRole('tab', { name: 'Description' }).click()
 }
 
 const isMetadataSave = (response: { url(): string; request(): { method(): string } }) =>

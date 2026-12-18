@@ -3,15 +3,21 @@ import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/t
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import en from '@/i18n/locales/en.json'
+import tagLists from '@/i18n/locales/tag-lists.en.json'
 import type { MediaMetadata } from '@/api/media-metadata'
 import { HttpError } from '@/api/http-error'
 import { useLibraryAlt } from '@/composables/useLibraryAlt'
 
 const api = vi.hoisted(() => ({ getMediaMetadata: vi.fn(), updateMediaMetadata: vi.fn() }))
 vi.mock('@/api/media-metadata', () => api)
+const tagsApi = vi.hoisted(() => ({ getMediaTags: vi.fn(), updateMediaTags: vi.fn(), searchMediaTagOptions: vi.fn() }))
+vi.mock('@/api/media-tags', () => tagsApi)
+vi.mock('@/api/tag-lists', () => ({ getEditorList: vi.fn(), createTag: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 import MediaFileDetails from './MediaFileDetails.vue'
+import { pendingSaves, resetFileSaveQueues } from './media-save-queue'
+import { addTag, failedFiles, loadMediaTags, mediaTagsState, removeTag, resetMediaTagsStore, setRating } from './media-tags-store'
 import FocalPointPicker from './FocalPointPicker.vue'
 
 enableAutoUnmount(afterEach)
@@ -25,13 +31,16 @@ function metadata(overrides: Partial<MediaMetadata> = {}): MediaMetadata {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetMediaTagsStore()
+  resetFileSaveQueues()
   api.getMediaMetadata.mockResolvedValue(metadata())
+  tagsApi.getMediaTags.mockResolvedValue({ tags: [], rating: null, rating_options: [], can_edit: true, editable_lists: [] })
 })
 
 async function render(props: { file?: typeof photo; canEdit?: boolean } = {}) {
   const w = mount(MediaFileDetails, {
     props: { file: photo, canEdit: true, ...props },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...en, tagLists } } })] },
     attachTo: document.body,
   })
   await flushPromises()
@@ -48,6 +57,118 @@ const altText = (w: VueWrapper) => w.get('[data-testid="media-alt-text"]')
 const caption = (w: VueWrapper) => w.get('[data-testid="media-caption"]')
 
 describe('MediaFileDetails', () => {
+  it('opens_on_the_tags_tab_first', async () => {
+    // A fresh module, so the open tab is the default whatever other tests chose.
+    vi.resetModules()
+    const { default: Fresh } = await import('./MediaFileDetails.vue')
+    const w = mount(Fresh, {
+      props: { file: photo, canEdit: true },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...en, tagLists } } })] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(w.findAll('[role="tab"]').map(t => t.text())).toEqual(['Tags', 'Description', 'File'])
+    expect(w.find('[data-testid="media-tags-tab"]').exists()).toBe(true)
+    expect(tagsApi.getMediaTags).toHaveBeenCalledWith('gallery/photo.jpg')
+    expect(w.find('[data-testid="media-alt-text"]').exists()).toBe(false)
+  })
+
+  describe('failed tag saves', () => {
+    const tag = { id: 11, list: 7, kind: 4, name: 'long hair', hue: 'grey', list_icon: 'tag-group' }
+
+    /** A save of `filename` that fails, left in the store as the Tags tab would leave it. */
+    async function failSave(filename: string) {
+      tagsApi.updateMediaTags.mockRejectedValueOnce(new Error('boom'))
+      await loadMediaTags(filename)
+      await addTag(filename, tag, (e: unknown) => (e as Error).message)
+    }
+
+    it('names_each_failed_change_of_another_file', async () => {
+      await failSave('gallery/other.jpg')
+      tagsApi.updateMediaTags.mockRejectedValueOnce(new Error('Not allowed'))
+      await removeTag('gallery/other.jpg', { ...tag, id: 1, name: 'akane' }, (e: unknown) => (e as Error).message)
+      tagsApi.updateMediaTags.mockRejectedValueOnce(new Error('Rating is locked'))
+      await setRating('gallery/other.jpg', 21, (e: unknown) => (e as Error).message)
+      const w = await render()
+      expect(w.findAll('[data-testid="media-other-tags-failure"]').map(b => b.text().replace(/Retry|Dismiss/g, '').trim())).toEqual([
+        '"long hair" not added to gallery/other.jpg: boom',
+        '"akane" not removed from gallery/other.jpg: Not allowed',
+        'Rating not saved for gallery/other.jpg: Rating is locked',
+      ])
+    })
+
+    it('retries_a_failure_of_another_file', async () => {
+      await failSave('gallery/other.jpg')
+      const w = await render()
+      tagsApi.updateMediaTags.mockResolvedValue({ tags: [tag], rating: null, rating_options: [], can_edit: true, editable_lists: [] })
+      await w.get('[data-testid="media-other-tags-failure"] button:not(.error-banner-dismiss)').trigger('click')
+      await flushPromises()
+      expect(tagsApi.updateMediaTags).toHaveBeenLastCalledWith('gallery/other.jpg', { add: [11], remove: [] })
+      expect(w.find('[data-testid="media-other-tags-failure"]').exists()).toBe(false)
+    })
+
+    it('dismisses_a_failure_of_another_file_without_a_request', async () => {
+      await failSave('gallery/other.jpg')
+      const w = await render()
+      tagsApi.updateMediaTags.mockClear()
+      await w.get('[data-testid="media-other-tags-failure"] .error-banner-dismiss').trigger('click')
+      expect(w.find('[data-testid="media-other-tags-failure"]').exists()).toBe(false)
+      expect(tagsApi.updateMediaTags).not.toHaveBeenCalled()
+      expect(failedFiles()).toEqual([])
+    })
+
+    it('lists_the_failure_of_this_file_while_another_tab_is_open', async () => {
+      await failSave('gallery/photo.jpg')
+      const w = await render()
+      await openTab(w, 'Tags')
+      // The Tags tab shows it under its own field.
+      expect(w.find('[data-testid="media-other-tags-failure"]').exists()).toBe(false)
+      await openTab(w, 'Description')
+      expect(w.get('[data-testid="media-other-tags-failure"]').text()).toContain('"long hair" not added to gallery/photo.jpg: boom')
+    })
+
+    it('drops_tag_failures_and_queued_saves_on_logout', async () => {
+      await failSave('gallery/other.jpg')
+      const w = await render()
+      expect(w.find('[data-testid="media-other-tags-failure"]').exists()).toBe(true)
+      window.dispatchEvent(new Event('sakka:logout'))
+      await flushPromises()
+      expect(w.find('[data-testid="media-other-tags-failure"]').exists()).toBe(false)
+      expect(failedFiles()).toEqual([])
+      expect(mediaTagsState('gallery/other.jpg')).toBeUndefined()
+      expect(pendingSaves('gallery/other.jpg')).toBe(0)
+    })
+
+    it('a_load_answered_after_logout_is_not_kept', async () => {
+      let finish: (v: unknown) => void = () => {}
+      tagsApi.getMediaTags.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      const pending = loadMediaTags('gallery/other.jpg').catch(() => undefined)
+      window.dispatchEvent(new Event('sakka:logout'))
+      finish({ tags: [tag], rating: null, rating_options: [], can_edit: true, editable_lists: [] })
+      await pending
+      expect(mediaTagsState('gallery/other.jpg')).toBeUndefined()
+    })
+  })
+
+  describe('failed metadata saves of the shown file', () => {
+    it('show_in_the_banner_row_while_another_tab_is_open', async () => {
+      api.updateMediaMetadata.mockRejectedValueOnce(new Error('disk full'))
+      const w = await render()
+      await openTab(w, 'Description')
+      await caption(w).setValue('A long caption')
+      await caption(w).trigger('blur')
+      await flushPromises()
+      expect(w.find('[data-testid="media-other-failure"]').exists()).toBe(false)
+      expect(w.find('[data-testid="media-caption-error"]').exists()).toBe(true)
+
+      await openTab(w, 'Tags')
+      expect(w.get('[data-testid="media-other-failure"]').text()).toContain('Caption for gallery/photo.jpg not saved: disk full')
+
+      await openTab(w, 'Description')
+      expect(w.find('[data-testid="media-other-failure"]').exists()).toBe(false)
+    })
+  })
+
   it('loads_metadata_for_the_file', async () => {
     const w = await render()
     await openTab(w, 'Description')
@@ -303,7 +424,7 @@ describe('MediaFileDetails', () => {
     const w = mount(MediaFileDetails, {
       props: { file: photo, canEdit: true },
       slots: { actions: '<button data-testid="slot-action">Encode</button>' },
-      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...en, tagLists } } })] },
     })
     await flushPromises()
     expect(w.find('[data-testid="slot-action"]').exists()).toBe(true)

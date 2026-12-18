@@ -1,12 +1,12 @@
-<!-- One media file's details: preview with its focal point, the Description tab (alt text and caption) and the File
+<!-- One media file's details: preview with its focal point, the Tags tab (tags and Rating), the Description tab (alt text and caption) and the File
      tab (file facts, visibility, Typst snippet and usage). Each value saves on its own, with only that field sent. -->
 <script lang="ts">
 import { ref } from 'vue'
 
-type DetailsTab = 'description' | 'file'
+type DetailsTab = 'tags' | 'description' | 'file'
 
 /** The open tab, kept when another file is selected or the panel is opened again. */
-const openTab = ref<DetailsTab>('description')
+const openTab = ref<DetailsTab>('tags')
 
 export interface MediaFileDetailsFile {
   filename: string
@@ -28,7 +28,6 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import { useMediaFileDetailsI18n } from '@/composables/useMediaFileDetailsI18n'
-import { HttpError } from '@/api/http-error'
 import { rememberLibraryAlt } from '@/composables/useLibraryAlt'
 import { getMediaMetadata, updateMediaMetadata, type FocalPoint, type MediaMetadata, type MediaMetadataPatch } from '@/api/media-metadata'
 import type { MediaUsage } from '@/api/types'
@@ -38,6 +37,9 @@ import { toErrorMessage } from '@/utils/error'
 import TabBar from '@/components/ui/TabBar.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import FocalPointPicker from '@/components/media/FocalPointPicker.vue'
+import MediaTagsTab from '@/components/media/MediaTagsTab.vue'
+import { enqueueFileSave, saveFailureReason } from '@/components/media/media-save-queue'
+import { dismissChange, failedChanges, failedFiles, retryChange, type TagChange } from '@/components/media/media-tags-store'
 
 const props = withDefaults(defineProps<{
   file: MediaFileDetailsFile
@@ -79,14 +81,33 @@ const focal = ref<FocalPoint | null>(null)
 const failed = reactive<Record<string, Partial<Record<Field, Failure>>>>({})
 const failures = computed(() => failed[props.file.filename] ?? {})
 const otherFailureKeys = { alt_text: 'otherAltTextFailed', caption: 'otherCaptionFailed', focal: 'otherFocalFailed' } as const
-/** The failed saves of the files that are not shown. */
+/**
+ * The failed saves the open tab does not show: those of the files that are not shown, and, for the shown file, alt
+ * text and caption while another tab is open (the focal point sits under the preview on every tab).
+ */
 const otherFailures = computed(() => Object.entries(failed)
-  .filter(([filename]) => filename !== props.file.filename)
-  .flatMap(([filename, fields]) => (Object.keys(fields) as Field[]).map(field => ({
+  .flatMap(([filename, fields]) => (Object.keys(fields) as Field[])
+    .filter(field => filename !== props.file.filename || (field !== 'focal' && openTab.value !== 'description'))
+    .map(field => ({
     filename, field, message: t(`mediaFileDetails.${otherFailureKeys[field]}`, { file: filename, reason: fields[field]!.reason }),
   }))))
 
 const editable = computed(() => props.canEdit && saved.value !== null)
+
+/** Failed tag saves that the open tab does not show: those of other files, and of this one while another tab is open. */
+const tagFailures = computed(() => failedFiles()
+  .filter(filename => filename !== props.file.filename || openTab.value !== 'tags')
+  .flatMap(filename => failedChanges(filename).map(change => ({
+    filename, key: change.key, message: tagFailureMessage(filename, change),
+  }))))
+
+/** Names the change that failed: the tag added or removed, or the Rating. */
+function tagFailureMessage(file: string, change: TagChange): string {
+  const reason = change.reason ?? ''
+  if (change.key === 'rating') return t('mediaFileDetails.ratingNotSaved', { file, reason })
+  const key = change.key.startsWith('add:') ? 'mediaFileDetails.tagNotAdded' : 'mediaFileDetails.tagNotRemoved'
+  return t(key, { name: change.label ?? '', file, reason })
+}
 
 function setFailure(filename: string, field: Field, failure: Failure) {
   failed[filename] ??= {}
@@ -128,23 +149,12 @@ async function load(filename: string) {
 
 watch(() => props.file.filename, filename => { void load(filename) }, { immediate: true })
 
-/** The server answers 409 to a save that overlaps another on the same file. */
 function reasonOf(e: unknown): string {
-  if (e instanceof HttpError && e.status === 409) return t('mediaFileDetails.conflict')
-  return toErrorMessage(e, t('mediaFileDetails.unknownError'))
-}
-
-// Saves of one file run one after the other; saves of different files may overlap.
-const queues = new Map<string, Promise<void>>()
-function enqueue(filename: string, job: () => Promise<void>): Promise<void> {
-  const next = (queues.get(filename) ?? Promise.resolve()).then(job)
-  queues.set(filename, next)
-  void next.then(() => { if (queues.get(filename) === next) queues.delete(filename) })
-  return next
+  return saveFailureReason(e, t('mediaFileDetails.conflict'), t('mediaFileDetails.unknownError'))
 }
 
 function save(filename: string, field: Field, patch: MediaMetadataPatch): Promise<void> {
-  return enqueue(filename, async () => {
+  return enqueueFileSave(filename, async () => {
     try {
       const metadata = await updateMediaMetadata(filename, patch)
       clearFailure(filename, field)
@@ -188,12 +198,13 @@ function handleFocalChange(point: FocalPoint | null) {
 }
 
 const tabs = computed(() => [
+  { id: 'tags', label: t('mediaFileDetails.tabTags'), domId: 'media-file-tab-tags', controls: 'media-file-panel-tags' },
   { id: 'description', label: t('mediaFileDetails.tabDescription'), domId: 'media-file-tab-description', controls: 'media-file-panel-description' },
   { id: 'file', label: t('mediaFileDetails.tabFile'), domId: 'media-file-tab-file', controls: 'media-file-panel-file' },
 ])
 
 function handleTabChange(id: string) {
-  if (id === 'description' || id === 'file') openTab.value = id
+  if (id === 'tags' || id === 'description' || id === 'file') openTab.value = id
 }
 
 // Snippet copied feedback
@@ -209,8 +220,15 @@ async function copySnippet(filename: string) {
 
 <template>
   <div data-testid="media-file-details" class="bg-admin-surface rounded-lg border border-admin-border overflow-hidden">
-    <!-- Saves that failed for files that are no longer shown -->
-    <div v-if="otherFailures.length" class="px-3.5 pt-3.5">
+    <!-- Failed saves that no open field shows: other files', and this file's from a tab that is not open -->
+    <div v-if="otherFailures.length || tagFailures.length" class="px-3.5 pt-3.5">
+      <ErrorBanner
+        v-for="failure in tagFailures" :key="`tags:${failure.filename}:${failure.key}`"
+        data-testid="media-other-tags-failure" class="!mb-2" :message="failure.message"
+        @dismiss="dismissChange(failure.filename, failure.key)"
+      >
+        <button type="button" class="p-0 border-0 bg-transparent text-xs text-admin-danger-text underline cursor-pointer" @click="retryChange(failure.filename, failure.key, reasonOf)">{{ t('mediaFileDetails.retry') }}</button>
+      </ErrorBanner>
       <ErrorBanner
         v-for="failure in otherFailures" :key="`${failure.filename}:${failure.field}`"
         data-testid="media-other-failure" class="!mb-2" :message="failure.message"
@@ -274,8 +292,13 @@ async function copySnippet(filename: string) {
 
       <div v-if="loadError" class="flex items-center gap-2 mt-1.5 px-2.5 py-1.5 rounded-md text-xs bg-admin-danger-soft text-admin-danger-text" data-testid="media-metadata-load-error">{{ loadError }}</div>
 
+      <!-- Tags -->
+      <div v-if="openTab === 'tags'" id="media-file-panel-tags" role="tabpanel" aria-labelledby="media-file-tab-tags">
+        <MediaTagsTab :filename="file.filename" />
+      </div>
+
       <!-- Description -->
-      <div v-if="openTab === 'description'" id="media-file-panel-description" role="tabpanel" aria-labelledby="media-file-tab-description">
+      <div v-else-if="openTab === 'description'" id="media-file-panel-description" role="tabpanel" aria-labelledby="media-file-tab-description">
         <div class="mt-3">
           <label for="media-alt-text" class="block text-[11px] font-semibold text-admin-fg mb-1">{{ t('mediaFileDetails.altText') }}</label>
           <textarea

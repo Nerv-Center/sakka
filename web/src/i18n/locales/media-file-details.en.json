@@ -15,7 +15,11 @@
     "otherFocalFailed": "Focal point for {file} not saved: {reason}",
     "public": "Public",
     "private": "Private",
-    "openPreview": "Open preview"
+    "openPreview": "Open preview",
+    "tabTags": "Tags",
+    "tagNotAdded": "\"{name}\" not added to {file}: {reason}",
+    "tagNotRemoved": "\"{name}\" not removed from {file}: {reason}",
+    "ratingNotSaved": "Rating not saved for {file}: {reason}"
   },
   "focalPoint": {
     "label": "Focal point",
@@ -27,5 +31,22 @@
     "change": "Change",
     "clear": "Clear",
     "done": "Done"
+  },
+  "mediaTags": {
+    "tags": "Tags",
+    "noTags": "No tags",
+    "addTag": "Add tag",
+    "rating": "Rating",
+    "notRated": "Not rated",
+    "loadFailed": "Tags not loaded: {reason}",
+    "noMatches": "No matching tags",
+    "createIn": "Create \"{name}\" in...",
+    "createInList": "Create \"{name}\" in {list}",
+    "listCount": "{count} lists",
+    "createInPrompt": "Create in",
+    "kind": "Kind",
+    "createFailed": "Not created: {reason}",
+    "searchFailed": "Search failed: {reason}",
+    "added": "Added"
   }
 }
