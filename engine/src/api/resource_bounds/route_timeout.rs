@@ -9,7 +9,7 @@ use crate::api::web_config::ROUTE_TIMEOUT;
 use crate::api::write_after_revocation::check_points::{count, pause_at};
 use axum::http::StatusCode;
 use sakka_db::test_support::HANG_LIMIT;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The last check point the delete passes before it writes, in its own task:
 /// the space write check. The write transaction it opens next, through
@@ -90,4 +90,30 @@ async fn a_category_delete_past_the_route_timeout_answers_504_and_still_commits(
     )
     .await;
     assert_eq!(created.status, StatusCode::OK, "{}", created.start);
+}
+
+/// The commit wait outlasts the pool's acquire timeout. A delete past the
+/// route timeout holds its connection until it commits, and the SQLite test
+/// database has only one; here every connection of the pool is held.
+#[tokio::test]
+async fn the_commit_wait_outlasts_a_pool_with_every_connection_held() {
+    let instance = seeded_with(0, 0).await;
+    let pool = &instance.state.pool;
+    let acquire_timeout = pool.options().get_acquire_timeout();
+    let mut held = Vec::new();
+    for _ in 0..pool.options().get_max_connections() {
+        held.push(pool.acquire().await.expect("connection"));
+    }
+    let release = async move {
+        tokio::time::sleep(acquire_timeout + Duration::from_secs(1)).await;
+        sqlx::query("DELETE FROM categories WHERE space = $1 AND slug = $2")
+            .bind(PUBLIC_SPACE)
+            .bind(CATEGORY)
+            .execute(&mut *held[0])
+            .await
+            .expect("delete category");
+        drop(held);
+    };
+    let (waited, ()) = tokio::join!(committed(&instance, Instant::now()), release);
+    assert!(waited > acquire_timeout, "{waited:?}");
 }
