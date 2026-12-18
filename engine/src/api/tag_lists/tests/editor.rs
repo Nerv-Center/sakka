@@ -211,6 +211,47 @@ async fn implication_cycle_is_409() {
 }
 
 #[tokio::test]
+async fn damaged_rows_answer_500_without_ribotag_text() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let blue = create_tag(&state, &prefix, &shop, list, "blue").await;
+    // A stored implication cycle: no route writes one, so opening the list's
+    // vocabulary fails with Ribotag's own error, whose text names tag ids.
+    for (tag, implies) in [(red, blue), (blue, red)] {
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO list_tag_implications (tag_id, implies_tag_id) VALUES ($1, $2)",
+        ))
+        .bind(tag)
+        .bind(implies)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+
+    let reply = patch(
+        &state,
+        &format!("{prefix}/{list}/tags/{red}"),
+        &shop,
+        json!({ "name": "crimson" }),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        reply.text
+    );
+    assert_eq!(
+        reply.json["error"],
+        "Something went wrong on the server. Try again; if it repeats, check the server log."
+    );
+    assert!(!reply.text.contains("TagId("), "{}", reply.text);
+}
+
+#[tokio::test]
 async fn tag_search_pages_and_filters_by_kind() {
     let (_tmp, state) = setup().await;
     let shop = space_admin(&state, "shop-admin", SHOP).await;

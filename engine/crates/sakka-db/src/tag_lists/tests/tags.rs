@@ -678,7 +678,7 @@ async fn refusals_name_tags_in_the_given_locale() {
 }
 
 #[test]
-fn refusal_messages_name_the_tags() {
+fn refusal_messages_name_no_ids() {
     let names = |from: &str, into: &str| (from.to_owned(), into.to_owned());
     let (from, into) = names("storm", "calm");
     assert_eq!(
@@ -710,6 +710,33 @@ fn refusal_messages_name_the_tags() {
         EditError::SeveralTagsOfKind { files: 2 }.to_string(),
         "2 files carry two or more tags of this kind"
     );
+}
+
+#[tokio::test]
+async fn damaged_rows_refuse_edits_with_a_ribotag_error() {
+    let pool = crate::test_support::pool().await;
+    let (list, _kind, crow, raven) = setup(&pool).await;
+    // No write path stores a cycle; only damaged rows hold one.
+    for (tag, implies) in [(crow, raven), (raven, crow)] {
+        sqlx::query(crate::sq(
+            "INSERT INTO list_tag_implications (tag_id, implies_tag_id) VALUES ($1, $2)",
+        ))
+        .bind(tag.0)
+        .bind(implies.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = rename_tag_in(&mut tx, list, crow, "Rook", "en").await;
+    match refused {
+        // Ribotag's text names ids, which is why the routes never show it.
+        Err(error @ (EditError::Session(_) | EditError::Vocabulary(_))) => {
+            assert!(error.to_string().contains("TagId("), "{error}");
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]
