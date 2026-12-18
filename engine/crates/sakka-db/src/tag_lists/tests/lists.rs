@@ -889,3 +889,43 @@ async fn other_spaces_guard_refuses_delete_and_merge() {
         .unwrap();
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn space_delete_hands_over_list_whose_tags_sit_outside_the_space() {
+    let pool = crate::test_support::pool().await;
+    make_space(&pool, "a").await;
+    make_space(&pool, "b").await;
+    let used = owned_list(&pool, Owner::Space("a".into()), "Used").await;
+    let used_tag = tag(&pool, used, "X").await;
+    let unused = owned_list(&pool, Owner::Space("a".into()), "Unused").await;
+    let unused_tag = tag(&pool, unused, "Y").await;
+    add_file(&pool, "a/own.png").await;
+    add_file(&pool, "b/x.png").await;
+    add_file(&pool, "y.png").await;
+    insert_media_tag(&pool, "b/x.png", used_tag, used).await;
+    insert_media_tag(&pool, "y.png", used_tag, used).await;
+    insert_media_tag(&pool, "a/own.png", unused_tag, unused).await;
+
+    crate::spaces::delete(&pool, "a").await.unwrap();
+
+    let owner: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT owner_space FROM tag_lists WHERE id = $1"))
+            .bind(used.0)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let kept: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM media_tags WHERE list_id = $1",
+    ))
+    .bind(used.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let unused_left: i64 =
+        sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM tag_lists WHERE id = $1"))
+            .bind(unused.0)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((owner, kept, unused_left), (None, 2, 0));
+}

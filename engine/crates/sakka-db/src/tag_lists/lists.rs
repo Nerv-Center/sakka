@@ -527,35 +527,35 @@ pub async fn lists_for_space(
     Ok(rows.into_iter().map(list_ref).collect())
 }
 
-/// Releases lists owned by a space before that space is deleted. Locks the
-/// space's lists first, so an `add_to_space` committing meanwhile is seen and
-/// its list passes to the instance.
+/// Releases lists owned by a space before that space is deleted: a list
+/// another space uses (see [`other_spaces_using`]) passes to the instance, so
+/// no other space's files lose tags; the rest are deleted. Locks the space's
+/// lists first, so an `add_to_space` committing meanwhile is counted.
 pub async fn release_space_lists_in(conn: &mut Connection, space: &str) -> Result<(), sqlx::Error> {
     #[cfg(feature = "postgres")]
     let lock_sql = "SELECT id FROM tag_lists WHERE owner_space = $1 ORDER BY id FOR UPDATE";
     #[cfg(feature = "sqlite")]
     let lock_sql = "SELECT id FROM tag_lists WHERE owner_space = $1 ORDER BY id";
-    let _locked: Vec<i64> = sqlx::query_scalar(crate::sq(lock_sql))
+    let lists: Vec<i64> = sqlx::query_scalar(crate::sq(lock_sql))
         .bind(space)
         .fetch_all(&mut *conn)
         .await?;
     let now = sakka_content::dates::now_seconds();
-    sqlx::query(crate::sq(
-        "UPDATE tag_lists
-         SET owner_space = NULL, updated_at = $2
-         WHERE owner_space = $1
-           AND EXISTS (
-               SELECT 1 FROM tag_list_attachments a
-               WHERE a.list_id = tag_lists.id
-           )",
-    ))
-    .bind(space)
-    .bind(now)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(crate::sq("DELETE FROM tag_lists WHERE owner_space = $1"))
-        .bind(space)
-        .execute(&mut *conn)
-        .await?;
+    for list in lists {
+        if other_spaces_using(conn, ListId(list)).await? > 0 {
+            sqlx::query(crate::sq(
+                "UPDATE tag_lists SET owner_space = NULL, updated_at = $2 WHERE id = $1",
+            ))
+            .bind(list)
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+        } else {
+            sqlx::query(crate::sq("DELETE FROM tag_lists WHERE id = $1"))
+                .bind(list)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
     Ok(())
 }
