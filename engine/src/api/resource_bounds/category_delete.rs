@@ -15,7 +15,7 @@ const POSTS: usize = 40;
 const SOURCE_BYTES: usize = 4 * 1024 * 1024;
 /// Many posts, each as `seed_post_with_file` writes it.
 const MANY_POSTS: usize = 5_000;
-const CATEGORY: &str = "large";
+pub(super) const CATEGORY: &str = "large";
 
 /// An instance whose [`PUBLIC_SPACE`] holds [`CATEGORY`] with [`POSTS`] posts
 /// by the author, each source padded to [`SOURCE_BYTES`] with a comment.
@@ -25,7 +25,7 @@ async fn seeded() -> Instance {
 
 /// An instance whose [`PUBLIC_SPACE`] holds [`CATEGORY`] with `posts` posts
 /// by the author, each source padded to at least `source_bytes`.
-async fn seeded_with(posts: usize, source_bytes: usize) -> Instance {
+pub(super) async fn seeded_with(posts: usize, source_bytes: usize) -> Instance {
     let instance = Instance::build().await;
     let created = send(
         &instance.app,
@@ -76,7 +76,7 @@ async fn seeded_with(posts: usize, source_bytes: usize) -> Instance {
     instance
 }
 
-fn delete(instance: &Instance) -> axum::http::Request<axum::body::Body> {
+pub(super) fn delete(instance: &Instance) -> axum::http::Request<axum::body::Body> {
     json_request(
         &instance.author,
         "DELETE",
