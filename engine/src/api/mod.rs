@@ -284,6 +284,8 @@ mod rbac_http_test;
 #[cfg(test)]
 mod read_access_walk;
 #[cfg(test)]
+mod resource_bounds;
+#[cfg(test)]
 mod write_after_revocation;
 
 #[cfg(test)]

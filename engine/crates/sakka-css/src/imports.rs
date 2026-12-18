@@ -56,11 +56,13 @@ impl std::fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
-/// Upper bound on a bundle's size. Vanilla-base bundles to about 145 KB; a
-/// bundle a hundred times that is no working stylesheet, while files that
-/// import each other repeatedly could otherwise grow exponentially and
-/// exhaust memory during a build or a preview.
-pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
+/// Upper bound on a bundle's size. Vanilla-base bundles to about 235 KB of
+/// source and a child theme of it to about 275 KB; a bundle many times that
+/// is no working stylesheet, while files that import each other repeatedly
+/// could otherwise grow exponentially. A site build of a bundle at this cap
+/// grew peak memory by about 30 MiB on Linux, the freed blocks glibc keeps
+/// included.
+pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
 
 /// How many files deep imports may nest. Theme stylesheets split one or two
 /// levels. Each level is a block around the imported rules, so this stays well

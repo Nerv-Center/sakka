@@ -75,13 +75,13 @@ pub(crate) async fn check_point_in_transaction(label: &'static str, username: &s
 }
 
 /// An installed arm. Dropping it removes the arm.
-pub(super) struct Armed {
+pub(in crate::api) struct Armed {
     key: Key,
 }
 
 impl Armed {
     /// Labels of every hit so far, in order.
-    pub(super) fn hits(&self) -> Vec<&'static str> {
+    pub(in crate::api) fn hits(&self) -> Vec<&'static str> {
         arms()
             .get(&self.key)
             .map(|arm| arm.hits.clone())
@@ -102,9 +102,9 @@ impl Drop for Armed {
 }
 
 /// The two ends of a pause: "started" carries the hit number and label.
-pub(super) struct Pause {
-    pub(super) started: oneshot::Receiver<(usize, &'static str)>,
-    pub(super) resume: oneshot::Sender<()>,
+pub(in crate::api) struct Pause {
+    pub(in crate::api) started: oneshot::Receiver<(usize, &'static str)>,
+    pub(in crate::api) resume: oneshot::Sender<()>,
 }
 
 fn install(username: &str, pause_at: Option<usize>) -> (Armed, Option<Pause>) {
@@ -139,12 +139,12 @@ fn install(username: &str, pause_at: Option<usize>) -> (Armed, Option<Pause>) {
 }
 
 /// Count hits for `username` without pausing.
-pub(super) fn count(username: &str) -> Armed {
+pub(in crate::api) fn count(username: &str) -> Armed {
     install(username, None).0
 }
 
 /// Count hits for `username` and pause at hit number `hit`.
-pub(super) fn pause_at(username: &str, hit: usize) -> (Armed, Pause) {
+pub(in crate::api) fn pause_at(username: &str, hit: usize) -> (Armed, Pause) {
     let (armed, pause) = install(username, Some(hit));
     (armed, pause.expect("pause channels"))
 }

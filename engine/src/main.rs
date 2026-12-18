@@ -45,6 +45,8 @@ mod site_themes;
 mod source_git;
 #[cfg(feature = "serve")]
 mod source_paths;
+#[cfg(test)]
+mod source_scan;
 #[cfg(feature = "serve")]
 mod table_sources;
 // Only the tests of serve's modules use it. The bare cfg(test) stays on its own

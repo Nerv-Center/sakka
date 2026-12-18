@@ -20,6 +20,12 @@ use std::time::Duration;
 )]
 mod compiler_process;
 
+// The compiler tests' source scans ask it which files are compiled only for
+// tests; a check of all targets builds them into this bench too.
+#[cfg(test)]
+#[path = "../src/source_scan.rs"]
+mod source_scan;
+
 // Measure the production codec over real anonymous pipes, separately from
 // sandbox creation and Typst. Transfer includes EOF and thread cleanup.
 fn transport(c: &mut Criterion) {

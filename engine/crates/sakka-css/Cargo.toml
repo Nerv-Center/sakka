@@ -32,3 +32,7 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 [[bench]]
 name = "parse_limits"
 harness = false
+
+[[bench]]
+name = "layer_order"
+harness = false
