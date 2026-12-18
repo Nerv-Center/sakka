@@ -356,6 +356,13 @@ pub enum EditError {
     UsedByOtherSpaces { spaces: u64 },
     /// Files carry two or more tags of a kind that would allow only one.
     SeveralTagsOfKind { files: u64 },
+    /// The two tags of a merge are of different kinds.
+    MergeAcrossKinds,
+    /// The implication would make a tag imply itself, directly or through
+    /// other tags.
+    ImplicationCycle,
+    /// The merged tag would imply itself.
+    MergeCycle,
     /// Text failed the tag-list name rules.
     InvalidText { field: &'static str },
     /// A database write or read failed.
@@ -398,11 +405,23 @@ impl std::fmt::Display for EditError {
             Self::UsedByOtherSpaces { spaces } => {
                 write!(formatter, "{spaces} other spaces use this list")
             }
+            Self::SeveralTagsOfKind { files: 1 } => {
+                write!(formatter, "1 file carries two or more tags of this kind")
+            }
             Self::SeveralTagsOfKind { files } => {
                 write!(
                     formatter,
                     "{files} files carry two or more tags of this kind"
                 )
+            }
+            Self::MergeAcrossKinds => {
+                write!(formatter, "tags of different kinds cannot be merged")
+            }
+            Self::ImplicationCycle => {
+                write!(formatter, "a tag cannot imply a tag that implies it")
+            }
+            Self::MergeCycle => {
+                write!(formatter, "the merge would make the tag imply itself")
             }
             Self::InvalidText { field } => write!(
                 formatter,
@@ -432,6 +451,9 @@ impl std::error::Error for EditError {
             Self::OneTagPerKind { .. } => None,
             Self::UsedByOtherSpaces { .. } => None,
             Self::SeveralTagsOfKind { .. } => None,
+            Self::MergeAcrossKinds => None,
+            Self::ImplicationCycle => None,
+            Self::MergeCycle => None,
             Self::InvalidText { .. } => None,
             Self::Database(error) => Some(error.as_ref()),
         }
@@ -440,13 +462,23 @@ impl std::error::Error for EditError {
 
 impl From<ribotag::Error<Infallible>> for EditError {
     fn from(error: ribotag::Error<Infallible>) -> Self {
-        Self::Session(error)
+        match error {
+            ribotag::Error::Vocabulary(error) => error.into(),
+            error => Self::Session(error),
+        }
     }
 }
 
+/// Ribotag's refusals that an editor can cause get their own variants, whose
+/// messages name no internal ids. The rest mean a bug or damaged rows.
 impl From<ribotag::VocabularyError> for EditError {
     fn from(error: ribotag::VocabularyError) -> Self {
-        Self::Vocabulary(error)
+        match error {
+            ribotag::VocabularyError::MergeKindMismatch { .. } => Self::MergeAcrossKinds,
+            ribotag::VocabularyError::ImplicationCycle { .. } => Self::ImplicationCycle,
+            ribotag::VocabularyError::MergeCycle { .. } => Self::MergeCycle,
+            error => Self::Vocabulary(error),
+        }
     }
 }
 

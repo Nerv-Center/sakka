@@ -89,6 +89,87 @@ async fn narrowing_kind_with_several_tags_is_409() {
 }
 
 #[tokio::test]
+async fn merge_across_kinds_is_409() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let shade = ok(
+        post(
+            &state,
+            &format!("{prefix}/{list}/kinds"),
+            &shop,
+            json!({ "name": "Shade", "cardinality": "many" }),
+        )
+        .await,
+        "create kind",
+    )["id"]
+        .as_i64()
+        .unwrap();
+    let dark = ok(
+        post(
+            &state,
+            &format!("{prefix}/{list}/tags"),
+            &shop,
+            json!({ "name": "dark", "kind": shade }),
+        )
+        .await,
+        "create tag",
+    )["id"]
+        .as_i64()
+        .unwrap();
+    tagged_file(&state, "shop/a.png", &[red]).await;
+
+    let reply = post(
+        &state,
+        &format!("{prefix}/{list}/tags/{red}/merge"),
+        &shop,
+        json!({ "into": dark }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
+    assert_eq!(
+        reply.json["error"],
+        "tags of different kinds cannot be merged"
+    );
+    assert_eq!(stored_tags(&state, "shop/a.png").await, vec![red]);
+}
+
+#[tokio::test]
+async fn implication_cycle_is_409() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let blue = create_tag(&state, &prefix, &shop, list, "blue").await;
+    ok(
+        patch(
+            &state,
+            &format!("{prefix}/{list}/tags/{red}"),
+            &shop,
+            json!({ "add_implications": [blue] }),
+        )
+        .await,
+        "patch tag",
+    );
+
+    let reply = patch(
+        &state,
+        &format!("{prefix}/{list}/tags/{blue}"),
+        &shop,
+        json!({ "add_implications": [red] }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
+    assert_eq!(
+        reply.json["error"],
+        "a tag cannot imply a tag that implies it"
+    );
+}
+
+#[tokio::test]
 async fn tag_search_pages_and_filters_by_kind() {
     let (_tmp, state) = setup().await;
     let shop = space_admin(&state, "shop-admin", SHOP).await;

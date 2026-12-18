@@ -17,7 +17,10 @@ pub(super) fn edit_error(error: EditError) -> ApiError {
         EditError::NameTaken { name } => {
             ApiError::conflict(format!("\"{name}\" already exists in this list"))
         }
-        error @ EditError::SeveralTagsOfKind { .. } => ApiError::conflict(error),
+        error @ (EditError::SeveralTagsOfKind { .. }
+        | EditError::MergeAcrossKinds
+        | EditError::ImplicationCycle
+        | EditError::MergeCycle) => ApiError::conflict(error),
         error @ (EditError::Builtin | EditError::UsedByOtherSpaces { .. }) => {
             ApiError::forbidden(error)
         }

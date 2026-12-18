@@ -554,7 +554,7 @@ async fn merge_refusals() {
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
         merge_tag_in(&mut tx, list, crow, other, OtherSpaces::Allow).await,
-        Err(EditError::Session(_))
+        Err(EditError::MergeAcrossKinds)
     ));
     drop(tx);
     let after: Vec<(String, i64)> = sqlx::query_as(crate::sq(
@@ -565,6 +565,68 @@ async fn merge_refusals() {
     .await
     .unwrap();
     assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn implication_cycle_is_refused() {
+    let pool = crate::test_support::pool().await;
+    let (list, _kind, crow, raven) = setup(&pool).await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    add_implication_in(&mut tx, list, crow, raven)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = add_implication_in(&mut tx, list, raven, crow).await;
+    assert!(
+        matches!(refused, Err(EditError::ImplicationCycle)),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn merge_closing_an_implication_cycle_is_refused() {
+    let pool = crate::test_support::pool().await;
+    let (list, kind, crow, raven) = setup(&pool).await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    let rook = create_tag_in(&mut tx, list, kind, "Rook", "en")
+        .await
+        .unwrap();
+    add_implication_in(&mut tx, list, crow, rook).await.unwrap();
+    add_implication_in(&mut tx, list, rook, raven)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // Raven would take Crow's implication of Rook, which implies Raven.
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow).await;
+    assert!(matches!(refused, Err(EditError::MergeCycle)), "{refused:?}");
+}
+
+#[test]
+fn refusal_messages_name_no_ids() {
+    assert_eq!(
+        EditError::MergeAcrossKinds.to_string(),
+        "tags of different kinds cannot be merged"
+    );
+    assert_eq!(
+        EditError::ImplicationCycle.to_string(),
+        "a tag cannot imply a tag that implies it"
+    );
+    assert_eq!(
+        EditError::MergeCycle.to_string(),
+        "the merge would make the tag imply itself"
+    );
+    assert_eq!(
+        EditError::SeveralTagsOfKind { files: 1 }.to_string(),
+        "1 file carries two or more tags of this kind"
+    );
+    assert_eq!(
+        EditError::SeveralTagsOfKind { files: 2 }.to_string(),
+        "2 files carry two or more tags of this kind"
+    );
 }
 
 #[tokio::test]
