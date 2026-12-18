@@ -178,6 +178,14 @@ pub struct TagQuery<'a> {
     pub limit: u64,
 }
 
+/// A tag another tag implies directly.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ImpliedTag {
+    pub id: ribotag::TagId,
+    pub kind: ribotag::KindId,
+    pub name: String,
+}
+
 /// One tag of a list, for the editor's Tags tab.
 #[derive(Debug)]
 pub struct TagInfo {
@@ -187,8 +195,8 @@ pub struct TagInfo {
     pub canonical: String,
     /// Other names in the locale, ordered by name.
     pub aliases: Vec<String>,
-    /// Tags this one implies directly, with their names, ordered by name.
-    pub implies: Vec<(ribotag::TagId, String)>,
+    /// Tags this one implies directly, ordered by name.
+    pub implies: Vec<ImpliedTag>,
     /// Media files carrying the tag, in every space.
     pub media_items: u64,
 }
@@ -311,6 +319,7 @@ struct OtherNameRow {
 struct ImplicationRow {
     tag_id: i64,
     implies_tag_id: i64,
+    kind_id: i64,
     name: String,
 }
 
@@ -387,7 +396,7 @@ pub async fn search_tags(
     }
 
     let mut implications_query = QueryBuilder::<crate::Db>::new(
-        "SELECT i.tag_id, i.implies_tag_id,
+        "SELECT i.tag_id, i.implies_tag_id, t.kind_id,
                 COALESCE(n.name, en.name, t.canonical) AS name
          FROM list_tag_implications i
          JOIN list_tags t ON t.id = i.implies_tag_id
@@ -407,12 +416,16 @@ pub async fn search_tags(
         .build_query_as()
         .fetch_all(&mut *conn)
         .await?;
-    let mut implications: HashMap<i64, Vec<(ribotag::TagId, String)>> = HashMap::new();
+    let mut implications: HashMap<i64, Vec<ImpliedTag>> = HashMap::new();
     for row in implication_rows {
         implications
             .entry(row.tag_id)
             .or_default()
-            .push((ribotag::TagId(row.implies_tag_id), row.name));
+            .push(ImpliedTag {
+                id: ribotag::TagId(row.implies_tag_id),
+                kind: ribotag::KindId(row.kind_id),
+                name: row.name,
+            });
     }
 
     let mut counts_query = QueryBuilder::<crate::Db>::new(

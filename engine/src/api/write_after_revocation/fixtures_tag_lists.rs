@@ -393,7 +393,7 @@ fn space_tag_update() -> Fixture {
         |world| {
             body(
                 tag_path(world, &space_lists(), ""),
-                json!({"add_alias": "alias"}),
+                json!({"add_aliases": ["alias"]}),
             )
         },
     )

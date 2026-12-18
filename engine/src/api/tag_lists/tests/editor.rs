@@ -179,7 +179,7 @@ async fn patch_tag_applies_all_changes_or_none() {
         &state,
         &uri,
         &shop,
-        json!({ "name": "crimson", "add_alias": "blue" }),
+        json!({ "name": "crimson", "add_aliases": ["blue"] }),
     )
     .await;
     assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
@@ -200,8 +200,8 @@ async fn patch_tag_applies_all_changes_or_none() {
             &shop,
             json!({
                 "name": "crimson",
-                "add_alias": "scarlet",
-                "add_implication": blue,
+                "add_aliases": ["scarlet", "ruby"],
+                "add_implications": [blue],
             }),
         )
         .await,
@@ -211,18 +211,121 @@ async fn patch_tag_applies_all_changes_or_none() {
         stored_tag_names(&state, list).await,
         vec!["blue".to_string(), "crimson".to_string()]
     );
-    assert_eq!(
-        stored_aliases(&state, list, "crimson").await,
-        vec!["scarlet".to_string()]
-    );
+    let mut aliases = stored_aliases(&state, list, "crimson").await;
+    aliases.sort();
+    assert_eq!(aliases, vec!["ruby".to_string(), "scarlet".to_string()]);
     let page = ok(
         get(&state, &format!("{prefix}/{list}/tags?q=crimson"), &shop).await,
         "search",
     );
     assert_eq!(
         page["tags"][0]["implies"],
-        json!([{ "id": blue, "name": "blue" }])
+        json!([{ "id": blue, "kind": general_kind(&state, list).await, "name": "blue" }])
     );
+}
+
+#[tokio::test]
+async fn patch_tag_refused_addition_undoes_its_removals() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let blue = create_tag(&state, &prefix, &shop, list, "blue").await;
+    let uri = format!("{prefix}/{list}/tags/{red}");
+    ok(
+        patch(
+            &state,
+            &uri,
+            &shop,
+            json!({ "add_aliases": ["scarlet"], "add_implications": [blue] }),
+        )
+        .await,
+        "patch tag",
+    );
+
+    // The removals and the rename run before the refused alias.
+    let refused = patch(
+        &state,
+        &uri,
+        &shop,
+        json!({
+            "remove_aliases": ["scarlet"],
+            "remove_implications": [blue],
+            "name": "crimson",
+            "add_aliases": ["blue"],
+        }),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+    assert_eq!(
+        stored_tag_names(&state, list).await,
+        vec!["blue".to_string(), "red".to_string()]
+    );
+    assert_eq!(
+        stored_aliases(&state, list, "red").await,
+        vec!["scarlet".to_string()]
+    );
+    let page = ok(
+        get(&state, &format!("{prefix}/{list}/tags?q=red"), &shop).await,
+        "search",
+    );
+    assert_eq!(
+        page["tags"][0]["implies"],
+        json!([{ "id": blue, "kind": general_kind(&state, list).await, "name": "blue" }])
+    );
+}
+
+#[tokio::test]
+async fn patch_tag_swaps_an_alias_for_another_spelling() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let uri = format!("{prefix}/{list}/tags/{red}");
+    ok(
+        patch(&state, &uri, &shop, json!({ "add_aliases": ["rouge"] })).await,
+        "add alias",
+    );
+
+    // "Rouge" normalizes as "rouge" does; adding it before the removal would
+    // add nothing and then remove the only alias.
+    ok(
+        patch(
+            &state,
+            &uri,
+            &shop,
+            json!({ "remove_aliases": ["rouge"], "add_aliases": ["Rouge"] }),
+        )
+        .await,
+        "swap alias",
+    );
+    assert_eq!(
+        stored_aliases(&state, list, "red").await,
+        vec!["Rouge".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn patch_tag_refuses_more_than_100_changes() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Colours").await;
+    let red = create_tag(&state, &prefix, &shop, list, "red").await;
+    let aliases: Vec<String> = (0..101).map(|n| format!("red {n}")).collect();
+
+    let refused = patch(
+        &state,
+        &format!("{prefix}/{list}/tags/{red}"),
+        &shop,
+        json!({ "add_aliases": aliases }),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+    assert_eq!(refused.json["error"], "too many tag changes in one request");
+    assert!(stored_aliases(&state, list, "red").await.is_empty());
 }
 
 #[tokio::test]

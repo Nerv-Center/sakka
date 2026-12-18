@@ -28,12 +28,17 @@
           "type": "integer",
           "format": "int64"
         },
+        "kind": {
+          "type": "integer",
+          "format": "int64"
+        },
         "name": {
           "type": "string"
         }
       },
       "required": [
         "id",
+        "kind",
         "name"
       ]
     },

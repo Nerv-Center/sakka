@@ -26,14 +26,15 @@ pub use lists::{
 pub use media::{MediaTag, media_tags_for, set_media_tags_in};
 pub use rating::{RATING, RatingOption, rating_list, rating_options};
 pub use read::{
-    KindInfo, TagInfo, TagOption, TagPage, TagQuery, attachments, find_list, items_in_space,
-    kind_in_list, kinds, offered_lists, offers, search_tags, tag_count, tag_options, tags_in_list,
+    ImpliedTag, KindInfo, TagInfo, TagOption, TagPage, TagQuery, attachments, find_list,
+    items_in_space, kind_in_list, kinds, offered_lists, offers, search_tags, tag_count,
+    tag_options, tags_in_list,
 };
 pub use ribotag::{Cardinality, KindId, TagId};
 pub use rules::site_locale;
 pub use tags::{
-    add_alias, add_implication, create_tag, delete_tag, merge_tag, remove_alias,
-    remove_implication, rename_tag,
+    TagUpdate, add_alias, add_implication, create_tag, delete_tag, merge_tag, remove_alias,
+    remove_implication, rename_tag, update_tag,
 };
 pub use vocabulary::{EditError, IdMap, edit_list_in, load_snapshot};
 

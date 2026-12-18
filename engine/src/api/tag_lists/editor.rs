@@ -33,6 +33,9 @@ const MAX_QUERY_CHARS: usize = 200;
 /// Tags one page holds when the request names no limit, and at most.
 const DEFAULT_PAGE: i64 = 50;
 const MAX_PAGE: i64 = 100;
+/// Alias and implication changes one tag update may carry, in all. Every
+/// change is a statement inside the write transaction.
+const MAX_TAG_CHANGES: usize = 100;
 
 /// Whose lists an editor route reaches.
 #[derive(Debug)]
@@ -434,6 +437,7 @@ pub(super) struct TagSearch {
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ImpliedTag {
     pub id: i64,
+    pub kind: i64,
     pub name: String,
 }
 
@@ -505,7 +509,11 @@ pub(super) async fn search(
                 implies: tag
                     .implies
                     .into_iter()
-                    .map(|(id, name)| ImpliedTag { id: id.0, name })
+                    .map(|implied| ImpliedTag {
+                        id: implied.id.0,
+                        kind: implied.kind.0,
+                        name: implied.name,
+                    })
                     .collect(),
                 media_items: tag.media_items,
             })
@@ -548,59 +556,69 @@ pub(super) async fn create_tag(
 #[serde(deny_unknown_fields)]
 pub(super) struct TagChange {
     name: Option<String>,
-    add_alias: Option<String>,
-    remove_alias: Option<String>,
-    add_implication: Option<i64>,
-    remove_implication: Option<i64>,
+    #[serde(default)]
+    add_aliases: Vec<String>,
+    #[serde(default)]
+    remove_aliases: Vec<String>,
+    #[serde(default)]
+    add_implications: Vec<i64>,
+    #[serde(default)]
+    remove_implications: Vec<i64>,
+}
+
+impl TagChange {
+    fn change_count(&self) -> usize {
+        self.add_aliases.len()
+            + self.remove_aliases.len()
+            + self.add_implications.len()
+            + self.remove_implications.len()
+    }
 }
 
 /// `PATCH /api/admin/tag-lists/{list}/tags/{tag}` and the space path
 ///
-/// Renames the tag, adds and removes an alias, and adds and removes an
-/// implication, in that order and in one transaction: a refused step leaves
-/// every step undone. An implication names a tag of the same list.
+/// Removes aliases and implications, renames the tag, then adds aliases and
+/// implications, in one transaction: a refused change leaves the tag as it
+/// was. Removing first lets one request swap an alias for another spelling
+/// or rename the tag to an alias it drops. An implication names a tag of the
+/// same list. At most `MAX_TAG_CHANGES` alias and implication changes.
 pub(super) async fn update_tag(
     State(state): State<Arc<AppState>>,
     authority: WriteAuthority,
     Path(path): Path<TagPath>,
     Json(body): Json<TagChange>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    if body.change_count() > MAX_TAG_CHANGES {
+        return Err(ApiError::bad_request("too many tag changes in one request"));
+    }
     let scope = EditorScope::of(path.space);
     let named: Vec<i64> = std::iter::once(path.tag)
-        .chain(body.add_implication)
-        .chain(body.remove_implication)
+        .chain(body.add_implications.iter().copied())
+        .chain(body.remove_implications.iter().copied())
         .collect();
     let list = owned_list_with_tags(&state, &scope, path.list, &named)
         .await?
         .id;
     let tag = TagId(path.tag);
     let locale = store::site_locale(&state.pool).await?;
+    let remove_implications: Vec<TagId> = body
+        .remove_implications
+        .iter()
+        .copied()
+        .map(TagId)
+        .collect();
+    let add_implications: Vec<TagId> = body.add_implications.iter().copied().map(TagId).collect();
+    let update = store::TagUpdate {
+        remove_aliases: &body.remove_aliases,
+        remove_implications: &remove_implications,
+        name: body.name.as_deref(),
+        add_aliases: &body.add_aliases,
+        add_implications: &add_implications,
+    };
     let mut write = authority.begin(&state).await?;
-    if let Some(name) = &body.name {
-        store::rename_tag(&mut write, list, tag, name, &locale)
-            .await
-            .map_err(edit_error)?;
-    }
-    if let Some(alias) = &body.add_alias {
-        store::add_alias(&mut write, list, tag, alias, &locale)
-            .await
-            .map_err(edit_error)?;
-    }
-    if let Some(alias) = &body.remove_alias {
-        store::remove_alias(&mut write, list, tag, alias, &locale)
-            .await
-            .map_err(edit_error)?;
-    }
-    if let Some(implies) = body.add_implication {
-        store::add_implication(&mut write, list, tag, TagId(implies))
-            .await
-            .map_err(edit_error)?;
-    }
-    if let Some(implies) = body.remove_implication {
-        store::remove_implication(&mut write, list, tag, TagId(implies))
-            .await
-            .map_err(edit_error)?;
-    }
+    store::update_tag(&mut write, list, tag, &update, &locale)
+        .await
+        .map_err(edit_error)?;
     write.commit().await?;
     Ok(Json(OkResponse { ok: true }))
 }

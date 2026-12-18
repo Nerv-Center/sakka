@@ -370,7 +370,14 @@ async fn search_tags_reads_aliases_implications_and_counts() {
     .unwrap();
     let tag = &result.tags[0];
     assert_eq!(tag.aliases, vec!["First".to_owned(), "Primary".to_owned()]);
-    assert_eq!(tag.implies, vec![(target, "Target".to_owned())]);
+    assert_eq!(
+        tag.implies,
+        vec![crate::tag_lists::ImpliedTag {
+            id: target,
+            kind,
+            name: "Target".to_owned(),
+        }]
+    );
     assert_eq!(tag.media_items, 3);
 }
 

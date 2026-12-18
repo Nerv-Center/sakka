@@ -30,6 +30,7 @@ export const TagPageResponse = /* @__PURE__ */ (() => (Type.Object(
         implies: Type.Array(
           Type.Object({
             id: Type.Number({ format: "int64" }),
+            kind: Type.Number({ format: "int64" }),
             name: Type.String(),
           }),
           { description: "Tags this one adds when it is added." }
@@ -56,9 +57,10 @@ export const TagPageResponse = /* @__PURE__ */ (() => (Type.Object(
         type: "object",
         properties: {
           id: { type: "integer", format: "int64" },
+          kind: { type: "integer", format: "int64" },
           name: { type: "string" },
         },
-        required: ["id", "name"],
+        required: ["id", "kind", "name"],
       },
       TagItem: {
         type: "object",
@@ -77,9 +79,10 @@ export const TagPageResponse = /* @__PURE__ */ (() => (Type.Object(
               type: "object",
               properties: {
                 id: { type: "integer", format: "int64" },
+                kind: { type: "integer", format: "int64" },
                 name: { type: "string" },
               },
-              required: ["id", "name"],
+              required: ["id", "kind", "name"],
             },
           },
           kind: { type: "integer", format: "int64" },

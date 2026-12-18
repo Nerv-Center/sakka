@@ -79,17 +79,7 @@ pub(crate) async fn rename_tag_in(
     let name = check_text("tag name", name)?;
     lock_list(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        let row = existing_tag(session, tag)?;
-        if tag_name_taken(session, row.kind, &name, Some(tag)) {
-            return Err(EditError::NameTaken { name: name.clone() });
-        }
-        session.apply(vec![Change::SetName {
-            tag,
-            locale: locale.clone(),
-            name: name.clone(),
-            origin: Origin::Curated,
-        }])?;
-        Ok(())
+        rename_step(session, tag, &name, &locale)
     })
     .await?;
     Ok(())
@@ -118,27 +108,7 @@ pub(crate) async fn add_alias_in(
     let alias = check_text("alias", alias)?;
     lock_list(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        let row = existing_tag(session, tag)?;
-        if tag_name_taken(session, row.kind, &alias, Some(tag)) {
-            return Err(EditError::NameTaken {
-                name: alias.clone(),
-            });
-        }
-        let normalized = ribotag::normalize(&alias);
-        if session
-            .vocabulary()
-            .tags_named(row.kind, &normalized)
-            .contains(&tag)
-        {
-            return Ok(());
-        }
-        session.apply(vec![Change::AddOtherName {
-            tag,
-            locale: locale.clone(),
-            name: alias.clone(),
-            origin: Origin::Curated,
-        }])?;
-        Ok(())
+        add_alias_step(session, tag, &alias, &locale)
     })
     .await?;
     Ok(())
@@ -167,22 +137,7 @@ pub(crate) async fn remove_alias_in(
     let alias = alias.trim().to_owned();
     lock_list(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        existing_tag(session, tag)?;
-        if !session
-            .store()
-            .snapshot()
-            .other_names
-            .iter()
-            .any(|row| row.tag == tag && row.locale == locale && row.name == alias)
-        {
-            return Ok(());
-        }
-        session.apply(vec![Change::RemoveOtherName {
-            tag,
-            locale: locale.clone(),
-            name: alias.clone(),
-        }])?;
-        Ok(())
+        remove_alias_step(session, tag, &alias, &locale)
     })
     .await?;
     Ok(())
@@ -209,10 +164,7 @@ pub(crate) async fn add_implication_in(
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        existing_tag(session, tag)?;
-        existing_tag(session, implies)?;
-        session.apply(vec![Change::AddImplication { tag, implies }])?;
-        Ok(())
+        add_implication_step(session, tag, implies)
     })
     .await?;
     Ok(())
@@ -238,19 +190,7 @@ pub(crate) async fn remove_implication_in(
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        existing_tag(session, tag)?;
-        existing_tag(session, implies)?;
-        if !session
-            .store()
-            .snapshot()
-            .implications
-            .iter()
-            .any(|edge| edge.tag == tag && edge.implies == implies)
-        {
-            return Ok(());
-        }
-        session.apply(vec![Change::RemoveImplication { tag, implies }])?;
-        Ok(())
+        remove_implication_step(session, tag, implies)
     })
     .await?;
     Ok(())
@@ -264,6 +204,189 @@ pub async fn remove_implication(
     implies: ribotag::TagId,
 ) -> Result<(), EditError> {
     remove_implication_in(write.tx(), list, tag, implies).await
+}
+
+/// The changes [`update_tag`] makes to one tag, in the order it makes them.
+#[derive(Debug, Default)]
+pub struct TagUpdate<'a> {
+    /// Aliases to remove, each matched exactly after trimming.
+    pub remove_aliases: &'a [String],
+    /// Tags to stop implying.
+    pub remove_implications: &'a [ribotag::TagId],
+    /// The new display name.
+    pub name: Option<&'a str>,
+    /// Aliases to add.
+    pub add_aliases: &'a [String],
+    /// Tags to imply; each must belong to the list.
+    pub add_implications: &'a [ribotag::TagId],
+}
+
+/// The body of [`update_tag`], on a transaction the caller opened.
+pub(crate) async fn update_tag_in(
+    tx: &mut crate::WriteTransaction,
+    list: ListId,
+    tag: ribotag::TagId,
+    update: &TagUpdate<'_>,
+    locale: &str,
+) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
+    let name = update
+        .name
+        .map(|name| check_text("tag name", name))
+        .transpose()?;
+    let add_aliases = update
+        .add_aliases
+        .iter()
+        .map(|alias| check_text("alias", alias))
+        .collect::<Result<Vec<_>, _>>()?;
+    lock_list(tx, list).await?;
+    if !update.remove_implications.is_empty() || !update.add_implications.is_empty() {
+        refuse_builtin(tx, list).await?;
+    }
+    edit_locked_list_in(tx, list, |session| {
+        existing_tag(session, tag)?;
+        for alias in update.remove_aliases {
+            remove_alias_step(session, tag, alias.trim(), &locale)?;
+        }
+        for &implies in update.remove_implications {
+            remove_implication_step(session, tag, implies)?;
+        }
+        if let Some(name) = &name {
+            rename_step(session, tag, name, &locale)?;
+        }
+        for alias in &add_aliases {
+            add_alias_step(session, tag, alias, &locale)?;
+        }
+        for &implies in update.add_implications {
+            add_implication_step(session, tag, implies)?;
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Removes aliases and implications, renames the tag, then adds aliases and
+/// implications, loading and writing the list once. Removing first lets one
+/// update swap an alias for another spelling of it. Implication changes are
+/// refused on the built-in Rating list.
+pub async fn update_tag(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    update: &TagUpdate<'_>,
+    locale: &str,
+) -> Result<(), EditError> {
+    update_tag_in(write.tx(), list, tag, update, locale).await
+}
+
+fn rename_step(
+    session: &mut ribotag::Session<ribotag::MemoryStore>,
+    tag: ribotag::TagId,
+    name: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    let row = existing_tag(session, tag)?;
+    if tag_name_taken(session, row.kind, name, Some(tag)) {
+        return Err(EditError::NameTaken {
+            name: name.to_owned(),
+        });
+    }
+    session.apply(vec![Change::SetName {
+        tag,
+        locale: locale.to_owned(),
+        name: name.to_owned(),
+        origin: Origin::Curated,
+    }])?;
+    Ok(())
+}
+
+/// Adds the alias unless the tag already holds a name that normalizes the
+/// same.
+fn add_alias_step(
+    session: &mut ribotag::Session<ribotag::MemoryStore>,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    let row = existing_tag(session, tag)?;
+    if tag_name_taken(session, row.kind, alias, Some(tag)) {
+        return Err(EditError::NameTaken {
+            name: alias.to_owned(),
+        });
+    }
+    let normalized = ribotag::normalize(alias);
+    if session
+        .vocabulary()
+        .tags_named(row.kind, &normalized)
+        .contains(&tag)
+    {
+        return Ok(());
+    }
+    session.apply(vec![Change::AddOtherName {
+        tag,
+        locale: locale.to_owned(),
+        name: alias.to_owned(),
+        origin: Origin::Curated,
+    }])?;
+    Ok(())
+}
+
+/// Removes the alias when the tag holds exactly that alias in `locale`.
+fn remove_alias_step(
+    session: &mut ribotag::Session<ribotag::MemoryStore>,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    existing_tag(session, tag)?;
+    if !session
+        .store()
+        .snapshot()
+        .other_names
+        .iter()
+        .any(|row| row.tag == tag && row.locale == locale && row.name == alias)
+    {
+        return Ok(());
+    }
+    session.apply(vec![Change::RemoveOtherName {
+        tag,
+        locale: locale.to_owned(),
+        name: alias.to_owned(),
+    }])?;
+    Ok(())
+}
+
+fn add_implication_step(
+    session: &mut ribotag::Session<ribotag::MemoryStore>,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    existing_tag(session, tag)?;
+    existing_tag(session, implies)?;
+    session.apply(vec![Change::AddImplication { tag, implies }])?;
+    Ok(())
+}
+
+/// Removes the implication when the vocabulary has it.
+fn remove_implication_step(
+    session: &mut ribotag::Session<ribotag::MemoryStore>,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    existing_tag(session, tag)?;
+    existing_tag(session, implies)?;
+    if !session
+        .store()
+        .snapshot()
+        .implications
+        .iter()
+        .any(|edge| edge.tag == tag && edge.implies == implies)
+    {
+        return Ok(());
+    }
+    session.apply(vec![Change::RemoveImplication { tag, implies }])?;
+    Ok(())
 }
 
 /// The body of [`merge_tag`], on a transaction the caller opened.
