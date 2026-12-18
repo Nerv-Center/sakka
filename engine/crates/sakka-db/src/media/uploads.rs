@@ -73,8 +73,8 @@ pub enum MutationPurpose<'a> {
     BulkDelete,
     /// Change one file's public/private flag.
     Visibility,
-    /// Change one file's alt text, caption or focal point; allowed to the
-    /// same callers as `Visibility`.
+    /// Change one file's alt text, caption, focal point or tags; allowed to
+    /// the same callers as `Visibility`.
     Metadata,
     /// Move one file; the destination always needs an explicit space writer.
     Move { destination: &'a str },

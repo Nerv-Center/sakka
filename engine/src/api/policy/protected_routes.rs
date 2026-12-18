@@ -254,6 +254,21 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/media-metadata/{*path}",
         auth: HandlerGated("inline space-write or upload-ownership"),
     },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/media-tags/{*path}",
+        auth: HandlerGated("inline media tag read rule"),
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/media-tags/{*path}",
+        auth: HandlerGated("inline space-write or upload-ownership"),
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/media-tag-options",
+        auth: HandlerGated("inline space-write or upload-ownership per file"),
+    },
     // ── Protected: settings & themes ─────────────────────────────────
     // Scoped settings API (manifest-driven): instance scope is Admin-gated
     // (GET returns secrets_set — an existence-fingerprint of configured

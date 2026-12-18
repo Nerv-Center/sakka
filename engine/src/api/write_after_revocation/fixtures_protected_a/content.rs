@@ -9,7 +9,7 @@
 
 use super::support::{MULTIPART, pdf_upload, setup_raw};
 use crate::api::write_after_revocation::fixtures::{
-    Fixture, SetupFuture, body, empty, fixture, raw, refuses,
+    Fixture, SetupFuture, body, empty, fixture, raw, refuses, writes_nothing,
 };
 use crate::api::write_after_revocation::world::{
     Actor, CATEGORY, OTHER_BACKEND, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_SPACE, World,
@@ -339,6 +339,54 @@ fn media_metadata() -> Fixture {
     .in_space(PRIVATE_SPACE)
 }
 
+/// [`uploaded`], then the Rating list's `general` tag id as `rating`.
+fn uploaded_with_rating(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        uploaded(world).await;
+        let mut conn = world.state.pool.acquire().await.expect("connection");
+        let general = sakka_db::tag_lists::rating_options(&mut conn, "en")
+            .await
+            .expect("Rating options")
+            .into_iter()
+            .find(|option| option.canonical == "general")
+            .expect("Rating has its general tag");
+        world.set("rating", general.tag.0.to_string());
+    })
+}
+
+fn media_tags() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/media-tags/{*path}",
+        Actor::Writer,
+        Some(uploaded_with_rating),
+        |world| {
+            let rating: i64 = world.get("rating").parse().expect("Rating tag id");
+            body(
+                format!("/media-tags/{}", world.get("media")),
+                json!({"add": [rating]}),
+            )
+        },
+    )
+    .in_space(PRIVATE_SPACE)
+}
+
+fn media_tag_options() -> Fixture {
+    fixture(
+        Method::POST,
+        "/media-tag-options",
+        Actor::Writer,
+        Some(uploaded),
+        |world| {
+            body(
+                "/media-tag-options",
+                json!({"filenames": [world.get("media")], "q": "a"}),
+            )
+        },
+    )
+    .in_space(PRIVATE_SPACE)
+}
+
 pub(super) fn all() -> Vec<Fixture> {
     vec![
         space_create(),
@@ -357,7 +405,12 @@ pub(super) fn all() -> Vec<Fixture> {
         media_delete(),
         media_visibility(),
         media_metadata(),
+        media_tags(),
     ]
+}
+
+pub(super) fn no_write_all() -> Vec<Fixture> {
+    vec![media_tag_options()]
 }
 
 refuses! {
@@ -377,4 +430,9 @@ refuses! {
     media_delete_refuses_after_revocation => media_delete,
     media_visibility_refuses_after_revocation => media_visibility,
     media_metadata_refuses_after_revocation => media_metadata,
+    media_tags_refuses_after_revocation => media_tags,
+}
+
+writes_nothing! {
+    media_tag_options_makes_no_lasting_write => media_tag_options,
 }

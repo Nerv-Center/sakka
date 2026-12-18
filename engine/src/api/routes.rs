@@ -357,6 +357,11 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             get(media::get_metadata).put(media::set_metadata),
         )
         .route(
+            "/media-tags/{*path}",
+            get(media::get_media_tags).put(media::set_media_tags),
+        )
+        .route("/media-tag-options", post(media::media_tag_options))
+        .route(
             "/settings/instance",
             get(settings_scoped::get_instance_settings)
                 .patch(settings_scoped::patch_instance_settings),

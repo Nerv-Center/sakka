@@ -74,6 +74,7 @@ fixtures! {
     ];
     admin_media_usage: "/admin/media/usage/{*filename}" => |_| per_media(|name| format!("/admin/media/usage/{name}"), false);
     media_metadata: "/media-metadata/{*path}" => |_| per_media(|name| format!("/media-metadata/{name}"), false);
+    media_tags: "/media-tags/{*path}" => |_| per_media(|name| format!("/media-tags/{name}"), false);
     honeypot: "/admin/honeypot" => |_| answers("/admin/honeypot");
     firewall: "/admin/firewall" => |_| answers("/admin/firewall");
     firewall_allowlist: "/admin/firewall/allowlist" => |_| answers("/admin/firewall/allowlist");

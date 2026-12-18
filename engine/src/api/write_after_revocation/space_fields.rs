@@ -123,6 +123,12 @@ const DECLARED_FIELDS: &[(&str, &str, &str, Declared)] = &[
         Declared::Fixture("POST", "/admin/media/migrate"),
     ),
     (
+        "src/api/media/tags.rs",
+        "MediaTagOptionsRequest",
+        "filenames",
+        Declared::Reason(READ_ONLY),
+    ),
+    (
         "src/api/posts/lifecycle.rs",
         "MovePost",
         "target_space",
