@@ -20,15 +20,15 @@ beforeEach(() => {
   mood.useDialog.mockImplementation(fakeUseDialog(vi.fn()))
 })
 
-const KITTY = { id: 11, kind: 1, name: 'kitty', canonical: 'kitty', aliases: [], implies: [], media_items: 40 }
-const CAT = { id: 12, kind: 1, name: 'cat', canonical: 'cat', aliases: [], implies: [], media_items: 112 }
+const KITTY = { id: 11, kind: 3, name: 'kitty', canonical: 'kitty', aliases: [], implies: [], media_items: 40 }
+const CAT = { id: 12, kind: 3, name: 'cat', canonical: 'cat', aliases: [], implies: [], media_items: 112 }
 
 async function mountDialog() {
   vi.mocked(api.searchTags).mockResolvedValue({ tags: [KITTY, CAT], total: 2 } as never)
   vi.mocked(api.getTagImpact).mockResolvedValue({ visible_items: 37, other_items: 3, implications: 0 })
   vi.mocked(api.mergeTag).mockResolvedValue(undefined)
   const wrapper = mount(MergeTagDialog, {
-    props: { space: 'gallery', list: 7, tag: KITTY, kinds: [{ id: 1, key: 'animal', name: 'Animal', hue: 'green', cardinality: 'many', sort: 0, tags: 2 }] },
+    props: { space: 'gallery', list: 7, tag: KITTY },
     global: { stubs: { Teleport: true } }, attachTo: document.body,
   })
   await flushPromises()
@@ -36,14 +36,14 @@ async function mountDialog() {
 }
 
 describe('MergeTagDialog', () => {
-  it('asks the server for the first 20 tags only once opened, and leaves out the merged tag', async () => {
+  it('asks the server for the first 20 tags of the merged tag\'s kind only once opened, and leaves out the merged tag', async () => {
     const wrapper = await mountDialog()
     expect(api.searchTags).not.toHaveBeenCalled()
     await wrapper.get('.select-trigger').trigger('click')
     await flushPromises()
     expect(api.searchTags).toHaveBeenCalledTimes(1)
-    expect(api.searchTags).toHaveBeenCalledWith('gallery', 7, { q: '', limit: 20 })
-    expect(wrapper.findAll('[role="option"]').map(o => o.text())).toEqual(['cat Animal'])
+    expect(api.searchTags).toHaveBeenCalledWith('gallery', 7, { q: '', limit: 20, kind: 3 })
+    expect(wrapper.findAll('[role="option"]').map(o => o.text())).toEqual(['cat'])
   })
 
   it('searches the server for the typed text after a pause', async () => {
@@ -54,7 +54,7 @@ describe('MergeTagDialog', () => {
       await wrapper.get('input[role="combobox"]').setValue('ca')
       expect(api.searchTags).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(300)
-      expect(api.searchTags).toHaveBeenLastCalledWith('gallery', 7, { q: 'ca', limit: 20 })
+      expect(api.searchTags).toHaveBeenLastCalledWith('gallery', 7, { q: 'ca', limit: 20, kind: 3 })
     } finally { vi.useRealTimers() }
   })
 
@@ -83,12 +83,9 @@ describe('MergeTagDialog', () => {
     expect(wrapper.emitted('merged')).toBeUndefined()
   })
 
-  it('has a translated placeholder and shows the kind of each candidate', async () => {
+  it('has a translated placeholder', async () => {
     const wrapper = await mountDialog()
     expect(wrapper.get('.select-trigger').text()).toContain('Choose a tag')
-    await wrapper.get('.select-trigger').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[role="option"]').text()).toBe('cat Animal')
   })
 
   it('shows a loading row until the first answer arrives', async () => {

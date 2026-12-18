@@ -215,7 +215,7 @@ async function created() {
       :builtin="builtin" :can-delete-or-merge="canDeleteOrMerge"
       @saved="reload" @close="editing = null" @delete="askDelete(editing)"
     />
-    <MergeTagDialog v-if="merging" :space="space" :list="list" :tag="merging" :kinds="kinds" @merged="merging = null; reload()" @close="merging = null" />
+    <MergeTagDialog v-if="merging" :space="space" :list="list" :tag="merging" @merged="merging = null; reload()" @close="merging = null" />
     <ConfirmModal
       v-if="deleting" variant="danger" :title="t('tagLists.tags.deleteTitle', { name: deleting.tag.name })" :details="deleting.details"
       :confirm-label="t('tagLists.tags.deleteAction')" :loading="deleteBusy" @confirm="confirmDelete" @cancel="deleting = null"

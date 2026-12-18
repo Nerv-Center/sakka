@@ -8,9 +8,9 @@ vi.mock('@/api/tag-lists')
 
 const tag = (id: number, name: string) => ({ id, kind: 1, name, canonical: name, aliases: [], implies: [], media_items: 0 })
 
-function mountSearch() {
+function mountSearch(kind?: number) {
   let search!: ReturnType<typeof useTagSearch>
-  const wrapper = mount(defineComponent({ setup() { search = useTagSearch(null, 7); return () => h('div') } }))
+  const wrapper = mount(defineComponent({ setup() { search = useTagSearch(null, 7, kind); return () => h('div') } }))
   return { wrapper, search }
 }
 
@@ -29,6 +29,13 @@ describe('useTagSearch', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(api.searchTags).toHaveBeenCalledTimes(2)
     expect(api.searchTags).toHaveBeenLastCalledWith(null, 7, { q: 'ca', limit: 20 })
+  })
+
+  it('asks only for tags of the given kind', async () => {
+    vi.mocked(api.searchTags).mockResolvedValue({ tags: [], total: 0 } as never)
+    const { search } = mountSearch(4)
+    search.search('')
+    expect(api.searchTags).toHaveBeenLastCalledWith(null, 7, { q: '', limit: 20, kind: 4 })
   })
 
   it('drops the answer of an older query', async () => {
