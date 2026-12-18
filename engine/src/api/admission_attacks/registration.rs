@@ -159,12 +159,12 @@ async fn registration_refused_from_blocked_address() {
 
 const SETUP_TOKEN: &str = "synthetic-setup-token-4417";
 
-async fn setup_harness() -> Harness {
+pub(super) async fn setup_harness() -> Harness {
     let hash = crate::api::auth::hash_password(SETUP_TOKEN).unwrap();
     Harness::without_accounts(&format!("setup_token_hash = \"{hash}\"\n")).await
 }
 
-fn setup_body(username: &str) -> serde_json::Value {
+pub(super) fn setup_body(username: &str) -> serde_json::Value {
     serde_json::json!({"username": username, "password": PASSWORD, "setup_token": SETUP_TOKEN})
 }
 

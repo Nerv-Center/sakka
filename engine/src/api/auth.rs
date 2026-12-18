@@ -316,7 +316,6 @@ pub async fn login(
                 role: &user.role,
             },
             ttl_secs: SESSION_TTL_SECS,
-            audit_login: true,
         },
     )
     .await?;

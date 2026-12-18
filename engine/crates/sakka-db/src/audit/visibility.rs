@@ -110,12 +110,14 @@ pub async fn list(
     offset: i64,
 ) -> anyhow::Result<Vec<AuditRow>> {
     let mut query = QueryBuilder::<Db>::new("WITH actor AS (SELECT ");
-    query.push_bind(actor).push(" AS id) SELECT a.*,u.username FROM audit_log a CROSS JOIN actor LEFT JOIN users u ON u.id=a.user_id WHERE (
+    query.push_bind(actor).push(
+        " AS id) SELECT a.* FROM audit_log a CROSS JOIN actor WHERE (
         a.scope_key='' OR a.scope_key=('user:' || CAST(actor.id AS TEXT)) OR EXISTS (
         SELECT 1 FROM content_references r JOIN spaces s ON s.slug=r.slug
         WHERE r.key=a.scope_key AND r.kind='space' AND r.state=0 AND (
         s.visibility IN ('public','unlisted') OR EXISTS (SELECT 1 FROM space_permissions p
-        WHERE p.space_slug=s.slug AND p.user_id=actor.id AND p.role IN ('space-admin','admin')))))");
+        WHERE p.space_slug=s.slug AND p.user_id=actor.id AND p.role IN ('space-admin','admin')))))",
+    );
     query.push(format!(
         " AND (a.post_space IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.space=a.post_space
         AND p.category=a.post_category AND p.slug=a.post_slug AND {})

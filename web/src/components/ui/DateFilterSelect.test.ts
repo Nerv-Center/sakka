@@ -66,8 +66,11 @@ describe('DateFilterSelect', () => {
   it('chooses the highlighted preset on Enter, closes and returns focus to the button', async () => {
     const { w, filter } = await mountFilter()
     await open(w)
-    await w.get('[role="listbox"]').trigger('keydown', { key: 'Enter' })
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    w.get('[role="listbox"]').element.dispatchEvent(enter)
     await settle()
+    // Focus is on the button by the time the keydown ends; a browser would click it and its popovertarget would reopen the panel.
+    expect(enter.defaultPrevented).toBe(true)
     expect(filter.preset.value).toBe('7')
     expect(w.get('.select-trigger').attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(w.get('.select-trigger').element)

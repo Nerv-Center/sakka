@@ -67,11 +67,7 @@ function observationMeasure(finding: CrawlerObservation, t: TranslateFn): { coun
 }
 
 function auditActor(row: AuditEntry, t: TranslateFn): string {
-  if (row.user_id != null) {
-    return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
-  }
-  // NULL also covers anonymous requests and accounts removed since the event.
-  return row.ip_addr || t('pages.logsPage.noRecordedUser')
+  return auditUserLabel(row, t) ?? (row.ip_addr || t('pages.logsPage.noRecordedUser'))
 }
 
 function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: TranslateFn): LogEntry {
@@ -135,7 +131,7 @@ function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: Tr
  *  key and its item. */
 export const AUDIT_EVENT_KEYS = [
   'post.create', 'post.update', 'post.delete', 'post.publish',
-  'media.upload', 'media.delete', 'media.move',
+  'media.upload', 'media.delete', 'media.move', 'media.migrate',
   'user.login', 'user.logout', 'user.login_fail', 'user.create', 'user.delete',
   'user.role_change', 'user.upload_allowance_change', 'user.password_change',
   'user.password_reset_by_admin', 'user.totp.remove',
@@ -189,8 +185,17 @@ function parseDetailObject(detail: string): Record<string, unknown> | null {
   }
 }
 
+/** The account a row names. A row keeps its username and account id after
+ *  the account is deleted, with `user_id` null; usernames can be taken again,
+ *  so those rows add the id and say the account was deleted. A row with no
+ *  username may be anonymous or from an account deleted before usernames were
+ *  stored, and names no account. */
 function auditUserLabel(row: AuditEntry, t: TranslateFn): string | null {
-  if (row.user_id == null) return null
+  if (row.user_id == null) {
+    if (!row.username) return null
+    const id = row.account_id == null ? '' : `#${row.account_id}`
+    return t('pages.logsPage.deletedUser', { name: `@${row.username}${id}` })
+  }
   return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
 }
 

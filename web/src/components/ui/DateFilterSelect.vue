@@ -52,6 +52,8 @@ function closeToTrigger() {
 }
 
 // mood-web's listbox chooses on arrow keys, Space and click; Enter chooses the highlighted preset and closes.
+// The list cancels the Enter keydown: focus is on the button by the time the keydown ends, and the browser's
+// Enter activation would click it and its popovertarget would reopen the panel.
 function chooseActive() {
   const active = listbox.value?.active
   if (active) preset.value = active
@@ -128,7 +130,7 @@ const dateInput = 'flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-
     >&times;</button>
 
     <div ref="panel" role="dialog" :aria-label="ariaLabel || placeholder" class="select-dropdown dfs-panel p-1 text-xs" @keydown.esc.stop="closeToTrigger">
-      <div ref="list" :aria-label="ariaLabel || placeholder" class="max-h-[12.5rem] overflow-y-auto" @keydown.enter="chooseActive">
+      <div ref="list" :aria-label="ariaLabel || placeholder" class="max-h-[12.5rem] overflow-y-auto" @keydown.enter.prevent="chooseActive">
         <div
           v-for="opt in filter.presets"
           :key="opt.value"
