@@ -7,7 +7,8 @@ use ribotag::{AssignedId, Change, Origin};
 
 use super::lists::OtherSpaces;
 use super::rules::{
-    check_locale, check_text, existing_kind, existing_tag, refuse_builtin, tag_name_taken,
+    check_locale, check_text, existing_kind, existing_tag, read_shown_name, refuse_builtin,
+    shown_name, tag_name_taken,
 };
 use super::vocabulary::{edit_locked_list_in, lock_list};
 use super::{EditError, ListId};
@@ -160,24 +161,28 @@ pub(crate) async fn add_implication_in(
     list: ListId,
     tag: ribotag::TagId,
     implies: ribotag::TagId,
+    locale: &str,
 ) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
     edit_locked_list_in(tx, list, |session| {
-        add_implication_step(session, tag, implies)
+        add_implication_step(session, tag, implies, &locale)
     })
     .await?;
     Ok(())
 }
 
-/// Adds an implication edge between two tags.
+/// Adds an implication edge between two tags. A refusal names the tags by
+/// their names in `locale`.
 pub async fn add_implication(
     write: &mut crate::authorized::Authorized,
     list: ListId,
     tag: ribotag::TagId,
     implies: ribotag::TagId,
+    locale: &str,
 ) -> Result<(), EditError> {
-    add_implication_in(write.tx(), list, tag, implies).await
+    add_implication_in(write.tx(), list, tag, implies, locale).await
 }
 
 /// The body of [`remove_implication`], on a transaction the caller opened.
@@ -258,7 +263,7 @@ pub(crate) async fn update_tag_in(
             add_alias_step(session, tag, alias, &locale)?;
         }
         for &implies in update.add_implications {
-            add_implication_step(session, tag, implies)?;
+            add_implication_step(session, tag, implies, &locale)?;
         }
         Ok(())
     })
@@ -357,15 +362,33 @@ fn remove_alias_step(
     Ok(())
 }
 
+/// Adds the implication. A refusal for a cycle names the tags by their names
+/// in `locale`.
 fn add_implication_step(
     session: &mut ribotag::Session<ribotag::MemoryStore>,
     tag: ribotag::TagId,
     implies: ribotag::TagId,
+    locale: &str,
 ) -> Result<(), EditError> {
     existing_tag(session, tag)?;
     existing_tag(session, implies)?;
-    session.apply(vec![Change::AddImplication { tag, implies }])?;
-    Ok(())
+    match session.apply(vec![Change::AddImplication { tag, implies }]) {
+        Ok(_) => Ok(()),
+        Err(ribotag::Error::Vocabulary(ribotag::VocabularyError::ImplicationCycle { .. }))
+            if tag == implies =>
+        {
+            Err(EditError::ImpliesItself {
+                tag: shown_name(session, tag, locale),
+            })
+        }
+        Err(ribotag::Error::Vocabulary(ribotag::VocabularyError::ImplicationCycle { .. })) => {
+            Err(EditError::ImplicationCycle {
+                tag: shown_name(session, tag, locale),
+                implies: shown_name(session, implies, locale),
+            })
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Removes the implication when the vocabulary has it.
@@ -396,7 +419,9 @@ pub(crate) async fn merge_tag_in(
     from: ribotag::TagId,
     into: ribotag::TagId,
     other_spaces: OtherSpaces,
+    locale: &str,
 ) -> Result<(), EditError> {
+    let locale = check_locale(locale)?;
     lock_list(tx, list).await?;
     refuse_builtin(tx, list).await?;
     if other_spaces == OtherSpaces::Refuse {
@@ -409,25 +434,28 @@ pub(crate) async fn merge_tag_in(
         return Err(EditError::SameTag { id: from.0 });
     }
     #[cfg(feature = "postgres")]
-    let sql = "SELECT id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3) FOR UPDATE";
+    let sql = "SELECT id, kind_id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3) FOR UPDATE";
     #[cfg(feature = "sqlite")]
-    let sql = "SELECT id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3)";
-    let ids: Vec<i64> = sqlx::query_scalar(crate::sq(sql))
+    let sql = "SELECT id, kind_id FROM list_tags WHERE list_id = $1 AND id IN ($2, $3)";
+    let rows: Vec<(i64, i64)> = sqlx::query_as(crate::sq(sql))
         .bind(list.0)
         .bind(from.0)
         .bind(into.0)
         .fetch_all(&mut ***tx)
         .await?;
-    if !ids.contains(&from.0) {
-        return Err(EditError::NotInList {
-            what: "tag",
-            id: from.0,
-        });
-    }
-    if !ids.contains(&into.0) {
-        return Err(EditError::NotInList {
-            what: "tag",
-            id: into.0,
+    let kind_of = |tag: ribotag::TagId| {
+        rows.iter()
+            .find(|(id, _)| *id == tag.0)
+            .map(|&(_, kind)| kind)
+            .ok_or(EditError::NotInList {
+                what: "tag",
+                id: tag.0,
+            })
+    };
+    if kind_of(from)? != kind_of(into)? {
+        return Err(EditError::MergeAcrossKinds {
+            from: read_shown_name(tx, from, &locale).await?,
+            into: read_shown_name(tx, into, &locale).await?,
         });
     }
 
@@ -450,22 +478,32 @@ pub(crate) async fn merge_tag_in(
     edit_locked_list_in(tx, list, |session| {
         existing_tag(session, from)?;
         existing_tag(session, into)?;
-        session.apply(vec![Change::MergeTag { from, into }])?;
-        Ok(())
+        match session.apply(vec![Change::MergeTag { from, into }]) {
+            Ok(_) => Ok(()),
+            Err(ribotag::Error::Vocabulary(ribotag::VocabularyError::MergeCycle { .. })) => {
+                Err(EditError::MergeCycle {
+                    from: shown_name(session, from, &locale),
+                    into: shown_name(session, into, &locale),
+                })
+            }
+            Err(error) => Err(error.into()),
+        }
     })
     .await?;
     Ok(())
 }
 
-/// Merges `from` into `into`, preserving media links without duplicates.
+/// Merges `from` into `into`, preserving media links without duplicates. A
+/// refusal names the tags by their names in `locale`.
 pub async fn merge_tag(
     write: &mut crate::authorized::Authorized,
     list: ListId,
     from: ribotag::TagId,
     into: ribotag::TagId,
     other_spaces: OtherSpaces,
+    locale: &str,
 ) -> Result<(), EditError> {
-    merge_tag_in(write.tx(), list, from, into, other_spaces).await
+    merge_tag_in(write.tx(), list, from, into, other_spaces, locale).await
 }
 
 /// The body of [`delete_tag`], on a transaction the caller opened.

@@ -346,7 +346,7 @@ async fn search_tags_reads_aliases_implications_and_counts() {
     add_alias(&pool, list, source, "First").await;
     add_alias(&pool, list, source, "Primary").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication_in(&mut tx, list, source, target)
+    add_implication_in(&mut tx, list, source, target, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();

@@ -468,6 +468,7 @@ async fn rating_refuses_new_tags_merge_delete_and_kinds() {
             ribotag::TagId(tags[0]),
             ribotag::TagId(tags[1]),
             OtherSpaces::Allow,
+            "en",
         )
         .await,
         Err(EditError::Builtin)
@@ -592,7 +593,7 @@ async fn delete_list_removes_everything() {
     add_alias_in(&mut tx, list, first, "One", "en")
         .await
         .unwrap();
-    add_implication_in(&mut tx, list, first, second)
+    add_implication_in(&mut tx, list, first, second, "en")
         .await
         .unwrap();
     offer_in(&mut tx, list, "b").await.unwrap();
@@ -866,7 +867,7 @@ async fn other_spaces_guard_refuses_delete_and_merge() {
         Err(EditError::UsedByOtherSpaces { spaces: 1 })
     ));
     assert!(matches!(
-        merge_tag_in(&mut tx, list, t1, t2, OtherSpaces::Refuse).await,
+        merge_tag_in(&mut tx, list, t1, t2, OtherSpaces::Refuse, "en").await,
         Err(EditError::UsedByOtherSpaces { spaces: 1 })
     ));
     drop(tx);

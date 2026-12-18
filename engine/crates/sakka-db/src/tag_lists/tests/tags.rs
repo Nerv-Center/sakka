@@ -242,7 +242,7 @@ async fn ids_from_another_list_or_deleted_are_refused() {
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        add_implication_in(&mut tx, list, crow, other_tag).await,
+        add_implication_in(&mut tx, list, crow, other_tag, "en").await,
         Err(EditError::NotInList { what: "tag", .. })
     ));
     drop(tx);
@@ -361,7 +361,7 @@ async fn merge_moves_assignments() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -394,7 +394,7 @@ async fn merge_into_tag_the_file_already_has() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
     insert_media_tag(&pool, "a/1.png", raven, list).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -417,7 +417,7 @@ async fn delete_tag_removes_assignments_everywhere() {
     add_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
-    add_implication_in(&mut tx, list, crow, raven)
+    add_implication_in(&mut tx, list, crow, raven, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -458,7 +458,9 @@ async fn impact_counts_match_assignments() {
         let bird = create_tag_in(&mut tx, list, kind, "Bird", "en")
             .await
             .unwrap();
-        add_implication_in(&mut tx, list, bird, crow).await.unwrap();
+        add_implication_in(&mut tx, list, bird, crow, "en")
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         bird
     };
@@ -468,7 +470,7 @@ async fn impact_counts_match_assignments() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication_in(&mut tx, list, crow, raven)
+    add_implication_in(&mut tx, list, crow, raven, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -516,14 +518,14 @@ async fn merge_refusals() {
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag_in(&mut tx, list, crow, crow, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, crow, OtherSpaces::Allow, "en").await,
         Err(EditError::SameTag { id }) if id == crow.0
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag_in(&mut tx, list, crow, other_tag, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, other_tag, OtherSpaces::Allow, "en").await,
         Err(EditError::NotInList { what: "tag", id }) if id == other_tag.0
     ));
     drop(tx);
@@ -552,18 +554,23 @@ async fn merge_refusals() {
     .await
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
-    assert!(matches!(
-        merge_tag_in(&mut tx, list, crow, other, OtherSpaces::Allow).await,
-        Err(EditError::MergeAcrossKinds)
-    ));
-    drop(tx);
+    let refused = merge_tag_in(&mut tx, list, crow, other, OtherSpaces::Allow, "en").await;
+    assert!(
+        matches!(
+            &refused,
+            Err(EditError::MergeAcrossKinds { from, into }) if from == "Crow" && into == "Other"
+        ),
+        "{refused:?}"
+    );
+    // Read inside the refused merge's own transaction: it wrote nothing.
     let after: Vec<(String, i64)> = sqlx::query_as(crate::sq(
         "SELECT filename, tag_id FROM media_tags WHERE list_id = $1 ORDER BY filename",
     ))
     .bind(list.0)
-    .fetch_all(&pool)
+    .fetch_all(&mut **tx)
     .await
     .unwrap();
+    drop(tx);
     assert_eq!(after, before);
 }
 
@@ -572,15 +579,30 @@ async fn implication_cycle_is_refused() {
     let pool = crate::test_support::pool().await;
     let (list, _kind, crow, raven) = setup(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication_in(&mut tx, list, crow, raven)
+    add_implication_in(&mut tx, list, crow, raven, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = begin_write(&pool).await.unwrap();
-    let refused = add_implication_in(&mut tx, list, raven, crow).await;
+    let refused = add_implication_in(&mut tx, list, raven, crow, "en").await;
     assert!(
-        matches!(refused, Err(EditError::ImplicationCycle)),
+        matches!(
+            &refused,
+            Err(EditError::ImplicationCycle { tag, implies }) if tag == "Raven" && implies == "Crow"
+        ),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn implying_itself_is_refused() {
+    let pool = crate::test_support::pool().await;
+    let (list, _kind, crow, _raven) = setup(&pool).await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = add_implication_in(&mut tx, list, crow, crow, "en").await;
+    assert!(
+        matches!(&refused, Err(EditError::ImpliesItself { tag }) if tag == "Crow"),
         "{refused:?}"
     );
 }
@@ -593,31 +615,92 @@ async fn merge_closing_an_implication_cycle_is_refused() {
     let rook = create_tag_in(&mut tx, list, kind, "Rook", "en")
         .await
         .unwrap();
-    add_implication_in(&mut tx, list, crow, rook).await.unwrap();
-    add_implication_in(&mut tx, list, rook, raven)
+    add_implication_in(&mut tx, list, crow, rook, "en")
+        .await
+        .unwrap();
+    add_implication_in(&mut tx, list, rook, raven, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     // Raven would take Crow's implication of Rook, which implies Raven.
     let mut tx = begin_write(&pool).await.unwrap();
-    let refused = merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow).await;
-    assert!(matches!(refused, Err(EditError::MergeCycle)), "{refused:?}");
+    let refused = merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow, "en").await;
+    assert!(
+        matches!(
+            &refused,
+            Err(EditError::MergeCycle { from, into }) if from == "Crow" && into == "Raven"
+        ),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn refusals_name_tags_in_the_given_locale() {
+    let pool = crate::test_support::pool().await;
+    let (list, _kind, crow, raven) = setup(&pool).await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    rename_tag_in(&mut tx, list, crow, "Krähe", "de")
+        .await
+        .unwrap();
+    add_implication_in(&mut tx, list, crow, raven, "de")
+        .await
+        .unwrap();
+    let other_kind = create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en")
+        .await
+        .unwrap();
+    let other = create_tag_in(&mut tx, list, other_kind, "Other", "en")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // Crow has a German name; Raven and Other have only English ones.
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = add_implication_in(&mut tx, list, raven, crow, "de").await;
+    assert!(
+        matches!(
+            &refused,
+            Err(EditError::ImplicationCycle { tag, implies }) if tag == "Raven" && implies == "Krähe"
+        ),
+        "{refused:?}"
+    );
+    drop(tx);
+
+    let mut tx = begin_write(&pool).await.unwrap();
+    let refused = merge_tag_in(&mut tx, list, crow, other, OtherSpaces::Allow, "de").await;
+    assert!(
+        matches!(
+            &refused,
+            Err(EditError::MergeAcrossKinds { from, into }) if from == "Krähe" && into == "Other"
+        ),
+        "{refused:?}"
+    );
 }
 
 #[test]
-fn refusal_messages_name_no_ids() {
+fn refusal_messages_name_the_tags() {
+    let names = |from: &str, into: &str| (from.to_owned(), into.to_owned());
+    let (from, into) = names("storm", "calm");
     assert_eq!(
-        EditError::MergeAcrossKinds.to_string(),
-        "tags of different kinds cannot be merged"
+        EditError::MergeAcrossKinds { from, into }.to_string(),
+        "\"storm\" and \"calm\" are of different kinds"
     );
     assert_eq!(
-        EditError::ImplicationCycle.to_string(),
-        "a tag cannot imply a tag that implies it"
+        EditError::ImpliesItself {
+            tag: "red".to_owned()
+        }
+        .to_string(),
+        "\"red\" cannot imply itself"
     );
+    let (tag, implies) = names("red", "blue");
     assert_eq!(
-        EditError::MergeCycle.to_string(),
-        "the merge would make the tag imply itself"
+        EditError::ImplicationCycle { tag, implies }.to_string(),
+        "\"red\" cannot imply \"blue\", because \"blue\" already implies \"red\""
+    );
+    let (from, into) = names("crow", "raven");
+    assert_eq!(
+        EditError::MergeCycle { from, into }.to_string(),
+        "merging \"crow\" into \"raven\" would make \"raven\" imply itself"
     );
     assert_eq!(
         EditError::SeveralTagsOfKind { files: 1 }.to_string(),
@@ -638,7 +721,7 @@ async fn media_tag_written_during_a_merge_waits_and_fails() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
 
     let mut first = begin_write(&pool).await.unwrap();
-    merge_tag_in(&mut first, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut first, list, crow, raven, OtherSpaces::Allow, "en")
         .await
         .unwrap();
 
@@ -694,7 +777,7 @@ async fn builtin_list_refuses_structure_changes() {
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        add_implication_in(&mut tx, list, crow, raven).await,
+        add_implication_in(&mut tx, list, crow, raven, "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
@@ -702,7 +785,7 @@ async fn builtin_list_refuses_structure_changes() {
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow, "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(

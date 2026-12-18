@@ -157,8 +157,10 @@ async fn implied_tags_are_added() {
     .await;
     let (animal, bird, crow) = (tags[0], tags[1], tags[2]);
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication_in(&mut tx, list, crow, bird).await.unwrap();
-    add_implication_in(&mut tx, list, bird, animal)
+    add_implication_in(&mut tx, list, crow, bird, "en")
+        .await
+        .unwrap();
+    add_implication_in(&mut tx, list, bird, animal, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();

@@ -131,9 +131,49 @@ async fn merge_across_kinds_is_409() {
     assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
     assert_eq!(
         reply.json["error"],
-        "tags of different kinds cannot be merged"
+        "\"red\" and \"dark\" are of different kinds"
     );
+    assert!(!reply.text.contains("TagId("), "{}", reply.text);
     assert_eq!(stored_tags(&state, "shop/a.png").await, vec![red]);
+}
+
+#[tokio::test]
+async fn merge_closing_an_implication_cycle_is_409() {
+    let (_tmp, state) = setup().await;
+    let shop = space_admin(&state, "shop-admin", SHOP).await;
+    let prefix = in_space(SHOP);
+    let list = create_list(&state, &prefix, &shop, "Birds").await;
+    let crow = create_tag(&state, &prefix, &shop, list, "crow").await;
+    let rook = create_tag(&state, &prefix, &shop, list, "rook").await;
+    let raven = create_tag(&state, &prefix, &shop, list, "raven").await;
+    for (tag, implies) in [(crow, rook), (rook, raven)] {
+        ok(
+            patch(
+                &state,
+                &format!("{prefix}/{list}/tags/{tag}"),
+                &shop,
+                json!({ "add_implications": [implies] }),
+            )
+            .await,
+            "patch tag",
+        );
+    }
+    tagged_file(&state, "shop/a.png", &[crow]).await;
+
+    let reply = post(
+        &state,
+        &format!("{prefix}/{list}/tags/{crow}/merge"),
+        &shop,
+        json!({ "into": raven }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
+    assert_eq!(
+        reply.json["error"],
+        "merging \"crow\" into \"raven\" would make \"raven\" imply itself"
+    );
+    assert!(!reply.text.contains("TagId("), "{}", reply.text);
+    assert_eq!(stored_tags(&state, "shop/a.png").await, vec![crow]);
 }
 
 #[tokio::test]
@@ -165,8 +205,9 @@ async fn implication_cycle_is_409() {
     assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text);
     assert_eq!(
         reply.json["error"],
-        "a tag cannot imply a tag that implies it"
+        "\"blue\" cannot imply \"red\", because \"red\" already implies \"blue\""
     );
+    assert!(!reply.text.contains("TagId("), "{}", reply.text);
 }
 
 #[tokio::test]

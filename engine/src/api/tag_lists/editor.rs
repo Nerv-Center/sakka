@@ -675,11 +675,19 @@ pub(super) async fn merge_tag(
     let list = owned_list_with_tags(&state, &scope, path.list, &[path.tag, body.into])
         .await?
         .id;
+    let locale = store::site_locale(&state.pool).await?;
     let mut write = authority.begin(&state).await?;
     let others = scope.other_spaces(&mut write).await?;
-    store::merge_tag(&mut write, list, TagId(path.tag), TagId(body.into), others)
-        .await
-        .map_err(edit_error)?;
+    store::merge_tag(
+        &mut write,
+        list,
+        TagId(path.tag),
+        TagId(body.into),
+        others,
+        &locale,
+    )
+    .await
+    .map_err(edit_error)?;
     write.commit().await?;
     Ok(Json(OkResponse { ok: true }))
 }
