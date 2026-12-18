@@ -26,8 +26,8 @@ pub use lists::{
 pub use media::{MediaTag, media_tags_for, set_media_tags_in};
 pub use rating::{RATING, RatingOption, rating_list, rating_options};
 pub use read::{
-    KindInfo, TagInfo, TagOption, TagPage, TagQuery, attachments, find_list, items_in_space, kinds,
-    offered_lists, offers, search_tags, tag_count, tag_options,
+    KindInfo, TagInfo, TagOption, TagPage, TagQuery, attachments, find_list, items_in_space,
+    kind_in_list, kinds, offered_lists, offers, search_tags, tag_count, tag_options, tags_in_list,
 };
 pub use ribotag::{Cardinality, KindId, TagId};
 pub use rules::site_locale;

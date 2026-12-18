@@ -598,4 +598,97 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         path: "/admin/remixes/{id}/usage",
         auth: Admin,
     },
+    // ── Admin: tag lists ─────────────────────────────────────────────
+    // Editor routes reach instance lists only; a space's list is edited
+    // under /settings/space/{space}/tag-lists.
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/tag-lists",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists/{list}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/admin/tag-lists/{list}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/admin/tag-lists/{list}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists/{list}/delete-impact",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/tag-lists/{list}/kinds",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/admin/tag-lists/{list}/kinds/{kind}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists/{list}/tags",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/tag-lists/{list}/tags",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::PATCH,
+        path: "/admin/tag-lists/{list}/tags/{tag}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/admin/tag-lists/{list}/tags/{tag}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists/{list}/tags/{tag}/impact",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/tag-lists/{list}/tags/{tag}/merge",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/admin/tag-lists/{list}/spaces",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/admin/tag-lists/{list}/offers/{target}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/admin/tag-lists/{list}/offers/{target}",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::PUT,
+        path: "/admin/tag-lists/{list}/offered-to-all",
+        auth: Admin,
+    },
 ];

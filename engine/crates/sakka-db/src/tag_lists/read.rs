@@ -549,3 +549,43 @@ pub async fn tag_options(
         })
         .collect()
 }
+
+/// Whether `kind` is a kind of `list`.
+pub async fn kind_in_list(
+    conn: &mut Connection,
+    list: ListId,
+    kind: KindId,
+) -> Result<bool, sqlx::Error> {
+    let found: Option<i64> = sqlx::query_scalar(crate::sq(
+        "SELECT id FROM tag_kinds WHERE id = $1 AND list_id = $2",
+    ))
+    .bind(kind.0)
+    .bind(list.0)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.is_some())
+}
+
+/// Whether every id in `tags` is a tag of `list`. An empty slice is true.
+pub async fn tags_in_list(
+    conn: &mut Connection,
+    list: ListId,
+    tags: &[ribotag::TagId],
+) -> Result<bool, sqlx::Error> {
+    let wanted: std::collections::BTreeSet<i64> = tags.iter().map(|tag| tag.0).collect();
+    if wanted.is_empty() {
+        return Ok(true);
+    }
+    let mut query =
+        QueryBuilder::<crate::Db>::new("SELECT COUNT(*) FROM list_tags WHERE list_id = ");
+    query.push_bind(list.0).push(" AND id IN (");
+    for (index, id) in wanted.iter().enumerate() {
+        if index != 0 {
+            query.push(", ");
+        }
+        query.push_bind(*id);
+    }
+    query.push(")");
+    let found: i64 = query.build_query_scalar().fetch_one(&mut *conn).await?;
+    Ok(usize::try_from(found).is_ok_and(|found| found == wanted.len()))
+}

@@ -86,6 +86,10 @@ pub(super) struct World {
     /// Remix of the private media file per space; its label is that file's
     /// text marker.
     pub(super) remixes: HashMap<Space, i64>,
+    /// Tag list and one of its tags: the instance list under `None`, offered
+    /// to and added by every space, and each space's own list, named with the
+    /// space's text marker.
+    pub(super) tag_lists: HashMap<Option<Space>, (i64, i64)>,
 }
 
 /// Federated identity of the owner, who opted in to a public profile.
@@ -399,6 +403,7 @@ impl World {
             component: String::new(),
             build_id: String::new(),
             remixes: HashMap::new(),
+            tag_lists: HashMap::new(),
         };
         world.token = world
             .call(
@@ -447,6 +452,7 @@ impl World {
             component: self.component.clone(),
             build_id: self.build_id.clone(),
             remixes: self.remixes.clone(),
+            tag_lists: self.tag_lists.clone(),
         }
     }
 

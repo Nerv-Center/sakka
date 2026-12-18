@@ -2,8 +2,8 @@ use super::{add_file, make_space};
 use crate::tag_lists::kinds::create_kind_in;
 use crate::tag_lists::lists::{add_to_space_in, create_list_in, offer_in, set_offered_to_all_in};
 use crate::tag_lists::read::{
-    TagQuery, attachments, find_list, items_in_space, kinds, offered_lists, offers, search_tags,
-    tag_count, tag_options,
+    TagQuery, attachments, find_list, items_in_space, kind_in_list, kinds, offered_lists, offers,
+    search_tags, tag_count, tag_options, tags_in_list,
 };
 use crate::tag_lists::tags::{add_alias_in, add_implication_in, create_tag_in};
 use crate::tag_lists::{ListId, Owner, RATING, rating_options};
@@ -649,4 +649,32 @@ async fn search_folds_case_in_sql_and_matches_canonical_names() {
     // Text made only of separators normalises to nothing and must not match
     // every canonical name.
     assert_eq!(search_names(&mut conn, list, "en", "-").await, ["a-b"]);
+}
+
+#[tokio::test]
+async fn membership_reads_answer_per_list() {
+    let pool = crate::test_support::pool().await;
+    let list = make_list(&pool, Owner::Instance, "Mine").await;
+    let other = make_list(&pool, Owner::Instance, "Other").await;
+    let kind = make_kind(&pool, list, "Subject", "en").await;
+    let other_kind = make_kind(&pool, other, "Subject", "en").await;
+    let cat = make_tag(&pool, list, kind, "cat", "en").await;
+    let dog = make_tag(&pool, list, kind, "dog", "en").await;
+    let fox = make_tag(&pool, other, other_kind, "fox", "en").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    assert!(kind_in_list(&mut conn, list, kind).await.unwrap());
+    assert!(!kind_in_list(&mut conn, list, other_kind).await.unwrap());
+    assert!(
+        tags_in_list(&mut conn, list, &[cat, dog, cat])
+            .await
+            .unwrap()
+    );
+    assert!(!tags_in_list(&mut conn, list, &[cat, fox]).await.unwrap());
+    assert!(
+        !tags_in_list(&mut conn, list, &[ribotag::TagId(i64::MAX)])
+            .await
+            .unwrap()
+    );
+    assert!(tags_in_list(&mut conn, list, &[]).await.unwrap());
 }

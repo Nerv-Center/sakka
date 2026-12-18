@@ -123,6 +123,10 @@ fn protected_route_methods() -> BTreeSet<(String, String)> {
         include_str!("../space_navigation.rs"),
         "pub fn routes(",
     ));
+    routes.extend(extract_route_methods(
+        include_str!("../tag_lists.rs"),
+        "pub fn routes(",
+    ));
     routes
 }
 

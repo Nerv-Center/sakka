@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaTagOptionsResponse",
+  "type": "object",
+  "properties": {
+    "options": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TagOptionItem"
+      }
+    }
+  },
+  "required": [
+    "options"
+  ],
+  "$defs": {
+    "TagOptionItem": {
+      "type": "object",
+      "properties": {
+        "alias": {
+          "description": "The other name that matched, when the name did not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hue": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "list": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "list_icon": {
+          "type": "string"
+        },
+        "list_name": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "tag",
+        "list",
+        "list_name",
+        "list_icon",
+        "kind",
+        "hue",
+        "name"
+      ]
+    }
+  }
+}

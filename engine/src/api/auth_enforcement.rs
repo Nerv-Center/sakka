@@ -122,6 +122,12 @@ fn test_uri(pattern: &str) -> String {
         .replace("{identity}", "alice%40localhost")
         .replace("{scope}", "default")
         .replace("{key}", "k")
+        // No tag list has id 0. List 1 is the built-in Rating list, whose
+        // delete answers 403 to an instance admin.
+        .replace("{list}", "0")
+        .replace("{kind}", "1")
+        .replace("{tag}", "1")
+        .replace("{target}", "t")
         .replace("{*path}", "a/b.txt")
         .replace("{*filename}", "f.jpg")
 }

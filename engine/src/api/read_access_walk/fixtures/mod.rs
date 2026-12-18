@@ -39,6 +39,7 @@ mod admin;
 mod content;
 mod editors;
 mod site;
+mod tag_lists;
 mod themes;
 
 use crate::api::read_access_walk::markers::{Actor, Kind, Marker, Space};
@@ -99,6 +100,7 @@ pub(super) fn all() -> Vec<crate::api::read_access_walk::walk::Fixture> {
         content::all(),
         editors::all(),
         site::all(),
+        tag_lists::all(),
         themes::all(),
     ]
     .into_iter()
@@ -113,6 +115,7 @@ pub(super) fn covered_routes() -> Vec<&'static str> {
         content::ROUTES,
         editors::ROUTES,
         site::ROUTES,
+        tag_lists::ROUTES,
         themes::ROUTES,
     ]
     .concat()

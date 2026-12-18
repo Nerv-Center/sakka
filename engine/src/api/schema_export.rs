@@ -654,6 +654,42 @@ mod export {
             ),
             ("retry_response", schema_for_root::<RetryResponse>()),
             ("cancel_response", schema_for_root::<CancelResponse>()),
+            (
+                "instance_tag_lists_response",
+                schema_for_root::<crate::api::tag_lists::InstanceTagListsResponse>(),
+            ),
+            (
+                "space_tag_lists_response",
+                schema_for_root::<crate::api::tag_lists::SpaceTagListsResponse>(),
+            ),
+            (
+                "tag_list_attachment_response",
+                schema_for_root::<crate::api::tag_lists::TagListAttachmentResponse>(),
+            ),
+            (
+                "tag_list_editor_response",
+                schema_for_root::<crate::api::tag_lists::EditorListResponse>(),
+            ),
+            (
+                "tag_list_delete_impact_response",
+                schema_for_root::<crate::api::tag_lists::TagListDeleteImpactResponse>(),
+            ),
+            (
+                "tag_list_tag_page_response",
+                schema_for_root::<crate::api::tag_lists::TagPageResponse>(),
+            ),
+            (
+                "tag_list_tag_impact_response",
+                schema_for_root::<crate::api::tag_lists::TagImpactResponse>(),
+            ),
+            (
+                "tag_list_spaces_response",
+                schema_for_root::<crate::api::tag_lists::ListSpacesResponse>(),
+            ),
+            (
+                "tag_list_created_id",
+                schema_for_root::<crate::api::tag_lists::TagListCreatedId>(),
+            ),
         ]
     }
 

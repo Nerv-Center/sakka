@@ -722,6 +722,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .merge(crate::api::home_portal::routes())
         .merge(crate::api::space_pages::routes())
         .merge(crate::api::space_navigation::routes())
+        .merge(crate::api::tag_lists::routes())
         .route(
             "/auth/password",
             axum::routing::put(password_handler::change_password_handler),
