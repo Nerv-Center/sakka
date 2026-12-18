@@ -32,8 +32,9 @@ pub struct ListImpact {
     pub other_spaces: u64,
 }
 
-fn is_visible(filename: &str, visible: &HashSet<String>) -> bool {
-    sakka_content::media_scope::scoped_prefix(filename).is_none_or(|space| visible.contains(space))
+/// Root files (no space) count as visible.
+fn is_visible(space: Option<&str>, visible: &HashSet<String>) -> bool {
+    space.is_none_or(|space| visible.contains(space))
 }
 
 /// Counts a tag's distinct visible and other-space media files and implications.
@@ -42,18 +43,19 @@ pub async fn tag_impact(
     tag: ribotag::TagId,
     visible: &HashSet<String>,
 ) -> Result<Impact> {
-    let filenames: Vec<String> = sqlx::query_scalar(crate::sq(
-        "SELECT filename FROM media_tags WHERE tag_id = $1",
+    let spaces: Vec<(Option<String>, i64)> = sqlx::query_as(crate::sq(
+        "SELECT space, COUNT(*) FROM media_tags WHERE tag_id = $1 GROUP BY space",
     ))
     .bind(tag.0)
     .fetch_all(&mut *conn)
     .await?;
     let mut impact = Impact::default();
-    for filename in &filenames {
-        if is_visible(filename, visible) {
-            impact.visible_items += 1;
+    for (space, files) in &spaces {
+        let files = u64::try_from(*files)?;
+        if is_visible(space.as_deref(), visible) {
+            impact.visible_items += files;
         } else {
-            impact.other_items += 1;
+            impact.other_items += files;
         }
     }
     let implications: i64 = sqlx::query_scalar(crate::sq(
@@ -79,8 +81,11 @@ pub async fn list_impact(
     .bind(list.0)
     .fetch_one(&mut *conn)
     .await?;
-    let filenames: Vec<String> = sqlx::query_scalar(crate::sq(
-        "SELECT DISTINCT filename FROM media_tags WHERE list_id = $1",
+    // A file sits in one space, so the per-space counts add up to the
+    // list's distinct files.
+    let spaces: Vec<(Option<String>, i64)> = sqlx::query_as(crate::sq(
+        "SELECT space, COUNT(DISTINCT filename) FROM media_tags
+         WHERE list_id = $1 GROUP BY space",
     ))
     .bind(list.0)
     .fetch_all(&mut *conn)
@@ -89,17 +94,14 @@ pub async fn list_impact(
         tags: u64::try_from(tags)?,
         ..ListImpact::default()
     };
-    let mut other_spaces = HashSet::new();
-    for filename in &filenames {
-        if is_visible(filename, visible) {
-            impact.visible_items += 1;
+    for (space, files) in &spaces {
+        let files = u64::try_from(*files)?;
+        if is_visible(space.as_deref(), visible) {
+            impact.visible_items += files;
         } else {
-            impact.other_items += 1;
-            if let Some(space) = sakka_content::media_scope::scoped_prefix(filename) {
-                other_spaces.insert(space);
-            }
+            impact.other_items += files;
+            impact.other_spaces += 1;
         }
     }
-    impact.other_spaces = other_spaces.len() as u64;
     Ok(impact)
 }

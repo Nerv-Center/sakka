@@ -477,17 +477,13 @@ pub async fn other_spaces_using(conn: &mut Connection, list: ListId) -> Result<u
     .fetch_all(&mut *conn)
     .await?;
     places.extend(attachments.into_iter().map(Some));
-    let filenames: Vec<String> = sqlx::query_scalar(crate::sq(
-        "SELECT DISTINCT filename FROM media_tags WHERE list_id = $1",
+    let spaces: Vec<Option<String>> = sqlx::query_scalar(crate::sq(
+        "SELECT DISTINCT space FROM media_tags WHERE list_id = $1",
     ))
     .bind(list.0)
     .fetch_all(&mut *conn)
     .await?;
-    places.extend(
-        filenames
-            .iter()
-            .map(|filename| sakka_content::media_scope::scoped_prefix(filename).map(str::to_owned)),
-    );
+    places.extend(spaces);
     Ok(places.into_iter().filter(|place| *place != owner).count() as u64)
 }
 

@@ -92,20 +92,13 @@ pub async fn items_in_space(
     list: ListId,
     space: &str,
 ) -> Result<u64, sqlx::Error> {
-    // The LIKE narrows the rows to the space's folder; it ignores ASCII case
-    // on SQLite, so `scoped_prefix` makes the exact check.
-    let filenames: Vec<String> = sqlx::query_scalar(crate::sq(
-        "SELECT DISTINCT filename FROM media_tags
-         WHERE list_id = $1 AND filename LIKE $2 ESCAPE '!'",
+    let count: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(DISTINCT filename) FROM media_tags WHERE list_id = $1 AND space = $2",
     ))
     .bind(list.0)
-    .bind(format!("{}/%", escaped_search(space)))
-    .fetch_all(&mut *conn)
+    .bind(space)
+    .fetch_one(&mut *conn)
     .await?;
-    let count = filenames
-        .iter()
-        .filter(|filename| sakka_content::media_scope::scoped_prefix(filename) == Some(space))
-        .count();
     Ok(u64::try_from(count).unwrap_or(0))
 }
 

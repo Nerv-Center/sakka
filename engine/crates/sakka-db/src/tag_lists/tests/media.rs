@@ -4,7 +4,10 @@ use crate::tag_lists::lists::{
     add_to_space_in, create_list_in, offer_in, remove_from_space_in, set_offered_to_all_in,
 };
 use crate::tag_lists::tags::{add_implication_in, create_tag_in, delete_tag_in};
-use crate::tag_lists::{EditError, OtherSpaces, Owner, media_tags_for, set_media_tags_in};
+use crate::tag_lists::{
+    EditError, OtherSpaces, Owner, items_in_space, media_tags_for, other_spaces_using,
+    set_media_tags_in,
+};
 use crate::{Pool, begin_write};
 use ribotag::Cardinality;
 
@@ -412,6 +415,10 @@ async fn rename_row_carries_media_tags() {
     add_to_space_in(&mut attach, list, "a", None).await.unwrap();
     attach.commit().await.unwrap();
     media(&pool, "a/x.png", &tags).await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(items_in_space(&mut conn, list, "a").await.unwrap(), 1);
+    assert_eq!(other_spaces_using(&mut conn, list).await.unwrap(), 1);
+    drop(conn);
     let new_row = crate::media::MediaRow {
         filename: "b/x.png".into(),
         content_type: "image/png".into(),
@@ -441,6 +448,12 @@ async fn rename_row_carries_media_tags() {
     .await
     .unwrap();
     assert_eq!((old, new), (0, 2));
+    // The tags' space follows the file: counts per space now find it in b.
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(items_in_space(&mut conn, list, "a").await.unwrap(), 0);
+    assert_eq!(items_in_space(&mut conn, list, "b").await.unwrap(), 1);
+    assert_eq!(other_spaces_using(&mut conn, list).await.unwrap(), 2);
+    drop(conn);
 
     media(&pool, "d.png", &[tags[0]]).await;
     media(&pool, "c.png", &[tags[1]]).await;
@@ -562,4 +575,68 @@ async fn names_fall_back_to_english() {
     let mut expected = vec!["Cat".to_owned(), french_canonical];
     expected.sort();
     assert_eq!(names, expected);
+}
+
+#[tokio::test]
+async fn stored_space_follows_the_media_scope_rule() {
+    let pool = crate::test_support::pool().await;
+    let list = instance_list(&pool, "Spaces").await;
+    let (_, tags) = tags(&pool, list, "Subject", Cardinality::Many, &["One"]).await;
+    let names = [
+        "root.png",
+        "a/x.png",
+        "a-b_c9/x.png",
+        "Caps/x.png",
+        "-a/x.png",
+        "_meta/x.png",
+        "_meta/sub/x.png",
+        "a/b/x.png",
+        "a/.hidden",
+        "a/",
+        "/x.png",
+        "a.b/x.png",
+        "a b/x.png",
+        "a\\b/x.png",
+        "a/x\\y.png",
+        "\u{e9}/x.png",
+        "a]/x.png",
+        "a*/x.png",
+        "a//x.png",
+        "a/-x.png",
+    ];
+    for name in names {
+        add_file(&pool, name).await;
+        sqlx::query(crate::sq(
+            "INSERT INTO media_tags (filename, tag_id, list_id, added_at) VALUES ($1, $2, $3, 1)",
+        ))
+        .bind(name)
+        .bind(tags[0].0)
+        .bind(list.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let stored: Vec<(String, Option<String>)> =
+        sqlx::query_as(crate::sq("SELECT filename, space FROM media_tags"))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.len(), names.len());
+    for (filename, space) in &stored {
+        assert_eq!(
+            space.as_deref(),
+            sakka_content::media_scope::scoped_prefix(filename),
+            "{filename}"
+        );
+    }
+    let space_of = |name: &str| {
+        stored
+            .iter()
+            .find(|(filename, _)| filename == name)
+            .and_then(|(_, space)| space.clone())
+    };
+    assert_eq!(space_of("a/x.png").as_deref(), Some("a"));
+    assert_eq!(space_of("root.png"), None);
+    assert_eq!(space_of("a/b/x.png"), None);
+    assert_eq!(space_of("_meta/x.png"), None);
 }

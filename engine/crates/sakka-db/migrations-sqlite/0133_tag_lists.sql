@@ -130,15 +130,30 @@ CREATE TABLE list_tag_implications (
 CREATE INDEX list_tag_implications_by_implied ON list_tag_implications(implies_tag_id);
 
 -- Tags on media files. list_id is the tag's own list, which the composite
--- foreign key enforces; reads filter a file's tags by it.
+-- foreign key enforces; reads filter a file's tags by it. space is the
+-- file's space folder by the rule of media_scope::scoped_prefix: NULL for
+-- a root file, a _meta/ file or a nested path. Counts per space read it
+-- instead of the filenames.
 CREATE TABLE media_tags (
     filename TEXT NOT NULL REFERENCES media(filename) ON DELETE CASCADE,
     tag_id   INTEGER NOT NULL,
     list_id  INTEGER NOT NULL REFERENCES tag_lists(id) ON DELETE CASCADE,
+    space    TEXT GENERATED ALWAYS AS (
+        CASE
+            WHEN instr(filename, '/') > 1
+             AND substr(filename, 1, 1) <> '_'
+             AND substr(filename, 1, instr(filename, '/') - 1) NOT GLOB '*[^A-Za-z0-9_-]*'
+             AND substr(filename, instr(filename, '/') + 1) <> ''
+             AND substr(filename, instr(filename, '/') + 1, 1) <> '.'
+             AND substr(filename, instr(filename, '/') + 1) NOT GLOB '*[/\]*'
+             AND instr(filename, char(0)) = 0
+            THEN substr(filename, 1, instr(filename, '/') - 1)
+        END
+    ) STORED,
     added_at INTEGER NOT NULL,
     added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     PRIMARY KEY (filename, tag_id),
     FOREIGN KEY (tag_id, list_id) REFERENCES list_tags(id, list_id) ON DELETE CASCADE
 );
-CREATE INDEX media_tags_by_tag ON media_tags(tag_id);
-CREATE INDEX media_tags_by_list ON media_tags(list_id);
+CREATE INDEX media_tags_by_tag ON media_tags(tag_id, space);
+CREATE INDEX media_tags_by_list ON media_tags(list_id, space);
