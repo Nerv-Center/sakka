@@ -20,8 +20,10 @@ pub struct AuditQuery {
 pub struct AuditEntry {
     pub id: i64,
     pub user_id: Option<i64>,
-    /// Current username, when the account still exists.
+    /// The username when the row was written; it stays after the account is deleted.
     pub username: Option<String>,
+    /// The account's id when the row was written; it stays after the account is deleted.
+    pub account_id: Option<i64>,
     pub action: String,
     pub resource_type: Option<String>,
     pub resource_id: Option<String>,
@@ -36,6 +38,7 @@ impl From<sakka_db::audit::AuditRow> for AuditEntry {
             id: r.id,
             user_id: r.user_id,
             username: r.username,
+            account_id: r.account_id,
             action: r.action,
             resource_type: r.resource_type,
             resource_id: r.resource_id,

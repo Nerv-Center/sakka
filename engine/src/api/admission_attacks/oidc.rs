@@ -7,7 +7,7 @@ use axum::routing::{get, post};
 use sakka_db::users::Role;
 use std::time::Duration;
 
-const SUBJECT: &str = "provider-subject-1";
+pub(super) const SUBJECT: &str = "provider-subject-1";
 
 /// A harness with one OIDC provider whose token and UserInfo endpoints run on
 /// a local listener. UserInfo answers with `SUBJECT` and `username`.
@@ -126,7 +126,12 @@ pub(super) async fn begin(
 }
 
 /// Redeem the exchange code a callback redirect carries, from `ip`.
-async fn exchange(h: &Harness, callback: &Reply, ip: &str, cookies: &Cookies) -> Option<Reply> {
+pub(super) async fn exchange(
+    h: &Harness,
+    callback: &Reply,
+    ip: &str,
+    cookies: &Cookies,
+) -> Option<Reply> {
     let location = callback.location.as_deref()?;
     let code = location.strip_prefix("/_kanri/login?oidc_code=")?;
     Some(

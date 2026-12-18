@@ -199,7 +199,6 @@ pub async fn verify(
                 code: &body.code,
             },
             ttl_secs: SESSION_TTL_SECS,
-            audit_login: false,
         },
     )
     .await?;

@@ -618,7 +618,6 @@ async fn check_runs_every_test_and_creates_nothing() {
     let grant = Grant::Session {
         proof: password(uid, "user"),
         ttl_secs: 3600,
-        audit_login: false,
     };
     assert_eq!(
         check(&pool, rules.gate(), from(WAN), grant).await.unwrap(),

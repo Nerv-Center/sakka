@@ -20,6 +20,20 @@ import { Value } from "@sinclair/typebox/value";
 export type AuditEntry = Static<typeof AuditEntry>;
 export const AuditEntry = /* @__PURE__ */ (() => (Type.Object(
   {
+    account_id: Type.Optional(
+      Type.Union([
+        Type.Number({
+          description:
+            "The account's id when the row was written; it stays after the account is deleted.",
+          format: "int64",
+        }),
+        Type.Null({
+          description:
+            "The account's id when the row was written; it stays after the account is deleted.",
+          format: "int64",
+        }),
+      ])
+    ),
     action: Type.String(),
     created_at: Type.Number({ format: "int64" }),
     detail: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -36,10 +50,12 @@ export const AuditEntry = /* @__PURE__ */ (() => (Type.Object(
     username: Type.Optional(
       Type.Union([
         Type.String({
-          description: "Current username, when the account still exists.",
+          description:
+            "The username when the row was written; it stays after the account is deleted.",
         }),
         Type.Null({
-          description: "Current username, when the account still exists.",
+          description:
+            "The username when the row was written; it stays after the account is deleted.",
         }),
       ])
     ),

@@ -108,7 +108,7 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("POST", "/admin/media/bulk-delete", &["media.delete"]),
     ("POST", "/admin/media/bulk-move", &["media.move"]),
     ("POST", "/admin/media/move", &["media.move"]),
-    ("POST", "/admin/media/migrate", &["settings.update"]),
+    ("POST", "/admin/media/migrate", &["media.migrate"]),
     (
         "DELETE",
         "/admin/honeypot/{ip}",
