@@ -36,6 +36,8 @@ pub struct ListRef {
     pub owner: Owner,
     /// The built-in identifier, if this is a built-in list.
     pub builtin: Option<String>,
+    /// Whether an instance list is offered to every space.
+    pub offered_to_all: bool,
 }
 
 /// Whether a delete or merge may go ahead while other spaces use the list.
@@ -83,21 +85,23 @@ struct ListRow {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct ListRefRow {
+pub(crate) struct ListRefRow {
     id: i64,
     name: String,
     icon: String,
     owner_space: Option<String>,
     builtin: Option<String>,
+    offered_to_all: bool,
 }
 
-fn list_ref(row: ListRefRow) -> ListRef {
+pub(crate) fn list_ref(row: ListRefRow) -> ListRef {
     ListRef {
         id: ListId(row.id),
         name: row.name,
         icon: row.icon,
         owner: row.owner_space.map_or(Owner::Instance, Owner::Space),
         builtin: row.builtin,
+        offered_to_all: row.offered_to_all,
     }
 }
 
@@ -119,8 +123,8 @@ async fn lock_list_row(
         .ok_or(EditError::UnknownList(list))
 }
 
-/// Creates an empty list with its General kind.
-pub async fn create_list(
+/// The body of [`create_list`], on a transaction the caller opened.
+pub(crate) async fn create_list_in(
     tx: &mut crate::WriteTransaction,
     owner: &Owner,
     name: &str,
@@ -144,12 +148,22 @@ pub async fn create_list(
     .fetch_one(&mut ***tx)
     .await?;
     let list = ListId(id);
-    super::kinds::create_kind(tx, list, "General", Cardinality::Many, &locale).await?;
+    super::kinds::create_kind_in(tx, list, "General", Cardinality::Many, &locale).await?;
     Ok(list)
 }
 
-/// Renames a list.
-pub async fn rename_list(
+/// Creates an empty list with its General kind.
+pub async fn create_list(
+    write: &mut crate::authorized::Authorized,
+    owner: &Owner,
+    name: &str,
+    locale: &str,
+) -> Result<ListId, EditError> {
+    create_list_in(write.tx(), owner, name, locale).await
+}
+
+/// The body of [`rename_list`], on a transaction the caller opened.
+pub(crate) async fn rename_list_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     name: &str,
@@ -168,8 +182,17 @@ pub async fn rename_list(
     Ok(())
 }
 
-/// Changes a list's icon.
-pub async fn set_icon(
+/// Renames a list.
+pub async fn rename_list(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    name: &str,
+) -> Result<(), EditError> {
+    rename_list_in(write.tx(), list, name).await
+}
+
+/// The body of [`set_icon`], on a transaction the caller opened.
+pub(crate) async fn set_icon_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     icon: &str,
@@ -190,8 +213,17 @@ pub async fn set_icon(
     Ok(())
 }
 
-/// Deletes a non-built-in list and all rows belonging to it.
-pub async fn delete_list(
+/// Changes a list's icon.
+pub async fn set_icon(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    icon: &str,
+) -> Result<(), EditError> {
+    set_icon_in(write.tx(), list, icon).await
+}
+
+/// The body of [`delete_list`], on a transaction the caller opened.
+pub(crate) async fn delete_list_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     other_spaces: OtherSpaces,
@@ -211,8 +243,17 @@ pub async fn delete_list(
     Ok(())
 }
 
-/// Offers a list to one space.
-pub async fn offer(
+/// Deletes a non-built-in list and all rows belonging to it.
+pub async fn delete_list(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    other_spaces: OtherSpaces,
+) -> Result<(), EditError> {
+    delete_list_in(write.tx(), list, other_spaces).await
+}
+
+/// The body of [`offer`], on a transaction the caller opened.
+pub(crate) async fn offer_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     space: &str,
@@ -235,8 +276,17 @@ pub async fn offer(
     Ok(())
 }
 
-/// Withdraws a list from one space.
-pub async fn withdraw(
+/// Offers a list to one space.
+pub async fn offer(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    space: &str,
+) -> Result<(), EditError> {
+    offer_in(write.tx(), list, space).await
+}
+
+/// The body of [`withdraw`], on a transaction the caller opened.
+pub(crate) async fn withdraw_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     space: &str,
@@ -267,8 +317,17 @@ pub async fn withdraw(
     Ok(())
 }
 
-/// Makes an instance-owned list available to every space, or turns that mode off.
-pub async fn set_offered_to_all(
+/// Withdraws a list from one space.
+pub async fn withdraw(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    space: &str,
+) -> Result<(), EditError> {
+    withdraw_in(write.tx(), list, space).await
+}
+
+/// The body of [`set_offered_to_all`], on a transaction the caller opened.
+pub(crate) async fn set_offered_to_all_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     on: bool,
@@ -305,8 +364,17 @@ pub async fn set_offered_to_all(
     Ok(())
 }
 
-/// Adds a list to a space's usable lists.
-pub async fn add_to_space(
+/// Makes an instance-owned list available to every space, or turns that mode off.
+pub async fn set_offered_to_all(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    on: bool,
+) -> Result<(), EditError> {
+    set_offered_to_all_in(write.tx(), list, on).await
+}
+
+/// The body of [`add_to_space`], on a transaction the caller opened.
+pub(crate) async fn add_to_space_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     space: &str,
@@ -349,8 +417,18 @@ pub async fn add_to_space(
     Ok(())
 }
 
-/// Removes a list from a space's usable lists without removing its media tags.
-pub async fn remove_from_space(
+/// Adds a list to a space's usable lists.
+pub async fn add_to_space(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    space: &str,
+    user: Option<i64>,
+) -> Result<(), EditError> {
+    add_to_space_in(write.tx(), list, space, user).await
+}
+
+/// The body of [`remove_from_space`], on a transaction the caller opened.
+pub(crate) async fn remove_from_space_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     space: &str,
@@ -370,6 +448,15 @@ pub async fn remove_from_space(
     .execute(&mut ***tx)
     .await?;
     Ok(())
+}
+
+/// Removes a list from a space's usable lists without removing its media tags.
+pub async fn remove_from_space(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    space: &str,
+) -> Result<(), EditError> {
+    remove_from_space_in(write.tx(), list, space).await
 }
 
 /// Counts places other than the owner that have used a list.
@@ -411,7 +498,7 @@ pub async fn lists_for_space(
 ) -> Result<Vec<ListRef>, sqlx::Error> {
     let rows = if let Some(space) = space {
         sqlx::query_as::<_, ListRefRow>(crate::sq(
-            "SELECT l.id, l.name, l.icon, l.owner_space, l.builtin
+            "SELECT l.id, l.name, l.icon, l.owner_space, l.builtin, l.offered_to_all
              FROM tag_lists l
              WHERE l.builtin = $2
                 OR l.owner_space = $1
@@ -428,7 +515,7 @@ pub async fn lists_for_space(
         .await?
     } else {
         sqlx::query_as::<_, ListRefRow>(crate::sq(
-            "SELECT l.id, l.name, l.icon, l.owner_space, l.builtin
+            "SELECT l.id, l.name, l.icon, l.owner_space, l.builtin, l.offered_to_all
              FROM tag_lists l
              WHERE l.owner_space IS NULL
              ORDER BY CASE WHEN l.builtin IS NULL THEN 1 ELSE 0 END,

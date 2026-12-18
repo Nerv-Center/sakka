@@ -2,10 +2,12 @@ use std::collections::HashSet;
 
 use super::super::{EditError, edit_list_in};
 use super::{add_file, assigned_kind, assigned_tag, load, new_builtin_list, new_list, pad_ids};
-use crate::tag_lists::{
-    Impact, ListImpact, OtherSpaces, add_alias, add_implication, create_kind, create_tag,
-    delete_tag, list_impact, merge_tag, remove_alias, remove_implication, rename_tag, tag_impact,
+use crate::tag_lists::kinds::create_kind_in;
+use crate::tag_lists::tags::{
+    add_alias_in, add_implication_in, create_tag_in, delete_tag_in, merge_tag_in, remove_alias_in,
+    remove_implication_in, rename_tag_in,
 };
+use crate::tag_lists::{Impact, ListImpact, OtherSpaces, list_impact, tag_impact};
 use crate::{Pool, begin_write};
 use ribotag::{Cardinality, Change, Origin};
 
@@ -20,11 +22,13 @@ async fn setup(
     pad_ids(pool).await;
     let list = new_list(pool, "tags").await;
     let mut tx = begin_write(pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Bird", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Bird", Cardinality::Many, "en")
         .await
         .unwrap();
-    let crow = create_tag(&mut tx, list, kind, "Crow", "en").await.unwrap();
-    let raven = create_tag(&mut tx, list, kind, "Raven", "en")
+    let crow = create_tag_in(&mut tx, list, kind, "Crow", "en")
+        .await
+        .unwrap();
+    let raven = create_tag_in(&mut tx, list, kind, "Raven", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -120,41 +124,43 @@ async fn duplicate_tag_name_is_refused() {
     let (list, kind, _crow, other) = setup(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        create_tag(&mut tx, list, kind, "crow", "en").await,
+        create_tag_in(&mut tx, list, kind, "crow", "en").await,
         Err(EditError::NameTaken { .. })
     ));
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        rename_tag(&mut tx, list, other, "CROW", "en").await,
+        rename_tag_in(&mut tx, list, other, "CROW", "en").await,
         Err(EditError::NameTaken { .. })
     ));
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        add_alias(&mut tx, list, other, "Crow", "en").await,
+        add_alias_in(&mut tx, list, other, "Crow", "en").await,
         Err(EditError::NameTaken { .. })
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
-    add_alias(&mut tx, list, other, "Corvid", "en")
+    add_alias_in(&mut tx, list, other, "Corvid", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        create_tag(&mut tx, list, kind, "corvid", "en").await,
+        create_tag_in(&mut tx, list, kind, "corvid", "en").await,
         Err(EditError::NameTaken { .. })
     ));
     drop(tx);
 
     let other_kind = {
         let mut tx = begin_write(&pool).await.unwrap();
-        let kind = create_kind(&mut tx, list, "Other", Cardinality::Many, "en")
+        let kind = create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en")
             .await
             .unwrap();
-        let tag = create_tag(&mut tx, list, kind, "crow", "en").await.unwrap();
+        let tag = create_tag_in(&mut tx, list, kind, "crow", "en")
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         tag
     };
@@ -175,10 +181,10 @@ async fn alias_round_trip() {
     let pool = crate::test_support::pool().await;
     let (list, _kind, crow, _raven) = setup(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    add_alias(&mut tx, list, crow, "Corvid", "en")
+    add_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
-    add_alias(&mut tx, list, crow, "Corvid", "en")
+    add_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -192,10 +198,10 @@ async fn alias_round_trip() {
     );
 
     let mut tx = begin_write(&pool).await.unwrap();
-    remove_alias(&mut tx, list, crow, "Corvid", "en")
+    remove_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
-    remove_alias(&mut tx, list, crow, "Corvid", "en")
+    remove_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -214,46 +220,46 @@ async fn ids_from_another_list_or_deleted_are_refused() {
     let (list, kind, crow, raven) = setup(&pool).await;
     let other_list = new_list(&pool, "other").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    let other_kind = create_kind(&mut tx, other_list, "Other", Cardinality::Many, "en")
+    let other_kind = create_kind_in(&mut tx, other_list, "Other", Cardinality::Many, "en")
         .await
         .unwrap();
-    let other_tag = create_tag(&mut tx, other_list, other_kind, "Other", "en")
+    let other_tag = create_tag_in(&mut tx, other_list, other_kind, "Other", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        create_tag(&mut tx, list, other_kind, "Wrong", "en").await,
+        create_tag_in(&mut tx, list, other_kind, "Wrong", "en").await,
         Err(EditError::NotInList { what: "kind", .. })
     ));
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        rename_tag(&mut tx, list, other_tag, "Wrong", "en").await,
+        rename_tag_in(&mut tx, list, other_tag, "Wrong", "en").await,
         Err(EditError::NotInList { what: "tag", .. })
     ));
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        add_implication(&mut tx, list, crow, other_tag).await,
+        add_implication_in(&mut tx, list, crow, other_tag).await,
         Err(EditError::NotInList { what: "tag", .. })
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, list, raven, OtherSpaces::Allow)
+    delete_tag_in(&mut tx, list, raven, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        rename_tag(&mut tx, list, raven, "Deleted", "en").await,
+        rename_tag_in(&mut tx, list, raven, "Deleted", "en").await,
         Err(EditError::NotInList { what: "tag", .. })
     ));
     drop(tx);
     let mut tx = begin_write(&pool).await.unwrap();
-    let fresh = create_tag(&mut tx, list, kind, "Fresh", "en")
+    let fresh = create_tag_in(&mut tx, list, kind, "Fresh", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -274,7 +280,7 @@ async fn names_are_checked_text() {
     let pool = crate::test_support::pool().await;
     let (list, kind, crow, _raven) = setup(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    let trimmed = create_tag(&mut tx, list, kind, "  New Crow  ", "en")
+    let trimmed = create_tag_in(&mut tx, list, kind, "  New Crow  ", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -304,7 +310,7 @@ async fn names_are_checked_text() {
         let before_revision = revision(&pool, list).await;
         let mut tx = begin_write(&pool).await.unwrap();
         assert!(matches!(
-            create_tag(&mut tx, list, kind, text, "en").await,
+            create_tag_in(&mut tx, list, kind, text, "en").await,
             Err(EditError::InvalidText { field: "tag name" })
         ));
         tx.commit().await.unwrap();
@@ -315,7 +321,7 @@ async fn names_are_checked_text() {
         let before_revision = revision(&pool, list).await;
         let mut tx = begin_write(&pool).await.unwrap();
         assert!(matches!(
-            rename_tag(&mut tx, list, crow, text, "en").await,
+            rename_tag_in(&mut tx, list, crow, text, "en").await,
             Err(EditError::InvalidText { field: "tag name" })
         ));
         tx.commit().await.unwrap();
@@ -326,7 +332,7 @@ async fn names_are_checked_text() {
         let before_revision = revision(&pool, list).await;
         let mut tx = begin_write(&pool).await.unwrap();
         assert!(matches!(
-            add_alias(&mut tx, list, crow, text, "en").await,
+            add_alias_in(&mut tx, list, crow, text, "en").await,
             Err(EditError::InvalidText { field: "alias" })
         ));
         tx.commit().await.unwrap();
@@ -337,7 +343,7 @@ async fn names_are_checked_text() {
         let before_revision = revision(&pool, list).await;
         let mut tx = begin_write(&pool).await.unwrap();
         assert!(matches!(
-            create_kind(&mut tx, list, text, Cardinality::Many, "en").await,
+            create_kind_in(&mut tx, list, text, Cardinality::Many, "en").await,
             Err(EditError::InvalidText { field: "kind name" })
         ));
         tx.commit().await.unwrap();
@@ -355,7 +361,7 @@ async fn merge_moves_assignments() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -388,7 +394,7 @@ async fn merge_into_tag_the_file_already_has() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
     insert_media_tag(&pool, "a/1.png", raven, list).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -408,17 +414,19 @@ async fn delete_tag_removes_assignments_everywhere() {
     let pool = crate::test_support::pool().await;
     let (list, _kind, crow, raven) = setup(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    add_alias(&mut tx, list, crow, "Corvid", "en")
+    add_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
-    add_implication(&mut tx, list, crow, raven).await.unwrap();
+    add_implication_in(&mut tx, list, crow, raven)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     for filename in ["a/1.png", "b/2.png", "3.png"] {
         add_file(&pool, filename).await;
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, list, crow, OtherSpaces::Allow)
+    delete_tag_in(&mut tx, list, crow, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -447,8 +455,10 @@ async fn impact_counts_match_assignments() {
     let (list, kind, crow, raven) = setup(&pool).await;
     let _bird = {
         let mut tx = begin_write(&pool).await.unwrap();
-        let bird = create_tag(&mut tx, list, kind, "Bird", "en").await.unwrap();
-        add_implication(&mut tx, list, bird, crow).await.unwrap();
+        let bird = create_tag_in(&mut tx, list, kind, "Bird", "en")
+            .await
+            .unwrap();
+        add_implication_in(&mut tx, list, bird, crow).await.unwrap();
         tx.commit().await.unwrap();
         bird
     };
@@ -458,7 +468,9 @@ async fn impact_counts_match_assignments() {
         insert_media_tag(&pool, filename, crow, list).await;
     }
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication(&mut tx, list, crow, raven).await.unwrap();
+    add_implication_in(&mut tx, list, crow, raven)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let visible = HashSet::from(["a".to_owned()]);
     let mut conn = pool.acquire().await.unwrap();
@@ -492,10 +504,10 @@ async fn merge_refusals() {
     let other_tag = {
         let other_list = new_list(&pool, "other merge list").await;
         let mut tx = begin_write(&pool).await.unwrap();
-        let other_kind = create_kind(&mut tx, other_list, "Other", Cardinality::Many, "en")
+        let other_kind = create_kind_in(&mut tx, other_list, "Other", Cardinality::Many, "en")
             .await
             .unwrap();
-        let other_tag = create_tag(&mut tx, other_list, other_kind, "Other", "en")
+        let other_tag = create_tag_in(&mut tx, other_list, other_kind, "Other", "en")
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -504,24 +516,24 @@ async fn merge_refusals() {
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, crow, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, crow, OtherSpaces::Allow).await,
         Err(EditError::SameTag { id }) if id == crow.0
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, other_tag, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, other_tag, OtherSpaces::Allow).await,
         Err(EditError::NotInList { what: "tag", id }) if id == other_tag.0
     ));
     drop(tx);
 
     let other = {
         let mut tx = begin_write(&pool).await.unwrap();
-        let kind = create_kind(&mut tx, list, "Other", Cardinality::Many, "en")
+        let kind = create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en")
             .await
             .unwrap();
-        let tag = create_tag(&mut tx, list, kind, "Other", "en")
+        let tag = create_tag_in(&mut tx, list, kind, "Other", "en")
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -541,7 +553,7 @@ async fn merge_refusals() {
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, other, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, other, OtherSpaces::Allow).await,
         Err(EditError::Session(_))
     ));
     drop(tx);
@@ -564,7 +576,7 @@ async fn media_tag_written_during_a_merge_waits_and_fails() {
     insert_media_tag(&pool, "a/1.png", crow, list).await;
 
     let mut first = begin_write(&pool).await.unwrap();
-    merge_tag(&mut first, list, crow, raven, OtherSpaces::Allow)
+    merge_tag_in(&mut first, list, crow, raven, OtherSpaces::Allow)
         .await
         .unwrap();
 
@@ -607,31 +619,32 @@ async fn builtin_list_refuses_structure_changes() {
     let (list, kind, crow, raven) = builtin_fixture(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        create_kind(&mut tx, list, "Other", Cardinality::Many, "en").await,
+        create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        super::super::update_kind(&mut tx, list, kind, Default::default(), "en").await,
+        crate::tag_lists::kinds::update_kind_in(&mut tx, list, kind, Default::default(), "en")
+            .await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        create_tag(&mut tx, list, kind, "Other", "en").await,
+        create_tag_in(&mut tx, list, kind, "Other", "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        add_implication(&mut tx, list, crow, raven).await,
+        add_implication_in(&mut tx, list, crow, raven).await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        remove_implication(&mut tx, list, crow, raven).await,
+        remove_implication_in(&mut tx, list, crow, raven).await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        merge_tag(&mut tx, list, crow, raven, OtherSpaces::Allow).await,
+        merge_tag_in(&mut tx, list, crow, raven, OtherSpaces::Allow).await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        delete_tag(&mut tx, list, crow, OtherSpaces::Allow).await,
+        delete_tag_in(&mut tx, list, crow, OtherSpaces::Allow).await,
         Err(EditError::Builtin)
     ));
     drop(tx);
@@ -642,11 +655,13 @@ async fn builtin_list_allows_renames_and_aliases() {
     let pool = crate::test_support::pool().await;
     let (list, _kind, crow, _raven) = builtin_fixture(&pool).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    rename_tag(&mut tx, list, crow, "Rook", "en").await.unwrap();
-    add_alias(&mut tx, list, crow, "Corvid", "en")
+    rename_tag_in(&mut tx, list, crow, "Rook", "en")
         .await
         .unwrap();
-    remove_alias(&mut tx, list, crow, "Corvid", "en")
+    add_alias_in(&mut tx, list, crow, "Corvid", "en")
+        .await
+        .unwrap();
+    remove_alias_in(&mut tx, list, crow, "Corvid", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();

@@ -2,7 +2,8 @@ use std::collections::HashSet;
 
 use super::{load, new_list, pad_ids};
 use crate::Pool;
-use crate::tag_lists::{EditError, KindHue, KindPatch, create_kind, update_kind};
+use crate::tag_lists::kinds::{create_kind_in, update_kind_in};
+use crate::tag_lists::{EditError, KindHue, KindPatch};
 use ribotag::Cardinality;
 
 async fn hue(pool: &Pool, id: i64) -> String {
@@ -20,21 +21,21 @@ async fn new_kind_takes_first_unused_hue() {
 
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let first = create_kind(&mut tx, list, "Subject", Cardinality::Many, "en")
+    let first = create_kind_in(&mut tx, list, "Subject", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let second = create_kind(&mut tx, list, "Format", Cardinality::Many, "en")
+    let second = create_kind_in(&mut tx, list, "Format", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let third = create_kind(&mut tx, list, "Style", Cardinality::Many, "en")
+    let third = create_kind_in(&mut tx, list, "Style", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -44,7 +45,7 @@ async fn new_kind_takes_first_unused_hue() {
     assert_eq!(hue(&pool, third.0).await, "violet");
 
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    update_kind(
+    update_kind_in(
         &mut tx,
         list,
         second,
@@ -60,7 +61,7 @@ async fn new_kind_takes_first_unused_hue() {
 
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let fourth = create_kind(&mut tx, list, "Origin", Cardinality::Many, "en")
+    let fourth = create_kind_in(&mut tx, list, "Origin", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -73,21 +74,21 @@ async fn new_kind_takes_first_unused_hue() {
     ] {
         pad_ids(&pool).await;
         let mut tx = crate::begin_write(&pool).await.unwrap();
-        create_kind(&mut tx, second_list, name, Cardinality::Many, "en")
+        create_kind_in(&mut tx, second_list, name, Cardinality::Many, "en")
             .await
             .unwrap();
         tx.commit().await.unwrap();
     }
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let ninth = create_kind(&mut tx, second_list, "Nine", Cardinality::Many, "en")
+    let ninth = create_kind_in(&mut tx, second_list, "Nine", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     pad_ids(&pool).await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let tenth = create_kind(&mut tx, second_list, "Ten", Cardinality::Many, "en")
+    let tenth = create_kind_in(&mut tx, second_list, "Ten", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -101,10 +102,10 @@ async fn kind_key_survives_rename() {
     pad_ids(&pool).await;
     let list = new_list(&pool, "rename kind").await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Art Style", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Art Style", Cardinality::Many, "en")
         .await
         .unwrap();
-    update_kind(
+    update_kind_in(
         &mut tx,
         list,
         kind,
@@ -164,10 +165,10 @@ async fn duplicate_kind_name_is_refused() {
     pad_ids(&pool).await;
     let list = new_list(&pool, "duplicate kind").await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    create_kind(&mut tx, list, "Art Style", Cardinality::Many, "en")
+    create_kind_in(&mut tx, list, "Art Style", Cardinality::Many, "en")
         .await
         .unwrap();
-    let result = create_kind(&mut tx, list, "art style", Cardinality::Many, "en").await;
+    let result = create_kind_in(&mut tx, list, "art style", Cardinality::Many, "en").await;
     assert!(matches!(result, Err(EditError::NameTaken { .. })));
 }
 
@@ -177,16 +178,16 @@ async fn update_kind_refuses_a_taken_name() {
     pad_ids(&pool).await;
     let list = new_list(&pool, "taken kind name").await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let art = create_kind(&mut tx, list, "Art", Cardinality::Many, "en")
+    let art = create_kind_in(&mut tx, list, "Art", Cardinality::Many, "en")
         .await
         .unwrap();
-    let look = create_kind(&mut tx, list, "Look", Cardinality::Many, "en")
+    let look = create_kind_in(&mut tx, list, "Look", Cardinality::Many, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let result = update_kind(
+    let result = update_kind_in(
         &mut tx,
         list,
         look,
@@ -208,10 +209,10 @@ async fn kind_cardinality_is_written() {
     pad_ids(&pool).await;
     let list = new_list(&pool, "cardinality").await;
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Subject", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Subject", Cardinality::Many, "en")
         .await
         .unwrap();
-    update_kind(
+    update_kind_in(
         &mut tx,
         list,
         kind,
@@ -238,14 +239,14 @@ async fn concurrent_kind_creates_get_distinct_keys_and_hues() {
     let list = new_list(&pool, "concurrent kinds").await;
 
     let mut first = crate::begin_write(&pool).await.unwrap();
-    let first_kind = create_kind(&mut first, list, "Art", Cardinality::One, "en")
+    let first_kind = create_kind_in(&mut first, list, "Art", Cardinality::One, "en")
         .await
         .unwrap();
 
     let second_pool = pool.clone();
     let handle = tokio::spawn(async move {
         let mut second = crate::begin_write(&second_pool).await.unwrap();
-        let result = create_kind(&mut second, list, "Art", Cardinality::One, "de").await;
+        let result = create_kind_in(&mut second, list, "Art", Cardinality::One, "de").await;
         if result.is_ok() {
             second.commit().await.unwrap();
         }

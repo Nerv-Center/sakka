@@ -12,6 +12,7 @@ pub mod kinds;
 pub mod lists;
 pub mod media;
 pub mod rating;
+pub mod read;
 pub mod tags;
 pub mod vocabulary;
 
@@ -23,7 +24,12 @@ pub use lists::{
     rename_list, set_icon, set_offered_to_all, withdraw,
 };
 pub use media::{MediaTag, media_tags_for, set_media_tags_in};
-pub use rating::{RATING, rating_list};
+pub use rating::{RATING, RatingOption, rating_list, rating_options};
+pub use read::{
+    KindInfo, TagInfo, TagOption, TagPage, TagQuery, attachments, find_list, items_in_space, kinds,
+    offered_lists, offers, search_tags, tag_count, tag_options,
+};
+pub use ribotag::{Cardinality, KindId, TagId};
 pub use rules::site_locale;
 pub use tags::{
     add_alias, add_implication, create_tag, delete_tag, merge_tag, remove_alias,

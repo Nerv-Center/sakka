@@ -283,6 +283,15 @@ impl Authorized {
         self.user_id
     }
 
+    /// Whether the account this write was opened for is a site administrator,
+    /// read under the user-row lock [`begin`] took. The global token is one.
+    pub async fn is_admin(&mut self) -> Result<bool> {
+        match self.user_id {
+            None => Ok(true),
+            Some(id) => Ok(site_role(&mut self.tx, id).await?.as_deref() == Some("admin")),
+        }
+    }
+
     /// The PostgreSQL backend process running this transaction.
     #[cfg(all(feature = "postgres", feature = "test-support"))]
     pub async fn backend_pid(&mut self) -> Result<i32> {

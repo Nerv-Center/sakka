@@ -164,8 +164,8 @@ fn hue_for(rows: &[KindMetaRow]) -> Result<KindHue, EditError> {
     Ok(KindHue::ALL[index])
 }
 
-/// Creates a kind and its name in one write transaction.
-pub async fn create_kind(
+/// The body of [`create_kind`], on a transaction the caller opened.
+pub(crate) async fn create_kind_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     name: &str,
@@ -250,8 +250,19 @@ pub async fn create_kind(
     Ok(kind)
 }
 
-/// Applies the requested name, cardinality and hue changes to a kind.
-pub async fn update_kind(
+/// Creates a kind and its name in one write transaction.
+pub async fn create_kind(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    name: &str,
+    cardinality: Cardinality,
+    locale: &str,
+) -> Result<ribotag::KindId, EditError> {
+    create_kind_in(write.tx(), list, name, cardinality, locale).await
+}
+
+/// The body of [`update_kind`], on a transaction the caller opened.
+pub(crate) async fn update_kind_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     kind: ribotag::KindId,
@@ -334,4 +345,15 @@ pub async fn update_kind(
             .await?;
     }
     Ok(())
+}
+
+/// Applies the requested name, cardinality and hue changes to a kind.
+pub async fn update_kind(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    kind: ribotag::KindId,
+    patch: KindPatch,
+    locale: &str,
+) -> Result<(), EditError> {
+    update_kind_in(write.tx(), list, kind, patch, locale).await
 }

@@ -1,25 +1,26 @@
 use super::{add_file, make_space, new_list};
-use crate::tag_lists::{
-    EditError, OtherSpaces, Owner, add_implication, add_to_space, create_kind, create_list,
-    create_tag, delete_tag, media_tags_for, offer, remove_from_space, set_media_tags_in,
-    set_offered_to_all,
+use crate::tag_lists::kinds::create_kind_in;
+use crate::tag_lists::lists::{
+    add_to_space_in, create_list_in, offer_in, remove_from_space_in, set_offered_to_all_in,
 };
+use crate::tag_lists::tags::{add_implication_in, create_tag_in, delete_tag_in};
+use crate::tag_lists::{EditError, OtherSpaces, Owner, media_tags_for, set_media_tags_in};
 use crate::{Pool, begin_write};
 use ribotag::Cardinality;
 
 async fn instance_list(pool: &Pool, name: &str) -> super::super::ListId {
     let mut tx = begin_write(pool).await.unwrap();
-    let list = create_list(&mut tx, &Owner::Instance, name, "en")
+    let list = create_list_in(&mut tx, &Owner::Instance, name, "en")
         .await
         .unwrap();
-    set_offered_to_all(&mut tx, list, true).await.unwrap();
+    set_offered_to_all_in(&mut tx, list, true).await.unwrap();
     tx.commit().await.unwrap();
     list
 }
 
 async fn space_list(pool: &Pool, space: &str, name: &str) -> super::super::ListId {
     let mut tx = begin_write(pool).await.unwrap();
-    let list = create_list(&mut tx, &Owner::Space(space.into()), name, "en")
+    let list = create_list_in(&mut tx, &Owner::Space(space.into()), name, "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -34,12 +35,16 @@ async fn tags(
     names: &[&str],
 ) -> (ribotag::KindId, Vec<ribotag::TagId>) {
     let mut tx = begin_write(pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, kind_name, cardinality, "en")
+    let kind = create_kind_in(&mut tx, list, kind_name, cardinality, "en")
         .await
         .unwrap();
     let mut ids = Vec::new();
     for name in names {
-        ids.push(create_tag(&mut tx, list, kind, name, "en").await.unwrap());
+        ids.push(
+            create_tag_in(&mut tx, list, kind, name, "en")
+                .await
+                .unwrap(),
+        );
     }
     tx.commit().await.unwrap();
     (kind, ids)
@@ -62,7 +67,7 @@ async fn remove_and_add_back_restores_tags() {
     let (_, tags) = tags(&pool, list, "Subject", Cardinality::Many, &["Cat"]).await;
     let tag = tags[0];
     let mut tx = begin_write(&pool).await.unwrap();
-    add_to_space(&mut tx, list, "c", None).await.unwrap();
+    add_to_space_in(&mut tx, list, "c", None).await.unwrap();
     tx.commit().await.unwrap();
     media(&pool, "c/x.png", &[tag]).await;
     let shown = media_tags_for(&mut pool.acquire().await.unwrap(), "c/x.png", "en")
@@ -70,7 +75,7 @@ async fn remove_and_add_back_restores_tags() {
         .unwrap();
     assert_eq!(shown.len(), 1);
     let mut tx = begin_write(&pool).await.unwrap();
-    remove_from_space(&mut tx, list, "c").await.unwrap();
+    remove_from_space_in(&mut tx, list, "c").await.unwrap();
     tx.commit().await.unwrap();
     assert!(
         media_tags_for(&mut pool.acquire().await.unwrap(), "c/x.png", "en")
@@ -86,7 +91,7 @@ async fn remove_and_add_back_restores_tags() {
     .unwrap();
     assert_eq!(stored, 1);
     let mut tx = begin_write(&pool).await.unwrap();
-    add_to_space(&mut tx, list, "c", None).await.unwrap();
+    add_to_space_in(&mut tx, list, "c", None).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         media_tags_for(&mut pool.acquire().await.unwrap(), "c/x.png", "en")
@@ -106,10 +111,10 @@ async fn same_kind_key_in_two_lists_stays_apart() {
     let (_, first_tags) = tags(&pool, first, "Place", Cardinality::Many, &["Person"]).await;
     let (_, second_tags) = tags(&pool, second, "Place", Cardinality::Many, &["City"]).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, first, "s").await.unwrap();
-    offer(&mut tx, second, "s").await.unwrap();
-    add_to_space(&mut tx, first, "s", None).await.unwrap();
-    add_to_space(&mut tx, second, "s", None).await.unwrap();
+    offer_in(&mut tx, first, "s").await.unwrap();
+    offer_in(&mut tx, second, "s").await.unwrap();
+    add_to_space_in(&mut tx, first, "s", None).await.unwrap();
+    add_to_space_in(&mut tx, second, "s", None).await.unwrap();
     tx.commit().await.unwrap();
     media(&pool, "s/x.png", &[first_tags[0]]).await;
     let mut tx = begin_write(&pool).await.unwrap();
@@ -124,7 +129,7 @@ async fn same_kind_key_in_two_lists_stays_apart() {
     let lists: std::collections::HashSet<_> = shown.iter().map(|tag| tag.list).collect();
     assert_eq!(lists, [first, second].into_iter().collect());
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, first, first_tags[0], OtherSpaces::Allow)
+    delete_tag_in(&mut tx, first, first_tags[0], OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -149,8 +154,10 @@ async fn implied_tags_are_added() {
     .await;
     let (animal, bird, crow) = (tags[0], tags[1], tags[2]);
     let mut tx = begin_write(&pool).await.unwrap();
-    add_implication(&mut tx, list, crow, bird).await.unwrap();
-    add_implication(&mut tx, list, bird, animal).await.unwrap();
+    add_implication_in(&mut tx, list, crow, bird).await.unwrap();
+    add_implication_in(&mut tx, list, bird, animal)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     media(&pool, "x.png", &[crow]).await;
     let shown = media_tags_for(&mut pool.acquire().await.unwrap(), "x.png", "en")
@@ -359,10 +366,10 @@ async fn names_fall_back_to_canonical() {
     let pool = crate::test_support::pool().await;
     let list = new_list(&pool, "Names").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Subject", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Subject", Cardinality::Many, "en")
         .await
         .unwrap();
-    let tag = create_tag(&mut tx, list, kind, "Deutscher Name", "de")
+    let tag = create_tag_in(&mut tx, list, kind, "Deutscher Name", "de")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -402,7 +409,7 @@ async fn rename_row_carries_media_tags() {
     let list = instance_list(&pool, "Rename").await;
     let (_, tags) = tags(&pool, list, "Subject", Cardinality::Many, &["One", "Two"]).await;
     let mut attach = begin_write(&pool).await.unwrap();
-    add_to_space(&mut attach, list, "a", None).await.unwrap();
+    add_to_space_in(&mut attach, list, "a", None).await.unwrap();
     attach.commit().await.unwrap();
     media(&pool, "a/x.png", &tags).await;
     let new_row = crate::media::MediaRow {

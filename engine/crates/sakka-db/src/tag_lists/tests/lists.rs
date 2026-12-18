@@ -1,26 +1,31 @@
 use super::{add_file, make_space};
-use crate::tag_lists::{
-    EditError, OtherSpaces, Owner, add_alias, add_implication, add_to_space, create_kind,
-    create_list, create_tag, delete_list, delete_tag, merge_tag, offer, other_spaces_using,
-    rating_list, remove_from_space, rename_list, rename_tag, set_icon, set_offered_to_all,
-    update_kind, withdraw,
+use crate::tag_lists::kinds::{create_kind_in, update_kind_in};
+use crate::tag_lists::lists::{
+    add_to_space_in, create_list_in, delete_list_in, offer_in, remove_from_space_in,
+    rename_list_in, set_icon_in, set_offered_to_all_in, withdraw_in,
 };
+use crate::tag_lists::tags::{
+    add_alias_in, add_implication_in, create_tag_in, delete_tag_in, merge_tag_in, rename_tag_in,
+};
+use crate::tag_lists::{EditError, OtherSpaces, Owner, other_spaces_using, rating_list};
 use crate::{Pool, begin_write};
 use ribotag::Cardinality;
 
 async fn owned_list(pool: &Pool, owner: Owner, name: &str) -> super::super::ListId {
     let mut tx = begin_write(pool).await.unwrap();
-    let list = create_list(&mut tx, &owner, name, "en").await.unwrap();
+    let list = create_list_in(&mut tx, &owner, name, "en").await.unwrap();
     tx.commit().await.unwrap();
     list
 }
 
 async fn tag(pool: &Pool, list: super::super::ListId, name: &str) -> ribotag::TagId {
     let mut tx = begin_write(pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Subject", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Subject", Cardinality::Many, "en")
         .await
         .unwrap();
-    let tag = create_tag(&mut tx, list, kind, name, "en").await.unwrap();
+    let tag = create_tag_in(&mut tx, list, kind, name, "en")
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     tag
 }
@@ -191,9 +196,9 @@ async fn set_icon_takes_only_the_24() {
     let pool = crate::test_support::pool().await;
     let list = owned_list(&pool, Owner::Instance, "Icons").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    set_icon(&mut tx, list, "star").await.unwrap();
+    set_icon_in(&mut tx, list, "star").await.unwrap();
     assert!(matches!(
-        set_icon(&mut tx, list, "rocket").await,
+        set_icon_in(&mut tx, list, "rocket").await,
         Err(EditError::InvalidText { field: "icon" })
     ));
     tx.commit().await.unwrap();
@@ -214,8 +219,8 @@ async fn other_spaces_using_counts_attachments_hidden_tags_and_root() {
     let list = owned_list(&pool, Owner::Space("a".into()), "Shared").await;
     let shared = tag(&pool, list, "X").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, list, "b").await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
+    offer_in(&mut tx, list, "b").await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         other_spaces_using(&mut pool.acquire().await.unwrap(), list)
@@ -224,13 +229,13 @@ async fn other_spaces_using_counts_attachments_hidden_tags_and_root() {
         1
     );
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, list, "c").await.unwrap();
-    add_to_space(&mut tx, list, "c", None).await.unwrap();
+    offer_in(&mut tx, list, "c").await.unwrap();
+    add_to_space_in(&mut tx, list, "c", None).await.unwrap();
     tx.commit().await.unwrap();
     add_file(&pool, "c/x.png").await;
     insert_media_tag(&pool, "c/x.png", shared, list).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    remove_from_space(&mut tx, list, "c").await.unwrap();
+    remove_from_space_in(&mut tx, list, "c").await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         other_spaces_using(&mut pool.acquire().await.unwrap(), list)
@@ -266,8 +271,8 @@ async fn other_spaces_using_counts_attachments_hidden_tags_and_root() {
         0
     );
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, instance, "c").await.unwrap();
-    add_to_space(&mut tx, instance, "c", None).await.unwrap();
+    offer_in(&mut tx, instance, "c").await.unwrap();
+    add_to_space_in(&mut tx, instance, "c", None).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         other_spaces_using(&mut pool.acquire().await.unwrap(), instance)
@@ -285,11 +290,11 @@ async fn space_cannot_add_unoffered_list() {
     let list = owned_list(&pool, Owner::Space("a".into()), "Shared").await;
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        add_to_space(&mut tx, list, "b", None).await,
+        add_to_space_in(&mut tx, list, "b", None).await,
         Err(EditError::NotOffered)
     ));
-    offer(&mut tx, list, "b").await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
+    offer_in(&mut tx, list, "b").await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -300,15 +305,15 @@ async fn owner_space_cannot_offer_add_or_remove_its_list() {
     let list = owned_list(&pool, Owner::Space("a".into()), "Owned").await;
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        offer(&mut tx, list, "a").await,
+        offer_in(&mut tx, list, "a").await,
         Err(EditError::OwnerSpace)
     ));
     assert!(matches!(
-        add_to_space(&mut tx, list, "a", None).await,
+        add_to_space_in(&mut tx, list, "a", None).await,
         Err(EditError::OwnerSpace)
     ));
     assert!(matches!(
-        remove_from_space(&mut tx, list, "a").await,
+        remove_from_space_in(&mut tx, list, "a").await,
         Err(EditError::OwnerSpace)
     ));
     drop(tx);
@@ -322,13 +327,13 @@ async fn withdraw_removes_attachment() {
     let list = owned_list(&pool, Owner::Space("a".into()), "Shared").await;
     let tag = tag(&pool, list, "X").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, list, "b").await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
+    offer_in(&mut tx, list, "b").await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
     tx.commit().await.unwrap();
     add_file(&pool, "b/x.png").await;
     insert_media_tag(&pool, "b/x.png", tag, list).await;
     let mut tx = begin_write(&pool).await.unwrap();
-    withdraw(&mut tx, list, "b").await.unwrap();
+    withdraw_in(&mut tx, list, "b").await.unwrap();
     tx.commit().await.unwrap();
     let attachment: i64 = sqlx::query_scalar(crate::sq(
         "SELECT COUNT(*) FROM tag_list_attachments WHERE list_id = $1 AND space = 'b'",
@@ -354,11 +359,11 @@ async fn offered_to_all_off_keeps_individual_offers() {
     }
     let list = owned_list(&pool, Owner::Instance, "Shared").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    set_offered_to_all(&mut tx, list, true).await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
-    offer(&mut tx, list, "c").await.unwrap();
-    add_to_space(&mut tx, list, "c", None).await.unwrap();
-    set_offered_to_all(&mut tx, list, false).await.unwrap();
+    set_offered_to_all_in(&mut tx, list, true).await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
+    offer_in(&mut tx, list, "c").await.unwrap();
+    add_to_space_in(&mut tx, list, "c", None).await.unwrap();
+    set_offered_to_all_in(&mut tx, list, false).await.unwrap();
     tx.commit().await.unwrap();
     let spaces: Vec<String> = sqlx::query_scalar(crate::sq(
         "SELECT space FROM tag_list_attachments WHERE list_id = $1 ORDER BY space",
@@ -371,7 +376,7 @@ async fn offered_to_all_off_keeps_individual_offers() {
     let owner_list = owned_list(&pool, Owner::Space("b".into()), "Owned").await;
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        set_offered_to_all(&mut tx, owner_list, true).await,
+        set_offered_to_all_in(&mut tx, owner_list, true).await,
         Err(EditError::InstanceListOnly)
     ));
     drop(tx);
@@ -383,10 +388,10 @@ async fn withdraw_keeps_attachment_while_offered_to_all() {
     make_space(&pool, "b").await;
     let list = owned_list(&pool, Owner::Instance, "Shared").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    set_offered_to_all(&mut tx, list, true).await.unwrap();
-    offer(&mut tx, list, "b").await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
-    withdraw(&mut tx, list, "b").await.unwrap();
+    set_offered_to_all_in(&mut tx, list, true).await.unwrap();
+    offer_in(&mut tx, list, "b").await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
+    withdraw_in(&mut tx, list, "b").await.unwrap();
     tx.commit().await.unwrap();
     let attachment: i64 = sqlx::query_scalar(crate::sq(
         "SELECT COUNT(*) FROM tag_list_attachments WHERE list_id = $1 AND space = 'b'",
@@ -411,14 +416,14 @@ async fn rating_cannot_be_deleted_or_removed() {
     for check in checks {
         let mut tx = begin_write(&pool).await.unwrap();
         let result = match check {
-            "delete" => delete_list(&mut tx, list, OtherSpaces::Allow).await,
-            "remove" => remove_from_space(&mut tx, list, "b").await,
-            "add" => add_to_space(&mut tx, list, "b", None).await,
-            "offer" => offer(&mut tx, list, "b").await,
-            "withdraw" => withdraw(&mut tx, list, "b").await,
-            "all" => set_offered_to_all(&mut tx, list, true).await,
-            "rename" => rename_list(&mut tx, list, "Nope").await,
-            "icon" => set_icon(&mut tx, list, "star").await,
+            "delete" => delete_list_in(&mut tx, list, OtherSpaces::Allow).await,
+            "remove" => remove_from_space_in(&mut tx, list, "b").await,
+            "add" => add_to_space_in(&mut tx, list, "b", None).await,
+            "offer" => offer_in(&mut tx, list, "b").await,
+            "withdraw" => withdraw_in(&mut tx, list, "b").await,
+            "all" => set_offered_to_all_in(&mut tx, list, true).await,
+            "rename" => rename_list_in(&mut tx, list, "Nope").await,
+            "icon" => set_icon_in(&mut tx, list, "star").await,
             _ => unreachable!(),
         };
         assert!(matches!(result, Err(EditError::Builtin)), "{check}");
@@ -453,11 +458,11 @@ async fn rating_refuses_new_tags_merge_delete_and_kinds() {
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        create_tag(&mut tx, list, ribotag::KindId(kind), "New", "en").await,
+        create_tag_in(&mut tx, list, ribotag::KindId(kind), "New", "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        merge_tag(
+        merge_tag_in(
             &mut tx,
             list,
             ribotag::TagId(tags[0]),
@@ -468,15 +473,15 @@ async fn rating_refuses_new_tags_merge_delete_and_kinds() {
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        delete_tag(&mut tx, list, ribotag::TagId(tags[0]), OtherSpaces::Allow,).await,
+        delete_tag_in(&mut tx, list, ribotag::TagId(tags[0]), OtherSpaces::Allow,).await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        create_kind(&mut tx, list, "Other", Cardinality::Many, "en").await,
+        create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en").await,
         Err(EditError::Builtin)
     ));
     assert!(matches!(
-        update_kind(
+        update_kind_in(
             &mut tx,
             list,
             ribotag::KindId(kind),
@@ -503,10 +508,10 @@ async fn rating_tags_can_be_renamed() {
     .await
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
-    rename_tag(&mut tx, list, ribotag::TagId(tag), "Overall", "en")
+    rename_tag_in(&mut tx, list, ribotag::TagId(tag), "Overall", "en")
         .await
         .unwrap();
-    add_alias(&mut tx, list, ribotag::TagId(tag), "All", "en")
+    add_alias_in(&mut tx, list, ribotag::TagId(tag), "All", "en")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -536,8 +541,8 @@ async fn deleted_space_hands_shared_list_to_instance() {
     let second = owned_list(&pool, Owner::Space("a".into()), "Private").await;
     let tag = tag(&pool, first, "X").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    offer(&mut tx, first, "b").await.unwrap();
-    add_to_space(&mut tx, first, "b", None).await.unwrap();
+    offer_in(&mut tx, first, "b").await.unwrap();
+    add_to_space_in(&mut tx, first, "b", None).await.unwrap();
     tx.commit().await.unwrap();
     add_file(&pool, "b/x.png").await;
     insert_media_tag(&pool, "b/x.png", tag, first).await;
@@ -578,16 +583,20 @@ async fn delete_list_removes_everything() {
     let list = owned_list(&pool, Owner::Instance, "Delete me").await;
     let first = tag(&pool, list, "First").await;
     let mut tx = begin_write(&pool).await.unwrap();
-    let kind = create_kind(&mut tx, list, "Other", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut tx, list, "Other", Cardinality::Many, "en")
         .await
         .unwrap();
-    let second = create_tag(&mut tx, list, kind, "Second", "en")
+    let second = create_tag_in(&mut tx, list, kind, "Second", "en")
         .await
         .unwrap();
-    add_alias(&mut tx, list, first, "One", "en").await.unwrap();
-    add_implication(&mut tx, list, first, second).await.unwrap();
-    offer(&mut tx, list, "b").await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
+    add_alias_in(&mut tx, list, first, "One", "en")
+        .await
+        .unwrap();
+    add_implication_in(&mut tx, list, first, second)
+        .await
+        .unwrap();
+    offer_in(&mut tx, list, "b").await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
     tx.commit().await.unwrap();
     add_file(&pool, "x.png").await;
     add_file(&pool, "b/y.png").await;
@@ -615,7 +624,7 @@ async fn delete_list_removes_everything() {
     .await
     .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_list(&mut tx, list, OtherSpaces::Allow)
+    delete_list_in(&mut tx, list, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -764,14 +773,14 @@ async fn add_waits_for_withdraw() {
     make_space(&pool, "b").await;
     let list = owned_list(&pool, Owner::Instance, "Shared").await;
     let mut setup = begin_write(&pool).await.unwrap();
-    offer(&mut setup, list, "b").await.unwrap();
+    offer_in(&mut setup, list, "b").await.unwrap();
     setup.commit().await.unwrap();
     let mut first = begin_write(&pool).await.unwrap();
-    withdraw(&mut first, list, "b").await.unwrap();
+    withdraw_in(&mut first, list, "b").await.unwrap();
     let second_pool = pool.clone();
     let handle = tokio::spawn(async move {
         let mut second = begin_write(&second_pool).await.unwrap();
-        let result = add_to_space(&mut second, list, "b", None).await;
+        let result = add_to_space_in(&mut second, list, "b", None).await;
         if result.is_ok() {
             second.commit().await.unwrap();
         }
@@ -798,10 +807,10 @@ async fn space_delete_waits_for_add_to_space() {
     make_space(&pool, "b").await;
     let list = owned_list(&pool, Owner::Space("a".into()), "Shared").await;
     let mut setup = begin_write(&pool).await.unwrap();
-    offer(&mut setup, list, "b").await.unwrap();
+    offer_in(&mut setup, list, "b").await.unwrap();
     setup.commit().await.unwrap();
     let mut first = begin_write(&pool).await.unwrap();
-    add_to_space(&mut first, list, "b", None).await.unwrap();
+    add_to_space_in(&mut first, list, "b", None).await.unwrap();
     let delete_pool = pool.clone();
     let handle = tokio::spawn(async move { crate::spaces::delete(&delete_pool, "a").await });
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -832,50 +841,50 @@ async fn other_spaces_guard_refuses_delete_and_merge() {
     make_space(&pool, "b").await;
     let list = owned_list(&pool, Owner::Space("a".into()), "Shared").await;
     let mut setup = begin_write(&pool).await.unwrap();
-    let kind = create_kind(&mut setup, list, "Subject", Cardinality::Many, "en")
+    let kind = create_kind_in(&mut setup, list, "Subject", Cardinality::Many, "en")
         .await
         .unwrap();
-    let t1 = create_tag(&mut setup, list, kind, "First", "en")
+    let t1 = create_tag_in(&mut setup, list, kind, "First", "en")
         .await
         .unwrap();
-    let t2 = create_tag(&mut setup, list, kind, "Second", "en")
+    let t2 = create_tag_in(&mut setup, list, kind, "Second", "en")
         .await
         .unwrap();
     setup.commit().await.unwrap();
     let mut setup = begin_write(&pool).await.unwrap();
-    offer(&mut setup, list, "b").await.unwrap();
-    add_to_space(&mut setup, list, "b", None).await.unwrap();
+    offer_in(&mut setup, list, "b").await.unwrap();
+    add_to_space_in(&mut setup, list, "b", None).await.unwrap();
     setup.commit().await.unwrap();
 
     let mut tx = begin_write(&pool).await.unwrap();
     assert!(matches!(
-        delete_list(&mut tx, list, OtherSpaces::Refuse).await,
+        delete_list_in(&mut tx, list, OtherSpaces::Refuse).await,
         Err(EditError::UsedByOtherSpaces { spaces: 1 })
     ));
     assert!(matches!(
-        delete_tag(&mut tx, list, t1, OtherSpaces::Refuse).await,
+        delete_tag_in(&mut tx, list, t1, OtherSpaces::Refuse).await,
         Err(EditError::UsedByOtherSpaces { spaces: 1 })
     ));
     assert!(matches!(
-        merge_tag(&mut tx, list, t1, t2, OtherSpaces::Refuse).await,
+        merge_tag_in(&mut tx, list, t1, t2, OtherSpaces::Refuse).await,
         Err(EditError::UsedByOtherSpaces { spaces: 1 })
     ));
     drop(tx);
 
     let mut tx = begin_write(&pool).await.unwrap();
-    remove_from_space(&mut tx, list, "b").await.unwrap();
+    remove_from_space_in(&mut tx, list, "b").await.unwrap();
     tx.commit().await.unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_tag(&mut tx, list, t1, OtherSpaces::Refuse)
+    delete_tag_in(&mut tx, list, t1, OtherSpaces::Refuse)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = begin_write(&pool).await.unwrap();
-    add_to_space(&mut tx, list, "b", None).await.unwrap();
+    add_to_space_in(&mut tx, list, "b", None).await.unwrap();
     tx.commit().await.unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
-    delete_list(&mut tx, list, OtherSpaces::Allow)
+    delete_list_in(&mut tx, list, OtherSpaces::Allow)
         .await
         .unwrap();
     tx.commit().await.unwrap();

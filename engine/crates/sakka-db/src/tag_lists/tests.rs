@@ -170,5 +170,6 @@ fn assigned_group(applied: &Applied, index: usize) -> GroupId {
 mod kinds;
 mod lists;
 mod media;
+mod read;
 mod tags;
 mod vocabulary;

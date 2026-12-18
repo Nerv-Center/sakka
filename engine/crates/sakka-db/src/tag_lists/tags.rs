@@ -12,8 +12,8 @@ use super::rules::{
 use super::vocabulary::{edit_locked_list_in, lock_list};
 use super::{EditError, ListId};
 
-/// Creates a curated tag with a localized display name.
-pub async fn create_tag(
+/// The body of [`create_tag`], on a transaction the caller opened.
+pub(crate) async fn create_tag_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     kind: ribotag::KindId,
@@ -56,8 +56,19 @@ pub async fn create_tag(
     Ok(ids.tag(memory_tag))
 }
 
-/// Replaces a tag's display name without changing its canonical name.
-pub async fn rename_tag(
+/// Creates a curated tag with a localized display name.
+pub async fn create_tag(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    kind: ribotag::KindId,
+    name: &str,
+    locale: &str,
+) -> Result<ribotag::TagId, EditError> {
+    create_tag_in(write.tx(), list, kind, name, locale).await
+}
+
+/// The body of [`rename_tag`], on a transaction the caller opened.
+pub(crate) async fn rename_tag_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -84,8 +95,19 @@ pub async fn rename_tag(
     Ok(())
 }
 
-/// Adds a curated alias (other name) to a tag.
-pub async fn add_alias(
+/// Replaces a tag's display name without changing its canonical name.
+pub async fn rename_tag(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    name: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    rename_tag_in(write.tx(), list, tag, name, locale).await
+}
+
+/// The body of [`add_alias`], on a transaction the caller opened.
+pub(crate) async fn add_alias_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -122,8 +144,19 @@ pub async fn add_alias(
     Ok(())
 }
 
-/// Removes an exact alias when the tag holds one.
-pub async fn remove_alias(
+/// Adds a curated alias (other name) to a tag.
+pub async fn add_alias(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    add_alias_in(write.tx(), list, tag, alias, locale).await
+}
+
+/// The body of [`remove_alias`], on a transaction the caller opened.
+pub(crate) async fn remove_alias_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -155,8 +188,19 @@ pub async fn remove_alias(
     Ok(())
 }
 
-/// Adds an implication edge between two tags.
-pub async fn add_implication(
+/// Removes an exact alias when the tag holds one.
+pub async fn remove_alias(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    alias: &str,
+    locale: &str,
+) -> Result<(), EditError> {
+    remove_alias_in(write.tx(), list, tag, alias, locale).await
+}
+
+/// The body of [`add_implication`], on a transaction the caller opened.
+pub(crate) async fn add_implication_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -174,8 +218,18 @@ pub async fn add_implication(
     Ok(())
 }
 
-/// Removes an implication edge when the vocabulary has that implication.
-pub async fn remove_implication(
+/// Adds an implication edge between two tags.
+pub async fn add_implication(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    add_implication_in(write.tx(), list, tag, implies).await
+}
+
+/// The body of [`remove_implication`], on a transaction the caller opened.
+pub(crate) async fn remove_implication_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -202,8 +256,18 @@ pub async fn remove_implication(
     Ok(())
 }
 
-/// Merges `from` into `into`, preserving media links without duplicates.
-pub async fn merge_tag(
+/// Removes an implication edge when the vocabulary has that implication.
+pub async fn remove_implication(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    implies: ribotag::TagId,
+) -> Result<(), EditError> {
+    remove_implication_in(write.tx(), list, tag, implies).await
+}
+
+/// The body of [`merge_tag`], on a transaction the caller opened.
+pub(crate) async fn merge_tag_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     from: ribotag::TagId,
@@ -270,8 +334,19 @@ pub async fn merge_tag(
     Ok(())
 }
 
-/// Deletes a tag and lets the database cascade remove its media links.
-pub async fn delete_tag(
+/// Merges `from` into `into`, preserving media links without duplicates.
+pub async fn merge_tag(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    from: ribotag::TagId,
+    into: ribotag::TagId,
+    other_spaces: OtherSpaces,
+) -> Result<(), EditError> {
+    merge_tag_in(write.tx(), list, from, into, other_spaces).await
+}
+
+/// The body of [`delete_tag`], on a transaction the caller opened.
+pub(crate) async fn delete_tag_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     tag: ribotag::TagId,
@@ -292,4 +367,14 @@ pub async fn delete_tag(
     })
     .await?;
     Ok(())
+}
+
+/// Deletes a tag and lets the database cascade remove its media links.
+pub async fn delete_tag(
+    write: &mut crate::authorized::Authorized,
+    list: ListId,
+    tag: ribotag::TagId,
+    other_spaces: OtherSpaces,
+) -> Result<(), EditError> {
+    delete_tag_in(write.tx(), list, tag, other_spaces).await
 }

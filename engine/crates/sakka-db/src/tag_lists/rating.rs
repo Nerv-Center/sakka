@@ -16,6 +16,14 @@ const TAGS: [(&str, &str); 4] = [
     ("explicit", "Explicit"),
 ];
 
+/// One entry of the Rating select.
+#[derive(Debug)]
+pub struct RatingOption {
+    pub tag: ribotag::TagId,
+    pub canonical: String,
+    pub name: String,
+}
+
 /// Ensures the built-in Rating list and its four tags exist.
 pub async fn ensure(pool: &crate::Pool) -> anyhow::Result<()> {
     let existing =
@@ -110,4 +118,48 @@ pub async fn rating_list(conn: &mut Connection) -> Result<ListId, sqlx::Error> {
         .fetch_one(&mut *conn)
         .await?;
     Ok(ListId(id))
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct RatingOptionRow {
+    id: i64,
+    canonical: String,
+    name: String,
+}
+
+/// Lists the built-in Rating tags in their stable select order.
+pub async fn rating_options(
+    conn: &mut Connection,
+    locale: &str,
+) -> Result<Vec<RatingOption>, sqlx::Error> {
+    let locale = ribotag::normalize_locale(locale);
+    let mut rows = sqlx::query_as::<_, RatingOptionRow>(crate::sq(
+        "SELECT t.id, t.canonical, COALESCE(n.name, t.canonical) AS name
+         FROM list_tags t
+         JOIN tag_lists l ON l.id = t.list_id
+         LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = $2
+         WHERE l.builtin = $1",
+    ))
+    .bind(RATING)
+    .bind(&locale)
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.sort_by(|left, right| {
+        let rank = |canonical: &str| {
+            TAGS.iter()
+                .position(|(known, _)| *known == canonical)
+                .unwrap_or(TAGS.len())
+        };
+        rank(&left.canonical)
+            .cmp(&rank(&right.canonical))
+            .then(left.canonical.cmp(&right.canonical))
+    });
+    Ok(rows
+        .into_iter()
+        .map(|row| RatingOption {
+            tag: ribotag::TagId(row.id),
+            canonical: row.canonical,
+            name: row.name,
+        })
+        .collect())
 }
