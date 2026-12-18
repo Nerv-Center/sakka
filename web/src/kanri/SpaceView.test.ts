@@ -4,8 +4,9 @@ import { ref, computed, h, onMounted } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en.json'
-config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
+import base from '@/i18n/locales/en.json'
+import tagLists from '@/i18n/locales/tag-lists.en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en: { ...base, tagLists } } })]
 
 // --- Mock useAuth ---
 // SpaceView only reads `isAdmin` from useAuth.
@@ -64,6 +65,7 @@ function makeRouter(path: string) {
         path: '/s/:space/:view?',
         component: SpaceView,
       },
+      { path: '/s/:space/:view/:key', component: SpaceView },
       { path: '/home', component: Stub },
     ],
   })
@@ -87,6 +89,7 @@ async function mountView(path: string) {
         PortalSurface: true,
         MembersSurface: true,
         InvitationsSurface: true,
+        SpaceMediaTagsSurface: true,
       },
     },
   })
@@ -143,6 +146,20 @@ describe('SpaceView', () => {
     )
     const wrapper = await mountView('/s/alpha/members')
     expect(wrapper.find('members-surface-stub').exists()).toBe(true)
+  })
+
+  it('gates Media tags behind canManage — a non-manager sees the access notice, not the surface', async () => {
+    const wrapper = await mountView('/s/alpha/media-tags')
+    expect(wrapper.find('space-media-tags-surface-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Only space administrators can manage media tags.')
+  })
+
+  it('renders the Media tags surface for a space-admin, with the list the address names', async () => {
+    vi.mocked(getMySpacePermission).mockResolvedValue({ ...ALPHA_PERM, role: 'space-admin' } as never)
+    const lists = await mountView('/s/alpha/media-tags')
+    expect(lists.find('space-media-tags-surface-stub').attributes('listkey')).toBeUndefined()
+    const editor = await mountView('/s/alpha/media-tags/3')
+    expect(editor.find('space-media-tags-surface-stub').attributes('listkey')).toBe('3')
   })
 
   it('shows not-found state and a link to /home when space is missing', async () => {

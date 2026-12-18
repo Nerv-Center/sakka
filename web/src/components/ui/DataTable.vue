@@ -152,8 +152,8 @@ function isRowSelected(row: T): boolean {
 
     <!-- ══ Mobile: card list ══ -->
     <template v-else>
-      <!-- Sort bar -->
-      <div class="px-3 py-2.5 flex items-center gap-2 text-xs text-admin-muted border-b border-admin-border">
+      <!-- Sort bar: only when there is something to sort or select -->
+      <div v-if="sortableColumns.length || selectable" class="px-3 py-2.5 flex items-center gap-2 text-xs text-admin-muted border-b border-admin-border">
         <span>{{ t('ui.dataTable.sortBy') }}</span>
         <select
           class="text-xs py-1 px-2 rounded-md ring-1 ring-admin-border border-none bg-admin-surface text-admin-fg cursor-pointer"

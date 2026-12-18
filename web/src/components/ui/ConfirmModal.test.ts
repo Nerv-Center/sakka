@@ -93,4 +93,14 @@ describe('ConfirmModal', () => {
     const w = mountModal({ confirmLabel: 'Remove' })
     expect(w.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Remove')
   })
+
+  it('shows one paragraph for each of its details, after the message', () => {
+    const w = mountModal({ message: 'First.', details: ['Second.', 'Third.'] })
+    expect(w.findAll('p').map(p => p.text())).toEqual(['First.', 'Second.', 'Third.'])
+  })
+
+  it('needs no message when it has details', () => {
+    const w = mountModal({ message: undefined, details: ['Only this.'] })
+    expect(w.findAll('p').map(p => p.text())).toEqual(['Only this.'])
+  })
 })

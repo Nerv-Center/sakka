@@ -7,7 +7,8 @@ import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import base from '@/i18n/locales/en.json'
 import investigations from '@/i18n/locales/investigations.en.json'
-const en = { ...base, investigations }
+import tagLists from '@/i18n/locales/tag-lists.en.json'
+const en = { ...base, investigations, tagLists }
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // user ref lives at module scope so tests can mutate user.value.role.

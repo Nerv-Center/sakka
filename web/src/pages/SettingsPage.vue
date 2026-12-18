@@ -12,7 +12,8 @@ const { t, te } = useI18n()
 const route = useRoute()
 const root = ref<HTMLElement | null>(null)
 useSettingAnchor(root)
-const activeSection = computed(() => settingsSections.find(s => route.path.endsWith(`/${s.id}`)))
+// A list's editor lives under its section's path, so its heading stays the section's.
+const activeSection = computed(() => settingsSections.find(s => route.path.endsWith(`/${s.id}`) || route.path.includes(`/${s.id}/`)))
 const headerTitle = computed(() => t(activeSection.value?.labelKey ?? 'kanri.shell.nav.areas.settings'))
 
 /** The settings waiting for a restart, named by their field labels. */

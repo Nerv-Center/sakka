@@ -30,6 +30,14 @@ const props = withDefaults(defineProps<{
   searchable?: boolean
   /** Value(s) that always appear in the dropdown regardless of search query */
   pinned?: string | string[]
+  /** The parent supplies matching options: typing does not filter them here, it emits `search`. */
+  remote?: boolean
+  /** Remote mode: a search is pending, so the menu shows a loading row, not "No results". */
+  loading?: boolean
+  /** Inline multi: an entry is added only by Enter. Leaving the field, clicking outside, comma and Backspace in an empty field do nothing. */
+  enterOnly?: boolean
+  /** Inline multi: the accessible name of a chip's remove button. */
+  chipRemoveLabel?: (value: string) => string
   /** Multi-select display: 'inline' = tag chips + input, 'dropdown' = trigger button with checkmarks */
   multiDisplay?: 'inline' | 'dropdown'
   ariaLabel?: string
@@ -59,6 +67,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string | string[]]
+  /** Remote mode: the dropdown opened (empty text) or the text changed. */
+  search: [query: string]
 }>()
 
 const open = ref(false)
@@ -123,6 +133,7 @@ function _openList(last = false) {
   if (props.disabled) return
   open.value = true
   query.value = ''
+  if (props.remote) emit('search', '')
   const selected = filtered.value.findIndex(isSelected)
   highlightIndex.value = props.searchable ? -1 : selected >= 0 ? selected : last ? filtered.value.length - 1 : filtered.value.length ? 0 : -1
   nextTick(() => (props.searchable ? searchEl.value : listEl.value)?.focus())
@@ -137,7 +148,7 @@ function close(restoreFocus = false) {
 
 function _handleFocusOut(event: FocusEvent) {
   if (rootEl.value?.contains(event.relatedTarget as Node | null)) return
-  if (!useTrigger.value && props.creatable && query.value.trim()) addTag(query.value)
+  if (!useTrigger.value && props.creatable && !props.enterOnly && query.value.trim()) addTag(query.value)
   close()
 }
 
@@ -255,6 +266,7 @@ const filtered = computed(() => {
 
   // Inline multi: show nothing until user types (TagInput behavior)
   if (!q) return (props.multiple && !isDropdownMulti.value) ? [] : result
+  if (props.remote) return result
 
   const pins = pinnedSet.value
   return result.filter(o =>
@@ -263,7 +275,7 @@ const filtered = computed(() => {
 })
 
 const { listId, listEl, activeIndex: highlightIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => filtered.value, o => String(o[props.labelKey]))
-const listVisible = computed(() => open.value && (useTrigger.value || filtered.value.length > 0))
+const listVisible = computed(() => open.value && (useTrigger.value || filtered.value.length > 0 || (props.remote && query.value.trim() !== '')))
 
 function handleKeydown(event: KeyboardEvent) {
   if (props.disabled || event.isComposing) return
@@ -272,12 +284,12 @@ function handleKeydown(event: KeyboardEvent) {
     open.value = true
     return
   }
-  if (event.key === 'Enter' || (!editable && event.key === ' ') || (event.key === ',' && !useTrigger.value)) {
+  if (event.key === 'Enter' || (!editable && event.key === ' ') || (event.key === ',' && !useTrigger.value && !props.enterOnly)) {
     event.preventDefault()
     const option = filtered.value[highlightIndex.value]
     if (open.value && option) selectOption(option)
     else if (!useTrigger.value && props.creatable && query.value.trim()) addTag(query.value)
-  } else if (event.key === 'Backspace' && !useTrigger.value && !query.value) {
+  } else if (event.key === 'Backspace' && !useTrigger.value && !props.enterOnly && !query.value) {
     const selected = props.modelValue as string[]
     if (selected.length) removeTag(selected.length - 1)
   }
@@ -286,6 +298,7 @@ function handleKeydown(event: KeyboardEvent) {
 function handleInput() {
   if (props.disabled) return
   _resetNavigation()
+  if (props.remote) emit('search', query.value)
   if (props.multiple && !isDropdownMulti.value) {
     open.value = query.value.trim().length > 0
   }
@@ -293,7 +306,7 @@ function handleInput() {
 
 function handleClickOutside(e: MouseEvent) {
   if (rootEl.value && !rootEl.value.contains(e.target as Node)) {
-    if (props.multiple && !isDropdownMulti.value && props.creatable && query.value.trim()) {
+    if (props.multiple && !isDropdownMulti.value && props.creatable && !props.enterOnly && query.value.trim()) {
       addTag(query.value)
     }
     if (open.value) close()
@@ -454,7 +467,8 @@ const sz = computed(() => {
               </div>
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
-            <EmptyState v-if="!filtered.length" role="status" compact>{{ t('ui.searchSelect.noResults') }}</EmptyState>
+            <EmptyState v-if="remote && loading" role="status" compact>{{ t('common.loading') }}</EmptyState>
+            <EmptyState v-else-if="!filtered.length" role="status" compact>{{ t('ui.searchSelect.noResults') }}</EmptyState>
           </div>
         </div>
       </Transition>
@@ -474,7 +488,7 @@ const sz = computed(() => {
         >
           {{ tag }}
           <button
-            type="button" :disabled="disabled" :aria-label="`${t('ui.optionSelect.clear')}: ${tag}`"
+            type="button" :disabled="disabled" :aria-label="chipRemoveLabel ? chipRemoveLabel(tag) : `${t('ui.optionSelect.clear')}: ${tag}`"
             class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
             @click.stop="removeTag(i)"
           >&times;</button>
@@ -534,6 +548,8 @@ const sz = computed(() => {
                 </div>
                 <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
               </div>
+              <EmptyState v-if="remote && loading" role="status" compact>{{ t('common.loading') }}</EmptyState>
+              <EmptyState v-else-if="remote && !filtered.length" role="status" compact>{{ t('ui.searchSelect.noResults') }}</EmptyState>
             </div>
           </Transition>
         </div>

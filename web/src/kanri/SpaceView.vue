@@ -20,6 +20,7 @@ import SpacePageSurface from './panels/SpacePageSurface.vue'
 import SpaceNavigationSurface from './panels/SpaceNavigationSurface.vue'
 import MembersSurface from './panels/MembersSurface.vue'
 import InvitationsSurface from '@/components/invitations/InvitationsSurface.vue'
+import SpaceMediaTagsSurface from './settings/SpaceMediaTagsSurface.vue'
 
 const { t } = useI18n()
 const { t: pageText } = usePageEditorI18n()
@@ -94,6 +95,8 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <CustomizePanel :can-edit-media="isAdmin" v-else-if="view === 'customize' && canManage" :key="space.slug" :space="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
     <div v-else-if="view === 'customize'" class="sv-state">Only space administrators can customize this space.</div>
     <SettingsPanel  v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
+    <SpaceMediaTagsSurface v-else-if="view === 'media-tags' && canManage" :key="`${space.slug}:${route.params.key ?? ''}`" :scope="space" :list-key="route.params.key ? String(route.params.key) : undefined" />
+    <div v-else-if="view === 'media-tags'" class="sv-state">{{ t('tagLists.space.accessDenied') }}</div>
     <PortalSurface v-else-if="view === 'portal' && canManage" :key="space.slug" :scope="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
     <div v-else-if="view === 'portal'" class="sv-state">{{ t('kanri.shell.spaceView.portalAccessDenied') }}</div>
     <MembersSurface v-else-if="view === 'members' && canManage"  :key="space.slug" :scope="space" />
