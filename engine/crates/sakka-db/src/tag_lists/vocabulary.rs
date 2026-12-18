@@ -354,6 +354,8 @@ pub enum EditError {
     OneTagPerKind { kind: i64 },
     /// Another space uses this list.
     UsedByOtherSpaces { spaces: u64 },
+    /// Files carry two or more tags of a kind that would allow only one.
+    SeveralTagsOfKind { files: u64 },
     /// Text failed the tag-list name rules.
     InvalidText { field: &'static str },
     /// A database write or read failed.
@@ -396,6 +398,12 @@ impl std::fmt::Display for EditError {
             Self::UsedByOtherSpaces { spaces } => {
                 write!(formatter, "{spaces} other spaces use this list")
             }
+            Self::SeveralTagsOfKind { files } => {
+                write!(
+                    formatter,
+                    "{files} files carry two or more tags of this kind"
+                )
+            }
             Self::InvalidText { field } => write!(
                 formatter,
                 "{field} is empty, longer than 200 characters or contains a control character"
@@ -423,6 +431,7 @@ impl std::error::Error for EditError {
             Self::UnknownMedia => None,
             Self::OneTagPerKind { .. } => None,
             Self::UsedByOtherSpaces { .. } => None,
+            Self::SeveralTagsOfKind { .. } => None,
             Self::InvalidText { .. } => None,
             Self::Database(error) => Some(error.as_ref()),
         }

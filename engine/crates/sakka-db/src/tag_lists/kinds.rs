@@ -322,6 +322,26 @@ pub(crate) async fn update_kind_in(
     }
 
     if let Some(cardinality) = cardinality {
+        if cardinality == Cardinality::One {
+            let files: i64 = sqlx::query_scalar(crate::sq(
+                "SELECT COUNT(*) FROM (
+                     SELECT mt.filename
+                     FROM media_tags mt
+                     JOIN list_tags t ON t.id = mt.tag_id
+                     WHERE t.kind_id = $1
+                     GROUP BY mt.filename
+                     HAVING COUNT(*) > 1
+                 ) several",
+            ))
+            .bind(kind.0)
+            .fetch_one(&mut ***tx)
+            .await?;
+            if files > 0 {
+                return Err(EditError::SeveralTagsOfKind {
+                    files: u64::try_from(files).unwrap_or(0),
+                });
+            }
+        }
         let sort = i32::try_from(row.sort).map_err(|_| {
             EditError::Database(anyhow!("kind sort {} does not fit in i32", row.sort))
         })?;
