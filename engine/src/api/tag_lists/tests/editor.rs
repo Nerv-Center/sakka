@@ -158,7 +158,9 @@ async fn merge_closing_an_implication_cycle_is_409() {
             "patch tag",
         );
     }
+    // The file also stores rook and raven, the tags crow implies.
     tagged_file(&state, "shop/a.png", &[crow]).await;
+    let before = stored_tags(&state, "shop/a.png").await;
 
     let reply = post(
         &state,
@@ -173,7 +175,7 @@ async fn merge_closing_an_implication_cycle_is_409() {
         "merging \"crow\" into \"raven\" would make \"raven\" imply itself"
     );
     assert!(!reply.text.contains("TagId("), "{}", reply.text);
-    assert_eq!(stored_tags(&state, "shop/a.png").await, vec![crow]);
+    assert_eq!(stored_tags(&state, "shop/a.png").await, before);
 }
 
 #[tokio::test]
