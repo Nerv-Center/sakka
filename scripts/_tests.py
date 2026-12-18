@@ -62,6 +62,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # CLI build tests take the project's source lock with a non-blocking flock
 # several times in a row. A child another test forks shares the lock's open
 # file until it execs, so a lock just released can still be held for a moment.
+# The category delete attacks need a delete of 5,000 posts, 13 to 18 s on its
+# own in a debug build, to finish inside the 30 s route timeout; beside seven
+# other workers it ran past it.
 # Keep whole namespaces exclusive, including future tests added there.
 ISOLATED_FILTERS = (
     "compiler_process::",
@@ -69,6 +72,7 @@ ISOLATED_FILTERS = (
     "api::rbac_http_test::build_preview::",
     "api::pages_handler::editor::tests::sidebars::",
     "builder::cli_build::",
+    "api::resource_bounds::category_delete::",
 )
 
 

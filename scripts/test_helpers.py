@@ -133,10 +133,12 @@ class TestTestsRunner(unittest.TestCase):
              "--skip", "compiler_process::", "--skip", "api::lsp::",
              "--skip", "api::rbac_http_test::build_preview::",
              "--skip", "api::pages_handler::editor::tests::sidebars::",
-             "--skip", "builder::cli_build::"],
+             "--skip", "builder::cli_build::",
+             "--skip", "api::resource_bounds::category_delete::"],
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1",
              "compiler_process::", "api::lsp::", "api::rbac_http_test::build_preview::",
-             "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::"],
+             "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::",
+             "api::resource_bounds::category_delete::"],
             ["cargo", "test", "-p", "sakka-media", "--features", "s3", "--locked", "--", "--test-threads=4"],
         ])
 
