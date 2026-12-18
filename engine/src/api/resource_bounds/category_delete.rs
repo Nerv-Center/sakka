@@ -9,6 +9,7 @@ use super::support::{
 };
 use crate::api::rbac_http_test::seed_post_with_file;
 use axum::http::StatusCode;
+use std::time::{Duration, Instant};
 
 /// Large posts: few, each at the post body limit.
 const POSTS: usize = 40;
@@ -85,6 +86,54 @@ pub(super) fn delete(instance: &Instance) -> axum::http::Request<axum::body::Bod
     )
 }
 
+/// A bound that only catches a delete that never commits. How long a delete
+/// takes is judged from a release build.
+const COMMIT_LIMIT: Duration = Duration::from_secs(300);
+
+/// Wait until the delete of [`CATEGORY`] has committed; how long after
+/// `since` it did.
+pub(super) async fn committed(instance: &Instance, since: Instant) -> Duration {
+    while sakka_db::categories::exists(&instance.state.pool, PUBLIC_SPACE, CATEGORY)
+        .await
+        .expect("category lookup")
+    {
+        assert!(since.elapsed() < COMMIT_LIMIT, "the delete did not commit");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    since.elapsed()
+}
+
+/// How many of the author's seeded posts `category` of [`PUBLIC_SPACE`]
+/// holds: rows in the database, and source files on disk.
+pub(super) async fn posts_in(instance: &Instance, category: &str) -> (i64, usize) {
+    let (rows,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM posts WHERE space = $1 AND category = $2 AND author_id = $3",
+    )
+    .bind(PUBLIC_SPACE)
+    .bind(category)
+    .bind(instance.author_id)
+    .fetch_one(&instance.state.pool)
+    .await
+    .expect("post count");
+    let directory = instance
+        .state
+        .project_dir
+        .join("content")
+        .join(PUBLIC_SPACE)
+        .join(category);
+    let files = std::fs::read_dir(directory).map_or(0, |entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("large-") && name.ends_with(".typ")
+            })
+            .count()
+    });
+    (rows, files)
+}
+
 #[tokio::test]
 async fn deleting_a_category_of_large_posts_leaves_server_memory_flat() {
     if !alone(
@@ -134,20 +183,32 @@ async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
     );
 }
 
+/// A debug build can pass the 30 s route timeout here, on PostgreSQL even
+/// alone. A 504 does not stop the delete (`route_timeout.rs`), so the attack
+/// waits for the commit; the delete's time is judged from a release build.
+/// On a 504 the thread is measured until the answer: the delete's first 30 s,
+/// which do the same work per post as the rest.
 #[tokio::test]
 async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
     let instance = seeded_with(MANY_POSTS, 0).await;
+    let started = Instant::now();
     let probed = probe_while(&instance.app, delete(&instance)).await;
+    let commit_time = committed(&instance, started).await;
     eprintln!(
-        "{MANY_POSTS} posts: status {}, took {:?}, probe answered {:?} late",
+        "{MANY_POSTS} posts: status {}, took {:?}, committed after {commit_time:?}, \
+         probe answered {:?} late",
         probed.answer.status, probed.took, probed.probe_late
     );
-    assert_eq!(
-        probed.answer.status,
-        StatusCode::OK,
+    assert!(
+        [StatusCode::OK, StatusCode::GATEWAY_TIMEOUT].contains(&probed.answer.status),
         "{}",
         probed.answer.start
     );
+    assert_eq!(
+        posts_in(&instance, "general").await,
+        (MANY_POSTS as i64, MANY_POSTS)
+    );
+    assert_eq!(posts_in(&instance, CATEGORY).await, (0, 0));
     assert!(
         !probed.stalled(),
         "the delete held the runtime thread {:?} of its {:?}",
