@@ -316,7 +316,7 @@ const createLabel = computed(() => props.lists.length === 1
           <template v-else>
             <span class="i-carbon-add" aria-hidden="true" />
             {{ createLabel }}
-            <span v-if="lists.length > 1" class="ml-auto text-admin-muted">{{ t('mediaTags.listCount', { count: lists.length }) }}</span>
+            <span v-if="lists.length > 1" class="ml-auto text-admin-muted">{{ t('mediaTags.listCount', lists.length) }}</span>
           </template>
         </div>
         <div v-if="options.length === 0 && !haveMatch && lists.length === 0 && !error && answered === query.trim()" class="px-2.5 py-1.5 text-xs text-admin-muted">{{ t('mediaTags.noMatches') }}</div>

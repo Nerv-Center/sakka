@@ -42,7 +42,7 @@
     "noMatches": "No matching tags",
     "createIn": "Create \"{name}\" in...",
     "createInList": "Create \"{name}\" in {list}",
-    "listCount": "{count} lists",
+    "listCount": "{n} list | {n} lists",
     "createInPrompt": "Create in",
     "kind": "Kind",
     "createFailed": "Not created: {reason}",
