@@ -436,6 +436,72 @@ async fn tag_options_only_from_editable_files() {
 }
 
 #[tokio::test]
+async fn tag_options_leave_out_tags_every_file_has() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "s", "public").await;
+    let (author, token) = create_test_user(&state.pool, "tags-carried", Role::User).await;
+    grant_space_role(&state.pool, author, "s", "author").await;
+    seed_file(&state, "s/a.png", Some(author), false).await;
+    seed_file(&state, "s/b.png", Some(author), false).await;
+    let list = instance_list_in(&state, "Topics", "s").await;
+    let mut longs = Vec::new();
+    for n in 0..21 {
+        longs.push(general_tag(&state, list, &format!("long {n:02}")).await.0);
+    }
+    let (status, body) = put_tags(&state, "s/a.png", &token, json!({"add": &longs[..20]})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // a.png carries the first 20 matches, so the 21st is still offered.
+    let (status, body) = post_options(
+        &state,
+        &token,
+        json!({"filenames": ["s/a.png"], "q": "long"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ids(&body["options"], "tag"), vec![longs[20]]);
+
+    // b.png carries none of them, so each tag adds to one of the files.
+    let (status, body) = post_options(
+        &state,
+        &token,
+        json!({"filenames": ["s/a.png", "s/b.png"], "q": "long"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ids(&body["options"], "tag"), longs[..20].to_vec());
+}
+
+#[tokio::test]
+async fn tag_options_count_only_files_the_caller_can_edit() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "s", "public").await;
+    seed_space(&state.pool, tmp.path(), "t", "public").await;
+    let (user, token) = create_test_user(&state.pool, "tags-reader", Role::User).await;
+    grant_space_role(&state.pool, user, "s", "author").await;
+    grant_space_role(&state.pool, user, "t", "reader").await;
+    seed_file(&state, "s/a.png", Some(user), false).await;
+    seed_file(&state, "t/b.png", None, false).await;
+    let list = instance_list_in(&state, "Topics", "s").await;
+    let cat = general_tag(&state, list, "cat").await;
+    let (status, body) = put_tags(&state, "s/a.png", &token, json!({"add": [cat.0]})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // t/b.png lacks "cat" but the caller cannot edit it, so it does not
+    // count: offering "cat" would tell them what t/b.png carries.
+    let (status, body) = post_options(
+        &state,
+        &token,
+        json!({"filenames": ["s/a.png", "t/b.png"], "q": "cat"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"options": []}));
+}
+
+#[tokio::test]
 async fn media_tags_put_body_limits() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

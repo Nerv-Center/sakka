@@ -484,13 +484,16 @@ struct TagOptionRow {
     alias: Option<String>,
 }
 
-/// Finds tags in the selected lists for an Add tag field.
+/// Finds tags in the selected lists for an Add tag field. Tags that every
+/// file in `carried_by_all` already carries are left out before `limit`
+/// applies, so each option adds a tag to at least one of those files.
 pub async fn tag_options(
     conn: &mut Connection,
     lists: &[ListId],
     locale: &str,
     q: &str,
     limit: u64,
+    carried_by_all: &[String],
 ) -> Result<Vec<TagOption>, sqlx::Error> {
     let locale = ribotag::normalize_locale(locale);
     if lists.is_empty() {
@@ -528,6 +531,22 @@ pub async fn tag_options(
     }
     query.push(") AND ");
     push_match(&mut query, &locale, &search);
+    let mut files: Vec<&str> = carried_by_all.iter().map(String::as_str).collect();
+    files.sort_unstable();
+    files.dedup();
+    if !files.is_empty() {
+        query.push(" AND t.id NOT IN (SELECT m.tag_id FROM media_tags m WHERE m.filename IN (");
+        for (index, filename) in files.iter().enumerate() {
+            if index != 0 {
+                query.push(", ");
+            }
+            query.push_bind(filename.to_string());
+        }
+        query
+            .push(") GROUP BY m.tag_id HAVING COUNT(*) = ")
+            .push_bind(i64::try_from(files.len()).unwrap_or(i64::MAX))
+            .push(")");
+    }
     query
         .push(" ORDER BY CASE WHEN LOWER(COALESCE(n.name, en.name, t.canonical)) LIKE LOWER(")
         .push_bind(prefix)

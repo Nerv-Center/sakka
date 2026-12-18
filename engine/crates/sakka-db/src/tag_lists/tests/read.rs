@@ -440,7 +440,7 @@ async fn tag_options_report_alias_and_put_prefix_first() {
     make_tag(&pool, other, other_kind, "hair outside", "en").await;
     add_alias(&pool, list, long, "very long hair").await;
     let mut conn = pool.acquire().await.unwrap();
-    let hair = tag_options(&mut conn, &[list], "en", "hair", 20)
+    let hair = tag_options(&mut conn, &[list], "en", "hair", 20, &[])
         .await
         .unwrap();
     assert_eq!(
@@ -448,20 +448,20 @@ async fn tag_options_report_alias_and_put_prefix_first() {
         vec![band, brown, long]
     );
     assert!(hair.iter().all(|option| option.alias.is_none()));
-    let very = tag_options(&mut conn, &[list], "en", "very", 20)
+    let very = tag_options(&mut conn, &[list], "en", "very", 20, &[])
         .await
         .unwrap();
     assert_eq!(very.len(), 1);
     assert_eq!(very[0].tag, long);
     assert_eq!(very[0].alias.as_deref(), Some("very long hair"));
     assert!(
-        tag_options(&mut conn, &[list], "en", "", 20)
+        tag_options(&mut conn, &[list], "en", "", 20, &[])
             .await
             .unwrap()
             .is_empty()
     );
     assert!(
-        tag_options(&mut conn, &[], "en", "hair", 20)
+        tag_options(&mut conn, &[], "en", "hair", 20, &[])
             .await
             .unwrap()
             .is_empty()
@@ -589,7 +589,7 @@ async fn editor_reads_fall_back_to_english() {
     // The editor lists aliases in the site's locale only, the locale alias
     // writes use.
     assert!(page.tags[0].aliases.is_empty());
-    let options = tag_options(&mut conn, &[list], "de", "very", 20)
+    let options = tag_options(&mut conn, &[list], "de", "very", 20, &[])
         .await
         .unwrap();
     assert_eq!(options.len(), 1);
@@ -640,7 +640,7 @@ async fn search_folds_case_in_sql_and_matches_canonical_names() {
         search_names(&mut conn, list, "en", "Ölfarbe").await,
         ["oil paint"]
     );
-    let options = tag_options(&mut conn, &[list], "en", "Ölfarbe", 20)
+    let options = tag_options(&mut conn, &[list], "en", "Ölfarbe", 20, &[])
         .await
         .unwrap();
     assert_eq!(options.len(), 1);

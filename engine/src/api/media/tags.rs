@@ -517,6 +517,7 @@ pub async fn media_tag_options(
     let rows = sakka_db::media::find_many(&state.pool, &names).await?;
     let mut editable_spaces: HashMap<String, bool> = HashMap::new();
     let mut places: HashSet<Option<String>> = HashSet::new();
+    let mut editable_files: Vec<String> = Vec::new();
     for row in rows.values() {
         let place = sakka_media::scoped_prefix(&row.filename);
         let editable = match place {
@@ -532,6 +533,7 @@ pub async fn media_tag_options(
         };
         if editable {
             places.insert(place.map(str::to_owned));
+            editable_files.push(row.filename.clone());
         }
     }
 
@@ -546,8 +548,17 @@ pub async fn media_tag_options(
         }
     }
     let ids: Vec<_> = lists.values().map(|list| list.id).collect();
-    let found =
-        sakka_db::tag_lists::tag_options(&mut conn, &ids, &locale, &body.q, MAX_OPTIONS).await?;
+    // Only files the caller can edit count: a tag missing from the options
+    // must not tell them what a file they cannot edit carries.
+    let found = sakka_db::tag_lists::tag_options(
+        &mut conn,
+        &ids,
+        &locale,
+        &body.q,
+        MAX_OPTIONS,
+        &editable_files,
+    )
+    .await?;
     let options = found
         .into_iter()
         .filter_map(|option| {
