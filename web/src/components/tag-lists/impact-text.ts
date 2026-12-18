@@ -1,9 +1,16 @@
 // The sentences of the delete and merge confirmations. Each names only what is
 // not zero, and counts spaces without naming them.
-import type { useI18n } from 'vue-i18n'
 import type { ListDeleteImpact, TagImpact } from '@/api/tag-lists'
 
-type Translate = ReturnType<typeof useI18n>['t']
+// vue-i18n's translate type is generic over the locale and the message schema, so a component's
+// `useI18n().t` and a test's `createI18n(...).global.t` have different types. Both fit these call
+// shapes, which are the only ones this module uses.
+type Translate = {
+  (key: string): string
+  (key: string, plural: number): string
+  (key: string, named: Record<string, unknown>): string
+  (key: string, named: Record<string, unknown>, plural: number): string
+}
 
 /** "18 media items in spaces you can see and 4 in other spaces", or the part that is not zero. */
 function itemsPhrase(t: Translate, visible: number, other: number): string {
