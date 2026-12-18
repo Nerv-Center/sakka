@@ -13,7 +13,7 @@ feature-depth = 1
 ignore = [
     # Typst transitive dependencies — unmaintained but no replacement available
     { id = "RUSTSEC-2025-0141", reason = "bincode via syntect (Typst dep), no action possible" },
-    { id = "RUSTSEC-2024-0436", reason = "paste via hayagriva (Typst dep), no action possible" },
+    { id = "RUSTSEC-2024-0436", reason = "paste via hayagriva (Typst dep) and rav1d and rav1e (baitai's AVIF codec), a compile-time proc macro, no action possible" },
     { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect (Typst dep), no action possible" },
     # Temporary acceptance of the unmaintained YAML parser, not a parser fix.
     # Production Typst runs in confined, resource-limited child processes.
@@ -67,6 +67,14 @@ exceptions = [
     # r-efi is LGPL-2.1-or-later but only used for EFI runtime (WASM/embedded),
     # never linked into the sakka binary on normal targets
     { allow = ["LGPL-2.1-or-later"], crate = "r-efi" },
+    # jpeg-encoder (baitai's JPEG cleaning) includes IJG terms for code derived
+    # from libjpeg; baitai's README carries the acknowledgement the IJG licence
+    # asks for.
+    { allow = ["IJG"], crate = "jpeg-encoder" },
+    # rav1e (baitai's AVIF encoder) depends on libfuzzer-sys only under
+    # cfg(fuzzing); it is not built into the sakka binary. NCSA is LLVM's
+    # former permissive licence.
+    { allow = ["NCSA"], crate = "libfuzzer-sys" },
 ]
 
 [licenses.private]

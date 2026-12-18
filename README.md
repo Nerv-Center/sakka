@@ -257,6 +257,10 @@ source and checksum; Stylelint's runtime dependencies remain in our lockfile.
 Install `just` once: `cargo install just`, or `scoop install just` (Windows),
 `brew install just` (macOS), or your distro's package.
 
+On x86-64, the AVIF decoder (rav1d, through baitai) assembles part of its code
+with nasm. Install it once: `scoop install nasm` (Windows), `brew install nasm`
+(macOS), or your distro's `nasm` package.
+
 The writing editor uses a parser-only WebAssembly worker. Install its build tools once:
 
 ```bash
@@ -365,3 +369,5 @@ Sakka is dual-licensed:
 
 - **AGPL-3.0-or-later** for open-source use ([LICENSE-AGPL](LICENSE-AGPL))
 - **Commercial license** for proprietary use ([LICENSE-COMMERCIAL](LICENSE-COMMERCIAL))
+
+This software is based in part on the work of the Independent JPEG Group.

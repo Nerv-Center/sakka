@@ -701,6 +701,28 @@ class PipelineTests(unittest.TestCase):
             installs = [shlex.split(command) for command in steps[name]['commands'] if 'apt-get install' in command]
             self.assertTrue(any('postgresql-client' in words for words in installs), name)
 
+    def test_every_x86_64_engine_build_installs_nasm(self):
+        # baitai-media decodes AVIF with rav1d, whose build script assembles its
+        # x86-64 code with nasm. sakka-db's database tests do not build
+        # baitai-media, and an aarch64 build leaves rav1d's assembly out.
+        engine_steps = {name for name, arguments in runner_arguments(self.all_steps).items()
+                        if arguments.scope in ('all', 'engine', 'postgres', 'no-features')
+                        and arguments.part != 'database'}
+        for name, step in self.all_steps.items():
+            for command in step.get('commands', []):
+                words = shlex.split(command)
+                if '_clippy.py' in command or (words[:2] == ['cargo', 'build'] and '--target' not in words):
+                    engine_steps.add(name)
+        self.assertEqual(['build-amd64', 'check-clippy', 'check-clippy-local', 'test-engine', 'test-engine-bins',
+                          'test-engine-no-features', 'test-engine-postgres', 'test-engine-postgres-bins',
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation',
+                          'test-engine-read-access-walk', 'test-engine-write-after-revocation'],
+                         sorted(engine_steps))
+        for name in sorted(engine_steps):
+            installs = [shlex.split(command) for command in self.all_steps[name]['commands']
+                        if 'apt-get install' in command]
+            self.assertTrue(any('nasm' in words for words in installs), name)
+
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.workflows)['steps']
         cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',

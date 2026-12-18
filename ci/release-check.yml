@@ -37,7 +37,7 @@ steps:
       CARGO_TARGET_DIR: target/clippy
     commands:
       - rustup component add clippy
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_clippy.py --runs local
     depends_on: [check-clippy]
 
@@ -51,7 +51,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *cargo_network
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_tests.py engine --bin-tests other
     depends_on: [test-engine]
 
@@ -59,7 +59,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *cargo_network
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_tests.py engine --bin-tests read-access-walk
     depends_on: [test-engine]
 
@@ -67,7 +67,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *cargo_network
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_tests.py engine --bin-tests write-after-revocation
     depends_on: [test-engine]
 
@@ -80,7 +80,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *cargo_network
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_tests.py no-features
     depends_on: [test-engine]
 
@@ -88,7 +88,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - python3 scripts/_tests.py postgres --bin-tests other
     depends_on: [test-engine-postgres]
 
@@ -96,7 +96,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - python3 scripts/_tests.py postgres --bin-tests read-access-walk
     depends_on: [test-engine-postgres]
 
@@ -104,7 +104,7 @@ steps:
     image: rust:1.100.0-bookworm
     environment: *postgres_tests
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
     depends_on: [test-engine-postgres]
 

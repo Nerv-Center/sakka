@@ -139,7 +139,7 @@ steps:
       CARGO_TARGET_DIR: target/postgres
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
       - eval "$(python3 scripts/_compile_cache.py env postgres)"
       - python3 scripts/_tests.py postgres --no-bin-tests
