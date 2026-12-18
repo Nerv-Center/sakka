@@ -83,7 +83,8 @@ pub async fn preview(
         draft: body.draft,
     });
     let registry = Arc::new(
-        pages::SharedSidebars::new(snapshots, snippets.clone(), allow_js, true)
+        crate::builder::shared_sidebars(snapshots, snippets.clone(), allow_js, true)
+            .await
             .map_err(ApiError::bad_request)?,
     );
     let preloaded = editor::preview::context::preload(&state).await?;

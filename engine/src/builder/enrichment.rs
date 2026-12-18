@@ -222,12 +222,15 @@ pub(super) async fn build_in_generation(
     // configuration this build loads.
     let local_media_backends =
         local_media_backends.unwrap_or_else(|| sakka_media::local_backend_names(&config.media));
-    let shared_sidebars = std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(
-        sidebar_snapshots,
-        snippets.clone(),
-        config.security.allow_custom_js,
-        false,
-    )?);
+    let shared_sidebars = std::sync::Arc::new(
+        crate::builder::shared_sidebars(
+            sidebar_snapshots,
+            snippets.clone(),
+            config.security.allow_custom_js,
+            false,
+        )
+        .await?,
+    );
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     // The site and homepage themes, from the same sakka.toml and overrides

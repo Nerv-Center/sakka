@@ -660,6 +660,33 @@ fn minify_css_file_works_on_real_file() {
     assert!(result.contains("body{margin:0"), "got: {result}");
 }
 
+#[test]
+fn minify_css_file_leaves_a_file_past_the_size_limit_as_written() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("style.css");
+    let rule = "a { color: red; }\n";
+    let css = rule.repeat(MAX_MINIFIED_CSS_BYTES as usize / rule.len() + 1);
+    fs::write(&path, &css).unwrap();
+
+    minify_css_file(&path).unwrap();
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), css);
+}
+
+#[test]
+fn minify_css_file_minifies_a_file_at_the_size_limit() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("style.css");
+    let rule = "a { color: red; }\n";
+    let css = rule.repeat(MAX_MINIFIED_CSS_BYTES as usize / rule.len());
+    fs::write(&path, &css).unwrap();
+
+    minify_css_file(&path).unwrap();
+
+    let minified = fs::read_to_string(&path).unwrap();
+    assert!(minified.len() < css.len(), "{} bytes", minified.len());
+}
+
 // ── Property-based tests ─────────────────────────────────────────
 
 mod proptests {

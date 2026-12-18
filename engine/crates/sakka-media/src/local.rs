@@ -569,16 +569,19 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn list(&self) -> Result<Vec<MediaEntry>> {
-        let mut entries = Vec::new();
-
-        if !self.media_dir.exists() {
-            return Ok(entries);
-        }
-
-        self.collect_entries(&self.media_dir, "", &mut entries)?;
-
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(entries)
+        // A walk of every folder under the media directory, so it takes time
+        // in proportion to the files stored: off the async runtime.
+        let backend = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut entries = Vec::new();
+            if !backend.media_dir.exists() {
+                return Ok(entries);
+            }
+            backend.collect_entries(&backend.media_dir, "", &mut entries)?;
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(entries)
+        })
+        .await?
     }
 
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {

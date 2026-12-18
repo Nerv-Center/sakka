@@ -55,7 +55,8 @@ pub async fn find_by_hub_job_id(pool: &Pool, hub_job_id: i64) -> Result<Option<J
     Ok(row)
 }
 
-/// End in-flight record `id` as the hub reported. False when it had already
+/// End in-flight record `id` as the hub reported, keeping no more of its
+/// creator's ended jobs than a local end does. False when it had already
 /// ended or is not a hub record.
 pub async fn end_hub_record(
     pool: &Pool,
@@ -63,17 +64,21 @@ pub async fn end_hub_record(
     end: HubEnd,
     error: Option<&str>,
 ) -> Result<bool> {
-    let result = sqlx::query(crate::sq(
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs SET status = $1, last_error = $2, completed_at = $3
-          WHERE id = $4 AND hub_routed = TRUE AND status IN ('pending', 'processing')",
+          WHERE id = $4 AND hub_routed = TRUE AND status IN ('pending', 'processing')
+          RETURNING created_by, created_by_key",
     ))
     .bind(end.as_str())
     .bind(error)
     .bind(sakka_content::dates::now_seconds())
     .bind(id)
-    .execute(pool)
+    .fetch_optional(pool)
     .await?;
-    Ok(result.rows_affected() == 1)
+    if let Some((user, key)) = creator {
+        super::prune_terminal_for_creator(pool, user, key).await?;
+    }
+    Ok(creator.is_some())
 }
 
 /// Record `id` while it may act: a hub record the hub accepted, still in

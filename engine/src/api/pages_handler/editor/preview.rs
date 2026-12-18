@@ -120,12 +120,13 @@ pub(crate) async fn render_owned(
     }
     let allow_js = config.security.allow_custom_js && test_scripts;
     let snippets = super::catalog::load_snippets(&state.pool).await?;
-    let shared_sidebars = sakka_content::render::pages::SharedSidebars::new(
+    let shared_sidebars = crate::builder::shared_sidebars(
         sakka_db::sidebars::list_published(&state.pool).await?,
         snippets.clone(),
         allow_js,
         true,
-    )?;
+    )
+    .await?;
     let mut preloaded = context::preload(&state).await?;
     // Private owner previews can contain its public articles, but never make
     // that space discoverable to another owner's collections.

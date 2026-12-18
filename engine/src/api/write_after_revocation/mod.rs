@@ -47,7 +47,7 @@ macro_rules! shards {
 
 mod audit_failure;
 mod cancellation;
-mod check_points;
+pub(in crate::api) mod check_points;
 mod cover_scope;
 mod coverage;
 mod fixtures;

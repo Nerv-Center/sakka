@@ -26,6 +26,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::source_scan::test_only;
+
 /// The audit writes, split so this file does not name them whole.
 const CALLS: [&str; 4] = [
     concat!("audit::", "log_in("),
@@ -763,68 +765,25 @@ fn scan(file: &str, source: &str, wrappers: &[Follow]) -> Scanned {
     }
 }
 
-/// A file or directory that holds only test code, by its name.
-fn is_test_path(path: &Path) -> bool {
-    path.components().any(|component| {
-        let name = component.as_os_str().to_string_lossy();
-        let stem = name.strip_suffix(".rs").unwrap_or(&name);
-        stem == "tests"
-            || stem == "test_support"
-            || stem.ends_with("_tests")
-            || stem.ends_with("_test")
-            || stem.starts_with("tests_")
-    })
-}
-
-/// Every `.rs` file under `root` that is not test code by its path.
-fn sources(root: &Path, files: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(root).expect("source directory") {
+/// Every `.rs` file under `dir`, a folder inside the crate source folder
+/// `src`, that is not compiled only for tests.
+fn sources(src: &Path, dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("source directory") {
         let path = entry.expect("source entry").path();
-        let relative = path.strip_prefix(root).unwrap_or(&path);
-        if is_test_path(relative) {
+        let relative = path
+            .strip_prefix(src)
+            .expect("under the source folder")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if test_only(src, &relative) {
             continue;
         }
         if path.is_dir() {
-            sources(&path, files);
+            sources(src, &path, files);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             files.push(path);
         }
     }
-}
-
-/// Modules declared under `#[cfg(test)]` (`#[cfg(test)] mod name;`), as
-/// paths without `.rs`: their files hold only test code.
-fn test_only_modules(files: &[(String, String)]) -> Vec<String> {
-    let mut modules = Vec::new();
-    for (shown, source) in files {
-        let path = Path::new(shown);
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned());
-        let parent = path
-            .parent()
-            .map(|parent| parent.display().to_string())
-            .unwrap_or_default();
-        let base = match stem.as_deref() {
-            Some("mod" | "lib" | "main") | None => parent,
-            Some(stem) => format!("{parent}/{stem}"),
-        };
-        for (at, _) in source.match_indices("#[cfg(test)]") {
-            let item = strip_trivia(&source[at..]);
-            let item = item.strip_prefix("pub(crate)").unwrap_or(item).trim_start();
-            if let Some(rest) = item.strip_prefix("mod ") {
-                let rest = rest.trim_start();
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                if rest[name.len()..].trim_start().starts_with(';') {
-                    modules.push(format!("{base}/{name}").replace('\\', "/"));
-                }
-            }
-        }
-    }
-    modules
 }
 
 /// Every audit write in `files`, as `(path, source)`, whose result can be
@@ -978,9 +937,9 @@ fn no_audit_write_can_be_lost() {
     }
     let mut paths = Vec::new();
     for root in &roots {
-        sources(root, &mut paths);
+        sources(root, root, &mut paths);
     }
-    let all: Vec<(String, String)> = paths
+    let files: Vec<(String, String)> = paths
         .iter()
         .map(|file| {
             let shown = file
@@ -990,15 +949,6 @@ fn no_audit_write_can_be_lost() {
                 .to_string()
                 .replace('\\', "/");
             (shown, std::fs::read_to_string(file).expect("source file"))
-        })
-        .collect();
-    let test_modules = test_only_modules(&all);
-    let files: Vec<(String, String)> = all
-        .into_iter()
-        .filter(|(shown, _)| {
-            !test_modules.iter().any(|module| {
-                *shown == format!("{module}.rs") || shown.starts_with(&format!("{module}/"))
-            })
         })
         .collect();
     let (lost, stale) = check(&files, ALLOWED, TAIL_WRITERS);
@@ -1332,17 +1282,38 @@ fn findings_name_their_function() {
 }
 
 #[test]
-fn test_paths_are_skipped_by_name() {
-    for path in [
-        "api/tests.rs",
-        "api/auth/lifetime_tests.rs",
-        "api/private_space_authority_tests/administration.rs",
-        "api/rbac_http_test/admin_controls.rs",
-        "test_support.rs",
+fn the_scan_reads_no_file_compiled_only_for_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path();
+    for (relative, text) in [
+        ("main.rs", "mod api;\n"),
+        (
+            "api/mod.rs",
+            "mod posts;\n#[cfg(test)]\nmod attacks;\n#[cfg(test)]\n#[cfg(all(unix, feature = \"serve\"))]\nmod fifo;\n// Admin.\n#[cfg(test)]\n// Checks.\npub(crate) mod admin;\n",
+        ),
+        ("api/posts.rs", ""),
+        ("api/posts_tests.rs", ""),
+        ("api/tests/x.rs", ""),
+        ("api/attacks/mod.rs", ""),
+        ("api/attacks/x.rs", ""),
+        ("api/fifo.rs", ""),
+        ("api/admin.rs", ""),
     ] {
-        assert!(is_test_path(Path::new(path)), "{path}");
+        let path = src.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
-    for path in ["api/auth.rs", "api/testing_tools.rs", "api/latest.rs"] {
-        assert!(!is_test_path(Path::new(path)), "{path}");
-    }
+    let mut files = Vec::new();
+    sources(src, &src.join("api"), &mut files);
+    let mut read: Vec<String> = files
+        .iter()
+        .map(|path| {
+            path.strip_prefix(src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    read.sort();
+    assert_eq!(read, ["api/mod.rs", "api/posts.rs"]);
 }

@@ -24,9 +24,7 @@ fn unconfined_calls(root: &std::path::Path, calls: &[&str]) -> Vec<String> {
             .to_string_lossy()
             .replace('\\', "/");
         if relative == "compiler_process/worker.rs"
-            || relative
-                .split('/')
-                .any(|part| part == "tests" || part == "tests.rs" || part.ends_with("_tests.rs"))
+            || crate::source_scan::test_only(root, &relative)
         {
             continue;
         }
@@ -77,12 +75,20 @@ fn the_scan_finds_a_call_outside_the_worker() {
             "api/x_tests.rs",
             "api/tests.rs",
             "api/tests/x.rs",
+            "api/attacks/x.rs",
             "api/x.txt",
         ] {
             let path = dir.path().join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, &source).unwrap();
         }
+        // `attacks` is compiled only for tests.
+        std::fs::write(dir.path().join("main.rs"), "mod api;\n").unwrap();
+        std::fs::write(
+            dir.path().join("api/mod.rs"),
+            "#[cfg(test)]\nmod attacks;\n",
+        )
+        .unwrap();
         assert_eq!(
             unconfined_calls(dir.path(), RASTER_CALLS),
             vec!["api/x.rs".to_string()],
