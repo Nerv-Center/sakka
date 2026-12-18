@@ -1,9 +1,10 @@
 //! Reads for the tag list pages and the list editor. Names come in the given
-//! locale (normalised as writes normalise it), then as the canonical name.
-//! Text search matches anywhere in a name, lowercasing both sides in SQL
-//! (SQLite lowercases ASCII letters only), matches canonical names against
-//! the text normalised as they are stored, and matches other names in the
-//! given locale.
+//! locale (normalised as writes normalise it), then in `en`, then as the
+//! canonical name. Text search matches anywhere in a name, lowercasing both
+//! sides in SQL (SQLite lowercases ASCII letters only), matches canonical
+//! names against the text normalised as they are stored, and matches other
+//! names in the given locale and in `en`. The editor's alias list shows the given
+//! locale only, the locale alias writes use.
 
 use std::collections::HashMap;
 
@@ -140,11 +141,12 @@ pub async fn kinds(
 ) -> Result<Vec<KindInfo>, sqlx::Error> {
     let locale = ribotag::normalize_locale(locale);
     let rows = sqlx::query_as::<_, KindRow>(crate::sq(
-        "SELECT k.id, k.key, COALESCE(n.name, k.key) AS name, k.hue,
+        "SELECT k.id, k.key, COALESCE(n.name, en.name, k.key) AS name, k.hue,
                 k.cardinality, k.sort,
                 (SELECT COUNT(*) FROM list_tags t WHERE t.kind_id = k.id) AS tags
          FROM tag_kinds k
          LEFT JOIN tag_kind_names n ON n.kind_id = k.id AND n.locale = $2
+         LEFT JOIN tag_kind_names en ON en.kind_id = k.id AND en.locale = 'en'
          WHERE k.list_id = $1
          ORDER BY k.sort, k.id",
     ))
@@ -249,7 +251,7 @@ impl Search {
 /// Pushes `(<shown name matches> OR <canonical name matches>)`.
 fn push_name_match(query: &mut QueryBuilder<crate::Db>, search: &Search) {
     query
-        .push("(LOWER(COALESCE(n.name, t.canonical)) LIKE LOWER(")
+        .push("(LOWER(COALESCE(n.name, en.name, t.canonical)) LIKE LOWER(")
         .push_bind(search.text.clone())
         .push(") ESCAPE '!'");
     if let Some(canonical) = &search.canonical {
@@ -261,12 +263,13 @@ fn push_name_match(query: &mut QueryBuilder<crate::Db>, search: &Search) {
     query.push(")");
 }
 
-/// Pushes the condition that an other name of `t`, in `locale`, matches.
+/// Pushes the condition that an other name of `t`, in `locale` or `en`,
+/// matches.
 fn push_other_name_match(query: &mut QueryBuilder<crate::Db>, locale: &str, search: &Search) {
     query
-        .push("o.tag_id = t.id AND o.locale = ")
+        .push("o.tag_id = t.id AND o.locale IN (")
         .push_bind(locale.to_owned())
-        .push(" AND LOWER(o.name) LIKE LOWER(")
+        .push(", 'en') AND LOWER(o.name) LIKE LOWER(")
         .push_bind(search.text.clone())
         .push(") ESCAPE '!'");
 }
@@ -338,7 +341,9 @@ pub async fn search_tags(
         "SELECT COUNT(*) FROM list_tags t
          LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = ",
     );
-    total_query.push_bind(locale.clone()).push(" WHERE ");
+    total_query
+        .push_bind(locale.clone())
+        .push(" LEFT JOIN list_tag_names en ON en.tag_id = t.id AND en.locale = 'en' WHERE ");
     push_tag_condition(&mut total_query, list, query.kind, &locale, search.as_ref());
     let total: i64 = total_query
         .build_query_scalar::<i64>()
@@ -347,14 +352,16 @@ pub async fn search_tags(
 
     let mut page_query = QueryBuilder::<crate::Db>::new(
         "SELECT t.id, t.kind_id, t.canonical,
-                COALESCE(n.name, t.canonical) AS name
+                COALESCE(n.name, en.name, t.canonical) AS name
          FROM list_tags t
          LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = ",
     );
-    page_query.push_bind(locale.clone()).push(" WHERE ");
+    page_query
+        .push_bind(locale.clone())
+        .push(" LEFT JOIN list_tag_names en ON en.tag_id = t.id AND en.locale = 'en' WHERE ");
     push_tag_condition(&mut page_query, list, query.kind, &locale, search.as_ref());
     page_query
-        .push(" ORDER BY LOWER(COALESCE(n.name, t.canonical)), t.id LIMIT ")
+        .push(" ORDER BY LOWER(COALESCE(n.name, en.name, t.canonical)), t.id LIMIT ")
         .push_bind(i64::try_from(query.limit.min(MAX_PAGE)).unwrap_or(0))
         .push(" OFFSET ")
         .push_bind(i64::try_from(query.offset).unwrap_or(i64::MAX));
@@ -388,14 +395,14 @@ pub async fn search_tags(
 
     let mut implications_query = QueryBuilder::<crate::Db>::new(
         "SELECT i.tag_id, i.implies_tag_id,
-                COALESCE(n.name, t.canonical) AS name
+                COALESCE(n.name, en.name, t.canonical) AS name
          FROM list_tag_implications i
          JOIN list_tags t ON t.id = i.implies_tag_id
          LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = ",
     );
-    implications_query
-        .push_bind(locale.clone())
-        .push(" WHERE i.tag_id IN (");
+    implications_query.push_bind(locale.clone()).push(
+        " LEFT JOIN list_tag_names en ON en.tag_id = t.id AND en.locale = 'en' WHERE i.tag_id IN (",
+    );
     for (index, id) in ids.iter().enumerate() {
         if index != 0 {
             implications_query.push(", ");
@@ -489,7 +496,7 @@ pub async fn tag_options(
     let prefix = format!("{}%", escaped_search(q));
     let mut query = QueryBuilder::<crate::Db>::new(
         "SELECT t.id, t.list_id, t.kind_id, k.hue,
-                COALESCE(n.name, t.canonical) AS name,
+                COALESCE(n.name, en.name, t.canonical) AS name,
                 CASE WHEN ",
     );
     push_name_match(&mut query, &search);
@@ -503,7 +510,10 @@ pub async fn tag_options(
          LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = ",
         )
         .push_bind(locale.clone())
-        .push(" WHERE t.list_id IN (");
+        .push(
+            " LEFT JOIN list_tag_names en ON en.tag_id = t.id AND en.locale = 'en'
+         WHERE t.list_id IN (",
+        );
     for (index, list) in lists.iter().enumerate() {
         if index != 0 {
             query.push(", ");
@@ -513,11 +523,11 @@ pub async fn tag_options(
     query.push(") AND ");
     push_match(&mut query, &locale, &search);
     query
-        .push(" ORDER BY CASE WHEN LOWER(COALESCE(n.name, t.canonical)) LIKE LOWER(")
+        .push(" ORDER BY CASE WHEN LOWER(COALESCE(n.name, en.name, t.canonical)) LIKE LOWER(")
         .push_bind(prefix)
         .push(
             ") ESCAPE '!' THEN 0 ELSE 1 END,
-                LOWER(COALESCE(n.name, t.canonical)), t.id LIMIT ",
+                LOWER(COALESCE(n.name, en.name, t.canonical)), t.id LIMIT ",
         )
         .push_bind(i64::try_from(limit.min(MAX_PAGE)).unwrap_or(0));
     let rows: Vec<TagOptionRow> = query.build_query_as().fetch_all(&mut *conn).await?;

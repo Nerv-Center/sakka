@@ -546,6 +546,50 @@ async fn is_admin_reads_role_under_lock() {
     global_write.commit().await.unwrap();
 }
 
+#[tokio::test]
+async fn editor_reads_fall_back_to_english() {
+    let pool = crate::test_support::pool().await;
+    let list = make_list(&pool, Owner::Instance, "Hair").await;
+    let kind = make_kind(&pool, list, "Subject", "en").await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    let tag = create_tag_in(&mut tx, list, kind, "Long hair", "en")
+        .await
+        .unwrap();
+    add_alias_in(&mut tx, list, tag, "very long hair", "en")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let kind_rows = kinds(&mut conn, list, "de").await.unwrap();
+    let subject = kind_rows.iter().find(|row| row.id == kind).unwrap();
+    assert_eq!(subject.name, "Subject");
+    let page = search_tags(
+        &mut conn,
+        list,
+        "de",
+        TagQuery {
+            q: "very",
+            kind: None,
+            offset: 0,
+            limit: 50,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.tags[0].name, "Long hair");
+    // The editor lists aliases in the site's locale only, the locale alias
+    // writes use.
+    assert!(page.tags[0].aliases.is_empty());
+    let options = tag_options(&mut conn, &[list], "de", "very", 20)
+        .await
+        .unwrap();
+    assert_eq!(options.len(), 1);
+    assert_eq!(options[0].name, "Long hair");
+    assert_eq!(options[0].alias.as_deref(), Some("very long hair"));
+}
+
 async fn search_names(
     conn: &mut crate::content_references::Connection,
     list: ListId,

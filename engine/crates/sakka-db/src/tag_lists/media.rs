@@ -46,7 +46,8 @@ struct AddedTag {
 }
 
 /// Reads the tags visible through the lists usable for the file's space.
-/// `locale` is normalised as tag writes normalise it.
+/// `locale` is normalised as tag writes normalise it; a tag without a name in
+/// it shows its `en` name, then its canonical name.
 pub async fn media_tags_for(
     conn: &mut Connection,
     filename: &str,
@@ -61,7 +62,7 @@ pub async fn media_tags_for(
         .collect();
     let rows = sqlx::query_as::<_, MediaTagRow>(crate::sq(
         "SELECT mt.tag_id, mt.list_id, t.kind_id, k.sort AS kind_sort,
-                COALESCE(n.name, t.canonical) AS name,
+                COALESCE(n.name, en.name, t.canonical) AS name,
                 k.hue, l.icon AS list_icon
          FROM media_tags mt
          JOIN list_tags t ON t.id = mt.tag_id AND t.list_id = mt.list_id
@@ -69,6 +70,8 @@ pub async fn media_tags_for(
          JOIN tag_lists l ON l.id = mt.list_id
          LEFT JOIN list_tag_names n
            ON n.tag_id = t.id AND n.locale = $2
+         LEFT JOIN list_tag_names en
+           ON en.tag_id = t.id AND en.locale = 'en'
          WHERE mt.filename = $1",
     ))
     .bind(filename)

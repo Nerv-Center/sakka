@@ -929,3 +929,31 @@ async fn space_delete_hands_over_list_whose_tags_sit_outside_the_space() {
             .unwrap();
     assert_eq!((owner, kept, unused_left), (None, 2, 0));
 }
+
+#[tokio::test]
+async fn rating_named_under_english_on_a_german_site() {
+    let pool = crate::test_support::pool().await;
+    sqlx::query(crate::sq("DELETE FROM tag_lists WHERE builtin = 'rating'"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    crate::settings::set(&pool, crate::settings::SITE_LOCALE, "de")
+        .await
+        .unwrap();
+    crate::tag_lists::rating::ensure(&pool).await.unwrap();
+    let locales: Vec<String> = sqlx::query_scalar(crate::sq(
+        "SELECT DISTINCT n.locale FROM list_tag_names n
+         JOIN list_tags t ON t.id = n.tag_id
+         JOIN tag_lists l ON l.id = t.list_id
+         WHERE l.builtin = 'rating'",
+    ))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(locales, vec!["en".to_owned()]);
+    let options = crate::tag_lists::rating_options(&mut pool.acquire().await.unwrap(), "de")
+        .await
+        .unwrap();
+    let names: Vec<&str> = options.iter().map(|option| option.name.as_str()).collect();
+    assert_eq!(names, ["General", "Sensitive", "Questionable", "Explicit"]);
+}

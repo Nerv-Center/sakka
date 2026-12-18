@@ -24,7 +24,8 @@ pub struct RatingOption {
     pub name: String,
 }
 
-/// Ensures the built-in Rating list and its four tags exist.
+/// Ensures the built-in Rating list and its four tags exist, named under
+/// `en`; other locales fall back to those names.
 pub async fn ensure(pool: &crate::Pool) -> anyhow::Result<()> {
     let existing =
         sqlx::query_scalar::<_, i64>(crate::sq("SELECT id FROM tag_lists WHERE builtin = $1"))
@@ -34,7 +35,7 @@ pub async fn ensure(pool: &crate::Pool) -> anyhow::Result<()> {
     if existing.is_some() {
         return Ok(());
     }
-    let locale = super::rules::site_locale(pool).await?;
+    let locale = "en".to_owned();
     let mut tx = crate::begin_write(pool).await?;
     let now = sakka_content::dates::now_seconds();
     let list = sqlx::query_scalar::<_, i64>(crate::sq(
@@ -134,10 +135,11 @@ pub async fn rating_options(
 ) -> Result<Vec<RatingOption>, sqlx::Error> {
     let locale = ribotag::normalize_locale(locale);
     let mut rows = sqlx::query_as::<_, RatingOptionRow>(crate::sq(
-        "SELECT t.id, t.canonical, COALESCE(n.name, t.canonical) AS name
+        "SELECT t.id, t.canonical, COALESCE(n.name, en.name, t.canonical) AS name
          FROM list_tags t
          JOIN tag_lists l ON l.id = t.list_id
          LEFT JOIN list_tag_names n ON n.tag_id = t.id AND n.locale = $2
+         LEFT JOIN list_tag_names en ON en.tag_id = t.id AND en.locale = 'en'
          WHERE l.builtin = $1",
     ))
     .bind(RATING)

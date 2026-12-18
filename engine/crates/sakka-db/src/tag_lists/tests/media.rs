@@ -517,3 +517,49 @@ async fn concurrent_ratings_leave_one() {
     .unwrap();
     assert_eq!(tags, vec![explicit]);
 }
+
+#[tokio::test]
+async fn names_fall_back_to_english() {
+    let pool = crate::test_support::pool().await;
+    let list = instance_list(&pool, "Animals").await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    let kind = create_kind_in(&mut tx, list, "Subject", Cardinality::Many, "en")
+        .await
+        .unwrap();
+    let english = create_tag_in(&mut tx, list, kind, "Cat", "en")
+        .await
+        .unwrap();
+    let french = create_tag_in(&mut tx, list, kind, "Chien", "fr")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    add_file(&pool, "x.png").await;
+    let mut tx = begin_write(&pool).await.unwrap();
+    set_media_tags_in(&mut tx, "x.png", &[english, french], &[], None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let canonical = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(crate::sq(
+                "SELECT canonical FROM list_tags WHERE id = $1",
+            ))
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_ne!(canonical(english.0).await, "Cat");
+    let french_canonical = canonical(french.0).await;
+
+    let shown = media_tags_for(&mut pool.acquire().await.unwrap(), "x.png", "de")
+        .await
+        .unwrap();
+    let mut names: Vec<String> = shown.into_iter().map(|tag| tag.name).collect();
+    names.sort();
+    let mut expected = vec!["Cat".to_owned(), french_canonical];
+    expected.sort();
+    assert_eq!(names, expected);
+}
