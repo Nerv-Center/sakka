@@ -93,14 +93,17 @@ const COMMIT_LIMIT: Duration = Duration::from_secs(300);
 /// Wait until the delete of [`CATEGORY`] has committed; how long after
 /// `since` it did.
 pub(super) async fn committed(instance: &Instance, since: Instant) -> Duration {
-    while sakka_db::categories::exists(&instance.state.pool, PUBLIC_SPACE, CATEGORY)
-        .await
-        .expect("category lookup")
-    {
+    loop {
+        match sakka_db::categories::exists(&instance.state.pool, PUBLIC_SPACE, CATEGORY).await {
+            Ok(false) => return since.elapsed(),
+            Ok(true) => tokio::time::sleep(Duration::from_millis(50)).await,
+            // A delete past the route timeout holds its connection until it
+            // commits, and the SQLite test database has only one.
+            Err(sqlx::Error::PoolTimedOut) => {}
+            Err(error) => panic!("category lookup: {error}"),
+        }
         assert!(since.elapsed() < COMMIT_LIMIT, "the delete did not commit");
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    since.elapsed()
 }
 
 /// How many of the author's seeded posts `category` of [`PUBLIC_SPACE`]
