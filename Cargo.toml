@@ -28,9 +28,9 @@ kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53
 mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d" }
 banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
 ribotag = { git = "https://codeberg.org/0xdev/crateyard", rev = "50eb556aa407226ceff936bcf6aa2810e1ecafdf" }
-baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
-baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
-baitai-hub = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
+baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "a147cea4e568175def399ad2a0c340a56a609731" }
+baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "a147cea4e568175def399ad2a0c340a56a609731" }
+baitai-hub = { git = "https://codeberg.org/0xdev/baitai", rev = "a147cea4e568175def399ad2a0c340a56a609731" }
 # Serde + schema
 serde        = { version = "1", features = ["derive"] }
 serde_json   = { version = "1", features = ["raw_value"] }
