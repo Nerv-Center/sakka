@@ -142,5 +142,6 @@ function setDecorative(index: number, decorative: boolean) {
 button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 36px; padding: 6px 9px; background: var(--admin-surface); color: var(--admin-fg); border: 1px solid var(--admin-border); border-radius: 5px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
 :is(button,input,textarea,select):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-@container page-editor (max-width:800px) { button { min-width: 44px; min-height: 44px; } .field input, .field textarea, .field select { font-size: 16px; } }
+/* 44px touch targets. The checkbox is tapped through its label, which centres it beside its text. */
+@container page-editor (max-width:800px) { button { min-width: 44px; min-height: 44px; } .field input:not([type="checkbox"]), .check { min-height: 44px; } .field input, .field textarea, .field select { font-size: 16px; } }
 </style>
