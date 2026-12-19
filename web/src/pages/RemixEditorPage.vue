@@ -227,9 +227,11 @@ const saveLabel = computed(() => saving.value ? t('pages.remixEditorPage.saving'
   .remix-panels { width: auto; border-left-width: 0; border-top-width: 1px; overflow: visible; }
 
   /* 44px touch targets, as in the block page editor. The back link and the
-     delete buttons hold only an icon, so they are flex boxes that centre it. */
+     delete buttons hold only an icon, so they are flex boxes that centre it.
+     The focal point picker is a child component, so its buttons need :deep(). */
   button, input, .back-link { min-height: 44px; }
   .back-link, .remix-delete { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .focal-picker :deep(button) { min-height: 44px; min-width: 44px; }
 }
 
 /* The button focus ring from uno.config.ts, drawn inside the remix rows'
