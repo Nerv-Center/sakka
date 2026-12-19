@@ -34,7 +34,8 @@ async function openRemixEditor(page: Page, name: string): Promise<string> {
   }
   await page.goto(`/_kanri/admin/media/remix/${encodeURIComponent(stored)}`)
   await expect(page.getByText(`Remix: ${stored}`, { exact: true })).toBeVisible()
-  await expect(page.getByText('50% 40%', { exact: true })).toBeVisible()
+  // The focal point picker under the photo shows the selected remix's point.
+  await expect(page.getByText('50%, 40%', { exact: true })).toBeVisible()
   return stored
 }
 
@@ -86,8 +87,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // So does each remix's delete button.
     await expect(page.getByRole('button', { name: 'Delete remix', exact: true })).toHaveCount(2)
     for (const label of ['Label', 'Focal point']) await expect(page.getByText(label, { exact: true })).toHaveCSS('color', muted)
-    await expect(page.getByText('50% 40%', { exact: true })).toHaveCSS('color', fg)
-    await expect(page.getByRole('button', { name: 'Reset to center', exact: true })).toHaveCSS('color', muted)
+    // The focal point's value and its Change button read like the text around them.
+    await expect(page.getByText('50%, 40%', { exact: true })).toHaveCSS('color', fg)
+    await expect(page.getByRole('button', { name: 'Change', exact: true })).toHaveCSS('color', fg)
     await expect(page.getByText('Not used by any space.', { exact: true })).toHaveCSS('color', muted)
     // The selected remix reads against its tint; the others are muted.
     await expect(page.getByText('Banner', { exact: true })).toHaveCSS('color', fg)
@@ -165,9 +167,9 @@ test('remix editor selects a remix from the keyboard', async ({ page }) => {
   await expect(square).toHaveCSS('outline-color', accent)
   await expect(square).toHaveCSS('outline-offset', '-2px')
 
-  // Enter selects it, so Settings shows its focal point.
+  // Enter selects it, so the focal point picker shows its focal point.
   await page.keyboard.press('Enter')
-  await expect(page.getByText('68% 30%', { exact: true })).toBeVisible()
+  await expect(page.getByText('68%, 30%', { exact: true })).toBeVisible()
 
   // The next Tab moves to its delete button, which shows the same ring.
   const deleteSquare = page.getByRole('button', { name: 'Delete remix', exact: true }).nth(1)
@@ -181,7 +183,7 @@ test('remix editor selects a remix from the keyboard', async ({ page }) => {
 test('remix editor puts its panels below the photo on a phone', async ({ page }) => {
   await openRemixEditor(page, `market-stall-panels-${process.pid}.png`)
   const surface = page.locator('.kanri-surface')
-  const photo = surface.locator('img')
+  const photo = page.getByTestId('focal-picker-image')
   const remixes = page.getByRole('heading', { name: 'Remixes', exact: true })
 
   for (const width of [1280, 390, 320]) {
