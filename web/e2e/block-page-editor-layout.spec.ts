@@ -73,8 +73,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }
 
         if (width < 800) {
+          // A tap on a label acts on the input inside it, so such an input is
+          // measured by its label.
           const small = await surface.evaluate(root =>
             [...root.querySelectorAll('button:not([role="switch"]), input:not([type="radio"]), select')]
+              .map(el => (el.tagName === 'INPUT' && el.closest('label')) || el)
               .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.width < 44 || box.height < 44) })
               .map(el => {
                 const box = el.getBoundingClientRect()
