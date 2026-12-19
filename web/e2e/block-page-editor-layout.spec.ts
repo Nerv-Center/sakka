@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { blankIcons, resizeViewport, tokenColour } from './_helpers'
+import { blankIcons, resizeViewport, smallTouchTargets, tokenColour } from './_helpers'
 
 // A block-mode page with one block of every type and the nav-order field shown,
 // so every control of the block page editor is on screen.
@@ -73,14 +73,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }
 
         if (width < 800) {
-          const small = await surface.evaluate(root =>
-            [...root.querySelectorAll('button:not([role="switch"]), input:not([type="radio"]), select')]
-              .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.width < 44 || box.height < 44) })
-              .map(el => {
-                const box = el.getBoundingClientRect()
-                const name = el.getAttribute('aria-label') ?? el.getAttribute('placeholder') ?? el.textContent?.trim() ?? ''
-                return `${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}x${Math.round(box.height)}`
-              }))
+          const small = await smallTouchTargets(surface)
           expect(small, `${width}px: controls smaller than 44px`).toEqual([])
           await page.screenshot({ path: testInfo.outputPath(`block-editor-${colorScheme}-${width}.png`) })
         }

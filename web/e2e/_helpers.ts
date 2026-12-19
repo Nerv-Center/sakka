@@ -188,6 +188,24 @@ export async function blankIcons(root: Locator): Promise<string[]> {
 }
 
 /**
+ * Controls inside `root` that are displayed and under 44px in either direction,
+ * as `tag "name" WxH`: buttons other than switches, inputs other than radios,
+ * and selects. A tap on a label acts on the input inside it, so such an input
+ * is measured by its label.
+ */
+export async function smallTouchTargets(root: Locator): Promise<string[]> {
+  return root.evaluate(el =>
+    [...el.querySelectorAll('button:not([role="switch"]), input:not([type="radio"]), select')]
+      .map(control => (control.tagName === 'INPUT' && control.closest('label')) || control)
+      .filter(control => { const box = control.getBoundingClientRect(); return box.width > 0 && (box.width < 44 || box.height < 44) })
+      .map(control => {
+        const box = control.getBoundingClientRect()
+        const name = control.getAttribute('aria-label') ?? control.getAttribute('placeholder') ?? control.textContent?.trim() ?? ''
+        return `${control.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}x${Math.round(box.height)}`
+      }))
+}
+
+/**
  * The colour an admin colour token such as `--admin-fg` resolves to in the
  * current colour scheme, read from a probe element added inside `within`, the
  * page body by default.
