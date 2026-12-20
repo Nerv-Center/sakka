@@ -98,6 +98,15 @@ mod token;
 
 pub use access::{Access, Presented, Principal, access, current};
 
+/// Capture the site's access revision at the start of sign-in.
+/// A site that has never been bootstrapped starts at zero.
+pub async fn access_revision(pool: &Pool) -> Result<i64> {
+    let revision = sqlx::query_scalar("SELECT access_revision FROM bootstrap_claim WHERE id = 1")
+        .fetch_optional(pool)
+        .await?;
+    Ok(revision.unwrap_or(0))
+}
+
 /// Setup-token sessions last at most an hour.
 pub const SETUP_TOKEN_SESSION_SECS: i64 = 3600;
 
@@ -311,6 +320,8 @@ pub enum Grant<'a> {
     Session {
         proof: Proof<'a>,
         ttl_secs: i64,
+        /// Site access revision captured before the first sign-in step.
+        access_revision: i64,
     },
     Account(NewAccount<'a>),
     /// An API token for `user_id`, minted with the active session or
@@ -387,7 +398,7 @@ pub enum Refusal {
     ZoneDenied,
     /// The network policy requires a second factor that was not proven.
     MfaRequired,
-    /// The account's password, role or TOTP secret changed, or it is gone.
+    /// The account is gone or its access, role or credentials changed.
     CredentialsChanged,
     /// The passkey or OIDC link the proof used no longer exists.
     FactorRemoved,
@@ -535,7 +546,11 @@ async fn clear(
 ) -> Result<std::result::Result<Cleared, Refusal>> {
     let mut tx = crate::begin_write(pool).await?;
     let cleared = match grant {
-        Grant::Session { proof, ttl_secs } => session::clear(&mut tx, fw, origin, proof, ttl_secs)
+        Grant::Session {
+            proof,
+            ttl_secs,
+            access_revision,
+        } => session::clear(&mut tx, fw, origin, proof, ttl_secs, access_revision)
             .await?
             .map(ClearedGrant::Session),
         Grant::Account(new_account) => account::clear(&mut tx, fw, origin, new_account)

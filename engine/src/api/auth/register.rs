@@ -17,6 +17,7 @@ pub async fn register(
     Json(body): Json<RegisterRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
+    let access_revision = sakka_db::admission::access_revision(pool).await?;
     let ip = origin.client().map(|ip| ip.to_string());
 
     // --- Bootstrap: allow first user regardless of registration settings ---
@@ -267,6 +268,7 @@ pub async fn register(
         sakka_db::admission::Grant::Session {
             proof,
             ttl_secs: SESSION_TTL_SECS,
+            access_revision,
         },
     )
     .await?;

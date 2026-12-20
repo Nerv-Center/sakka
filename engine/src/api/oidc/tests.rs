@@ -175,6 +175,7 @@ async fn exchange_rejects_a_code_redeemed_from_a_different_browser() {
         code.clone(),
         OidcExchange {
             user_id: uid,
+            access_revision: 0,
             provider: "test".into(),
             subject: "fb-bind-subject".into(),
             created_at: Instant::now(),
@@ -729,6 +730,7 @@ async fn parallel_starts_preserve_each_flows_exchange_binding() {
             code.into(),
             OidcExchange {
                 user_id: uid,
+                access_revision: 0,
                 provider: "test".into(),
                 subject: "parallel-subject".into(),
                 created_at: Instant::now(),

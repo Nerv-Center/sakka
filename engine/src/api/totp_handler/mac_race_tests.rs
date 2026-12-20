@@ -31,6 +31,7 @@ async fn held_totp_verify_cannot_claim_code_or_session_after_wan_deny() {
         user_id,
         "synthetic-password-hash".into(),
         sakka_db::admission::FirstFactor::Password,
+        0,
     )
     .await;
     let code = totp_from_base32(&encoded)

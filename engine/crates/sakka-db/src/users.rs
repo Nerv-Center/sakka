@@ -30,6 +30,7 @@ pub struct UserRow {
     pub password_hash: String,
     pub role: String,
     pub disabled: bool,
+    pub access_revision: i64,
     pub created_at: i64,
     pub updated_at: i64,
     // Added by migration 0006

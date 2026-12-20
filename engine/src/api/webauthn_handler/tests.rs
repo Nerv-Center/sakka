@@ -94,6 +94,7 @@ async fn passkey_admin_nonlocal_mfa_floor_blocks_unenrolled_accounts() {
                 &user,
                 POLICY_CREDENTIAL_ID,
                 crate::api::origin_from(ip).0,
+                0,
             )
             .await;
             assert!(
@@ -117,6 +118,7 @@ async fn passkey_admin_nonlocal_mfa_floor_challenges_enrolled_accounts() {
         &user,
         POLICY_CREDENTIAL_ID,
         crate::api::origin_from("203.0.113.20").0,
+        0,
     )
     .await
     .unwrap();
@@ -144,6 +146,7 @@ async fn passkey_local_admin_and_regular_user_keep_configured_access() {
             &user,
             POLICY_CREDENTIAL_ID,
             crate::api::origin_from(ip).0,
+            0,
         )
         .await
         .unwrap();
@@ -164,6 +167,7 @@ async fn invalid_mac_policy_cannot_issue_a_passkey_session() {
         &user,
         POLICY_CREDENTIAL_ID,
         crate::api::origin_from("203.0.113.20").0,
+        0,
     )
     .await;
     assert!(matches!(
@@ -198,6 +202,7 @@ async fn passkey_blocked_zone_still_denies_an_enrolled_admin() {
         &user,
         POLICY_CREDENTIAL_ID,
         crate::api::origin_from("203.0.113.20").0,
+        0,
     )
     .await;
     assert!(matches!(

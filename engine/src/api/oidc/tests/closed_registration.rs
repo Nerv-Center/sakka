@@ -54,6 +54,10 @@ pub(super) async fn callback_location(router: &Router) -> String {
     let start = start_request(router, &cookies, 0).await;
     let key = authorization_state(&start);
     cookies.receive(&start, 0);
+    finish_callback(router, &cookies, &key).await
+}
+
+async fn finish_callback(router: &Router, cookies: &BrowserCookies, key: &str) -> String {
     let callback = router
         .clone()
         .oneshot(
@@ -72,6 +76,85 @@ pub(super) async fn callback_location(router: &Router) -> String {
         .to_str()
         .unwrap()
         .to_owned()
+}
+
+#[tokio::test]
+async fn account_access_oidc_requires_fresh_authorization_and_exchange_after_enable() {
+    use sakka_db::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let (_tmp, state, router, provider) = provider_app("access-oidc", "access-sub").await;
+    let id = sakka_db::users::create(&state.pool, "access-oidc", "*", sakka_db::users::Role::User)
+        .await
+        .unwrap();
+    sakka_db::oidc::link(&state.pool, id, "test", "access-sub")
+        .await
+        .unwrap();
+
+    let begin = async || {
+        let mut cookies = BrowserCookies::default();
+        let start = start_request(&router, &cookies, 0).await;
+        let key = authorization_state(&start);
+        cookies.receive(&start, 0);
+        (cookies, key)
+    };
+    let exchange = async |cookies: &BrowserCookies, code: &str| {
+        router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/oidc/exchange")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, cookies.header(2, "/api/auth/oidc/exchange"))
+                    .body(Body::from(serde_json::json!({ "code": code }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    };
+
+    let (exchange_cookies, exchange_key) = begin().await;
+    let pending_exchange = finish_callback(&router, &exchange_cookies, &exchange_key).await;
+    let pending_code = pending_exchange
+        .strip_prefix("/_kanri/login?oidc_code=")
+        .unwrap();
+    let (old_cookies, old_key) = begin().await;
+    assert_eq!(
+        set_disabled_authorized(&state.pool, id, true, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    let (disabled_cookies, disabled_key) = begin().await;
+    assert_eq!(
+        set_disabled_authorized(&state.pool, id, false, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    assert_eq!(
+        finish_callback(&router, &old_cookies, &old_key).await,
+        "/_kanri/login?oidc_error=user_error"
+    );
+    assert_eq!(
+        finish_callback(&router, &disabled_cookies, &disabled_key).await,
+        "/_kanri/login?oidc_error=user_error"
+    );
+    assert_eq!(
+        exchange(&exchange_cookies, pending_code).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let (fresh_cookies, fresh_key) = begin().await;
+    let fresh_exchange = finish_callback(&router, &fresh_cookies, &fresh_key).await;
+    let fresh_code = fresh_exchange
+        .strip_prefix("/_kanri/login?oidc_code=")
+        .unwrap();
+    assert_eq!(exchange(&fresh_cookies, fresh_code).await, StatusCode::OK);
+    provider.abort();
 }
 
 #[tokio::test]

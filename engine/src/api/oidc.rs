@@ -52,6 +52,7 @@ pub(crate) const OIDC_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 /// that redeems it, so an unredeemed code leaves no session behind.
 pub struct OidcExchange {
     pub user_id: i64,
+    pub access_revision: i64,
     pub provider: String,
     pub subject: String,
     pub created_at: Instant,
@@ -332,6 +333,7 @@ pub async fn start(
     if binding_count >= MAX_BROWSER_FLOWS {
         return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
     }
+    let access_revision = sakka_db::admission::access_revision(&state.pool).await?;
 
     // --- PKCE ---
     let mut verifier_bytes = [0u8; 32];
@@ -381,6 +383,7 @@ pub async fn start(
     {
         let flow = OidcFlowState {
             provider_name: meta.name.clone(),
+            access_revision,
             source_ip: source_ip.clone(),
             pkce_verifier,
             redirect_uri,
@@ -500,6 +503,7 @@ async fn required_mfa_redirect(
     user: &sakka_db::users::UserRow,
     provider: &str,
     subject: &str,
+    access_revision: i64,
 ) -> Redirect {
     let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
         .await
@@ -517,6 +521,7 @@ async fn required_mfa_redirect(
             provider: provider.to_owned(),
             subject: subject.to_owned(),
         },
+        access_revision,
     )
     .await;
     let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
@@ -732,6 +737,10 @@ async fn complete_callback(
     let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {
         return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
     };
+    let access_revision = flow.access_revision;
+    if user_row.disabled || user_row.access_revision > access_revision {
+        return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+    }
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without
     // this, OIDC is an MFA-free side door to an admin session over the WAN — the
@@ -746,7 +755,9 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
         }
         MacDecision::Allow(MfaRequirement::Required) => {
-            return Err(required_mfa_redirect(state, &user_row, &meta.name, &sub).await);
+            return Err(
+                required_mfa_redirect(state, &user_row, &meta.name, &sub, access_revision).await,
+            );
         }
         _ => {}
     }
@@ -765,13 +776,22 @@ async fn complete_callback(
                 subject: &sub,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision,
         },
     )
     .await;
     match checked {
         Ok(None) => {}
         Ok(Some(refusal)) => {
-            return Err(oidc_refusal_redirect(state, &user_row, &meta.name, &sub, refusal).await);
+            return Err(oidc_refusal_redirect(
+                state,
+                &user_row,
+                &meta.name,
+                &sub,
+                refusal,
+                access_revision,
+            )
+            .await);
         }
         Err(error) => {
             tracing::error!("OIDC session check failed: {error:#}");
@@ -818,6 +838,7 @@ async fn complete_callback(
             exchange_code.clone(),
             OidcExchange {
                 user_id,
+                access_revision,
                 provider: meta.name.clone(),
                 subject: sub,
                 created_at: now,
@@ -836,10 +857,13 @@ async fn oidc_refusal_redirect(
     provider: &str,
     subject: &str,
     refusal: sakka_db::admission::Refusal,
+    access_revision: i64,
 ) -> Redirect {
     use sakka_db::admission::Refusal;
     match refusal {
-        Refusal::MfaRequired => required_mfa_redirect(state, user, provider, subject).await,
+        Refusal::MfaRequired => {
+            required_mfa_redirect(state, user, provider, subject, access_revision).await
+        }
         Refusal::Blocked => Redirect::to("/_kanri/login?oidc_error=blocked"),
         Refusal::ZoneDenied => Redirect::to("/_kanri/login?oidc_error=zone_denied"),
         _ => Redirect::to("/_kanri/login?oidc_error=user_error"),
@@ -901,6 +925,7 @@ pub async fn exchange(
                 subject: &pending.subject,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision: pending.access_revision,
         },
     )
     .await?;

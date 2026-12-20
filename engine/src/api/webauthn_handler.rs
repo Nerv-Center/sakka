@@ -286,6 +286,7 @@ pub async fn authenticate_start(
     State(state): State<Arc<AppState>>,
     Extension(ClientIp(source_ip)): Extension<ClientIp>,
 ) -> Result<Json<AuthenticateStartResponse>, ApiError> {
+    let access_revision = sakka_db::admission::access_revision(&state.pool).await?;
     let (options, auth_state) =
         state
             .webauthn
@@ -327,6 +328,7 @@ pub async fn authenticate_start(
             state_id.clone(),
             crate::serve::PasskeyAuthState {
                 auth_state,
+                access_revision,
                 created_at: now,
                 source_ip,
             },
@@ -348,6 +350,7 @@ pub async fn authenticate_finish(
 ) -> Result<axum::response::Response, ApiError> {
     let crate::serve::PasskeyAuthState {
         auth_state,
+        access_revision,
         created_at: created,
         ..
     } = state
@@ -405,7 +408,7 @@ pub async fn authenticate_finish(
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
-    finish_verified_passkey_login(&state, &user, &credential_id_hex, origin).await
+    finish_verified_passkey_login(&state, &user, &credential_id_hex, origin, access_revision).await
 }
 
 /// Apply sign-in policy and issue a session only after WebAuthn verification.
@@ -416,6 +419,7 @@ async fn finish_verified_passkey_login(
     user: &sakka_db::users::UserRow,
     credential_id_hex: &str,
     origin: sakka_db::admission::Origin,
+    access_revision: i64,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
     let mac_config = sakka_db::mac::load_config(&state.pool).await?;
@@ -448,6 +452,7 @@ async fn finish_verified_passkey_login(
                 credential_id_hex,
             },
             ttl_secs: crate::api::auth::SESSION_TTL_SECS,
+            access_revision,
         },
     )
     .await?;
@@ -465,6 +470,7 @@ async fn finish_verified_passkey_login(
                     sakka_db::admission::FirstFactor::Passkey {
                         credential_id_hex: credential_id_hex.to_owned(),
                     },
+                    access_revision,
                 )
                 .await;
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {

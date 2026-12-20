@@ -59,6 +59,7 @@ pub(super) async fn clear(
     origin: Origin,
     proof: Proof<'_>,
     ttl_secs: i64,
+    access_revision: i64,
 ) -> Result<Result<ClearedSession, Refusal>> {
     let zone = origin.zone();
     let (user_id, role) = match proof {
@@ -84,12 +85,13 @@ pub(super) async fn clear(
             password_hash,
             role,
         } => {
-            if !lock_unchanged_account(tx, user_id, password_hash, role).await? {
+            if !lock_unchanged_account(tx, user_id, password_hash, role, access_revision).await? {
                 return Ok(Err(Refusal::CredentialsChanged));
             }
             (user_id, role.to_owned())
         }
-        Proof::Oidc { user_id, .. } => match lock_account_role(tx, user_id).await? {
+        Proof::Oidc { user_id, .. } => match lock_account_role(tx, user_id, access_revision).await?
+        {
             Some(role) => (user_id, role),
             None => return Ok(Err(Refusal::CredentialsChanged)),
         },
@@ -185,33 +187,43 @@ pub(super) async fn clear(
 }
 
 /// Lock the user row while its password hash and role are still the ones the
-/// caller verified. Password changes and role changes write this row.
+/// caller verified and the account has allowed sign-in since the flow started.
 async fn lock_unchanged_account(
     tx: &mut WriteTransaction,
     user_id: i64,
     password_hash: &str,
     role: &str,
+    access_revision: i64,
 ) -> Result<bool> {
     let matched = sqlx::query(sq(
-        "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3",
+        "UPDATE users SET id=id WHERE id=$1 AND password_hash=$2 AND role=$3
+         AND disabled=FALSE AND access_revision<=$4",
     ))
     .bind(user_id)
     .bind(password_hash)
     .bind(role)
+    .bind(access_revision)
     .execute(&mut ***tx)
     .await?;
     Ok(matched.rows_affected() != 0)
 }
 
-/// Lock the user row and read its current role.
-async fn lock_account_role(tx: &mut WriteTransaction, user_id: i64) -> Result<Option<String>> {
+/// Lock the user row and read its current role if sign-in is still allowed.
+async fn lock_account_role(
+    tx: &mut WriteTransaction,
+    user_id: i64,
+    access_revision: i64,
+) -> Result<Option<String>> {
     if !crate::grant_authority::lock_user(tx, user_id).await? {
         return Ok(None);
     }
-    Ok(sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
-        .bind(user_id)
-        .fetch_optional(&mut ***tx)
-        .await?)
+    Ok(sqlx::query_scalar(sq(
+        "SELECT role FROM users WHERE id=$1 AND disabled=FALSE AND access_revision<=$2",
+    ))
+    .bind(user_id)
+    .bind(access_revision)
+    .fetch_optional(&mut ***tx)
+    .await?)
 }
 
 async fn totp_secret(tx: &mut WriteTransaction, user_id: i64) -> Result<Option<String>> {

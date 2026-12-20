@@ -356,11 +356,14 @@ pub(crate) async fn current_for(
             },
         );
     };
-    let role: Option<String> = sqlx::query_scalar(sq(SITE_ROLE_SQL))
+    let role: Option<String> = sqlx::query_scalar(sq(ENABLED_SITE_ROLE_SQL))
         .bind(user_id)
         .fetch_optional(&mut **tx)
         .await?;
-    let is_admin = is_site_admin(role.as_deref());
+    let Some(role) = role else {
+        return Ok(GrantStatus::AuthorityRevoked);
+    };
+    let is_admin = is_site_admin(Some(&role));
     let Some(space) = space else {
         return Ok(site_wide_status(is_admin));
     };
@@ -385,8 +388,8 @@ pub(crate) async fn current_for(
     })
 }
 
-/// The account's site role, or no row for a deleted account.
-const SITE_ROLE_SQL: &str = "SELECT role FROM users WHERE id=$1";
+/// The account's site role while the account is enabled.
+const ENABLED_SITE_ROLE_SQL: &str = "SELECT role FROM users WHERE id=$1 AND disabled=FALSE";
 
 /// Whether a site role grants site administrator authority.
 fn is_site_admin(role: Option<&str>) -> bool {
@@ -414,7 +417,7 @@ pub async fn current_unlocked(pool: &crate::Pool, actor: GrantActor<'_>) -> Resu
     else {
         return Ok(GrantStatus::Current);
     };
-    let role: Option<String> = sqlx::query_scalar(sq(SITE_ROLE_SQL))
+    let role: Option<String> = sqlx::query_scalar(sq(ENABLED_SITE_ROLE_SQL))
         .bind(user_id)
         .fetch_optional(pool)
         .await?;

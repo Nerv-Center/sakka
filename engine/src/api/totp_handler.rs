@@ -140,7 +140,11 @@ pub async fn verify(
 
     let user = sakka_db::users::find_by_id(&state.pool, user_id)
         .await?
-        .filter(|user| user.password_hash == challenge.credential_hash.as_str())
+        .filter(|user| {
+            !user.disabled
+                && user.access_revision <= challenge.access_revision
+                && user.password_hash == challenge.credential_hash.as_str()
+        })
         .ok_or_else(|| {
             ApiError(
                 StatusCode::UNAUTHORIZED,
@@ -199,6 +203,7 @@ pub async fn verify(
                 code: &body.code,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision: challenge.access_revision,
         },
     )
     .await?;
@@ -503,6 +508,7 @@ mod tests {
             "synthetic-mfa-challenge".into(),
             crate::serve::MfaChallenge {
                 user_id: uid,
+                access_revision: 0,
                 credential_hash: zeroize::Zeroizing::new(user.password_hash),
                 first: sakka_db::admission::FirstFactor::Password,
                 created_at: Instant::now(),
@@ -552,6 +558,7 @@ mod tests {
             "mac-failure-challenge".into(),
             crate::serve::MfaChallenge {
                 user_id: uid,
+                access_revision: 0,
                 credential_hash: zeroize::Zeroizing::new(user.password_hash),
                 first: sakka_db::admission::FirstFactor::Password,
                 created_at: Instant::now(),
@@ -676,6 +683,7 @@ mod tests {
             "expired_token".to_string(),
             crate::serve::MfaChallenge {
                 user_id: 42,
+                access_revision: 0,
                 credential_hash: zeroize::Zeroizing::new("expired".into()),
                 first: sakka_db::admission::FirstFactor::Password,
                 created_at: past,

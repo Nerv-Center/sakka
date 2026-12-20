@@ -618,6 +618,7 @@ async fn check_runs_every_test_and_creates_nothing() {
     let grant = Grant::Session {
         proof: password(uid, "user"),
         ttl_secs: 3600,
+        access_revision: access_revision(&pool).await.unwrap(),
     };
     assert_eq!(
         check(&pool, rules.gate(), from(WAN), grant).await.unwrap(),
@@ -629,6 +630,104 @@ async fn check_runs_every_test_and_creates_nothing() {
         check(&pool, rules.gate(), from(WAN), grant).await.unwrap(),
         Some(Refusal::Blocked)
     );
+}
+
+#[tokio::test]
+async fn account_access_session_admission_orders_before_or_after_disable() {
+    use crate::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(tmp.path()).await;
+    let rules = Rules::new().await;
+    let id = user(&pool, "held-session-owner", crate::users::Role::User).await;
+    let origin = from(LOCAL);
+    let starting_revision = access_revision(&pool).await.unwrap();
+    assert_eq!(starting_revision, 0);
+    let fixture_timestamp = crate::users::find_by_id(&pool, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .updated_at;
+    let grant = |access_revision| Grant::Session {
+        proof: password(id, "user"),
+        ttl_secs: 3600,
+        access_revision,
+    };
+
+    let Cleared {
+        mut tx,
+        grant: cleared,
+    } = clear(&pool, rules.gate(), origin, grant(starting_revision))
+        .await
+        .unwrap()
+        .unwrap();
+    let ClearedGrant::Session(cleared_session) = cleared else {
+        panic!("session grant cleared as a different type");
+    };
+    let (started, waiting) = tokio::sync::oneshot::channel();
+    let mut disable = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            started.send(()).unwrap();
+            set_disabled_authorized(&pool, id, true, GrantActor::GlobalToken).await
+        }
+    });
+    waiting.await.unwrap();
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut disable).await;
+    let session = cleared_session.insert(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        early.is_err(),
+        "disable passed the user row held by session admission"
+    );
+    assert_eq!(
+        tokio::time::timeout(crate::test_support::HANG_LIMIT, disable)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    assert!(
+        current(&pool, Presented::Session(session.token()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let disabled_revision = access_revision(&pool).await.unwrap();
+    assert_eq!(disabled_revision, starting_revision + 1);
+    assert_eq!(
+        refused(admit(&pool, rules.gate(), origin, grant(disabled_revision)).await),
+        Refusal::CredentialsChanged
+    );
+    assert_eq!(
+        set_disabled_authorized(&pool, id, false, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    // Give the starting and ending account states the same wall clock time
+    // without depending on the machine finishing both writes in one second.
+    sqlx::query(crate::sq("UPDATE users SET updated_at=$1 WHERE id=$2"))
+        .bind(fixture_timestamp)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let enabled_revision = access_revision(&pool).await.unwrap();
+    assert_eq!(enabled_revision, disabled_revision + 1);
+    for stale in [starting_revision, disabled_revision] {
+        assert_eq!(
+            refused(admit(&pool, rules.gate(), origin, grant(stale)).await),
+            Refusal::CredentialsChanged
+        );
+    }
+    admitted(admit(&pool, rules.gate(), origin, grant(enabled_revision)).await);
+    crate::test_support::cleanup(pool).await;
 }
 
 /// `ProofKind::ALL` lists every kind: the exhaustive match below gives each

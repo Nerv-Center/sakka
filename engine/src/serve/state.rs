@@ -31,6 +31,7 @@ pub struct OidcProviderMeta {
 /// State stored per in-flight OIDC authorization request.
 pub struct OidcFlowState {
     pub provider_name: String,
+    pub access_revision: i64,
     /// Resolved client IP used to bound pending login flows per source.
     pub source_ip: Option<String>,
     /// PKCE code verifier (random bytes, base64url-encoded, no padding).
@@ -51,6 +52,7 @@ pub struct OidcFlowState {
 /// browser to keep the same network address throughout the ceremony.
 pub struct PasskeyAuthState {
     pub auth_state: webauthn_rs::prelude::DiscoverableAuthentication,
+    pub access_revision: i64,
     pub created_at: std::time::Instant,
     pub source_ip: Option<String>,
 }
@@ -122,6 +124,7 @@ impl CrawlerCache {
 /// and the TOTP step rechecks that `first` still exists.
 pub struct MfaChallenge {
     pub user_id: i64,
+    pub access_revision: i64,
     pub credential_hash: Zeroizing<String>,
     pub first: sakka_db::admission::FirstFactor,
     pub created_at: std::time::Instant,

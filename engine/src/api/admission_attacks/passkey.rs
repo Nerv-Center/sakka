@@ -128,6 +128,41 @@ fn finish(ip: &str, body: serde_json::Value) -> Request<Body> {
     )
 }
 
+#[tokio::test]
+async fn account_access_passkey_requires_a_fresh_ceremony_after_enable() {
+    use sakka_db::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let h = Harness::new().await;
+    let id = passkey_user(&h, "access-passkey", Role::User).await;
+    let before_disable = signed_assertion(&h, WAN, id).await;
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, true, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    let while_disabled = signed_assertion(&h, WAN, id).await;
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, false, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    for assertion in [before_disable, while_disabled] {
+        let reply = h.send(finish(WAN, assertion)).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        assert!(reply.session_cookie.is_none());
+    }
+    assert_eq!(h.sessions_of(id).await, 0);
+    let fresh = signed_assertion(&h, WAN, id).await;
+    let reply = h.send(finish(WAN, fresh)).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert!(reply.session_cookie.is_some());
+}
+
 /// The homemade assertion is accepted, so refusals below come from policy.
 #[tokio::test]
 async fn passkey_sign_in_from_wan_creates_a_session_when_policy_allows() {

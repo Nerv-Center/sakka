@@ -45,6 +45,7 @@ async fn held_verified_passkey_cannot_issue_session_after_wan_deny() {
             &held_user,
             "aabbccdd",
             crate::api::origin_from("203.0.113.71").0,
+            0,
         )
         .await
     });
@@ -80,6 +81,7 @@ async fn held_verified_passkey_cannot_issue_session_after_key_deletion() {
             &held_user,
             "aabbccdd",
             crate::api::origin_from("127.0.0.1").0,
+            0,
         )
         .await
     });

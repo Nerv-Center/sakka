@@ -30,6 +30,69 @@ fn verify_body(mfa_token: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn account_access_password_totp_requires_a_fresh_first_factor_after_enable() {
+    use sakka_db::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let h = Harness::new().await;
+    let (id, before_disable) = challenged(&h, "access-totp", Role::User, WAN).await;
+    let (unaffected, other_challenge) = challenged(&h, "other-totp", Role::User, WAN).await;
+
+    let login = || {
+        request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(login_body("access-totp")),
+        )
+    };
+    let verify = |mfa: &str| {
+        request(
+            Method::POST,
+            "/auth/totp/verify",
+            WAN,
+            None,
+            Some(verify_body(mfa)),
+        )
+    };
+
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, true, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    let disabled_login = h.send(login()).await;
+    assert_eq!(disabled_login.status, StatusCode::UNAUTHORIZED);
+    assert!(disabled_login.session_cookie.is_none());
+
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, false, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    let old = h.send(verify(&before_disable)).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    assert!(old.session_cookie.is_none());
+    assert_eq!(h.sessions_of(id).await, 0);
+
+    let other = h.send(verify(&other_challenge)).await;
+    assert_eq!(other.status, StatusCode::OK);
+    assert_eq!(h.sessions_of(unaffected).await, 1);
+
+    let fresh = h.send(login()).await;
+    assert_eq!(fresh.status, StatusCode::ACCEPTED);
+    let fresh = fresh.json();
+    let reply = h.send(verify(fresh["mfa_token"].as_str().unwrap())).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(h.sessions_of(id).await, 1);
+}
+
+#[tokio::test]
 pub(super) async fn totp_session_refused_when_wan_deny_lands_after_policy_check() {
     let h = Harness::new().await;
     let (id, mfa) = challenged(&h, "totp-deny-race", Role::User, WAN).await;
