@@ -109,12 +109,28 @@ async fn a_saved_destination_the_server_has_not_loaded_answers_409() {
 
 #[tokio::test]
 async fn migration_refuses_a_running_client_removed_from_the_saved_config() {
+    assert_archive_migration_refused(false).await;
+}
+
+#[tokio::test]
+async fn migration_recovers_an_uncommitted_archive_addition_before_copying() {
+    assert_archive_migration_refused(true).await;
+}
+
+async fn assert_archive_migration_refused(pending: bool) {
     let (tmp, pool, state, admin) = setup_loaded_archive().await;
+    let path = tmp.path().join("sakka.toml");
+    let both = std::fs::read(&path).unwrap();
     std::fs::write(
-        tmp.path().join("sakka.toml"),
+        &path,
         "title = 'Test'\nbase_url = 'http://localhost'\n[media.backends.local]\ntype = 'local'\n",
     )
     .unwrap();
+    let committed = std::fs::read(&path).unwrap();
+    if pending {
+        crate::mutation_store::test_support::leave_pending_settings(tmp.path(), &both);
+        assert_eq!(std::fs::read(&path).unwrap(), both);
+    }
 
     let result = migrate(
         State(state.clone()),
@@ -134,6 +150,16 @@ async fn migration_refuses_a_running_client_removed_from_the_saved_config() {
     )
     .await;
     assert!(matches!(result, Err(error) if error.status() == StatusCode::CONFLICT));
+    assert_eq!(std::fs::read(&path).unwrap(), committed);
+    assert_eq!(
+        state
+            .backend("local")
+            .unwrap()
+            .get("restart-canary.png")
+            .await
+            .unwrap(),
+        b"restart canary"
+    );
     assert!(
         state
             .backend("archive")

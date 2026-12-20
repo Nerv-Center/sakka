@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::api::media_config::MediaBackendDefinitions;
+use crate::mutation_store::recovery;
 use crate::serve::AppState;
 use sakka_db::media::MediaRow;
 use sakka_media::MediaEntry;
@@ -81,7 +82,7 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
-    let lease = super::operations::lease(&state).await?;
+    let lease = recovery::read(&state.project_dir, &state.pool).await?;
     crate::api::mutation::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
 }
 
@@ -608,7 +609,7 @@ async fn lease_or_put_back(
     state: &AppState,
     renamed: &mut Vec<Renamed>,
 ) -> Result<crate::mutation_store::ReadGate, ApiError> {
-    match super::operations::lease(state).await {
+    match recovery::read(&state.project_dir, &state.pool).await {
         Ok(lease) => Ok(lease),
         Err(error) => {
             put_back(std::mem::take(renamed)).await?;
@@ -821,7 +822,7 @@ async fn migrate_owned(
     let mut destinations = None;
 
     for row in &files {
-        let gate = super::operations::lease(&state).await?;
+        let gate = recovery::read(&state.project_dir, &state.pool).await?;
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
             .await
             .is_err()
