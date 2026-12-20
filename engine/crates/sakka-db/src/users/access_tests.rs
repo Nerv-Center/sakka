@@ -1,7 +1,11 @@
 //! Database regressions for account access, retained content and admin coverage.
 
 use super::*;
-use crate::{grant_authority::GrantActor, test_support};
+use crate::{
+    grant_authority::GrantActor,
+    media::upload_limits::{self, Allowance, AllowanceUpdate},
+    test_support, totp,
+};
 
 async fn account(pool: &Pool, name: &str, role: Role) -> i64 {
     create(pool, name, "fixture-password-hash", role)
@@ -39,6 +43,22 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
         presenting_hash: &actor_hash,
     };
     let author_hash = session(&pool, author, "writer-session").await;
+    let allowance = Allowance::Bytes(2 * upload_limits::MIN_ALLOWANCE_BYTES);
+    assert_eq!(
+        upload_limits::set_allowance_authorized(&pool, author, allowance, actor)
+            .await
+            .unwrap(),
+        AllowanceUpdate::Applied {
+            previous: Allowance::Default,
+        }
+    );
+    let totp_fixture = "SYNTHETIC-ACCOUNT-ACCESS-TOTP";
+    assert_eq!(
+        totp::enroll_secret_if_credential_active(&pool, author, &author_hash, totp_fixture)
+            .await
+            .unwrap(),
+        totp::TotpEnrollmentOutcome::Created
+    );
     let personal_hash = sakka_auth::sha256_hex("writer-api-token");
     test_support::create_api_token(&pool, author, "personal", &personal_hash, "user", None)
         .await
@@ -87,6 +107,14 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
         AccessUpdate::Unchanged
     );
     assert_eq!(access_state(&pool, author).await, (true, revision));
+    assert_eq!(
+        upload_limits::allowance(&pool, author).await.unwrap(),
+        allowance
+    );
+    assert_eq!(
+        totp::get_secret(&pool, author).await.unwrap().as_deref(),
+        Some(totp_fixture)
+    );
     let row = list_paginated(&pool, 10, 0)
         .await
         .unwrap()
@@ -173,6 +201,14 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
         AccessUpdate::Unchanged
     );
     assert_eq!(access_state(&pool, author).await, (false, enabled_revision));
+    assert_eq!(
+        upload_limits::allowance(&pool, author).await.unwrap(),
+        allowance
+    );
+    assert_eq!(
+        totp::get_secret(&pool, author).await.unwrap().as_deref(),
+        Some(totp_fixture)
+    );
     assert!(
         !credential_active(&pool, author, &author_hash)
             .await
@@ -195,6 +231,7 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
     assert_eq!(
         events,
         [
+            (admin, "user.upload_allowance_change".into()),
             (admin, "user.disable".into()),
             (admin, "user.enable".into())
         ]
@@ -245,6 +282,34 @@ async fn account_access_checks_current_authority_for_every_request() {
             .unwrap(),
         AccessUpdate::AuthorityRevoked
     );
+}
+
+#[tokio::test]
+async fn account_access_allows_an_operator_to_disable_and_enable_another_operator() {
+    let pool = test_support::pool().await;
+    let admin = account(&pool, "acting-operator", Role::Admin).await;
+    let target = account(&pool, "target-operator", Role::Admin).await;
+    crate::operators::grant(&pool, admin).await.unwrap();
+    crate::operators::grant(&pool, target).await.unwrap();
+    let hash = session(&pool, admin, "acting-operator-session").await;
+    let actor = GrantActor::Personal {
+        user_id: admin,
+        presenting_hash: &hash,
+    };
+
+    for disabled in [true, false] {
+        assert_eq!(
+            set_disabled_authorized(&pool, target, disabled, actor)
+                .await
+                .unwrap(),
+            AccessUpdate::Applied
+        );
+        assert_eq!(
+            find_by_id(&pool, target).await.unwrap().unwrap().disabled,
+            disabled
+        );
+        assert!(crate::operators::assigned(&pool, target).await.unwrap());
+    }
 }
 
 #[tokio::test]
