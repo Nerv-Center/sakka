@@ -395,6 +395,16 @@ describe('MediaSettings', () => {
     })
   })
 
+  it('does not let Add overwrite an existing backend', async () => {
+    const w = mount(MediaSettings); await flushPromises()
+    await w.findAll('button').find(b => b.text() === 'Add backend')!.trigger('click')
+    await w.get('input[placeholder="wasabi"]').setValue(' local ')
+    const add = w.findAll('button').find(b => b.text() === 'Add')!
+    expect(add.attributes('disabled')).toBeDefined()
+    await add.trigger('click')
+    expect(upsertBackendConfig).not.toHaveBeenCalled()
+  })
+
   describe('backends waiting for a restart', () => {
     const ARCHIVE = { name: 'archive', type: 'local', path_style: false, has_access_key: false, has_secret_key: false, loaded: true }
     const config = (restart_required: string[], backends = [MEDIA.backends[0], ARCHIVE]) =>

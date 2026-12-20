@@ -103,6 +103,11 @@ const newType = ref('s3')
 const newFields = ref<S3Fields>(emptyS3Fields())
 const newMissing = ref<S3RequiredField[]>([])
 
+const canAddBackend = computed(() => {
+  const name = newName.value.trim()
+  return !!name && !config.value?.backends.some(backend => backend.name === name)
+})
+
 function openNewForm() {
   newName.value = ''
   newType.value = config.value?.s3_available ? 's3' : 'local'
@@ -190,7 +195,7 @@ async function executeRemoveBackend() {
 
 async function addBackend() {
   const name = newName.value.trim()
-  if (!name) return
+  if (!canAddBackend.value) return
   // An S3 backend is saved with every setting it needs to start, in one request.
   const s3 = newType.value === 's3'
   newMissing.value = s3 ? missingS3Fields(newFields.value, { hasAccessKey: false, hasSecretKey: false }) : []
@@ -427,7 +432,7 @@ async function runMigration() {
             <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
               {{ t('settings.mediaSettings.backends.cancel') }}
             </button>
-            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
+            <button class="btn-primary text-xs" :disabled="saving || !canAddBackend" @click="addBackend">
               {{ t('settings.mediaSettings.backends.add') }}
             </button>
           </div>
