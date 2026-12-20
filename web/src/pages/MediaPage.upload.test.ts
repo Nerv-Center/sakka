@@ -77,6 +77,44 @@ async function dropFile(wrapper: VueWrapper) {
 const panel = (wrapper: VueWrapper) => wrapper.findAll('div.mb-5').find(d => d.text().startsWith('Upload files'))
 
 describe('MediaPage upload data loading', () => {
+  it('uses the server default without a picker when settings are forbidden', async () => {
+    vi.mocked(getMediaConfig).mockRejectedValue(new HttpError('Settings forbidden', 403))
+    vi.mocked(uploadMedia).mockRejectedValueOnce(new HttpError('The upload default is unavailable.', 409))
+    const wrapper = await render()
+    await openPanel(wrapper)
+    expect(wrapper.text()).not.toContain('Settings forbidden')
+    expect(panel(wrapper)!.text()).not.toContain('Could not load upload destinations.')
+    expect(panel(wrapper)!.text()).not.toContain('Storage is unavailable.')
+    expect(panel(wrapper)!.find('select').exists()).toBe(false)
+    await chooseFile(wrapper)
+    expect(uploadMedia).toHaveBeenCalledOnce()
+    expect(uploadMedia).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined)
+    expect(wrapper.text()).toContain('The upload default is unavailable.')
+    expect(getMediaConfig).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the selected space on a drop without settings or catalog access', async () => {
+    vi.mocked(getMediaConfig).mockRejectedValue(new HttpError('Settings forbidden', 403))
+    vi.mocked(listAdminMedia).mockRejectedValue(new HttpError('Catalog forbidden', 403))
+    vi.mocked(listSpaces).mockResolvedValue([
+      { slug: 'news', name: 'News', space_type: 'blog', category_count: 0, visibility: 'public' },
+    ])
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await panel(wrapper)!.get('select').setValue('news')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenCalledOnce()
+    expect(uploadMedia).toHaveBeenCalledWith(expect.anything(), 'news', undefined, undefined)
+  })
+
+  it('blocks implicit uploads on a settings server error', async () => {
+    vi.mocked(getMediaConfig).mockRejectedValueOnce(new HttpError('Config error', 500))
+    const wrapper = await render()
+    await dropFile(wrapper)
+    expect(panel(wrapper)!.text()).toContain('Could not load upload destinations.')
+    expect(uploadMedia).not.toHaveBeenCalled()
+  })
+
   it('still uploads to the loaded destination after the file list fails', async () => {
     vi.mocked(listAdminMedia).mockRejectedValueOnce(new Error('Could not list media files.'))
     const wrapper = await render()
@@ -175,6 +213,19 @@ describe('MediaPage upload usage', () => {
 })
 
 describe('MediaPage upload backend', () => {
+  it('clears only a vanished backend filter when a refresh hides the backend controls', async () => {
+    vi.mocked(listAdminMedia).mockResolvedValue([existingFile, { ...existingFile, filename: 'other.png' }])
+    vi.mocked(getMediaConfig).mockResolvedValueOnce({ ...initialConfig, backends: [local, archive] })
+    vi.mocked(uploadMedia).mockRejectedValueOnce(new HttpError('Destination changed', 409))
+    const wrapper = await render()
+    await wrapper.get('input[placeholder="Search files..."]').setValue('existing')
+    await wrapper.findAll('button').find(button => button.text().startsWith('archive'))!.trigger('click')
+    expect(wrapper.find('.media-card').exists()).toBe(false)
+    await dropFile(wrapper)
+    expect(wrapper.findAll('.media-card')).toHaveLength(1)
+    expect(wrapper.get('.media-card').text()).toContain('existing.png')
+  })
+
   it('names the upload default and offers other eligible backends', async () => {
     vi.mocked(getMediaConfig).mockResolvedValue({
       ...initialConfig, backends: [local, archive, { ...archive, name: 'pending', upload_available: false }],
@@ -269,7 +320,7 @@ describe('MediaPage upload backend', () => {
     expect(p.findAll('button').find(b => b.text() === 'Choose files')!.attributes('disabled')).toBeDefined()
   })
 
-  it('reports refresh failure only after the in-progress refresh fails', async () => {
+  it.each(['network', 'forbidden'])('keeps uploads blocked when a refresh fails (%s)', async failure => {
     let failRefresh!: (reason: Error) => void
     vi.mocked(getMediaConfig).mockResolvedValueOnce(initialConfig)
       .mockReturnValueOnce(new Promise((_, reject) => { failRefresh = reject }))
@@ -281,10 +332,11 @@ describe('MediaPage upload backend', () => {
     expect(panel(wrapper)!.text()).toContain('Refreshing upload destinations…')
     expect(panel(wrapper)!.text()).not.toContain('Could not refresh upload destinations.')
     expect(panel(wrapper)!.findAll('button').find(button => button.text() === 'Choose files')!.attributes('disabled')).toBeDefined()
-    failRefresh(new Error('Could not reload media config.'))
+    failRefresh(failure === 'forbidden' ? new HttpError('Settings forbidden', 403) : new Error('Could not reload media config.'))
     await flushPromises()
     expect(panel(wrapper)!.text()).toContain('Could not refresh upload destinations.')
     expect(wrapper.text()).toContain('The upload default changed.')
+    await dropFile(wrapper)
     expect(uploadMedia).toHaveBeenCalledOnce()
   })
 

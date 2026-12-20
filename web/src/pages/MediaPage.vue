@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, useId } from 'vue'
-import { listAdminMedia, getMediaUsage, deleteMedia, bulkDeleteMedia, downloadMediaZip, bulkMoveMedia, getMediaConfig, setMediaVisibility } from '@/api/media'
+import { listAdminMedia, getMediaUsage, deleteMedia, bulkDeleteMedia, downloadMediaZip, bulkMoveMedia, setMediaVisibility } from '@/api/media'
 import { listSpaces } from '@/api/client'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -46,6 +46,11 @@ const uploadSpace = ref<string>('') // space to upload into (empty = shared/root
 const mediaConfig = ref<MediaConfigResponse | null>(null)
 const hasMultipleBackends = computed(() => (mediaConfig.value?.backends.length ?? 0) > 1)
 const activeBackend = ref<string>('all')
+watch(mediaConfig, config => {
+  if (config && activeBackend.value !== 'all' && !config.backends.some(b => b.name === activeBackend.value)) {
+    activeBackend.value = 'all'
+  }
+})
 const spaceSearchQuery = ref('')
 const spaceDropdownOpen = ref(false)
 
@@ -53,6 +58,7 @@ const spaceDropdownOpen = ref(false)
 const usageLine = ref<InstanceType<typeof UploadUsageLine> | null>(null)
 const uploadBackendId = useId()
 const {
+  settingsForbidden, loadInitialDestinations,
   showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
   canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
   onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
@@ -133,7 +139,7 @@ const { loading } = usePageLoad(async () => {
       spaces.value = spaceList
       spacesLoaded.value = true
     }),
-    getMediaConfig().then(settings => { mediaConfig.value = settings }),
+    loadInitialDestinations(),
   ])
   const failed = results.find(result => result.status === 'rejected')
   if (failed) throw failed.reason
@@ -751,13 +757,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <p v-else-if="refreshFailed" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadDestinationsRefreshFailed') }}
         </p>
-        <p v-else-if="!loading && !mediaConfig" class="mb-3 text-xs text-admin-warning-text" role="status">
+        <p v-else-if="!loading && !mediaConfig && !settingsForbidden" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadDestinationsLoadFailed') }}
         </p>
         <p v-else-if="!loading && !spacesLoaded" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadSpacesLoadFailed') }}
         </p>
-        <p v-else-if="!loading && !uploadBackends.length" class="mb-3 text-xs text-admin-warning-text" role="status">
+        <p v-else-if="!loading && mediaConfig && !uploadBackends.length" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadStorageUnavailable') }}
         </p>
         <p v-else-if="!loading && !effectiveDefault && !canUpload" class="mb-3 text-xs text-admin-warning-text" role="status">

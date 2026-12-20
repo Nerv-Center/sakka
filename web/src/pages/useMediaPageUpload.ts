@@ -17,6 +17,18 @@ export function useMediaPageUpload(
   const refreshingDestinations = ref(false)
   const refreshFailed = ref(false)
   const defaultChanged = ref(false)
+  const settingsForbidden = ref(false)
+
+  async function loadInitialDestinations() {
+    try {
+      config.value = await getMediaConfig()
+    } catch (e: unknown) {
+      // Writers can use the server default without access to storage settings.
+      if (!(e instanceof HttpError && e.status === 403)) throw e
+      settingsForbidden.value = true
+    }
+  }
+
   // Null follows the default. An empty string requires a fresh selection.
   const backendChoice = ref<string | null>(null)
   const effectiveDefault = computed(() => refreshFailed.value ? null : config.value?.upload_default ?? null)
@@ -28,7 +40,8 @@ export function useMediaPageUpload(
     set: (name: string) => { backendChoice.value = name === effectiveDefault.value ? null : name },
   })
   const hasSelectedBackend = computed(() => uploadBackends.value.some(backend => backend.name === uploadBackend.value))
-  const canUpload = computed(() => targetSpace() !== null && hasSelectedBackend.value)
+  const destinationReady = computed(() => settingsForbidden.value || hasSelectedBackend.value)
+  const canUpload = computed(() => targetSpace() !== null && destinationReady.value)
   const showBackendPicker = computed(() => uploadBackends.value.length > 0
     && (uploadBackends.value.length > 1 || !effectiveDefault.value || backendChoice.value === ''))
   const dragging = ref(false)
@@ -62,7 +75,7 @@ export function useMediaPageUpload(
   async function submitFiles(files: FileList, closeOnSuccess: boolean) {
     if (uploading.value || !files.length) return
     const space = targetSpace()
-    if (space === null || !hasSelectedBackend.value) {
+    if (space === null || !destinationReady.value) {
       showUpload.value = true
       return
     }
@@ -79,7 +92,7 @@ export function useMediaPageUpload(
       error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
       if (e instanceof HttpError && (e.status === 409 || (e.status === 400 && backend !== undefined))) {
         showUpload.value = true
-        await refreshDestinations(expectedDefault)
+        if (!settingsForbidden.value) await refreshDestinations(expectedDefault)
       }
     } finally {
       reloadUsage()
@@ -110,6 +123,7 @@ export function useMediaPageUpload(
   }
 
   return {
+    settingsForbidden, loadInitialDestinations,
     showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
     canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
     onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
