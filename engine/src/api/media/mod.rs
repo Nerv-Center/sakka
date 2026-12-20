@@ -6,6 +6,7 @@ mod archive;
 mod batch;
 #[cfg(test)]
 mod batch_status_tests;
+pub(crate) mod destination;
 #[cfg(test)]
 mod dropped_request_tests;
 #[cfg(all(test, target_os = "linux"))]

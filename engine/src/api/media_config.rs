@@ -80,6 +80,13 @@ impl MediaBackendDefinitions {
         self.0.contains_key(name)
     }
 
+    /// Whether both configurations contain exactly the same named definition.
+    pub(crate) fn matches(&self, loaded: &Self, name: &str) -> bool {
+        self.0
+            .get(name)
+            .is_some_and(|definition| loaded.0.get(name) == Some(definition))
+    }
+
     /// The backend names whose definition differs from `loaded`: names
     /// `loaded` lacks or defines differently, sorted, then names only
     /// `loaded` has, sorted.

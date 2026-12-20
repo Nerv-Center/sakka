@@ -1,5 +1,6 @@
 //! Validated media uploads and follow-up conversion scheduling.
 
+use crate::api::media::destination::UploadSelection;
 use crate::api::media::*;
 use sakka_db::media::upload_limits::UploadLimits;
 
@@ -40,6 +41,8 @@ pub async fn upload(
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
+    let mut expected_default: Option<String> = None;
+    let mut implicit_backend: Option<String> = None;
     let mut reuse_config = None;
     let mut upload_limits: Option<(UploadLimits, u64)> = None;
 
@@ -70,10 +73,25 @@ pub async fn upload(
             let value = field.text().await.unwrap_or_default();
             if !value.is_empty() {
                 if state.backend(&value).is_none() {
-                    return Err(ApiError::bad_request(format!("Unknown backend: '{value}'")));
+                    // Saved definitions that lack a running client are unavailable.
+                    let _guard =
+                        crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+                            .await?;
+                    let config = crate::site_config::load(&state.project_dir).await?;
+                    return Err(refuse_explicit_backend(&state, &config.media, &value));
                 }
                 backend_name = Some(value);
             }
+            continue;
+        }
+
+        if field.name() == Some("expected_default") && field.file_name().is_none() {
+            if !uploaded.is_empty() || expected_default.is_some() {
+                return Err(ApiError::bad_request(
+                    "Send expected_default once, before the files",
+                ));
+            }
+            expected_default = Some(field.text().await?);
             continue;
         }
 
@@ -127,6 +145,31 @@ pub async fn upload(
             require_space_write(&state.pool, &auth_user, space).await?;
         }
 
+        if backend_name.is_some() || implicit_backend.is_none() {
+            let _guard =
+                crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+            let config = crate::site_config::load(&state.project_dir).await?;
+            let selection = UploadSelection::resolve(&state, &config.media);
+            if let Some(expected) = expected_default.take() {
+                if selection.effective.as_deref() != Some(expected.as_str()) {
+                    return Err(ApiError::conflict(
+                        "The upload default changed. Refresh the upload destinations and select the files again.",
+                    ));
+                }
+                implicit_backend = selection.effective.clone();
+            }
+            if let Some(name) = &backend_name {
+                if !selection.available.contains(name) {
+                    return Err(refuse_explicit_backend(&state, &config.media, name));
+                }
+            } else if implicit_backend.is_none() {
+                implicit_backend = Some(selection.effective.ok_or_else(|| {
+                    tracing::debug!(backend = %selection.selected, "Upload default is unavailable");
+                    ApiError::conflict("The upload default is unavailable. Select another backend.")
+                })?);
+            }
+        }
+
         let (data, sha256, permit) = cpu::prepare(
             permit,
             data,
@@ -144,7 +187,10 @@ pub async fn upload(
 
         let size = data.len() as i64;
 
-        let target_backend = backend_name.as_deref().unwrap_or(&state.default_backend);
+        let target_backend = backend_name
+            .as_deref()
+            .or(implicit_backend.as_deref())
+            .expect("file destination resolved before processing");
         let media_backend = state
             .backend(target_backend)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
@@ -312,6 +358,20 @@ pub async fn upload(
     }
 
     Ok(Json(uploaded))
+}
+
+fn refuse_explicit_backend(
+    state: &AppState,
+    config: &sakka_content::config::MediaConfig,
+    name: &str,
+) -> ApiError {
+    if state.backend(name).is_some() || config.resolved_backends().contains_key(name) {
+        ApiError::conflict(format!(
+            "Upload backend '{name}' is unavailable. Select another backend."
+        ))
+    } else {
+        ApiError::bad_request(format!("Unknown backend: '{name}'"))
+    }
 }
 
 /// Queue one follow-up encode of an upload. The upload already succeeded and

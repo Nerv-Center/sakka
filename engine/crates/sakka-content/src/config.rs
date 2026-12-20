@@ -337,6 +337,9 @@ pub struct MediaConfig {
     /// flat fields above. Each key is a backend name (e.g. "local", "wasabi").
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub backends: HashMap<String, BackendConfig>,
+    /// Saved default for uploads that omit a backend.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_upload_backend: Option<String>,
     /// Global ceiling (bytes) on the regenerable variant cache — the
     /// `.variants/` outputs (avif/webp/jxl/mp4/av1/thumbnails/blender frames).
     /// When the total exceeds this high-water mark, the oldest variants are
@@ -460,6 +463,7 @@ impl Default for MediaConfig {
             public_url: None,
             path_style: false,
             backends: HashMap::new(),
+            default_upload_backend: None,
             variant_cache_max_bytes: 0,
             sandbox: SandboxMode::default(),
         }

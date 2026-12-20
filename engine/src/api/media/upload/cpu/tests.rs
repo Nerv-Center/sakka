@@ -147,6 +147,11 @@ async fn multipart_batch() -> (
 ) {
     let project = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::pool().await;
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let mut state = crate::serve::test_app_state(project.path(), pool).await;
     state.upload_semaphore = Arc::new(Semaphore::new(1));
     state.conversion_semaphore = Arc::new(Semaphore::new(1));
@@ -456,6 +461,11 @@ async fn upload_svg(
 ) -> (Arc<crate::serve::AppState>, StatusCode, Bytes) {
     use tower::ServiceExt;
 
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let mut state = crate::serve::test_app_state(project.path(), pool).await;
     state.svg_validator = validator;

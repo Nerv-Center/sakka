@@ -313,6 +313,7 @@ mod tests {
     fn valid_config() -> MediaConfig {
         MediaConfig {
             backend: "s3".into(),
+            default_upload_backend: None,
             endpoint: Some("https://s3.example.com".into()),
             bucket: Some("test-bucket".into()),
             region: Some("us-west-2".into()),
@@ -429,6 +430,7 @@ mod tests {
 
         let config = MediaConfig {
             backend: "s3".into(),
+            default_upload_backend: None,
             endpoint: Some(endpoint),
             bucket: Some(bucket),
             region: Some("us-east-1".into()),

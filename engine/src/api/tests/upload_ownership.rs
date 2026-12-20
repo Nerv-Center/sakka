@@ -30,7 +30,17 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
     sakka_db::permissions::set(&pool, uploader, "proof", "author")
         .await
         .unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = 'Ownership test'\nbase_url = ''\n\
+         [media.backends.local]\ntype = 'local'\n\
+         [media.backends.second]\ntype = 'local'\n",
+    )
+    .unwrap();
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    let config = sakka_content::config::SiteConfig::load(tmp.path()).unwrap();
+    state.startup_media_backends =
+        crate::api::media_config::MediaBackendDefinitions::read(&config.media);
     let second_root = tmp.path().join("second-backend");
     state.media_backends.insert(
         "second".into(),

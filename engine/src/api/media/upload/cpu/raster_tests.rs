@@ -64,6 +64,11 @@ async fn state_with(
     project: &tempfile::TempDir,
     raster: CompilerService,
 ) -> crate::serve::AppState {
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let mut state = crate::serve::test_app_state(project.path(), pool).await;
     sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
@@ -365,11 +370,7 @@ fn zero_png(side: u32) -> Vec<u8> {
 async fn cleaning_a_large_image_leaves_server_memory_flat() {
     const MIB: u64 = 1024 * 1024;
     let project = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::test_support::pool().await;
-    let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
-    sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
-        .await
-        .unwrap();
+    let state = Arc::new(state_with(&project, CompilerService::standalone_raster_uploads()).await);
     let app = router(state);
 
     let written = Instant::now();
