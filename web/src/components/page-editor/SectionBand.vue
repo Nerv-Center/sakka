@@ -55,5 +55,9 @@ input { width: 100%; min-width: 0; font: inherit; padding: 9px 10px; border: 1px
 .background-image > div { display: flex; flex-wrap: wrap; gap: 6px; }.field-error { margin: 0; color: var(--admin-danger, #b91c1c); }img { width: 44px; height: 44px; object-fit: cover; }
 button { min-height: 36px; padding: 6px 9px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
 :is(input,button,summary):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-@container page-editor (max-width:800px) { .band > :deep(.field) { min-height: 44px; } button { min-height: 44px; }input { font-size: 16px; } }
+@container page-editor (max-width:800px) {
+  .band > :deep(.field), button, .color-field :deep(.swatch) { min-height: 44px; }
+  .color-field :deep(.swatch) { min-width: 44px; }
+  input, .color-field :deep(.hex-input) { min-height: 44px; font-size: 16px; }
+}
 </style>

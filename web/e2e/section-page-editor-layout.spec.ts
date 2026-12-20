@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures'
 import { resizeViewport, smallTouchTargets } from './_helpers'
 
-test('section page editor gives a gallery image 44px touch targets on a phone', async ({ page }, testInfo) => {
+test('section page editor gives editor controls 44px touch targets on a phone', async ({ page }, testInfo) => {
   const slug = `e2e-gallery-touch-${Date.now()}`
   await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
   const created = await page.request.post('/api/admin/pages', { data: { slug, title: 'Gallery touch', template: 'blank-sections' } })
@@ -20,11 +20,15 @@ test('section page editor gives a gallery image 44px touch targets on a phone', 
     const decorative = images.getByRole('checkbox', { name: 'Decorative image', exact: true })
     const alt = images.getByRole('textbox', { name: 'Alternative text', exact: true })
 
+    const surface = page.locator('.kanri-surface')
+    await surface.locator('details.band > summary').click()
+    const color = surface.getByRole('textbox', { name: 'Background color', exact: true })
     for (const width of [390, 320]) {
       await resizeViewport(page, { width, height: 844 })
       await expect(decorative, `${width}px: Decorative image`).toBeVisible()
       await expect(alt, `${width}px: alt text`).toBeVisible()
-      expect(await smallTouchTargets(images), `${width}px: controls smaller than 44px`).toEqual([])
+      await expect(color, `${width}px: background color`).toBeVisible()
+      expect(await smallTouchTargets(surface), `${width}px: controls smaller than 44px`).toEqual([])
       await page.screenshot({ path: testInfo.outputPath(`section-editor-gallery-${width}.png`) })
     }
 

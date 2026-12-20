@@ -143,5 +143,5 @@ button { display: inline-flex; align-items: center; justify-content: center; min
 button:disabled { opacity: .45; cursor: default; }
 :is(button,input,textarea,select):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 /* 44px touch targets. The checkbox is tapped through its label, which centres it beside its text. */
-@container page-editor (max-width:800px) { button { min-width: 44px; min-height: 44px; } .field input:not([type="checkbox"]), .check { min-height: 44px; } .field input, .field textarea, .field select { font-size: 16px; } }
+@container page-editor (max-width:800px) { button { min-width: 44px; min-height: 44px; } .field input:not([type="checkbox"]), .field select, .check { min-height: 44px; } .field input, .field textarea, .field select { font-size: 16px; } }
 </style>

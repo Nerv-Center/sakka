@@ -159,5 +159,5 @@ button { min-height: 36px; border: 1px solid var(--admin-border); background: va
 .appearance-fields { margin-top: 18px; }.appearance-fields summary { cursor: pointer; padding: 10px 0; font-size: 12px; }
 :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 :deep(.field-label) { font-size: 12px; }
-@container page-editor (max-width: 800px) { button { min-height: 44px; } .editor-field input, .editor-field textarea, .editor-field select { font-size: 16px; } :deep(button:not([role="switch"])) { min-width: 44px; min-height: 44px; } .shared-field { min-height: 44px; } :deep(button[role="switch"])::before { content: ""; position: absolute; inset: -12px -4px; } :deep(.slot) { min-height: 44px; font-size: 16px; } }
+@container page-editor (max-width: 800px) { button { min-height: 44px; } .editor-field input, .editor-field textarea, .editor-field select { min-height: 44px; font-size: 16px; } :deep(button:not([role="switch"])) { min-width: 44px; min-height: 44px; } .shared-field { min-height: 44px; } :deep(button[role="switch"])::before { content: ""; position: absolute; inset: -12px -4px; } :deep(.slot) { min-height: 44px; font-size: 16px; } }
 </style>
