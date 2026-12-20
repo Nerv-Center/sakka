@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry, SpaceInfo } from '@/api/types'
@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/client', () => api)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
+
+const isAdmin = ref(true)
 
 enableAutoUnmount(afterEach)
 
@@ -38,7 +41,7 @@ function post(slug: string, title: string): PostEntry {
   } as PostEntry
 }
 
-async function render() {
+async function render(selectedTitles = ['A title', 'B title', 'C title']) {
   api.listReadablePosts.mockResolvedValue([post('a', 'A title'), post('b', 'B title'), post('c', 'C title')])
   api.listTags.mockResolvedValue([])
   api.listSpaces.mockResolvedValue([])
@@ -50,7 +53,7 @@ async function render() {
     },
   })
   await flushPromises()
-  for (const title of ['A title', 'B title', 'C title'])
+  for (const title of selectedTitles)
     await wrapper.get(`input[aria-label="Select ${title}"]`).setValue(true)
   return wrapper
 }
@@ -58,7 +61,26 @@ async function render() {
 const rowTitles = (wrapper: Awaited<ReturnType<typeof render>>) =>
   wrapper.findAll('tr.post-row .post-title').map(link => link.text())
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => {
+  vi.clearAllMocks()
+  isAdmin.value = true
+})
+
+describe('PostsPanel trash confirmation', () => {
+  it.each([
+    { role: 'admin', titles: ['A title'], message: "Move 'A title' to trash? You can restore it later." },
+    { role: 'admin', titles: ['A title', 'B title'], message: 'Move 2 posts to trash? You can restore them later.' },
+    { role: 'non-admin', titles: ['A title'], message: "Move 'A title' to trash? An admin can restore it." },
+    { role: 'non-admin', titles: ['A title', 'B title'], message: 'Move 2 posts to trash? An admin can restore them.' },
+  ])('tells a $role who can restore the selection ($message)', async ({ role, titles, message }) => {
+    isAdmin.value = role === 'admin'
+    const wrapper = await render(titles)
+    await wrapper.findAll('.post-selection button').find(button => button.text() === 'Trash')!.trigger('click')
+
+    expect(wrapper.text()).toContain(message)
+    expect(api.deletePost).not.toHaveBeenCalled()
+  })
+})
 
 describe('PostsPanel bulk actions', () => {
   it('deletes the other posts when one delete fails and lists the failure', async () => {

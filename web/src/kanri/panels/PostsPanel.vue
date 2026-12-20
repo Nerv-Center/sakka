@@ -19,6 +19,7 @@ import {
 } from '@/api/client'
 import type { PostEntry, TagInfo, SpaceInfo, SiteConfig, UpdatePost } from '@/api/types'
 import { resolveLicense } from '@/editor/resolveLicense'
+import { useAuth } from '@/composables/useAuth'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useSpaceRole } from '@/composables/useSpaceRole'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
@@ -44,6 +45,7 @@ const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: bo
 })
 
 const { t } = useI18n()
+const { isAdmin } = useAuth()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
@@ -379,8 +381,8 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         v-if="deleteAction.pending.value"
         :title="deleteAction.pending.value.length === 1 ? t('kanri.panels.postsPanel.moveToTrash') : t('kanri.panels.postsPanel.trashNPosts', { n: deleteAction.pending.value.length })"
         :message="deleteAction.pending.value.length === 1
-          ? t('kanri.panels.postsPanel.moveToTrashConfirmOne', { title: deleteAction.pending.value[0]!.title })
-          : t('kanri.panels.postsPanel.moveToTrashConfirmMany', { n: deleteAction.pending.value.length })"
+          ? t(isAdmin ? 'kanri.panels.postsPanel.moveToTrashConfirmOne' : 'kanri.panels.postsPanel.moveToTrashConfirmOneNonAdmin', { title: deleteAction.pending.value[0]!.title })
+          : t(isAdmin ? 'kanri.panels.postsPanel.moveToTrashConfirmMany' : 'kanri.panels.postsPanel.moveToTrashConfirmManyNonAdmin', { n: deleteAction.pending.value.length })"
         :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
         :loading="deleteAction.loading.value"
         @confirm="executeDelete"

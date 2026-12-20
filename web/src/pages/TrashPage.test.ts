@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { listCategories, listSpaces, listTrash } from '@/api/client'
 import { destroyTrashedPost, restoreTrashedPost } from '@/api/trash-actions'
 import en from '@/i18n/locales/en.json'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import TrashPage from './TrashPage.vue'
 
@@ -52,6 +53,50 @@ async function render() {
   return wrapper
 }
 const rowOf = (w: Awaited<ReturnType<typeof render>>, slug: string) => w.findAll('tbody tr').find(r => r.text().includes(`Title ${slug}`))!
+
+describe('Trash list states', () => {
+  it('shows loading without a count or filters before the request completes', async () => {
+    vi.mocked(listTrash).mockReturnValueOnce(new Promise(() => {}))
+    const w = await render()
+
+    expect(w.text()).toContain('Loading trash...')
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+    expect(w.findComponent(OptionSelect).exists()).toBe(false)
+    expect(w.text()).not.toContain('Trash is empty.')
+  })
+
+  it('shows the request error without a count, filters, or empty message', async () => {
+    vi.mocked(listTrash).mockRejectedValueOnce(new Error('Could not load trash.'))
+    const w = await render()
+
+    expect(w.getComponent(ErrorBanner).text()).toContain('Could not load trash.')
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+    expect(w.findComponent(OptionSelect).exists()).toBe(false)
+    expect(w.text()).not.toContain('Trash is empty.')
+    expect(w.text()).not.toContain('Loading trash...')
+  })
+
+  it('shows a zero count and the empty message after a successful empty request', async () => {
+    vi.mocked(listTrash).mockResolvedValueOnce([])
+    const w = await render()
+
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('0 items')
+    expect(w.text()).toContain('Trash is empty.')
+    expect(w.findComponent(ErrorBanner).exists()).toBe(false)
+  })
+
+  it('keeps the count and rows when a restore fails after loading', async () => {
+    vi.mocked(restoreTrashedPost).mockRejectedValueOnce(new Error('Could not restore this post.'))
+    const w = await render()
+    await rowOf(w, 'one').findAll('button').find(b => b.text() === 'Restore')!.trigger('click')
+    await settle()
+
+    expect(w.getComponent(ErrorBanner).text()).toContain('Could not restore this post.')
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('2 items')
+    expect(w.findAll('tbody tr')).toHaveLength(2)
+    expect(w.findComponent(OptionSelect).exists()).toBe(true)
+  })
+})
 
 describe('Trash row actions', () => {
   it('labels Restore on the row and restores that row', async () => {

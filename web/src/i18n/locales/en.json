@@ -1088,6 +1088,8 @@
         "trashNPosts": "Trash {n} posts",
         "moveToTrashConfirmOne": "Move '{title}' to trash? You can restore it later.",
         "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later.",
+        "moveToTrashConfirmOneNonAdmin": "Move '{title}' to trash? An admin can restore it.",
+        "moveToTrashConfirmManyNonAdmin": "Move {n} posts to trash? An admin can restore them.",
         "deleteFailed": "{n} post could not be deleted. | {n} posts could not be deleted.",
         "moveFailed": "{n} post could not be moved. | {n} posts could not be moved.",
         "failureLine": "{title}: {reason}"
