@@ -3,7 +3,7 @@
 
 use crate::mutation_store::actions::Action;
 use crate::mutation_store::cleanup;
-use crate::mutation_store::paths::{ordinary, relative, valid_id};
+use crate::mutation_store::paths::{State, ordinary, relative, valid_id};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -52,6 +52,27 @@ fn encoded(record: &Record) -> Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec(record)?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "The category delete step and its regression test use this bound"
+    )
+)]
+pub(crate) fn move_metadata_bound(from: &str, to: &str) -> u64 {
+    encoded(&Record::Action {
+        action: Action::Move {
+            from: from.into(),
+            to: to.into(),
+            before: State::File {
+                digest: "0".repeat(64),
+            },
+        },
+    })
+    .map(|bytes| bytes.len() as u64 + 128)
+    .unwrap_or(u64::MAX)
 }
 
 impl Manifest {

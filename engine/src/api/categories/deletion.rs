@@ -6,6 +6,16 @@ use std::{collections::HashSet, path::PathBuf};
 mod scan;
 use scan::*;
 
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "The background worker will call this step after its job wiring lands"
+    )
+)]
+pub(crate) mod step;
+use step::StepError;
+
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -32,7 +42,7 @@ pub async fn delete(
         if target_space == space && target_category == slug {
             return Err(ApiError::bad_request("Choose another target category"));
         }
-        let selected: HashSet<_> = payload.selected_posts.iter().map(String::as_str).collect();
+        let selected: HashSet<String> = payload.selected_posts.iter().cloned().collect();
         for value in &selected {
             validate_slug(value)?;
         }
@@ -83,45 +93,57 @@ pub async fn delete(
         let mut loses_public_readability = false;
         let config = source.join("_category.toml");
         // Preflight paths before changing rows, then read each source on the blocking pool.
+        let target_dir = state
+            .project_dir
+            .join("content")
+            .join(target_space)
+            .join(target_category);
         let scan = tokio::task::spawn_blocking({
-            let (source, config, general) = (source.clone(), config.clone(), general.clone());
-            let selected: HashSet<String> = selected.iter().map(|slug| slug.to_string()).collect();
-            let target = state
-                .project_dir
-                .join("content")
-                .join(target_space)
-                .join(target_category);
-            move || scan_category(&source, &config, &selected, &target, &general)
+            let (source, config) = (source.clone(), config.clone());
+            move || scan_category(&source, &config)
         })
-        .await??;
+        .await
+        .map_err(ApiError::from)?
+        .map_err(|error| match error {
+            StepError::Stop(reason) => reason.request_error(),
+            StepError::Fault(error) => error,
+        })?;
         let config_bytes = scan.config_bytes;
-        let scanned: HashSet<String> = scan.posts.iter().map(|post| post.slug.clone()).collect();
-        let mut posts = observe_posts(scan.posts);
+        check_destinations(&scan.slugs, &selected, &target_dir, &general)
+            .map_err(|reason| reason.request_error())?;
+        let scanned: HashSet<String> = scan.slugs.iter().cloned().collect();
+        let post_paths: Vec<_> = scan
+            .slugs
+            .iter()
+            .map(|slug| (slug.clone(), source.join(format!("{slug}.typ"))))
+            .collect();
+        let mut posts = observe_posts(post_paths);
         loop {
             let (post, remaining) =
                 tokio::task::spawn_blocking(move || (posts.next(), posts)).await?;
             posts = remaining;
             let Some(post) = post else { break };
-            let (post, fm) = post?;
-            let (destination_space, destination_category) = if post.chosen {
+            let (post_slug, path, fm) = post?;
+            let chosen = selected.contains(&post_slug);
+            let (destination_space, destination_category) = if chosen {
                 (target_space, target_category)
             } else {
                 (space.as_str(), "general")
             };
-            loses_public_readability |= post.chosen
+            loses_public_readability |= chosen
                 && moves_to_private_space
                 && !fm.draft
                 && fm.visibility.is_readable_without_grant()
                 && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
             let old =
-                sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
-            if sakka_db::posts::managed_at_in(&mut tx, &space, &slug, &post.slug).await?.is_some() {
-                let from = PostLocation { space: space.clone(), category: slug.clone(), slug: post.slug.clone() };
+                sakka_db::posts::row_from_fm(&space, &slug, &post_slug, &fm, &path, None);
+            if sakka_db::posts::managed_at_in(&mut tx, &space, &slug, &post_slug).await?.is_some() {
+                let from = PostLocation { space: space.clone(), category: slug.clone(), slug: post_slug.clone() };
                 if sakka_db::posts::read_move_file_state_in(&mut tx, &from).await?.is_none() {
-                    return Err(ApiError::conflict(format!("Move or remove '{}.typ' before deleting this category", post.slug)));
+                    return Err(ApiError::conflict(format!("Move or remove '{}.typ' before deleting this category", post_slug)));
                 }
                 if destination_space != space {
-                    return Err(ApiError::conflict(format!("Post '{}' cannot move to another space", post.slug)));
+                    return Err(ApiError::conflict(format!("Post '{}' cannot move to another space", post_slug)));
                 }
             } else {
                 sakka_db::posts::upsert_in(&mut tx, &old).await?;
@@ -131,10 +153,15 @@ pub async fn delete(
                 category: destination_category.into(),
                 ..old
             };
-            sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post.slug, &new).await
-                .map_err(|error| relocate_error(error, &post.slug))?;
-            moves.push((post.path, post.destination));
-            if post.chosen {
+            sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post_slug, &new).await
+                .map_err(|error| relocate_error(error, &post_slug))?;
+            let destination = if chosen {
+                target_dir.join(format!("{post_slug}.typ"))
+            } else {
+                general.join(format!("{post_slug}.typ"))
+            };
+            moves.push((path, destination));
+            if chosen {
                 moved_to_target += 1;
             } else {
                 moved_to_general += 1;
@@ -232,5 +259,7 @@ fn relocate_error(error: anyhow::Error, slug: &str) -> ApiError {
     }
 }
 
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,6 @@
 //! Read a category's legacy post sources before any row changes.
 
+use super::step::{StepError, StopReason};
 use crate::api::categories::*;
 use std::{
     collections::HashSet,
@@ -9,89 +10,88 @@ use std::{
 /// The category's legacy paths, checked before any of its rows change.
 pub(super) struct CategoryScan {
     pub(super) config_bytes: Option<Vec<u8>>,
-    pub(super) posts: Vec<ScannedPost>,
-}
-
-pub(super) struct ScannedPost {
-    pub(super) path: PathBuf,
-    pub(super) slug: String,
-    pub(super) chosen: bool,
-    pub(super) destination: PathBuf,
+    pub(super) slugs: Vec<String>,
 }
 
 pub(super) fn observe_posts(
-    posts: Vec<ScannedPost>,
+    posts: Vec<(String, PathBuf)>,
 ) -> impl Iterator<
     Item = Result<
         (
-            ScannedPost,
+            String,
+            PathBuf,
             sakka_content::content::frontmatter::Frontmatter,
         ),
         ApiError,
     >,
 > {
-    posts.into_iter().map(|post| {
-        let raw = std::fs::read_to_string(&post.path)?;
+    posts.into_iter().map(|(slug, path)| {
+        let raw = std::fs::read_to_string(&path)?;
         let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-        Ok((post, fm))
+        Ok((slug, path, fm))
     })
 }
 
-/// Read the category config and enumerate source paths, refusing non-post files
-/// and occupied destinations. Selected posts go to `target`, the rest to `general`.
-pub(super) fn scan_category(
-    source: &FsPath,
-    config: &FsPath,
-    selected: &HashSet<String>,
-    target: &FsPath,
-    general: &FsPath,
-) -> Result<CategoryScan, ApiError> {
+/// Read the category config and enumerate the category's legacy post slugs.
+pub(super) fn scan_category(source: &FsPath, config: &FsPath) -> Result<CategoryScan, StepError> {
     let config_bytes = if config.is_file() {
-        Some(std::fs::read(config)?)
+        Some(std::fs::read(config).map_err(|error| StepError::Fault(ApiError::from(error)))?)
     } else {
         None
     };
-    let mut posts = Vec::new();
+    let mut slugs = Vec::new();
     if source.exists() {
-        for entry in std::fs::read_dir(source)? {
-            let entry = entry?;
+        for entry in
+            std::fs::read_dir(source).map_err(|error| StepError::Fault(ApiError::from(error)))?
+        {
+            let entry = entry.map_err(|error| StepError::Fault(ApiError::from(error)))?;
             let path = entry.path();
             if path == config {
                 continue;
             }
-            if !entry.file_type()?.is_file()
+            if !entry
+                .file_type()
+                .map_err(|error| StepError::Fault(ApiError::from(error)))?
+                .is_file()
                 || path.extension().and_then(|e| e.to_str()) != Some("typ")
             {
-                return Err(ApiError::conflict(
-                    "Move non-post files out of the category before deleting it",
-                ));
+                return Err(StepError::Stop(StopReason::NotAPost));
             }
             let post_slug = path
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .ok_or_else(|| ApiError::bad_request("Invalid post filename"))?
+                .ok_or(StepError::Stop(StopReason::NotAPost))?
                 .to_owned();
-            validate_slug(&post_slug)?;
-            let chosen = selected.contains(&post_slug);
-            let directory = if chosen { target } else { general };
-            let destination = directory.join(format!("{post_slug}.typ"));
-            if destination.exists() {
-                return Err(ApiError::conflict(format!(
-                    "Post '{post_slug}' already exists in target category"
-                )));
+            if validate_slug(&post_slug).is_err() {
+                return Err(StepError::Stop(StopReason::NotAPost));
             }
-            posts.push(ScannedPost {
-                path,
-                slug: post_slug,
-                chosen,
-                destination,
-            });
+            slugs.push(post_slug);
         }
     }
+    slugs.sort_unstable();
     Ok(CategoryScan {
         config_bytes,
-        posts,
+        slugs,
     })
+}
+
+pub(super) fn check_destinations(
+    slugs: &[String],
+    selected: &HashSet<String>,
+    target: &FsPath,
+    general: &FsPath,
+) -> Result<(), StopReason> {
+    for slug in slugs {
+        let directory = if selected.contains(slug) {
+            target
+        } else {
+            general
+        };
+        if directory.join(format!("{slug}.typ")).exists() {
+            return Err(StopReason::AddressInUse(slug.clone()));
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn ensure_general_in(

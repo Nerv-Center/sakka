@@ -107,7 +107,7 @@ async fn inserted_delete_is_unended_until_it_finishes() {
     );
 
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    finish_in(&mut tx, row.id, 20).await.unwrap();
+    finish_in(&mut tx, row.id, 0, 0, 20).await.unwrap();
     tx.commit().await.unwrap();
 
     assert!(unended(&pool, "desk", "articles").await.unwrap().is_none());
@@ -135,7 +135,7 @@ async fn an_ended_delete_does_not_block_a_new_one() {
         .await
         .unwrap();
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    finish_in(&mut tx, first.id, 20).await.unwrap();
+    finish_in(&mut tx, first.id, 0, 0, 20).await.unwrap();
     tx.commit().await.unwrap();
 
     assert!(
@@ -460,7 +460,7 @@ async fn list_for_space_names_the_target_and_drops_old_ended_rows() {
     .await
     .unwrap();
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    finish_in(&mut tx, row.id, 50).await.unwrap();
+    finish_in(&mut tx, row.id, 0, 0, 50).await.unwrap();
     tx.commit().await.unwrap();
 
     assert!(list_for_space(&pool, "desk", 100).await.unwrap().is_empty());
@@ -480,7 +480,7 @@ async fn delete_ended_before_keeps_unended_rows() {
         .await
         .unwrap();
     let mut tx = crate::begin_write(&pool).await.unwrap();
-    finish_in(&mut tx, first.id, 10).await.unwrap();
+    finish_in(&mut tx, first.id, 0, 0, 10).await.unwrap();
     tx.commit().await.unwrap();
 
     let second = insert_job(&pool, "desk", "articles", None, user_id, "writer", &[], 20)

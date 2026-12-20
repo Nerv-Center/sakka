@@ -1,6 +1,8 @@
 //! Filesystem recovery uses real files and preserves unexpected user changes.
 
 use super::journal::{Journal, pending};
+#[cfg(unix)]
+use super::move_metadata_bound;
 use sakka_db::filesystem_mutations::Outcome;
 use std::path::Path;
 
@@ -292,6 +294,30 @@ fn metadata_written_grows_linearly_with_actions() {
     println!(
         "journal metadata bytes: 32 actions={halfway}, 64 actions={}",
         journal.metadata_written()
+    );
+    journal.resolve(Outcome::Aborted).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn move_bound_covers_the_recorded_move() {
+    let (_tmp, _, mut journal) = fixture();
+    let filename = format!("{}.typ", "\"".repeat(200));
+    let from = format!("a/{filename}");
+    let to = format!("b/{filename}");
+    journal.create_file(Path::new(&from), b"body").unwrap();
+    journal.mkdir(Path::new("b")).unwrap();
+    let before = journal.metadata_written();
+    journal.move_path(Path::new(&from), Path::new(&to)).unwrap();
+    let growth = journal.metadata_written() - before;
+    let bound = move_metadata_bound(&from, &to);
+    assert!(
+        growth <= bound,
+        "move journal growth {growth} exceeds {bound}"
+    );
+    assert!(
+        growth >= bound - 128,
+        "move journal growth {growth} is more than 128 bytes under bound {bound}"
     );
     journal.resolve(Outcome::Aborted).unwrap();
 }

@@ -15,14 +15,14 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn fixture(
+pub(super) async fn fixture(
     tmp: &TempDir,
     published: bool,
 ) -> (Arc<AppState>, i64, String, PostDocumentState) {
     fixture_with_slug(tmp, published, "entry").await
 }
 
-async fn fixture_with_slug(
+pub(super) async fn fixture_with_slug(
     tmp: &TempDir,
     published: bool,
     slug: &str,

@@ -287,13 +287,24 @@ pub async fn record_progress_in(
     Ok(())
 }
 
-pub async fn finish_in(tx: &mut sqlx::Transaction<'_, Db>, id: i64, now: i64) -> Result<()> {
+/// End a delete whose last batch moved `to_general` and `to_target` posts.
+pub async fn finish_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    id: i64,
+    to_general: i64,
+    to_target: i64,
+    now: i64,
+) -> Result<()> {
     sqlx::query(sq("UPDATE category_deletions
             SET state='finished', remaining=0, ended_at=$1, updated_at=$1,
-                waiting_since=NULL
+                waiting_since=NULL,
+                moved_to_general=moved_to_general+$3,
+                moved_to_target=moved_to_target+$4
           WHERE id=$2"))
     .bind(now)
     .bind(id)
+    .bind(to_general)
+    .bind(to_target)
     .execute(&mut **tx)
     .await?;
     Ok(())
