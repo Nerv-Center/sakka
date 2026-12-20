@@ -358,49 +358,51 @@ const sz = computed(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="relative inline-flex" :class="{ 'w-full': fullWidth }" @focusout="_handleFocusOut" @keydown.esc="_handleEscape">
+  <div ref="rootEl" class="search-select relative inline-flex" :class="{ 'w-full': fullWidth }" @focusout="_handleFocusOut" @keydown.esc="_handleEscape">
 
     <!-- === TRIGGER MODE (single + dropdown-multi) === -->
     <template v-if="useTrigger">
-      <!-- Busy commits retain focus while disabled handlers prevent edits.
-           A permanent/permission lock still uses native disabled behavior. -->
-      <button
-        ref="triggerEl"
-        type="button"
-        class="select-trigger"
-        :class="[
-          sz.trigger,
-          fullWidth ? 'w-full justify-between' : '',
-          open ? 'ring-admin-accent' : '',
-          { 'has-clear': showClear },
-        ]"
-        :disabled="disabled && ariaBusy !== 'true'"
-        :aria-disabled="disabled || undefined"
-        :aria-label="ariaLabelledby ? undefined : ariaLabel"
-        :aria-labelledby="ariaLabelledby ? `${ariaLabelledby} ${valueId}` : undefined"
-        :aria-describedby="ariaDescribedby"
-        :aria-busy="ariaBusy"
-        :aria-invalid="ariaInvalid"
-        aria-haspopup="listbox"
-        :aria-expanded="listVisible"
-        :aria-controls="listVisible ? listId : undefined"
-        @keydown="_handleTriggerKey"
-        @click="toggle"
-      >
-        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
-        <span :id="valueId" :class="[hasValue ? 'text-admin-fg' : 'text-admin-muted', fullWidth ? 'min-w-0 truncate text-left' : '']">
-          {{ selectedLabel || placeholder }}
-        </span>
-        <div
-          class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
-          :class="[sz.chevron, open ? 'rotate-180' : '']"
-        />
-      </button>
-      <button
-        v-if="showClear" type="button" :aria-label="t('ui.optionSelect.clear')"
-        class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft"
-        :class="sz.clear" @click="clearSelection"
-      >&times;</button>
+      <div class="select-trigger-row contents" :class="{ 'w-full': fullWidth }">
+        <!-- Busy commits retain focus while disabled handlers prevent edits.
+             A permanent/permission lock still uses native disabled behavior. -->
+        <button
+          ref="triggerEl"
+          type="button"
+          class="select-trigger"
+          :class="[
+            sz.trigger,
+            fullWidth ? 'w-full justify-between' : '',
+            open ? 'ring-admin-accent' : '',
+            { 'has-clear': showClear },
+          ]"
+          :disabled="disabled && ariaBusy !== 'true'"
+          :aria-disabled="disabled || undefined"
+          :aria-label="ariaLabelledby ? undefined : ariaLabel"
+          :aria-labelledby="ariaLabelledby ? `${ariaLabelledby} ${valueId}` : undefined"
+          :aria-describedby="ariaDescribedby"
+          :aria-busy="ariaBusy"
+          :aria-invalid="ariaInvalid"
+          aria-haspopup="listbox"
+          :aria-expanded="listVisible"
+          :aria-controls="listVisible ? listId : undefined"
+          @keydown="_handleTriggerKey"
+          @click="toggle"
+        >
+          <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
+          <span :id="valueId" :class="[hasValue ? 'text-admin-fg' : 'text-admin-muted', fullWidth ? 'min-w-0 truncate text-left' : '']">
+            {{ selectedLabel || placeholder }}
+          </span>
+          <div
+            class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
+            :class="[sz.chevron, open ? 'rotate-180' : '']"
+          />
+        </button>
+        <button
+          v-if="showClear" type="button" :aria-label="t('ui.optionSelect.clear')"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft"
+          :class="sz.clear" @click="clearSelection"
+        >&times;</button>
+      </div>
 
       <!-- Dropdown -->
       <Transition name="ss-dropdown">
@@ -494,7 +496,7 @@ const sz = computed(() => {
           >&times;</button>
         </span>
 
-        <div class="relative">
+        <div class="inline-search-input relative">
           <input
             ref="searchEl"
             v-model="query"
@@ -561,6 +563,25 @@ const sz = computed(() => {
 
 <style scoped>
 .has-clear { padding-right: 2rem; }
+
+/* A dialog clips overlays at its scroll boundary. Keep the picker in its layout. */
+dialog .search-select {
+  flex-direction: column;
+  max-width: 100%;
+}
+dialog .select-trigger-row {
+  position: relative;
+  display: flex;
+  align-self: flex-start;
+  max-width: 100%;
+}
+dialog .select-dropdown {
+  position: static;
+  max-width: 100%;
+}
+dialog .inline-search-input { display: contents; }
+dialog .inline-search-input > .select-dropdown { flex-basis: 100%; }
+
 .ss-dropdown-enter-active { transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
 .ss-dropdown-leave-active { transition: opacity 0.1s ease-in, transform 0.1s ease-in; }
 .ss-dropdown-enter-from { opacity: 0; transform: translateY(-4px); }

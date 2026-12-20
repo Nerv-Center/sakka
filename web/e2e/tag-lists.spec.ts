@@ -256,6 +256,7 @@ test('rating set in details', async ({ page }) => {
 })
 
 test('merge keeps the file tagged with the remaining tag', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   const name = listName('merge')
   const nameA = tagName('a')
   const nameB = tagName('b')
@@ -264,14 +265,41 @@ test('merge keeps the file tagged with the remaining tag', async ({ page }) => {
   try {
     const tagA = await createTag(SPACE, list, nameA)
     const tagB = await createTag(SPACE, list, nameB)
+    for (const label of ['c', 'd', 'e', 'f', 'g', 'h', 'i']) {
+      await createTag(SPACE, list, tagName(label))
+    }
     stored = await uploadToSpace('merge')
     await tagFile(stored, [tagA])
 
     const editor = await openSpaceEditor(page, list, name)
     await editor.getByRole('button', { name: `Merge ${nameA}`, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: `Merge "${nameA}" into another tag`, exact: true })
-    await dialog.getByRole('button', { name: 'Merge into', exact: true }).click()
-    await dialog.getByRole('combobox', { name: 'Merge into', exact: true }).fill(nameB)
+    const picker = dialog.getByRole('button', { name: 'Merge into', exact: true })
+    const search = dialog.getByRole('combobox', { name: 'Merge into', exact: true })
+    await picker.click()
+    await expect(dialog.getByRole('option')).toHaveCount(8)
+    await expect.poll(() => dialog.evaluate(element => {
+      const panel = element.querySelector('.select-dropdown')
+      const footer = element.querySelector('[data-testid="merge-confirm"]')?.parentElement
+      if (!panel || !footer) return null
+      const bounds = element.getBoundingClientRect()
+      const menu = panel.getBoundingClientRect()
+      const actions = footer.getBoundingClientRect()
+      return {
+        panelFits: menu.top >= bounds.top && menu.bottom <= bounds.bottom,
+        footerFitsBelow: actions.top >= menu.bottom && actions.bottom <= bounds.bottom,
+        panelBottomHittable: panel.contains(document.elementFromPoint(menu.left + menu.width / 2, menu.bottom - 8)),
+      }
+    })).toEqual({ panelFits: true, footerFitsBelow: true, panelBottomHittable: true })
+
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await expect(picker).toBeFocused()
+    await expect(picker).toHaveAttribute('aria-expanded', 'false')
+    await expect(search).toHaveCount(0)
+    await picker.click()
+    await search.fill(nameB)
     await dialog.getByRole('option').filter({ hasText: nameB }).click()
     await expect(dialog.getByTestId('merge-summary')).toContainText(nameB)
     const merged = page.waitForResponse(isCall('POST', `${SPACE_LISTS}/${list}/tags/${tagA}/merge`))
