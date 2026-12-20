@@ -1,5 +1,145 @@
 use super::*;
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn article_sidebar_preview_loads_content_without_holding_compiler_capacity() {
+    use sakka_content::{
+        page_document::PageDocument,
+        sidebar_document::{SidebarDraft, SidebarTarget},
+    };
+    use std::{fs, io::Write, path::Path, time::Duration};
+
+    let (tmp, mut state, token) = app().await;
+    let compiler = crate::compiler_process::supervisor::shared();
+    Arc::get_mut(&mut state).unwrap().compiler = compiler.clone();
+    sakka_db::test_support::seed(&state.pool).await;
+    let theme = "vanilla-base";
+    let theme_dir = tmp.path().join("themes").join(theme);
+    let scaffold = Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold/themes");
+    crate::commands::copy_dir_recursive(&scaffold.join(theme), &theme_dir).unwrap();
+    writeln!(
+        fs::OpenOptions::new()
+            .append(true)
+            .open(theme_dir.join("theme.toml"))
+            .unwrap(),
+        "\n[regions]\nsidebar = true"
+    )
+    .unwrap();
+    sakka_db::theme_assignments::set(&state.pool, "space.game", theme)
+        .await
+        .unwrap();
+    let draft = SidebarDraft {
+        title: "Links".into(),
+        document: PageDocument {
+            theme: Some(theme.into()),
+            ..Default::default()
+        },
+        targets: vec![SidebarTarget::Space {
+            slug: "game".into(),
+        }],
+    };
+    sakka_db::sidebars::create(&state.pool, "links", &draft)
+        .await
+        .unwrap();
+
+    let category = tmp.path().join("content/game/general");
+    fs::create_dir_all(&category).unwrap();
+    let post = category.join("article.typ");
+    let fifo = category.join(".article-fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&post)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::hard_link(&post, &fifo).unwrap();
+
+    // One slot represents an already-running compile. The remaining slot
+    // should stay available while the sidebar waits on the article source.
+    let occupied = compiler.try_reserve().unwrap();
+    let router = crate::api::router(state);
+    let open_limit = Duration::from_secs(10);
+    let mut sidebar = tokio::spawn(router.clone().oneshot(request(
+        "POST",
+        "/admin/sidebars/links/preview",
+        &token,
+        serde_json::json!({"draft": draft, "route": {"kind": "article", "path": "game/general/article"}}),
+    )));
+    let mut writer = tokio::select! {
+        response = &mut sidebar => panic!(
+            "Sidebar preview finished before reading the post: {}",
+            response.unwrap().unwrap().status()
+        ),
+        opened = tokio::time::timeout(open_limit, open_article_fifo(&fifo)) => {
+            match opened {
+                Ok(writer) => writer,
+                Err(_) => {
+                    // Stop new opens, and use the alias to release an open that
+                    // raced the deadline before failing the test.
+                    fs::remove_file(&post).unwrap();
+                    tokio::select! {
+                        _ = &mut sidebar => {}
+                        _ = tokio::time::timeout(open_limit, open_article_fifo(&fifo)) => {
+                            sidebar.abort();
+                        }
+                    }
+                    panic!("Sidebar preview timed out before reading the post");
+                }
+            }
+        }
+    };
+    let limit = sakka_db::test_support::HANG_LIMIT;
+    let ordinary = tokio::time::timeout(
+        limit,
+        router.oneshot(request(
+            "POST",
+            "/preview",
+            &token,
+            serde_json::json!({"body": "= Ordinary preview"}),
+        )),
+    )
+    .await;
+    writer
+        .write_all(b"---\ntitle = \"Article\"\ndate = \"2026-01-01\"\n---\n\n= Article\n")
+        .unwrap();
+    drop(writer);
+    drop(occupied);
+    let sidebar = tokio::time::timeout(limit, sidebar)
+        .await
+        .expect("Sidebar preview did not finish after releasing the article")
+        .unwrap()
+        .unwrap();
+    let ordinary = ordinary
+        .expect("Ordinary preview exceeded its deadline")
+        .unwrap();
+    assert_eq!(
+        ordinary.status(),
+        StatusCode::OK,
+        "{}",
+        json(ordinary).await
+    );
+    assert_eq!(sidebar.status(), StatusCode::OK, "{}", json(sidebar).await);
+}
+
+#[cfg(target_os = "linux")]
+async fn open_article_fifo(path: &std::path::Path) -> std::fs::File {
+    use std::os::unix::fs::OpenOptionsExt;
+    loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(writer) => return writer,
+            Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            Err(error) => panic!("opening {} for writing: {error}", path.display()),
+        }
+    }
+}
+
 #[tokio::test]
 async fn contextual_sidebar_owner_conflicts_return_actionable_409() {
     use sakka_content::sidebar_document::{SidebarDraft, SidebarTarget};

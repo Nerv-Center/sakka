@@ -89,15 +89,6 @@ pub async fn preview(
     );
     let preloaded = editor::preview::context::preload(&state).await?;
     let project = state.project_dir.clone();
-    let compiler_permit = if matches!(&body.route, SidebarPreviewRoute::Article { .. }) {
-        Some(
-            supervisor::shared()
-                .try_reserve()
-                .map_err(crate::api::build_handler::compiler_error)?,
-        )
-    } else {
-        None
-    };
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
     let capture = sources.clone();
@@ -217,12 +208,9 @@ pub async fn preview(
                     let engine = TemplateEngine::load_cached(&themes_dir, &theme)?
                         .with_sidebars(registry)?;
                     let render = Box::new(move || {
-                        let compiled = supervisor::shared().compile_reserved(
-                            compiler_permit
-                                .ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?,
-                            request,
-                            cancel,
-                        )?;
+                        let compiler = supervisor::shared();
+                        let compiled =
+                            compiler.compile_reserved(compiler.try_reserve()?, request, cancel)?;
                         graph.set_compiled_html(id, compiled);
                         pages::render_post_page(&engine, &graph, id)
                     });
