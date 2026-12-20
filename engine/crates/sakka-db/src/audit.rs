@@ -35,6 +35,8 @@ pub mod actions {
     pub const USER_LOGOUT: &str = "user.logout";
     pub const USER_CREATE: &str = "user.create";
     pub const USER_DELETE: &str = "user.delete";
+    pub const USER_DISABLE: &str = "user.disable";
+    pub const USER_ENABLE: &str = "user.enable";
     pub const SETTINGS_UPDATE: &str = "settings.update";
     pub const LIB_UPDATE: &str = "lib.update";
     pub const LIB_DELETE: &str = "lib.delete";

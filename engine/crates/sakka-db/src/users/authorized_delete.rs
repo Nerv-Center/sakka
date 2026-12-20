@@ -1,10 +1,11 @@
 //! Account deletion keeps current actor authority and target protection locked.
 
-use super::{RevokedSubmitKey, delete_user_row, is_last_admin, lock_admin_changes};
+use super::{
+    RevokedSubmitKey, can_manage_target, delete_user_row, is_last_admin, lock_admin_changes,
+};
 use crate::{
     Pool,
     grant_authority::{GrantActor, GrantStatus},
-    sq,
 };
 use anyhow::Result;
 
@@ -36,15 +37,7 @@ pub async fn delete_preserving_admin_authorized(
     if !crate::grant_authority::lock_user(&mut tx, id).await? {
         return Ok(AuthorizedDelete::TargetMissing);
     }
-    let assigned: bool = sqlx::query_scalar(sq(
-        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
-    ))
-    .bind(id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if assigned
-        && crate::grant_authority::current_operator(&mut tx, actor).await? != GrantStatus::Current
-    {
+    if !can_manage_target(&mut tx, id, actor).await? {
         return Ok(AuthorizedDelete::AuthorityRevoked);
     }
     if is_last_admin(&mut tx, id).await? {
