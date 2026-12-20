@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, bulkMoveMedia, getMediaConfig, setMediaVisibility } from '@/api/media'
+import { ref, computed, watch, onMounted, onUnmounted, useId } from 'vue'
+import { listAdminMedia, getMediaUsage, deleteMedia, bulkDeleteMedia, downloadMediaZip, bulkMoveMedia, getMediaConfig, setMediaVisibility } from '@/api/media'
 import { listSpaces } from '@/api/client'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -23,6 +23,7 @@ import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
 import mediaMessages from '@/i18n/locales/media-page.en.json'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
+import { useMediaPageUpload } from './useMediaPageUpload'
 
 const { t } = useI18n()
 const { t: mediaText } = useI18n<{ message: typeof mediaMessages }, 'en'>({ useScope: 'local', messages: { en: mediaMessages } })
@@ -39,9 +40,9 @@ const sortAsc = ref(false)
 
 // Space filter
 const spaces = ref<SpaceInfo[]>([])
+const spacesLoaded = ref(false)
 const activeSpace = ref<string>('all') // 'all', 'shared', or a space slug
 const uploadSpace = ref<string>('') // space to upload into (empty = shared/root)
-const uploadBackend = ref<string>('') // backend to upload into (empty = default)
 const mediaConfig = ref<MediaConfigResponse | null>(null)
 const hasMultipleBackends = computed(() => (mediaConfig.value?.backends.length ?? 0) > 1)
 const activeBackend = ref<string>('all')
@@ -49,14 +50,13 @@ const spaceSearchQuery = ref('')
 const spaceDropdownOpen = ref(false)
 
 // Upload state
-const showUpload = ref(false)
-const uploading = ref(false)
-const fileInputRef = ref<HTMLInputElement | null>(null)
 const usageLine = ref<InstanceType<typeof UploadUsageLine> | null>(null)
-
-// Drag-and-drop
-const dragging = ref(false)
-let dragCounter = 0
+const uploadBackendId = useId()
+const {
+  showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
+  canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
+  onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
+} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, reloadAfterUpload, () => { void usageLine.value?.reload() })
 
 // Selection
 const selected = ref<AdminMediaEntry | null>(null)
@@ -127,12 +127,16 @@ async function executeSingleMove() {
 }
 
 const { loading } = usePageLoad(async () => {
-  const [mediaList, spaceList, mc] = await Promise.all([
-    listAdminMedia(), listSpaces(), getMediaConfig(),
+  const results = await Promise.allSettled([
+    listAdminMedia().then(mediaList => { files.value = mediaList }),
+    listSpaces().then(spaceList => {
+      spaces.value = spaceList
+      spacesLoaded.value = true
+    }),
+    getMediaConfig().then(settings => { mediaConfig.value = settings }),
   ])
-  files.value = mediaList
-  spaces.value = spaceList
-  mediaConfig.value = mc
+  const failed = results.find(result => result.status === 'rejected')
+  if (failed) throw failed.reason
 }, error)
 
 // Sync upload space when switching space tabs
@@ -371,49 +375,12 @@ function toggleSort(field: 'date' | 'name' | 'size') {
   }
 }
 
-// Drag-and-drop
-function onDragEnter(e: DragEvent) {
-  e.preventDefault()
-  dragCounter++
-  if (e.dataTransfer?.types.includes('Files')) dragging.value = true
-}
-
-function onDragLeave(e: DragEvent) {
-  e.preventDefault()
-  dragCounter--
-  if (dragCounter <= 0) { dragCounter = 0; dragging.value = false }
-}
-
-function onDragOver(e: DragEvent) {
-  e.preventDefault()
-}
-
-/** Determine the target space for uploads: explicit selector > active filter > none */
-function uploadTargetSpace(): string | undefined {
+/** A null result blocks uploads until the space list is available. Undefined means shared storage. */
+function uploadTargetSpace(): string | undefined | null {
+  if (!spacesLoaded.value) return null
   if (uploadSpace.value) return uploadSpace.value
   if (activeSpace.value !== 'all' && activeSpace.value !== 'shared') return activeSpace.value
   return undefined
-}
-
-async function onDrop(e: DragEvent) {
-  e.preventDefault()
-  dragCounter = 0
-  dragging.value = false
-
-  const dt = e.dataTransfer
-  if (!dt?.files.length) return
-
-  uploading.value = true
-  error.value = ''
-  try {
-    await uploadMedia(dt.files, uploadTargetSpace(), uploadBackend.value || undefined)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
-  } finally {
-    uploading.value = false
-    void usageLine.value?.reload()
-  }
-  await reloadAfterUpload()
 }
 
 /** Files before a refused one in the same batch are stored, so the list reloads either way. */
@@ -423,29 +390,6 @@ async function reloadAfterUpload() {
   } catch (e: unknown) {
     error.value ||= toErrorMessage(e, 'Could not upload the files. Try again.')
   }
-}
-
-function triggerFileInput() {
-  fileInputRef.value?.click()
-}
-
-async function handleFileSelect(e: Event) {
-  const input = e.target as HTMLInputElement
-  if (!input.files?.length) return
-
-  uploading.value = true
-  error.value = ''
-  try {
-    await uploadMedia(input.files, uploadTargetSpace(), uploadBackend.value || undefined)
-    showUpload.value = false
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
-  } finally {
-    uploading.value = false
-    input.value = ''
-    void usageLine.value?.reload()
-  }
-  await reloadAfterUpload()
 }
 
 async function executeDelete() {
@@ -600,7 +544,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     class="flex-1 flex flex-col overflow-hidden"
     @dragenter="onDragEnter"
     @dragleave="onDragLeave"
-    @dragover="onDragOver"
+    @dragover.prevent
     @drop="onDrop"
   >
     <!-- Drag-and-drop overlay -->
@@ -801,6 +745,27 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <!-- Upload panel -->
       <div v-if="showUpload" class="mb-5 p-4 bg-admin-surface rounded-lg border border-admin-border">
         <div class="text-sm font-medium text-admin-fg mb-3">Upload files</div>
+        <p v-if="refreshingDestinations" class="mb-3 text-xs text-admin-muted" role="status">
+          {{ mediaText('mediaPage.refreshingUploadDestinations') }}
+        </p>
+        <p v-else-if="refreshFailed" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadDestinationsRefreshFailed') }}
+        </p>
+        <p v-else-if="!loading && !mediaConfig" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadDestinationsLoadFailed') }}
+        </p>
+        <p v-else-if="!loading && !spacesLoaded" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadSpacesLoadFailed') }}
+        </p>
+        <p v-else-if="!loading && !uploadBackends.length" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadStorageUnavailable') }}
+        </p>
+        <p v-else-if="!loading && !effectiveDefault && !canUpload" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadDefaultUnavailable') }}
+        </p>
+        <p v-else-if="defaultChanged" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadDefaultChanged') }}
+        </p>
         <UploadUsageLine ref="usageLine" />
         <div class="flex flex-wrap items-end gap-3">
           <div v-if="spaces.length > 0" class="flex flex-col gap-1">
@@ -808,20 +773,26 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             <select
               v-model="uploadSpace"
               class="input-base text-sm py-1.5 w-40"
+              :disabled="uploading"
             >
               <option value="">Shared (root)</option>
               <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
             </select>
           </div>
-          <div v-if="hasMultipleBackends" class="flex flex-col gap-1">
-            <label class="text-[11px] text-admin-muted">Backend</label>
+          <div v-if="showBackendPicker" class="flex flex-col gap-1 min-w-0">
+            <label :for="uploadBackendId" class="text-[11px] text-admin-muted">{{ mediaText('mediaPage.uploadBackend') }}</label>
             <select
+              :id="uploadBackendId"
               v-model="uploadBackend"
-              class="input-base text-sm py-1.5 w-36"
+              class="input-base text-sm py-1.5 min-w-36 max-w-full"
+              :disabled="uploading"
             >
-              <option value="">{{ mediaText('mediaPage.backendInstanceDefault', { value: mediaConfig?.default_backend }) }}</option>
+              <option v-if="!effectiveDefault || !uploadBackend" value="" disabled>{{ mediaText('mediaPage.selectBackend') }}</option>
+              <option v-if="effectiveDefault" :value="effectiveDefault">
+                {{ mediaText('mediaPage.uploadDefault', { value: effectiveDefault }) }}
+              </option>
               <option
-                v-for="b in mediaConfig?.backends.filter(b => b.name !== mediaConfig?.default_backend)"
+                v-for="b in uploadBackends.filter(b => b.name !== effectiveDefault)"
                 :key="b.name"
                 :value="b.name"
               >
@@ -831,13 +802,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           </div>
           <button
             class="btn-primary"
-            :disabled="uploading"
+            :disabled="uploading || !canUpload"
             @click="triggerFileInput"
           >
-            {{ uploading ? 'Uploading...' : 'Choose files' }}
+            {{ mediaText('mediaPage.chooseFiles') }}
           </button>
           <button
             class="px-3 py-1.5 text-sm rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors"
+            :disabled="uploading"
             @click="showUpload = false"
           >
             Cancel
@@ -848,6 +820,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           type="file"
           multiple
           class="hidden"
+          :disabled="uploading || !canUpload"
           @change="handleFileSelect"
         >
       </div>

@@ -16,6 +16,8 @@ const configResponse = (page: Page, method: string) => page.waitForResponse(r =>
 test('an added backend shows the restart badge and cannot be picked for a migration', async ({ page }) => {
   await page.goto('/_kanri/admin/settings/media')
   await expect(card(page, 'local')).toBeVisible()
+  await expect(card(page, 'local').getByText('Default for uploads')).toBeVisible()
+  await expect(card(page, 'local').getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0)
   await expect(badges(page)).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Add backend' }).click()
@@ -30,10 +32,12 @@ test('an added backend shows the restart badge and cannot be picked for a migrat
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   expect((await added).ok()).toBe(true)
   await expect(card(page, 'archive').locator('[data-badge="restart"]')).toHaveText('restart')
+  await expect(card(page, 'archive').getByRole('button', { name: 'Make default', exact: true })).toHaveCount(0)
   await expect(card(page, 'local').locator('[data-badge="restart"]')).toHaveCount(0)
 
   await page.reload()
   await expect(card(page, 'archive').locator('[data-badge="restart"]')).toHaveText('restart')
+  await expect(card(page, 'archive').getByRole('button', { name: 'Make default', exact: true })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Destination backend' }).click()
   const option = page.getByRole('option', { name: /^archive/ })

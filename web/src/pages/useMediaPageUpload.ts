@@ -1,0 +1,117 @@
+import { computed, ref, type Ref } from 'vue'
+import { HttpError } from '@/api/http-error'
+import { getMediaConfig, uploadMedia } from '@/api/media'
+import type { MediaConfigResponse } from '@/api/types'
+import { toErrorMessage } from '@/utils/error'
+
+export function useMediaPageUpload(
+  config: Ref<MediaConfigResponse | null>,
+  error: Ref<string>,
+  targetSpace: () => string | undefined | null,
+  reloadAfterUpload: () => Promise<void>,
+  reloadUsage: () => void,
+) {
+  const showUpload = ref(false)
+  const uploading = ref(false)
+  const fileInputRef = ref<HTMLInputElement | null>(null)
+  const refreshingDestinations = ref(false)
+  const refreshFailed = ref(false)
+  const defaultChanged = ref(false)
+  // Null follows the default. An empty string requires a fresh selection.
+  const backendChoice = ref<string | null>(null)
+  const effectiveDefault = computed(() => refreshFailed.value ? null : config.value?.upload_default ?? null)
+  const uploadBackends = computed(() => refreshFailed.value
+    ? []
+    : (config.value?.backends ?? []).filter(backend => backend.upload_available))
+  const uploadBackend = computed({
+    get: () => backendChoice.value ?? effectiveDefault.value ?? '',
+    set: (name: string) => { backendChoice.value = name === effectiveDefault.value ? null : name },
+  })
+  const hasSelectedBackend = computed(() => uploadBackends.value.some(backend => backend.name === uploadBackend.value))
+  const canUpload = computed(() => targetSpace() !== null && hasSelectedBackend.value)
+  const showBackendPicker = computed(() => uploadBackends.value.length > 0
+    && (uploadBackends.value.length > 1 || !effectiveDefault.value || backendChoice.value === ''))
+  const dragging = ref(false)
+  let dragCounter = 0
+
+  function onDragEnter(event: DragEvent) {
+    event.preventDefault()
+    dragCounter++
+    if (event.dataTransfer?.types.includes('Files') && canUpload.value && !uploading.value) dragging.value = true
+  }
+
+  function onDragLeave(event: DragEvent) {
+    event.preventDefault()
+    dragCounter--
+    if (dragCounter <= 0) { dragCounter = 0; dragging.value = false }
+  }
+
+  async function refreshDestinations(previousDefault?: string) {
+    refreshingDestinations.value = true
+    try {
+      config.value = await getMediaConfig()
+      if (backendChoice.value && !hasSelectedBackend.value) backendChoice.value = ''
+      defaultChanged.value = !!previousDefault && previousDefault !== effectiveDefault.value
+    } catch {
+      refreshFailed.value = true
+    } finally {
+      refreshingDestinations.value = false
+    }
+  }
+
+  async function submitFiles(files: FileList, closeOnSuccess: boolean) {
+    if (uploading.value || !files.length) return
+    const space = targetSpace()
+    if (space === null || !hasSelectedBackend.value) {
+      showUpload.value = true
+      return
+    }
+
+    uploading.value = true
+    error.value = ''
+    defaultChanged.value = false
+    const backend = backendChoice.value || undefined
+    const expectedDefault = backend ? undefined : effectiveDefault.value ?? undefined
+    try {
+      await uploadMedia(files, space, backend, expectedDefault)
+      if (closeOnSuccess) showUpload.value = false
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
+      if (e instanceof HttpError && (e.status === 409 || (e.status === 400 && backend !== undefined))) {
+        showUpload.value = true
+        await refreshDestinations(expectedDefault)
+      }
+    } finally {
+      reloadUsage()
+      try {
+        await reloadAfterUpload()
+      } finally {
+        uploading.value = false
+      }
+    }
+  }
+
+  async function onDrop(event: DragEvent) {
+    event.preventDefault()
+    dragCounter = 0
+    dragging.value = false
+    const files = event.dataTransfer?.files
+    if (files) await submitFiles(files, false)
+  }
+
+  function triggerFileInput() {
+    if (canUpload.value && !uploading.value) fileInputRef.value?.click()
+  }
+
+  async function handleFileSelect(event: Event) {
+    const input = event.target as HTMLInputElement
+    if (input.files) await submitFiles(input.files, true)
+    input.value = ''
+  }
+
+  return {
+    showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
+    canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
+    onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
+  }
+}

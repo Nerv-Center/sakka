@@ -1,6 +1,7 @@
 // Media library, upload and storage backend API calls.
 import { Type } from '@sinclair/typebox'
 import { API_BASE, request } from './http-request'
+import { HttpError } from './http-error'
 import { removeToken } from '@/utils/auth'
 import { downloadBlob } from '@/utils/download'
 import { validateResponse } from './validate'
@@ -46,6 +47,7 @@ export async function uploadMedia(
   files: FileList,
   space?: string,
   backend?: string,
+  expectedDefault?: string,
 ): Promise<MediaEntry[]> {
   const formData = new FormData()
   if (space) {
@@ -53,6 +55,8 @@ export async function uploadMedia(
   }
   if (backend) {
     formData.append('backend', backend)
+  } else if (expectedDefault) {
+    formData.append('expected_default', expectedDefault)
   }
   for (const file of files) {
     formData.append('files', file)
@@ -73,7 +77,7 @@ export async function uploadMedia(
     const body: ApiError = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
     }))
-    throw new Error(body.error)
+    throw new HttpError(body.error, res.status)
   }
 
   const json = await res.json()

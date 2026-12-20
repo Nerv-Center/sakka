@@ -1578,7 +1578,13 @@
         "uploadsNow": "Uploads now: {size}"
       },
       "backends": {
-        "defaultLabel": "default",
+        "defaultLabel": "Default for uploads",
+        "makeDefault": "Make default",
+        "savingDefault": "Saving…",
+        "unsavedChanges": "Unsaved changes",
+        "pauseUploadsWarning": "Saving will pause uploads to {name} until Sakka restarts.",
+        "defaultUnavailable": "Default storage is unavailable. Choose a replacement or restore the default and restart Sakka.",
+        "setDefaultFailed": "Could not change the default upload backend. Try again.",
         "typeLabel": "Type",
         "selectType": "Select type...",
         "typeLocal": "Local filesystem",

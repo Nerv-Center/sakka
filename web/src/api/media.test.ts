@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { listAdminMedia, listMediaBackends, setDefaultUploadBackend } from './media'
+import { listAdminMedia, listMediaBackends, setDefaultUploadBackend, uploadMedia } from './media'
+import { HttpError } from './http-error'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -61,4 +62,27 @@ it('setDefaultUploadBackend rejects a response missing the upload selection', as
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body))))
 
   await expect(setDefaultUploadBackend('archive')).rejects.toThrow()
+})
+
+it.each([
+  [undefined, 'local', ['space', 'expected_default', 'files']],
+  ['archive', undefined, ['space', 'backend', 'files']],
+  [undefined, undefined, ['space', 'files']],
+] as const)('places upload destination fields before files for backend %s and expected default %s', async (backend, expectedDefault, keys) => {
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify([])))
+  vi.stubGlobal('fetch', fetch)
+  const files = [new File(['a'], 'file.txt')] as unknown as FileList
+  await uploadMedia(files, 'news', backend, expectedDefault)
+  const body: FormData = fetch.mock.calls[0]![1].body
+  expect([...body.keys()]).toEqual(keys)
+  expect(body.get('backend')).toBe(backend ?? null)
+  expect(body.get('expected_default')).toBe(expectedDefault ?? null)
+})
+
+it('preserves the message and HTTP status of an upload conflict', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'The upload default changed.' }), { status: 409 })))
+  const files = [new File(['a'], 'file.txt')] as unknown as FileList
+  const result = uploadMedia(files)
+  await expect(result).rejects.toBeInstanceOf(HttpError)
+  await expect(result).rejects.toMatchObject({ message: 'The upload default changed.', status: 409 })
 })

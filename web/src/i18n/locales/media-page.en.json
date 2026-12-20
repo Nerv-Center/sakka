@@ -1,5 +1,15 @@
 {
   "mediaPage": {
-    "backendInstanceDefault": "Instance default ({value})"
+    "uploadBackend": "Backend",
+    "uploadDefault": "Default ({value})",
+    "selectBackend": "Select backend",
+    "chooseFiles": "Choose files",
+    "uploadDefaultUnavailable": "Default storage is unavailable. Select a backend to upload files.",
+    "uploadStorageUnavailable": "Storage is unavailable. Contact an administrator.",
+    "uploadDefaultChanged": "Default storage changed. Check the backend and choose your files again.",
+    "refreshingUploadDestinations": "Refreshing upload destinations…",
+    "uploadDestinationsRefreshFailed": "Could not refresh upload destinations. Reload the page and try again.",
+    "uploadDestinationsLoadFailed": "Could not load upload destinations. Reload the page and try again.",
+    "uploadSpacesLoadFailed": "Could not load spaces. Reload the page and try again."
   }
 }
