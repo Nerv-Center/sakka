@@ -13,10 +13,13 @@ export interface BackendConfigResponse {
   /** Whether the running server loaded this backend at startup. False for a
    *  backend added since; a restart loads it. */
   loaded: boolean
+  upload_available: boolean
 }
 
 export interface MediaConfigResponse {
   default_backend: string
+  selected_upload_backend: string
+  upload_default: string | null
   backends: BackendConfigResponse[]
   s3_available: boolean
   /** Backends saved since the server started: added or changed ones, then

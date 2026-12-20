@@ -531,6 +531,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
                 .delete(media_config::delete_backend),
         )
         .route(
+            "/media/config/default",
+            axum::routing::put(media_config::set_default_upload_backend),
+        )
+        .route(
             "/components/{name}/config",
             get(components::get_config).put(components::update_config),
         )

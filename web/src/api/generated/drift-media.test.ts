@@ -61,12 +61,28 @@ describe('AdminMediaEntry (listAdminMedia)', () => {
   })
 })
 
-describe('MediaConfigResponse (getMediaConfig, upsertBackendConfig, deleteBackendConfig)', () => {
+describe('MediaConfigResponse', () => {
   const backend = {
     name: 'local', type: 'local', endpoint: null, bucket: null, region: null,
     public_url: null, path_style: false, has_access_key: false, has_secret_key: false, loaded: true,
+    upload_available: false,
   }
-  const valid = { default_backend: 'local', backends: [backend], s3_available: false, restart_required: ['local'] }
+  const valid = {
+    default_backend: 'local',
+    selected_upload_backend: 'local',
+    upload_default: null,
+    backends: [backend],
+    s3_available: false,
+    restart_required: ['local'],
+  }
+  it('requires an effective upload default field even when no backend is available', () => {
+    const { upload_default: _u, ...drifted } = valid
+    expect(Value.Check(MediaConfigResponse, drifted)).toBe(false)
+  })
+  it('requires each backend to report upload availability', () => {
+    const { upload_available: _u, ...drifted } = backend
+    expect(Value.Check(MediaConfigResponse, { ...valid, backends: [drifted] })).toBe(false)
+  })
   it('accepts a complete payload', () => {
     expect(Value.Check(MediaConfigResponse, valid)).toBe(true)
   })

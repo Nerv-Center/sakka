@@ -28,12 +28,19 @@ pub struct BackendConfigResponse {
     /// Whether the running server loaded a backend with this name at
     /// startup. False for a backend added since; a restart loads it.
     pub loaded: bool,
+    /// Whether this saved definition matches a registered client.
+    pub upload_available: bool,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct MediaConfigResponse {
-    /// The name of the default backend.
+    /// The name of the default backend for media URLs.
     pub default_backend: String,
+    /// The chosen upload backend, including when it is unavailable.
+    pub selected_upload_backend: String,
+    /// The usable default for uploads, or null if the selection is unavailable.
+    #[schemars(schema_with = "upload_default_schema")]
+    pub upload_default: Option<String>,
     /// All configured backends.
     pub backends: Vec<BackendConfigResponse>,
     /// Whether S3 support is compiled in.
@@ -41,6 +48,16 @@ pub struct MediaConfigResponse {
     /// Backends whose saved definition the running server has not loaded:
     /// added or changed ones, then removed ones. A restart clears the list.
     pub restart_required: Vec<String>,
+}
+
+// This field is always serialized, including when its value is null.
+fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    <Option<String> as schemars::JsonSchema>::json_schema(generator)
+}
+
+#[derive(Deserialize)]
+pub struct SetDefaultUploadBackendRequest {
+    pub name: String,
 }
 
 /// Payload to add or update a named backend.
@@ -111,7 +128,9 @@ impl MediaBackendDefinitions {
     }
 }
 
-fn build_response(config: &SiteConfig, loaded: &MediaBackendDefinitions) -> MediaConfigResponse {
+fn build_response(config: &SiteConfig, state: &AppState) -> MediaConfigResponse {
+    let loaded = &state.startup_media_backends;
+    let selection = UploadSelection::resolve(state, &config.media);
     let resolved = config.media.resolved_backends();
     let default_backend = config.media.default_backend_name().to_string();
     let mut backends: Vec<BackendConfigResponse> = resolved
@@ -127,12 +146,15 @@ fn build_response(config: &SiteConfig, loaded: &MediaBackendDefinitions) -> Medi
             has_access_key: bc.access_key.is_some(),
             has_secret_key: bc.secret_key.is_some(),
             loaded: loaded.contains(name),
+            upload_available: selection.available.binary_search(name).is_ok(),
         })
         .collect();
     backends.sort_by(|a, b| a.name.cmp(&b.name));
 
     MediaConfigResponse {
         default_backend,
+        selected_upload_backend: selection.selected,
+        upload_default: selection.effective,
         backends,
         s3_available: cfg!(feature = "s3"),
         restart_required: MediaBackendDefinitions::read(&config.media).differing_from(loaded),
@@ -143,7 +165,7 @@ pub async fn get_config(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
-    Ok(Json(build_response(&config, &state.startup_media_backends)))
+    Ok(Json(build_response(&config, &state)))
 }
 
 fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
@@ -163,7 +185,43 @@ fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `PUT /api/admin/media/config` — add or update a named backend.
+/// `PUT /api/media/config/default` — choose the default for new uploads.
+pub async fn set_default_upload_backend(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
+    Json(payload): Json<SetDefaultUploadBackendRequest>,
+) -> Result<Json<MediaConfigResponse>, ApiError> {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
+        let mut writer =
+            crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+                .await?;
+        let mut config = crate::site_config::load(&state.project_dir).await?;
+        let already_saved = config.media.default_upload_backend.as_ref() == Some(&payload.name);
+        config.media.default_upload_backend = Some(payload.name);
+        let response = build_response(&config, &state);
+        if response.upload_default.is_none() {
+            return Err(ApiError::conflict(format!(
+                "Media backend '{}' is unavailable for uploads. Choose an available backend.",
+                response.selected_upload_backend,
+            )));
+        }
+        if already_saved {
+            writer.commit().await?;
+            return Ok(Json(response));
+        }
+
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+        operation.finish(writer.commit().await).await?;
+        Ok(Json(response))
+    })
+    .await
+}
+
+/// `PUT /api/media/config` — add or update a named backend.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<crate::api::auth::AuthUser>,
@@ -265,12 +323,12 @@ pub async fn update_config(
             .await?;
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
         operation.finish(writer.commit().await).await?;
-        Ok(Json(build_response(&config, &state.startup_media_backends)))
+        Ok(Json(build_response(&config, &state)))
     })
     .await
 }
 
-/// `DELETE /api/admin/media/config` — remove a named backend.
+/// `DELETE /api/media/config` — remove a named backend.
 pub async fn delete_backend(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<crate::api::auth::AuthUser>,
@@ -319,7 +377,7 @@ pub async fn delete_backend(
             .await?;
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
         operation.finish(writer.commit().await).await?;
-        Ok(Json(build_response(&config, &state.startup_media_backends)))
+        Ok(Json(build_response(&config, &state)))
     })
     .await
 }
@@ -333,6 +391,8 @@ fn ensure_backends_map(config: &mut SiteConfig) {
     }
 }
 
+#[cfg(test)]
+mod default_tests;
 #[cfg(test)]
 mod inflight_tests;
 
@@ -382,6 +442,7 @@ mod tests {
             has_access_key: true,
             has_secret_key: true,
             loaded: true,
+            upload_available: true,
         };
         let json = serde_json::to_value(&resp).unwrap();
         assert!(json.get("has_access_key").is_some());

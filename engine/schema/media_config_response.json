@@ -11,7 +11,7 @@
       }
     },
     "default_backend": {
-      "description": "The name of the default backend.",
+      "description": "The name of the default backend for media URLs.",
       "type": "string"
     },
     "restart_required": {
@@ -24,10 +24,23 @@
     "s3_available": {
       "description": "Whether S3 support is compiled in.",
       "type": "boolean"
+    },
+    "selected_upload_backend": {
+      "description": "The chosen upload backend, including when it is unavailable.",
+      "type": "string"
+    },
+    "upload_default": {
+      "description": "The usable default for uploads, or null if the selection is unavailable.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
     "default_backend",
+    "selected_upload_backend",
+    "upload_default",
     "backends",
     "s3_available",
     "restart_required"
@@ -79,6 +92,10 @@
         },
         "type": {
           "type": "string"
+        },
+        "upload_available": {
+          "description": "Whether this saved definition matches a registered client.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -87,7 +104,8 @@
         "path_style",
         "has_access_key",
         "has_secret_key",
-        "loaded"
+        "loaded",
+        "upload_available"
       ]
     }
   }

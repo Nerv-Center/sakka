@@ -180,6 +180,13 @@ export function getMediaConfig(): Promise<MediaConfigResponse> {
   return request('/media/config', {}, MediaConfigResponseSchema)
 }
 
+export function setDefaultUploadBackend(name: string): Promise<MediaConfigResponse> {
+  return request('/media/config/default', {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  }, MediaConfigResponseSchema)
+}
+
 export function upsertBackendConfig(data: UpsertBackendConfig): Promise<MediaConfigResponse> {
   return request('/media/config', {
     method: 'PUT',

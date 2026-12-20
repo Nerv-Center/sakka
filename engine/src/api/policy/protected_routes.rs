@@ -646,6 +646,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::PUT,
+        path: "/media/config/default",
+        auth: Operator,
+    },
+    RoutePolicy {
+        method: Method::PUT,
         path: "/components/{name}/config",
         auth: Operator,
     },
