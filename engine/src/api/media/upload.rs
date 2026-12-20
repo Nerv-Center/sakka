@@ -1,8 +1,11 @@
 //! Validated media uploads and follow-up conversion scheduling.
 
 use crate::api::media::destination::UploadSelection;
+use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::*;
 use sakka_db::media::upload_limits::UploadLimits;
+use std::collections::HashMap;
+use tokio::sync::OwnedSemaphorePermit;
 
 pub(crate) mod limits;
 #[cfg(test)]
@@ -19,6 +22,11 @@ mod names;
 mod names_tests;
 #[cfg(test)]
 mod security_tests;
+
+struct UploadAdmission {
+    destination: DestinationLease,
+    permit: OwnedSemaphorePermit,
+}
 
 pub async fn upload(
     State(state): State<Arc<AppState>>,
@@ -43,6 +51,7 @@ pub async fn upload(
     let mut backend_name: Option<String> = None;
     let mut expected_default: Option<String> = None;
     let mut implicit_backend: Option<String> = None;
+    let mut destination_leases = HashMap::new();
     let mut reuse_config = None;
     let mut upload_limits: Option<(UploadLimits, u64)> = None;
 
@@ -145,10 +154,11 @@ pub async fn upload(
             require_space_write(&state.pool, &auth_user, space).await?;
         }
 
-        if backend_name.is_some() || implicit_backend.is_none() {
-            let _guard =
+        let target_backend = backend_name.as_deref().or(implicit_backend.as_deref());
+        if target_backend.is_none_or(|name| !destination_leases.contains_key(name)) {
+            let guard =
                 crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-            let config = crate::site_config::load(&state.project_dir).await?;
+            let config = crate::site_config::load(guard.project()).await?;
             let selection = UploadSelection::resolve(&state, &config.media);
             if let Some(expected) = expected_default.take() {
                 if selection.effective.as_deref() != Some(expected.as_str()) {
@@ -168,6 +178,11 @@ pub async fn upload(
                     ApiError::conflict("The upload default is unavailable. Select another backend.")
                 })?);
             }
+            let name = backend_name.as_ref().or(implicit_backend.as_ref()).expect(
+                "the explicit destination was checked or the implicit destination was resolved",
+            );
+            let lease = DestinationLease::shared(guard.project(), name).await?;
+            destination_leases.insert(name.clone(), lease);
         }
 
         let (data, sha256, permit) = cpu::prepare(
@@ -266,11 +281,15 @@ pub async fn upload(
             is_private,
             probe_json: None,
         };
-        let (entry, media_row, data, permit, claim) = store::store_upload(
+        let admission = UploadAdmission {
+            permit,
+            destination: destination_leases[target_backend].clone(),
+        };
+        let (entry, media_row, data, admission, claim) = store::store_upload(
             state.clone(),
             media_row,
             data,
-            permit,
+            admission,
             &auth_user,
             presenting_hash.clone(),
             limits,
@@ -345,7 +364,7 @@ pub async fn upload(
         }
 
         followup::schedule(
-            permit,
+            admission,
             data,
             media_backend.clone(),
             scoped_name,

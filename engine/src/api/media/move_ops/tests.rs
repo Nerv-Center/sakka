@@ -232,6 +232,7 @@ async fn migration_refuses_when_the_free_space_floor_is_too_high() {
     .await
     .unwrap();
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    crate::api::media::destination::record_test_local_backend(&mut state, "floor-destination");
     state.media_backends.insert(
         "floor-destination".into(),
         Arc::new(sakka_media::local::LocalBackend::new(
@@ -370,6 +371,7 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
         .await
         .unwrap();
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    crate::api::media::destination::record_test_local_backend(&mut state, "destination");
     state
         .media_backends
         .insert("destination".into(), Arc::new(UncertainDerivativeBackend));
@@ -458,6 +460,11 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
         sakka_db::permissions::set(&pool, admin, "destination", "author")
             .await
             .unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = 'Move test'\nbase_url = ''\n",
+        )
+        .unwrap();
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
         let backend = state.default_media_backend();
         backend

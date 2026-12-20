@@ -463,6 +463,18 @@ pub async fn update_authorized(
     inflight_update_tests::pause_after_auth(&space).await;
     let mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    if let Some(name) = payload
+        .backend_name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        let config = crate::site_config::load(&state.project_dir).await?;
+        if !config.media.resolved_backends().contains_key(name) {
+            return Err(ApiError::conflict(
+                "This storage is no longer configured. Choose another storage location.",
+            ));
+        }
+    }
     let changes_layout = payload.layout.is_some()
         || payload.sections.is_some()
         || payload

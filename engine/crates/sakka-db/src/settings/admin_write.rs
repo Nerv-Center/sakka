@@ -45,6 +45,26 @@ pub async fn begin(
 }
 
 impl AdminWrite {
+    /// Includes unpublished reservations, which also own their destination.
+    pub async fn backend_has_media(&mut self, name: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar(sq("SELECT EXISTS (SELECT 1 FROM media WHERE backend=$1)"))
+                .bind(name)
+                .fetch_one(&mut **self.tx)
+                .await?,
+        )
+    }
+
+    /// An explicit space assignment must be cleared before removing its storage.
+    pub async fn backend_has_spaces(&mut self, name: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(sq(
+            "SELECT EXISTS (SELECT 1 FROM spaces WHERE backend_name=$1)",
+        ))
+        .bind(name)
+        .fetch_one(&mut **self.tx)
+        .await?)
+    }
+
     /// Enlist journaled files in this same authorized settings transaction.
     pub async fn record_filesystem_mutation(
         &mut self,

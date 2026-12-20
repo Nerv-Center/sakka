@@ -268,6 +268,16 @@ async fn implicit_multipart_destination_survives_a_default_switch_between_files(
     .await
     .expect("first file must be published before the next file is sent");
 
+    assert!(matches!(
+        super::lease::DestinationLease::exclusive(project.path(), "local").await,
+        Err(error) if error.status() == StatusCode::CONFLICT
+    ));
+    assert!(
+        super::lease::DestinationLease::exclusive(project.path(), "archive")
+            .await
+            .is_ok()
+    );
+
     save_config(
         project.path(),
         &format!("[media]\ndefault_upload_backend = 'archive'\n{BOTH_BACKENDS}"),
@@ -283,6 +293,11 @@ async fn implicit_multipart_destination_survives_a_default_switch_between_files(
         .unwrap()
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        super::lease::DestinationLease::exclusive(project.path(), "local")
+            .await
+            .is_ok()
+    );
     for filename in ["first.pdf", "second.pdf"] {
         let row = sakka_db::media::find(&state.pool, filename)
             .await

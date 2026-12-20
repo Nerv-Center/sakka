@@ -2,6 +2,7 @@
 mod references;
 #[cfg(test)]
 use references::{bulk_update_media_references, update_media_references};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Extension;
@@ -13,12 +14,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
+use crate::api::media_config::MediaBackendDefinitions;
 use crate::serve::AppState;
 use sakka_db::media::MediaRow;
 use sakka_media::MediaEntry;
 
 use super::super::ApiError;
 use super::BulkDeleteFailure;
+use super::destination::{lease::DestinationLease, lease_named, require_available};
 
 #[derive(Deserialize)]
 pub struct MoveMediaRequest {
@@ -144,6 +147,13 @@ async fn move_file_owned(
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
+    let destination = match lease_named(&state, &lease, backend_name).await {
+        Ok(destination) => destination,
+        Err(error) => {
+            claim.finish().await?;
+            return Err(error);
+        }
+    };
     let entry = media_backend.rename(&body.from, &body.to).await?;
     // No old derivative may become public if the source name is reused.
     super::operations::delete_variants(media_backend.as_ref(), &body.from).await?;
@@ -207,6 +217,7 @@ async fn move_file_owned(
     rebuild.changed();
     tx.commit().await?;
     claim.committed();
+    drop(destination);
     drop(lease);
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
@@ -296,11 +307,12 @@ async fn bulk_move_owned(
     let mut db_moves: Vec<(String, sakka_db::media::MediaRow)> = Vec::new();
     // Each renamed file with its claim, so the batch can be put back.
     let mut renamed: Vec<Renamed> = Vec::new();
+    let mut destinations = HashMap::new();
 
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
     for filename in &body.filenames {
-        // Between files, where the batch holds no lease.
+        // Between files, where the batch holds no project gate.
         #[cfg(test)]
         {
             if !renamed.is_empty() {
@@ -329,7 +341,7 @@ async fn bulk_move_owned(
             continue;
         }
 
-        let _lease = lease_or_put_back(&state, &mut renamed).await?;
+        let gate = lease_or_put_back(&state, &mut renamed).await?;
         let claim = match super::operations::claim_current(
             &state,
             &auth_user,
@@ -398,6 +410,19 @@ async fn bulk_move_owned(
             ));
             continue;
         };
+
+        if let std::collections::hash_map::Entry::Vacant(slot) = destinations.entry(backend_name) {
+            match lease_named(&state, &gate, slot.key()).await {
+                Ok(destination) => {
+                    slot.insert(destination);
+                }
+                Err(error) => {
+                    claim.finish().await?;
+                    failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
+                    continue;
+                }
+            }
+        }
 
         match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
@@ -542,6 +567,7 @@ async fn bulk_move_owned(
         }
     }
     drop(lease);
+    drop(destinations);
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
@@ -792,9 +818,10 @@ async fn migrate_owned(
     let floor = super::upload::limits::load_floor(&state.pool)
         .await
         .map_err(super::upload_limits_error)?;
+    let mut destinations = None;
 
     for row in &files {
-        let _lease = super::operations::lease(&state).await?;
+        let gate = super::operations::lease(&state).await?;
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
             .await
             .is_err()
@@ -854,6 +881,15 @@ async fn migrate_owned(
         }
         let file_bytes = u64::try_from(row.size)
             .map_err(|error| ApiError::internal(format!("invalid media size: {error}")))?;
+        if destinations.is_none() {
+            match migration_leases(&state, &gate, &body).await {
+                Ok(leases) => destinations = Some(leases),
+                Err(error) => {
+                    claim.finish().await?;
+                    return Err(error);
+                }
+            }
+        }
         if super::upload::limits::check_floor(
             dst.as_ref(),
             &row.filename,
@@ -920,6 +956,12 @@ async fn migrate_owned(
             ));
             continue;
         }
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "media-migrate-metadata",
+            &auth_user.username,
+        )
+        .await;
 
         // Update DB to point to new backend, after rechecking the caller where
         // the migration commits. The claim stays held until the source copy
@@ -1076,6 +1118,24 @@ async fn migrate_owned(
             total_bytes: None,
         },
     })
+}
+
+async fn migration_leases(
+    state: &AppState,
+    gate: &crate::mutation_store::ReadGate,
+    body: &MigrateRequest,
+) -> Result<[DestinationLease; 2], ApiError> {
+    let config = crate::site_config::load(gate.project()).await?;
+    let saved = MediaBackendDefinitions::read(&config.media);
+    let mut names = [body.source.as_str(), body.destination.as_str()];
+    names.sort_unstable();
+    let [first, second] = names;
+    require_available(state, &saved, first)?;
+    require_available(state, &saved, second)?;
+    Ok([
+        DestinationLease::shared(gate.project(), first).await?,
+        DestinationLease::shared(gate.project(), second).await?,
+    ])
 }
 
 /// The refusal for a migration destination the running server has no

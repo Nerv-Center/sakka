@@ -6,6 +6,7 @@ use axum::http::HeaderMap;
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
+use crate::api::media::destination::{UploadSelection, lease::DestinationLease};
 use crate::serve::AppState;
 use sakka_content::config::{BackendConfig, MediaConfig, SiteConfig};
 
@@ -145,6 +146,23 @@ pub async fn get_config(
     Ok(Json(build_response(&config, &state.startup_media_backends)))
 }
 
+fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
+    if media.backends.len() <= 1 {
+        return Err(ApiError::bad_request(
+            "Cannot delete the last backend. At least one backend must remain.".to_string(),
+        ));
+    }
+
+    if !media.backends.contains_key(name) {
+        return Err(ApiError::bad_request(format!(
+            "Backend '{}' does not exist.",
+            name
+        )));
+    }
+
+    Ok(())
+}
+
 /// `PUT /api/admin/media/config` — add or update a named backend.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
@@ -152,27 +170,31 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpsertBackendConfig>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
+    if payload.backend_type != "local" && payload.backend_type != "s3" {
+        return Err(ApiError::bad_request(format!(
+            "Invalid backend type: '{}'. Use 'local' or 's3'.",
+            payload.backend_type
+        )));
+    }
+
+    // Validate the name — alphanumeric + hyphens + underscores
+    if payload.name.is_empty()
+        || !payload
+            .name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::bad_request(format!(
+            "Invalid backend name: '{}'. Use alphanumeric, hyphens, and underscores.",
+            payload.name
+        )));
+    }
+
+    // A transfer can hold the project read gate for an entire copy. Report
+    // contention before queueing, then recheck under the mutation gate.
+    DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        if payload.backend_type != "local" && payload.backend_type != "s3" {
-            return Err(ApiError::bad_request(format!(
-                "Invalid backend type: '{}'. Use 'local' or 's3'.",
-                payload.backend_type
-            )));
-        }
-
-        // Validate the name — alphanumeric + hyphens + underscores
-        if payload.name.is_empty()
-            || !payload
-                .name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            return Err(ApiError::bad_request(format!(
-                "Invalid backend name: '{}'. Use alphanumeric, hyphens, and underscores.",
-                payload.name
-            )));
-        }
-
+        let _lease = DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
         let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
                 .await?;
@@ -255,27 +277,42 @@ pub async fn delete_backend(
     headers: HeaderMap,
     Json(payload): Json<DeleteBackendRequest>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
+    // Probe for transfers even on servers that have no matching client.
+    // A concurrent settings write may still roll back, so only reject an
+    // invalid name or a last backend after acquiring the mutation gate.
+    if let Ok(mut saved) = crate::site_config::load(&state.project_dir).await {
+        ensure_backends_map(&mut saved);
+        if validate_removal(&saved.media, &payload.name).is_ok() {
+            DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+        }
+    }
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        let mut writer =
-            crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
-                .await?;
         let mut config = crate::site_config::load(&state.project_dir).await?;
 
         ensure_backends_map(&mut config);
 
-        if config.media.backends.len() <= 1 {
-            return Err(ApiError::bad_request(
-                "Cannot delete the last backend. At least one backend must remain.".to_string(),
+        validate_removal(&config.media, &payload.name)?;
+
+        let _lease = DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+        let mut writer =
+            crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
+                .await?;
+        let selection = UploadSelection::resolve(&state, &config.media);
+        if selection.selected == payload.name || selection.effective.is_none() {
+            return Err(ApiError::conflict(
+                "Choose another default for uploads before removing storage.",
             ));
         }
-
-        if !config.media.backends.contains_key(&payload.name) {
-            return Err(ApiError::bad_request(format!(
-                "Backend '{}' does not exist.",
-                payload.name
-            )));
+        if writer.backend_has_media(&payload.name).await? {
+            return Err(ApiError::conflict(
+                "Move or delete the files on this storage first.",
+            ));
         }
-
+        if writer.backend_has_spaces(&payload.name).await? {
+            return Err(ApiError::conflict(
+                "Change the storage assigned to each space that uses it first.",
+            ));
+        }
         config.media.backends.remove(&payload.name);
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
@@ -303,6 +340,8 @@ mod inflight_tests;
 mod field_tests;
 #[cfg(test)]
 mod loaded_tests;
+#[cfg(test)]
+pub(crate) mod removal_tests;
 #[cfg(test)]
 mod restart_tests;
 #[cfg(test)]

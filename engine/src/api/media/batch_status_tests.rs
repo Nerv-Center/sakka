@@ -327,15 +327,14 @@ async fn a_bulk_delete_whose_row_delete_fails_answers_500() {
 
 async fn migration_setup() -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
     let (tmp, mut state, owner, session) = operator().await;
-    Arc::get_mut(&mut state)
-        .expect("state not shared yet")
-        .media_backends
-        .insert(
-            "destination".into(),
-            Arc::new(sakka_media::local::LocalBackend::new(
-                &tmp.path().join("destination"),
-            )),
-        );
+    let state_mut = Arc::get_mut(&mut state).expect("state not shared yet");
+    super::destination::record_test_local_backend(state_mut, "destination");
+    state_mut.media_backends.insert(
+        "destination".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("destination"),
+        )),
+    );
     (tmp, state, owner, session)
 }
 

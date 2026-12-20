@@ -41,6 +41,7 @@ async fn setup_in(tmp: tempfile::TempDir, pool: sakka_db::Pool) -> Setup {
         .await
         .unwrap();
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    crate::api::media::destination::record_test_local_backend(&mut state, "other");
     state.media_backends.insert(
         "other".into(),
         Arc::new(sakka_media::local::LocalBackend::new(

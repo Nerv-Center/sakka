@@ -345,6 +345,10 @@ pub(crate) async fn store_output(
                 "media upload capacity is busy".into(),
             )
         })?;
+    let destination = {
+        let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        super::media::destination::lease_named(&state, &gate, &capability.backend).await?
+    };
     let body = axum::body::to_bytes(request.into_body(), MAX_CAP_BODY_BYTES)
         .await
         .map_err(|error| {
@@ -361,6 +365,7 @@ pub(crate) async fn store_output(
         })?;
     tokio::spawn(async move {
         let _permit = permit;
+        let _destination = destination;
         write_bound(&state, &bound, &capability, body).await
     })
     .await
@@ -395,6 +400,12 @@ async fn write_bound(
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "media-cap-output-storage",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
     upload.storage_started();
     let result: anyhow::Result<()> = async {
         backend.delete(&p.media_path).await?;
@@ -445,6 +456,11 @@ mod tests {
     }
 
     async fn test_state(tmp: &std::path::Path) -> Arc<AppState> {
+        std::fs::write(
+            tmp.join("sakka.toml"),
+            "title = 'Worker test'\nbase_url = ''\n",
+        )
+        .unwrap();
         let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool).await)
     }
@@ -618,6 +634,9 @@ mod tests {
 
     #[tokio::test]
     async fn write_cap_stores_the_variant() {
+        use crate::api::media::destination::lease::DestinationLease;
+        use sakka_db::test_support::HANG_LIMIT;
+
         let tmp = TempDir::new().unwrap();
         let state = test_state(tmp.path()).await;
         let backend = state.default_backend.clone();
@@ -629,17 +648,39 @@ mod tests {
             now() + 3600,
         )
         .await;
-        let res = crate::api::router(state.clone())
-            .oneshot(
+        let (started, resume) = crate::api::auth::credential_race_tests::install(
+            "media-cap-output-storage",
+            &tmp.path().to_string_lossy(),
+        );
+        let write = tokio::spawn(
+            crate::api::router(state.clone()).oneshot(
                 Request::builder()
                     .method("PUT")
                     .uri(format!("/media-cap/{cap}"))
                     .body(Body::from(b"AVIFBYTES".to_vec()))
                     .unwrap(),
-            )
+            ),
+        );
+        tokio::time::timeout(HANG_LIMIT, started)
             .await
+            .expect("generated output must reach its storage write")
+            .unwrap();
+        assert!(matches!(
+            DestinationLease::exclusive(tmp.path(), &backend).await,
+            Err(error) if error.status() == StatusCode::CONFLICT
+        ));
+        resume.send(()).unwrap();
+        let res = tokio::time::timeout(HANG_LIMIT, write)
+            .await
+            .unwrap()
+            .unwrap()
             .unwrap();
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert!(
+            DestinationLease::exclusive(tmp.path(), &backend)
+                .await
+                .is_ok()
+        );
         let stored = state
             .backend(&backend)
             .unwrap()
@@ -647,6 +688,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&stored[..], b"AVIFBYTES");
+    }
+
+    #[tokio::test]
+    async fn write_cap_refuses_a_backend_definition_changed_since_startup() {
+        let tmp = TempDir::new().unwrap();
+        let state = test_state(tmp.path()).await;
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = 'Test'\nbase_url = 'http://localhost'\n[media.backends.local]\n\
+             type = 'local'\npublic_url = 'https://storage.example'\n",
+        )
+        .unwrap();
+        let path = "blog/.variants/cat.png.avif";
+        let cap = bound_cap(&state, "local", path, CapOp::Write, now() + 3600).await;
+        let res = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/media-cap/{cap}"))
+                    .body(Body::from("AVIFBYTES"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert!(state.backend("local").unwrap().get(path).await.is_err());
     }
 
     #[tokio::test]

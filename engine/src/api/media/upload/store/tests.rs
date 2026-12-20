@@ -1,9 +1,16 @@
 //! Owned storage completion preserves admission and authority after cancellation.
 
 use super::*;
+use crate::api::media::destination::lease::DestinationLease;
+use crate::api::media::destination::lease_named;
 use tokio::sync::Semaphore;
 
 async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, String) {
+    std::fs::write(
+        root.join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let id = sakka_db::users::create(&pool, "uploader", "*", sakka_db::users::Role::User)
         .await
@@ -43,24 +50,36 @@ async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, 
     )
 }
 
+async fn admit(state: &AppState, row: &MediaRow) -> UploadAdmission {
+    let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+        .await
+        .unwrap();
+    UploadAdmission {
+        destination: lease_named(state, &gate, &row.backend).await.unwrap(),
+        permit: state
+            .conversion_semaphore
+            .clone()
+            .try_acquire_owned()
+            .unwrap(),
+    }
+}
+
 #[tokio::test]
-#[cfg(feature = "sqlite")]
-async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() {
+async fn cancelled_request_keeps_admission_and_destination_until_owned_storage_completes() {
     let temporary = tempfile::TempDir::new().unwrap();
     let (state, user, row, hash) = fixture(temporary.path()).await;
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
-    // The single SQLite connection pauses the detached task before reservation.
+    let admission = admit(&state, &row).await;
+    // Occupy this fixture's connections to pause the detached task before reservation.
     // Polling the request once still spawns that task and transfers its permit.
-    let transaction = state.pool.begin().await.unwrap();
+    let mut connections = Vec::new();
+    for _ in 0..state.pool.options().get_max_connections() {
+        connections.push(state.pool.acquire().await.unwrap());
+    }
     let mut request = Box::pin(store_upload(
         state.clone(),
         row.clone(),
         Bytes::from_static(b"original"),
-        permit,
+        admission,
         &user,
         Some(hash),
         UploadLimits::default(),
@@ -72,7 +91,11 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
     }
     drop(request);
     assert_eq!(state.conversion_semaphore.available_permits(), 0);
-    transaction.commit().await.unwrap();
+    assert!(matches!(
+        DestinationLease::exclusive(temporary.path(), &row.backend).await,
+        Err(error) if error.status() == axum::http::StatusCode::CONFLICT
+    ));
+    drop(connections);
 
     tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         loop {
@@ -92,6 +115,11 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
     })
     .await
     .expect("owned upload must complete after HTTP cancellation");
+    assert!(
+        DestinationLease::exclusive(temporary.path(), &row.backend)
+            .await
+            .is_ok()
+    );
     assert_eq!(
         state
             .default_media_backend()
@@ -107,16 +135,12 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
     let temporary = tempfile::TempDir::new().unwrap();
     let (state, user, row, hash) = fixture(temporary.path()).await;
     sakka_db::test_support::reject_write(&state.pool, "media", "INSERT").await;
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
+    let admission = admit(&state, &row).await;
     let result = store_upload(
         state.clone(),
         row.clone(),
         Bytes::from_static(b"original"),
-        permit,
+        admission,
         &user,
         Some(hash),
         UploadLimits::default(),
@@ -140,16 +164,12 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
     let (state, user, mut row, hash) = fixture(temporary.path()).await;
     std::fs::create_dir_all(temporary.path().join("media/Vault")).unwrap();
     row.filename = "vault/new.pdf".into();
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
+    let admission = admit(&state, &row).await;
     let result = store_upload(
         state.clone(),
         row.clone(),
         Bytes::from_static(b"original"),
-        permit,
+        admission,
         &user,
         Some(hash),
         UploadLimits::default(),
@@ -180,16 +200,12 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
     let (state, user, mut row, hash) = fixture(temporary.path()).await;
     for filename in ["newspace/first.pdf", "newspace/second.pdf"] {
         row.filename = filename.into();
-        let permit = state
-            .conversion_semaphore
-            .clone()
-            .try_acquire_owned()
-            .unwrap();
-        let (_, actual, _, permit, claim) = store_upload(
+        let admission = admit(&state, &row).await;
+        let (_, actual, _, admission, claim) = store_upload(
             state.clone(),
             row.clone(),
             Bytes::from_static(b"original"),
-            permit,
+            admission,
             &user,
             Some(hash.clone()),
             UploadLimits::default(),
@@ -197,7 +213,7 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
         .await
         .unwrap();
         claim.finish().await.unwrap();
-        drop(permit);
+        drop(admission);
         assert_eq!(actual.filename, filename);
         assert_eq!(
             state.default_media_backend().get(filename).await.unwrap(),
@@ -207,11 +223,6 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
 }
 
 async fn http_fixture(root: &std::path::Path) -> Arc<AppState> {
-    std::fs::write(
-        root.join("sakka.toml"),
-        "title = 'Upload test'\nbase_url = ''\n",
-    )
-    .unwrap();
     let (state, _, _, _) = fixture(root).await;
     sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
         .await

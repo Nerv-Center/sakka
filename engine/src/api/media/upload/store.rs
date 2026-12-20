@@ -1,33 +1,23 @@
 //! Keep filename authority and buffered-upload admission through cancellation.
 
-use crate::api::media::upload::names;
+use crate::api::media::upload::{UploadAdmission, names};
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::body::Bytes;
 use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
 /// Finish storage in an owned task even when its HTTP request disappears.
 pub(super) async fn store_upload(
     state: Arc<AppState>,
     original: MediaRow,
     data: Bytes,
-    permit: OwnedSemaphorePermit,
+    admission: UploadAdmission,
     user: &AuthUser,
     presenting_hash: Option<String>,
     limits: UploadLimits,
-) -> Result<
-    (
-        MediaEntry,
-        MediaRow,
-        Bytes,
-        OwnedSemaphorePermit,
-        uploads::Claim,
-    ),
-    ApiError,
-> {
+) -> Result<(MediaEntry, MediaRow, Bytes, UploadAdmission, uploads::Claim), ApiError> {
     let user_id = user.id;
     let requester = user.account_id();
     let site_totals = super::limits::sees_site_totals(user);
@@ -84,7 +74,7 @@ pub(super) async fn store_upload(
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
                     let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
-                    return Ok((entry, row, data, permit, claim));
+                    return Ok((entry, row, data, admission, claim));
                 }
                 Err(UploadNewError::Conflict) => {
                     uploads::reject(claim, previous.as_ref(), &row.filename).await?;

@@ -4,9 +4,8 @@
 use axum::body::Bytes;
 use sakka_media::{MediaBackend, UploadNewError};
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
-use super::cpu;
+use super::{UploadAdmission, cpu};
 use crate::api::ApiError;
 use crate::compiler_process::CompileError;
 use crate::compiler_process::raster::WebpOutcome;
@@ -24,7 +23,7 @@ pub(super) struct Options {
 }
 
 pub(super) async fn schedule(
-    permit: OwnedSemaphorePermit,
+    admission: UploadAdmission,
     source: Bytes,
     backend: Arc<dyn MediaBackend>,
     name: String,
@@ -37,6 +36,10 @@ pub(super) async fn schedule(
         return Ok(());
     }
     tokio::spawn(async move {
+        let UploadAdmission {
+            permit,
+            destination: _destination,
+        } = admission;
         let source_name = name.clone();
         let result = cpu::run(permit, move || {
             let webp = options.webp.as_ref().and_then(|config| {

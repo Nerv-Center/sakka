@@ -1,6 +1,7 @@
 //! Pause a derivative write to exercise filename mutation and uncertain outcomes.
 
 use super::*;
+use crate::api::media::destination::{lease::DestinationLease, lease_named};
 use crate::compiler_process::supervisor::CompilerService;
 use crate::compiler_process::tests::support::test_png;
 use crate::compiler_process::{MAX_RASTER_INPUT_BYTES, ProcessLimits};
@@ -250,19 +251,41 @@ fn webp_options() -> Options {
     }
 }
 
+async fn admit_followup(
+    project: &std::path::Path,
+    pool: &sakka_db::Pool,
+    row: &MediaRow,
+) -> UploadAdmission {
+    std::fs::write(
+        project.join("sakka.toml"),
+        "title = 'Follow-up'\nbase_url = ''\n",
+    )
+    .unwrap();
+    let state = crate::serve::test_app_state(project, pool.clone()).await;
+    let gate = crate::mutation_store::recovery::read(project, pool)
+        .await
+        .unwrap();
+    UploadAdmission {
+        permit: state
+            .conversion_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .unwrap(),
+        destination: lease_named(&state, &gate, &row.backend).await.unwrap(),
+    }
+}
+
 /// Schedules a follow-up for `source` and returns the names written once the
 /// claim has finished, which a delete can acquire only after that.
 async fn run_followup(source: Vec<u8>, raster: CompilerService) -> Vec<String> {
+    let project = tempfile::tempdir().unwrap();
     let (pool, row, claim) = original().await;
     let backend = Arc::new(RecordingBackend {
         written: std::sync::Mutex::new(Vec::new()),
     });
-    let permit = Arc::new(tokio::sync::Semaphore::new(1))
-        .acquire_owned()
-        .await
-        .unwrap();
     schedule(
-        permit,
+        admit_followup(project.path(), &pool, &row).await,
         Bytes::from(source),
         backend.clone(),
         row.filename.clone(),
@@ -290,6 +313,49 @@ async fn run_followup(source: Vec<u8>, raster: CompilerService) -> Vec<String> {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the follow-up never finished its claim");
+}
+
+#[tokio::test]
+async fn scheduled_variant_holds_its_destination_until_the_write_finishes() {
+    let project = tempfile::tempdir().unwrap();
+    let (pool, row, claim) = original().await;
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let backend = Arc::new(PausedBackend {
+        started: std::sync::Mutex::new(Some(started)),
+        release: tokio::sync::Notify::new(),
+        wrote: AtomicBool::new(false),
+        unknown: false,
+    });
+    schedule(
+        admit_followup(project.path(), &pool, &row).await,
+        Bytes::from(test_png(256, 256)),
+        backend.clone(),
+        row.filename.clone(),
+        webp_options(),
+        claim,
+        CompilerService::standalone_raster_uploads(),
+    )
+    .await
+    .unwrap();
+    let timeout = sakka_db::test_support::HANG_LIMIT;
+    tokio::time::timeout(timeout, ready).await.unwrap().unwrap();
+    assert!(matches!(
+        DestinationLease::exclusive(project.path(), &row.backend).await,
+        Err(error) if error.status() == axum::http::StatusCode::CONFLICT
+    ));
+    backend.release.notify_one();
+    tokio::time::timeout(timeout, async {
+        loop {
+            match DestinationLease::exclusive(project.path(), &row.backend).await {
+                Ok(_) => break,
+                Err(error) => assert_eq!(error.status(), axum::http::StatusCode::CONFLICT),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the variant task must release its destination");
+    assert!(backend.wrote.load(Ordering::SeqCst));
 }
 
 #[tokio::test]
