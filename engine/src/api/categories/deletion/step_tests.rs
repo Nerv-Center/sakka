@@ -154,7 +154,11 @@ async fn a_step_moves_at_most_the_post_limit() {
     .fetch_one(&state.pool)
     .await
     .unwrap();
-    assert_eq!(recorded, (7, 0, 0), "the last step's moves are in the job row");
+    assert_eq!(
+        recorded,
+        (7, 0, 0),
+        "the last step's moves are in the job row"
+    );
     let audit: (i64, Option<i64>) = sqlx::query_as(
         "SELECT COUNT(*),MIN(user_id) FROM audit_log WHERE action='category.delete'",
     )

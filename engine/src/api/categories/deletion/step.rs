@@ -500,14 +500,8 @@ pub(crate) async fn run(
     if source.exists() {
         operation.remove_empty_dir(&source).await?;
     }
-    sakka_db::category_deletions::finish_in(
-        tx,
-        job.id,
-        moved_to_general,
-        moved_to_target,
-        now,
-    )
-    .await?;
+    sakka_db::category_deletions::finish_in(tx, job.id, moved_to_general, moved_to_target, now)
+        .await?;
     Ok(StepDone::Finished {
         moved_to_general: job.moved_to_general + moved_to_general,
         moved_to_target: job.moved_to_target + moved_to_target,
