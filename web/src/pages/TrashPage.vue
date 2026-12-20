@@ -121,15 +121,30 @@ const table = useDataTable<TrashedPost>({
   pageSize: 25,
 })
 
+async function applyTrashAction(posts: TrashedPost[], action: (post: TrashedPost) => Promise<unknown>) {
+  const completed = new Set<string>()
+  try {
+    for (const post of posts) {
+      await action(post)
+      completed.add(itemKey(post))
+    }
+    actionError.value = ''
+  } finally {
+    if (completed.size > 0) {
+      items.value = items.value.filter(post => !completed.has(itemKey(post)))
+      table.selected.value = new Set([...table.selected.value].filter(key => !completed.has(key)))
+    }
+  }
+}
+
 // ── Restore ─────────────────────────────────────────────────────────────────
 
 const restoring = ref(false)
 
-async function restoreOne(post: TrashedPost) {
+async function restorePosts(posts: TrashedPost[]) {
   restoring.value = true
   try {
-    await restoreTrashedPost(post)
-    items.value = items.value.filter(p => itemKey(p) !== itemKey(post))
+    await applyTrashAction(posts, restoreTrashedPost)
   } catch (e: unknown) {
     actionError.value = toErrorMessage(e, 'Restore failed')
   } finally {
@@ -137,21 +152,12 @@ async function restoreOne(post: TrashedPost) {
   }
 }
 
-async function restoreSelected() {
-  restoring.value = true
-  try {
-    const toRestore = items.value.filter(p => table.isSelected(p))
-    for (const p of toRestore) {
-      await restoreTrashedPost(p)
-    }
-    const restoredKeys = new Set(toRestore.map(itemKey))
-    items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
-    table.clear()
-  } catch (e: unknown) {
-    actionError.value = toErrorMessage(e, 'Restore failed')
-  } finally {
-    restoring.value = false
-  }
+function restoreOne(post: TrashedPost) {
+  return restorePosts([post])
+}
+
+function restoreSelected() {
+  return restorePosts(items.value.filter(p => table.isSelected(p)))
 }
 
 // ── Permanent delete ────────────────────────────────────────────────────────
@@ -168,19 +174,17 @@ function askDestroySelected() {
 }
 
 async function executeDestroy() {
-  await destroyAction.execute(async (posts) => {
-    try {
-      for (const p of posts) {
-        await destroyTrashedPost(p)
-      }
-      const destroyedKeys = new Set(posts.map(itemKey))
-      items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
-      table.clear()
-    } catch (e: unknown) {
-      actionError.value = toErrorMessage(e, 'Delete failed')
-      throw e
+  try {
+    await destroyAction.execute(posts => applyTrashAction(posts, destroyTrashedPost))
+  } catch (e: unknown) {
+    actionError.value = toErrorMessage(e, 'Delete failed')
+    const pending = destroyAction.pending.value
+    if (pending) {
+      const remainingKeys = new Set(items.value.map(itemKey))
+      const remaining = pending.filter(post => remainingKeys.has(itemKey(post)))
+      destroyAction.pending.value = remaining.length > 0 ? remaining : null
     }
-  })
+  }
 }
 </script>
 
@@ -197,6 +201,7 @@ async function executeDestroy() {
       <DataTable
         selectable
         :rows="table.rows.value"
+        :key-fn="itemKey"
         :columns="table.visibleColumns.value"
         :sort="table.sort.value"
         :page="table.page.value"
