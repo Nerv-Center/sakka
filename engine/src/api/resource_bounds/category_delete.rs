@@ -191,6 +191,7 @@ async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
 /// waits for the commit; the delete's time is judged from a release build.
 /// On a 504 the thread is measured until the answer: the delete's first 30 s,
 /// which do the same work per post as the rest.
+#[ignore = "needs the runner"]
 #[tokio::test]
 async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
     let instance = seeded_with(MANY_POSTS, 0).await;

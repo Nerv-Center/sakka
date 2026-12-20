@@ -33,6 +33,11 @@ pub struct CategoryDeleteResponse {
     pub moved_to_general: usize,
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CategoryDeletionStarted {
+    pub deletion: sakka_db::category_deletions::CategoryDeletion,
+}
+
 #[derive(Deserialize)]
 pub struct CreateCategory {
     name: String,
@@ -281,6 +286,19 @@ pub async fn update(
         // Only a new name renames the category. Other edits keep the stored
         // slug, including one made before slugs were cut to fit.
         let name_changed = payload.name.as_ref().is_some_and(|name| *name != row.name);
+        if sakka_db::category_deletions::unended_in(&mut tx, &space, &slug)
+            .await?
+            .is_some()
+        {
+            return Err(ApiError::conflict("This category is being deleted"));
+        }
+        if name_changed
+            && sakka_db::category_deletions::unended_into_in(&mut tx, &space, &slug).await?
+        {
+            return Err(ApiError::conflict(
+                "This category is the destination of a delete in progress",
+            ));
+        }
         // Apply updates
         if let Some(ref name) = payload.name {
             row.name = name.clone();
@@ -717,7 +735,7 @@ mod tests {
         )
         .await;
 
-        let err = result.err().expect("delete general must be rejected");
+        let err = result.expect_err("delete general must be rejected");
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 

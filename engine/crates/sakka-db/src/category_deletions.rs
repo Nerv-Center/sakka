@@ -161,27 +161,51 @@ pub async fn selected_in(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Result<
     Ok(selected.into_iter().collect())
 }
 
+const UNENDED_SQL: &str = "SELECT * FROM category_deletions
+         WHERE space=$1 AND category=$2 AND state IN ('running', 'stopped')";
+
 pub async fn unended(pool: &Pool, space: &str, category: &str) -> Result<Option<Deletion>> {
-    Ok(
-        sqlx::query_as::<_, Deletion>(sq("SELECT * FROM category_deletions
-         WHERE space=$1 AND category=$2 AND state IN ('running', 'stopped')"))
+    Ok(sqlx::query_as::<_, Deletion>(sq(UNENDED_SQL))
         .bind(space)
         .bind(category)
         .fetch_optional(pool)
-        .await?,
-    )
+        .await?)
 }
 
-pub async fn unended_into(pool: &Pool, space: &str, category: &str) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar::<_, bool>(sq("SELECT EXISTS(SELECT 1 FROM category_deletions
+pub async fn unended_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+    category: &str,
+) -> Result<Option<Deletion>> {
+    Ok(sqlx::query_as::<_, Deletion>(sq(UNENDED_SQL))
+        .bind(space)
+        .bind(category)
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+const UNENDED_INTO_SQL: &str = "SELECT EXISTS(SELECT 1 FROM category_deletions
          WHERE target_space=$1 AND target_category=$2
-           AND state IN ('running', 'stopped'))"))
+           AND state IN ('running', 'stopped'))";
+
+pub async fn unended_into(pool: &Pool, space: &str, category: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(sq(UNENDED_INTO_SQL))
         .bind(space)
         .bind(category)
         .fetch_one(pool)
-        .await?,
-    )
+        .await?)
+}
+
+pub async fn unended_into_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    space: &str,
+    category: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(sq(UNENDED_INTO_SQL))
+        .bind(space)
+        .bind(category)
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 pub async fn deleting_categories(pool: &Pool, space: &str) -> Result<HashSet<String>> {
@@ -473,8 +497,20 @@ pub async fn list_for_space(
     space: &str,
     ended_since: i64,
 ) -> Result<Vec<CategoryDeletion>> {
-    Ok(sqlx::query_as::<_, CategoryDeletion>(sq(
-        "SELECT d.id, d.space, d.category, d.target_space, d.target_category,
+    let sql = format!(
+        "{VIEW_SELECT}
+           WHERE d.space=$1
+             AND (d.state IN ('running', 'stopped') OR d.ended_at >= $2)
+           ORDER BY d.id"
+    );
+    Ok(sqlx::query_as::<_, CategoryDeletion>(sq(&sql))
+        .bind(space)
+        .bind(ended_since)
+        .fetch_all(pool)
+        .await?)
+}
+
+const VIEW_SELECT: &str = "SELECT d.id, d.space, d.category, d.target_space, d.target_category,
                 d.state, d.phase, d.stop_reason, d.stop_detail, d.acting_name,
                 d.started_at, d.moved_to_general, d.moved_to_target, d.remaining,
                 d.waiting_since, d.ended_at, s.name AS target_space_name,
@@ -482,15 +518,14 @@ pub async fn list_for_space(
            FROM category_deletions d
            LEFT JOIN spaces s ON s.slug=d.target_space
            LEFT JOIN categories c
-             ON c.space=d.target_space AND c.slug=d.target_category
-          WHERE d.space=$1
-            AND (d.state IN ('running', 'stopped') OR d.ended_at >= $2)
-          ORDER BY d.id",
-    ))
-    .bind(space)
-    .bind(ended_since)
-    .fetch_all(pool)
-    .await?)
+             ON c.space=d.target_space AND c.slug=d.target_category";
+
+pub async fn view(pool: &Pool, id: i64) -> Result<Option<CategoryDeletion>> {
+    let sql = format!("{VIEW_SELECT} WHERE d.id=$1");
+    Ok(sqlx::query_as::<_, CategoryDeletion>(sq(&sql))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?)
 }
 
 pub async fn delete_ended_before(pool: &Pool, cutoff: i64) -> Result<u64> {

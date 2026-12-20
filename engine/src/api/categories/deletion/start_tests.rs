@@ -1,0 +1,385 @@
+use super::*;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+use crate::api::rbac_http_test::{
+    create_test_user, grant_space_role, make_state, seed_post_with_file, seed_space,
+};
+use crate::serve::AppState;
+
+async fn fixture(posts: usize) -> (TempDir, Arc<AppState>, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "news", "public").await;
+    let (editor, token) =
+        create_test_user(&state.pool, "editor", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, editor, "news", "editor").await;
+    sqlx::query(
+        "INSERT INTO categories(space,slug,name)
+         VALUES('news','articles','Articles'),
+               ('news','archive','Archive'),
+               ('news','other','Other')",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    for index in 0..posts {
+        let slug = format!("post-{index}");
+        seed_post_with_file(
+            &state.pool,
+            &state.project_dir,
+            "news",
+            "articles",
+            &slug,
+            editor,
+            false,
+            "public",
+        )
+        .await;
+    }
+    (tmp, state, token)
+}
+
+async fn request(
+    state: &Arc<AppState>,
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .header("cookie", format!("sakka_session={token}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&body).unwrap())
+}
+
+async fn delete(state: &Arc<AppState>, token: &str, body: Value) -> (StatusCode, Value) {
+    request(
+        state,
+        "DELETE",
+        "/spaces/news/categories/articles",
+        token,
+        body,
+    )
+    .await
+}
+
+fn file_count(state: &AppState, category: &str) -> usize {
+    std::fs::read_dir(
+        state
+            .project_dir
+            .join("content")
+            .join("news")
+            .join(category),
+    )
+    .unwrap()
+    .filter_map(Result::ok)
+    .filter(|entry| {
+        entry
+            .path()
+            .extension()
+            .and_then(|extension| extension.to_str())
+            == Some("typ")
+    })
+    .count()
+}
+
+#[tokio::test]
+async fn a_delete_within_one_batch_answers_as_before() {
+    let (_tmp, state, token) = fixture(3).await;
+
+    let (status, body) = delete(&state, &token, json!({})).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "deleted": "articles",
+            "moved_to_target": 0,
+            "moved_to_general": 3,
+        })
+    );
+    assert!(
+        !sakka_db::categories::exists(&state.pool, "news", "articles")
+            .await
+            .unwrap()
+    );
+    assert!(
+        sakka_db::category_deletions::unended(&state.pool, "news", "articles")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (count,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM category_deletions WHERE space='news' AND category='articles'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    let state_name = sqlx::query_scalar::<_, String>(
+        "SELECT state FROM category_deletions WHERE space='news' AND category='articles'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(state_name, "finished");
+}
+
+#[tokio::test]
+async fn a_larger_delete_answers_202_and_leaves_a_running_job() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+
+    let (status, body) = delete(&state, &token, json!({})).await;
+
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(body["deletion"]["state"], "running");
+    assert_eq!(body["deletion"]["remaining"], 3);
+    assert_eq!(body["deletion"]["moved_to_general"], 2);
+    let deletion_id = body["deletion"]["id"].as_i64().unwrap();
+    let (state_name, remaining, moved_to_general): (String, i64, i64) = sqlx::query_as(
+        "SELECT state, remaining, moved_to_general
+           FROM category_deletions WHERE id=$1",
+    )
+    .bind(deletion_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(state_name, "running");
+    assert_eq!(remaining, 3);
+    assert_eq!(moved_to_general, 2);
+    assert_eq!(file_count(&state, "general"), 2);
+    assert_eq!(file_count(&state, "articles"), 3);
+}
+
+#[tokio::test]
+async fn a_second_delete_of_the_category_answers_409() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    assert_eq!(
+        delete(&state, &token, json!({})).await.0,
+        StatusCode::ACCEPTED
+    );
+
+    let (status, body) = delete(&state, &token, json!({})).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "This category is being deleted");
+}
+
+#[tokio::test]
+async fn deleting_the_target_of_a_running_delete_answers_409() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    let (status, _) = delete(
+        &state,
+        &token,
+        json!({"selected_posts": ["post-0"], "target_category": "archive"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let (status, body) = request(
+        &state,
+        "DELETE",
+        "/spaces/news/categories/archive",
+        &token,
+        json!({}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"],
+        "This category is the destination of a delete in progress"
+    );
+}
+
+#[tokio::test]
+async fn choosing_a_category_being_deleted_as_target_answers_409() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    assert_eq!(
+        delete(&state, &token, json!({})).await.0,
+        StatusCode::ACCEPTED
+    );
+    let (editor, _) =
+        create_test_user(&state.pool, "extra-editor", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, editor, "news", "editor").await;
+    seed_post_with_file(
+        &state.pool,
+        &state.project_dir,
+        "news",
+        "other",
+        "extra",
+        editor,
+        false,
+        "public",
+    )
+    .await;
+
+    let (status, body) = request(
+        &state,
+        "DELETE",
+        "/spaces/news/categories/other",
+        &token,
+        json!({"selected_posts": ["extra"], "target_category": "articles"}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "The target category is being deleted");
+}
+
+#[tokio::test]
+async fn updating_a_category_being_deleted_answers_409() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    assert_eq!(
+        delete(&state, &token, json!({})).await.0,
+        StatusCode::ACCEPTED
+    );
+
+    for body in [json!({"name": "Stories"}), json!({"description": "x"})] {
+        let (status, body) = request(
+            &state,
+            "PUT",
+            "/spaces/news/categories/articles",
+            &token,
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"], "This category is being deleted");
+    }
+}
+
+#[tokio::test]
+async fn renaming_the_target_of_a_running_delete_answers_409() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    let (status, _) = delete(
+        &state,
+        &token,
+        json!({"selected_posts": ["post-0"], "target_category": "archive"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let (status, body) = request(
+        &state,
+        "PUT",
+        "/spaces/news/categories/archive",
+        &token,
+        json!({"name": "Old"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"],
+        "This category is the destination of a delete in progress"
+    );
+
+    let (status, _) = request(
+        &state,
+        "PUT",
+        "/spaces/news/categories/archive",
+        &token,
+        json!({"description": "Kept"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_conflict_anywhere_in_the_category_refuses_before_anything_moves() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    std::fs::write(
+        state
+            .project_dir
+            .join("content")
+            .join("news")
+            .join("general")
+            .join("post-4.typ"),
+        b"occupied",
+    )
+    .unwrap();
+
+    let (status, body) = delete(&state, &token, json!({})).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"],
+        "Post 'post-4' already exists in target category"
+    );
+    assert_eq!(file_count(&state, "articles"), 5);
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM category_deletions WHERE space='news' AND category='articles'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}

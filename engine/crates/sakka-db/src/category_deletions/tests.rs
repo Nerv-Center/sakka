@@ -115,6 +115,36 @@ async fn inserted_delete_is_unended_until_it_finishes() {
 }
 
 #[tokio::test]
+async fn unended_in_reads_inside_a_transaction() {
+    let (pool, user_id) = source_fixture().await;
+    insert_job(
+        &pool,
+        "desk",
+        "articles",
+        Some(("target", "articles")),
+        user_id,
+        "writer",
+        &[],
+        10,
+    )
+    .await
+    .unwrap();
+
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    assert!(
+        unended_in(&mut tx, "desk", "articles")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        unended_into_in(&mut tx, "target", "articles")
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn a_second_unended_delete_of_a_category_is_refused() {
     let (pool, user_id) = source_fixture().await;
     insert_job(&pool, "desk", "articles", None, user_id, "writer", &[], 10)
@@ -471,6 +501,33 @@ async fn list_for_space_names_the_target_and_drops_old_ended_rows() {
         listed[0].target_category_name.as_deref(),
         Some("Target Category")
     );
+}
+
+#[tokio::test]
+async fn view_finds_one_delete_with_its_target_names() {
+    let (pool, user_id) = source_fixture().await;
+    space(&pool, "target", "Target").await;
+    category(&pool, "target", "target-category", "Target Category").await;
+    let row = insert_job(
+        &pool,
+        "desk",
+        "articles",
+        Some(("target", "target-category")),
+        user_id,
+        "writer",
+        &[],
+        10,
+    )
+    .await
+    .unwrap();
+
+    let viewed = view(&pool, row.id).await.unwrap().unwrap();
+    assert_eq!(viewed.target_space_name.as_deref(), Some("Target"));
+    assert_eq!(
+        viewed.target_category_name.as_deref(),
+        Some("Target Category")
+    );
+    assert!(view(&pool, -1).await.unwrap().is_none());
 }
 
 #[tokio::test]

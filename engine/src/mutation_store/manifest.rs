@@ -54,13 +54,6 @@ fn encoded(record: &Record) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "The category delete step and its regression test use this bound"
-    )
-)]
 pub(crate) fn move_metadata_bound(from: &str, to: &str) -> u64 {
     encoded(&Record::Action {
         action: Action::Move {
