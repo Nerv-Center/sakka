@@ -173,7 +173,7 @@ async fn space_assignment_and_deletion_serialize_in_both_orders() {
                 },
                 async {
                     wait_for(2).await;
-                    drop(held)
+                    drop(held);
                 },
             )
         };
