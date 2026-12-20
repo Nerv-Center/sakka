@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { deleteMedia, png } from './_helpers'
+import { deleteMedia, noisePng } from './_helpers'
 import { createRecordPost, deleteRecordPost, publishAndWait, saveDraft } from './support/post-documents-api'
 import { expectFitsPhone, expectNoSidewaysScroll, PHONE } from './support/phone'
 import type { PostDocumentState } from '../src/editor/visual/save-flight'
@@ -39,8 +39,10 @@ test('the media usage controls are tappable on a phone', async ({ page }) => {
     // Uploaded inside the try, so a failed check after the upload still deletes both files.
     await page.getByRole('button', { name: 'Upload' }).click()
     const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-    await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
-    expect((await uploaded).ok()).toBe(true)
+    await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: noisePng(4) })))
+    const uploadResponse = await uploaded
+    expect(uploadResponse.ok()).toBe(true)
+    await expect(uploadResponse.json()).resolves.toMatchObject([{ name: used }, { name: unused }])
     // Three posts use the image, so its card shows the "Used in 3 posts" button instead of links.
     for (const name of ['north', 'south', 'east']) {
       posts.push(await createRecordPost(page, { space: 'example', category: 'general', title: `Yard lights ${name} ${suffix}`, body: `#import "sakka.typ": media\n\n#media("${used}")\n` }))
