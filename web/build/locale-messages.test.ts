@@ -111,7 +111,7 @@ describe('locale precompilation', () => {
       }
     }
     visit(source, compiled)
-    expect(leaves).toBe(2737)
+    expect(leaves).toBe(2745)
   })
 
   it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {
@@ -142,6 +142,7 @@ describe('English count messages', () => {
   const ONLY_ABOVE_ONE = new Set([
     'kanri.panels.postsPanel.trashNPosts',
     'kanri.panels.postsPanel.moveToTrashConfirmMany',
+    'kanri.panels.postsPanel.moveToTrashConfirmManyNonAdmin',
     'pages.themesPage.spacesPartlyByDefault',
     'pages.trashPage.deleteModal.titleMany',
     'pages.trashPage.deleteModal.messageMany',
