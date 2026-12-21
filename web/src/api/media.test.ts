@@ -46,8 +46,8 @@ it('setDefaultUploadBackend puts the selected name and returns the media config'
 
   await expect(setDefaultUploadBackend('archive')).resolves.toEqual(body)
   expect(fetch).toHaveBeenCalledOnce()
-  expect(fetch).toHaveBeenCalledWith('/api/media/config/default', expect.objectContaining({
-    method: 'PUT',
+  expect(fetch).toHaveBeenCalledWith('/api/media/config', expect.objectContaining({
+    method: 'PATCH',
     body: JSON.stringify({ name: 'archive' }),
   }))
 })

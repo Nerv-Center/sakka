@@ -190,11 +190,11 @@ fn media_config_update() -> Fixture {
 
 fn media_config_set_default() -> Fixture {
     fixture(
-        Method::PUT,
-        "/media/config/default",
+        Method::PATCH,
+        "/media/config",
         Actor::Operator,
         None,
-        |_| body("/media/config/default", json!({"name": OTHER_BACKEND})),
+        |_| body("/media/config", json!({"name": OTHER_BACKEND})),
     )
 }
 

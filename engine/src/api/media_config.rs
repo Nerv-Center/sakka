@@ -185,7 +185,7 @@ fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `PUT /api/media/config/default` — choose the default for new uploads.
+/// `PATCH /api/media/config` — choose the default for new uploads.
 pub async fn set_default_upload_backend(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<crate::api::auth::AuthUser>,

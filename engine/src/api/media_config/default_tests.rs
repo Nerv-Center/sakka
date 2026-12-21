@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 
 use super::test_server::{BASE, Server, send, send_to, server};
 
-const DEFAULT_URI: &str = "/media/config/default";
 const BACKENDS: &str = r#"
 [media.backends.local]
 type = "local"
@@ -20,7 +19,7 @@ type = "s3"
 "#;
 
 async fn select(server: &Server, name: &str) -> (StatusCode, Value) {
-    send_to(server, "PUT", DEFAULT_URI, Some(json!({ "name": name }))).await
+    send(server, "PATCH", Some(json!({ "name": name }))).await
 }
 
 async fn get_config(server: &Server) -> Value {
