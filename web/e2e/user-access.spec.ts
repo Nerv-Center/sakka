@@ -6,7 +6,7 @@ const test = base.extend<{
   adminTheme: (theme: string) => Promise<void>
 }>({
   account: async ({ request }, use) => {
-    const username = `access-fixture-${randomUUID()}`
+    const username = `accessfixtureaccountwithlongname${randomUUID().replaceAll('-', '')}`
     const invitation = await request.post('/api/admin/invitations', { data: { role: 'user' } })
     expect(invitation.ok()).toBe(true)
     const { token } = await invitation.json() as { token: string }
@@ -77,7 +77,9 @@ for (const { theme, width, rowSelector } of [
 
     await action('Disable').click()
     const disable = dialog('Disable')
-    await expect(disable).toContainText(`Disable “${username}”? This signs them out everywhere and revokes their API tokens.`)
+    const disableMessage = disable.getByText(`Disable “${username}”? This signs them out everywhere and revokes their API tokens.`, { exact: true })
+    await expect(disableMessage).toBeVisible()
+    expect.soft(await disableMessage.evaluate(el => el.scrollWidth - el.clientWidth), 'Disable message overflow').toBeLessThanOrEqual(0)
     await disable.getByRole('button', { name: 'Cancel' }).click()
     await expect(disable).toBeHidden()
     await expect(status).toHaveCount(0)
@@ -110,7 +112,9 @@ for (const { theme, width, rowSelector } of [
     await expect(status).toBeVisible()
     await action('Enable').click()
     const enable = dialog('Enable')
-    await expect(enable).toContainText(`Allow “${username}” to sign in again? Revoked API tokens stay revoked.`)
+    const enableMessage = enable.getByText(`Allow “${username}” to sign in again? Revoked API tokens stay revoked.`, { exact: true })
+    await expect(enableMessage).toBeVisible()
+    expect.soft(await enableMessage.evaluate(el => el.scrollWidth - el.clientWidth), 'Enable message overflow').toBeLessThanOrEqual(0)
     const confirmEnable = enable.getByRole('button', { name: 'Enable', exact: true })
     await expect(confirmEnable).toHaveClass(/btn-primary/)
     await confirmEnable.click()

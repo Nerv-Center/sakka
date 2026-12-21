@@ -27,7 +27,7 @@ const { t } = useI18n()
 
 <template>
   <BaseModal :title="title" :dismissible="dismissible" @close="emit('cancel')">
-    <div class="px-5 py-4 text-sm text-admin-muted">
+    <div class="px-5 py-4 text-sm text-admin-muted [overflow-wrap:anywhere]">
       <template v-if="details?.length">
         <p v-if="message" class="m-0">{{ message }}</p>
         <p v-for="(sentence, i) in details" :key="i" class="m-0 mt-2 first:mt-0">{{ sentence }}</p>

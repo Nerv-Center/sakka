@@ -256,20 +256,27 @@ describe('UsersPage account access', () => {
     expect(protectedRow.find('button[aria-label^="Disable account"]').exists()).toBe(false)
   })
 
-  it('preserves the access status of both rows when changing a role and an allowance', async () => {
+  it('preserves current access and allowance when a role response contains older values', async () => {
     const list = await getUserList()
     const enabled = list.users[0]!
     const disabled = { ...enabled, id: 3, username: 'disabled-user', disabled: true }
     vi.mocked(getUserList).mockResolvedValueOnce({ ...list, users: [enabled, disabled], total: 2 })
-    vi.mocked(updateUserRole).mockResolvedValueOnce({ ...disabled, role: 'admin' })
+    vi.mocked(updateUserRole).mockResolvedValueOnce({
+      ...disabled,
+      role: 'admin',
+      disabled: false,
+      upload_allowance: { kind: 'none', bytes: null },
+    })
     const wrapper = await mountOnPhone(false)
     const row = wrapper.findAll('tbody tr').find(candidate => candidate.text().includes(disabled.username))!
     const enabledRow = wrapper.findAll('tbody tr').find(candidate => candidate.text().includes(username))!
+    const enabledRowText = enabledRow.text()
     const assertAccess = () => {
       expect(row.get('button[aria-label="Enable account disabled-user"]').find('.i-carbon-unlocked').exists()).toBe(true)
       expect(row.get('.badge--warning').text()).toBe('Disabled')
       expect(enabledRow.find(accessButton('Disable')).exists()).toBe(true)
       expect(enabledRow.find('.badge--warning').exists()).toBe(false)
+      expect(enabledRow.text()).toBe(enabledRowText)
     }
 
     await row.get('.select-trigger').trigger('click')
@@ -284,6 +291,9 @@ describe('UsersPage account access', () => {
     const dialog = document.querySelector('dialog')!
     const none = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
       .find(radio => radio.closest('label')!.textContent!.trim() === 'No limit')!
+    const selected = dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')!
+    expect(selected.closest('label')!.textContent!.trim()).toBe('Default (2.0 GB)')
+    expect(none.checked).toBe(false)
     none.checked = true
     none.dispatchEvent(new Event('change'))
     await flushPromises()
