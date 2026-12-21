@@ -25,13 +25,17 @@ class TagTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which('minisign'), 'Requires minisign for real signature verification')
 class RepairTests(unittest.TestCase):
     def test_valid_release_is_reused_and_invalid_inputs_preserve_existing_binary(self):
+        # Match the Ed25519 .minisig files published with Sakka. Minisign 2
+        # defaults to .minisig2, while 0.x has no algorithm selection flag.
+        version = subprocess.check_output(['minisign', '-v'], text=True).split()[-1]
+        algorithm = ['-E'] if int(version.split('.')[0]) >= 2 else []
         for condition in ('valid', 'bad-signature', 'changed-recipe', 'changed-toolchain',
                           'wrong-version', 'wrong-version-appended', 'wrong-arch-appended'):
             with self.subTest(condition=condition), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 repo = repository(root/'repo')
                 key = root/'fake.key'
-                subprocess.run(['minisign', '-G', '-W', '-p', str(repo/'minisign.pub'), '-s', str(key)],
+                subprocess.run(['minisign', '-G', *algorithm, '-W', '-p', str(repo/'minisign.pub'), '-s', str(key)],
                                check=True, capture_output=True)
                 (repo/'Cargo.toml').write_text('[workspace.package]\nversion="1.0.0-rc.26"\n')
                 (repo/'rust-toolchain.toml').write_text('[toolchain]\nchannel="1.94"\n')
