@@ -5,6 +5,7 @@ use sakka_content::config::SiteConfig;
 use serde_json::{Value, json};
 
 use super::test_server::{BASE, Server, send, send_to, server};
+use crate::api::media::destination::lease::{DestinationLease, LOCK_DIRECTORY};
 
 const BACKENDS: &str = r#"
 [media.backends.local]
@@ -129,6 +130,35 @@ async fn selection_refuses_missing_unregistered_added_and_changed_backends() {
     assert_eq!(status, StatusCode::OK, "{deleted}");
     assert_selection(&deleted, "local", Some("local"));
     assert_available(&deleted, "local", true);
+}
+
+#[tokio::test]
+async fn editing_storage_does_not_create_destination_locks() {
+    let running = server(&format!("{BASE}{BACKENDS}")).await;
+    let project = running.tmp.path();
+    let directory = project.join(LOCK_DIRECTORY);
+    let (status, body) = send(
+        &running,
+        "PUT",
+        Some(json!({ "name": "new", "type": "s3" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(!directory.exists());
+
+    let _writer = DestinationLease::shared(project, "archive").await.unwrap();
+    let lock = directory.join(sakka_auth::sha256_hex("new"));
+    let (status, body) = send(
+        &running,
+        "PUT",
+        Some(json!({ "name": "new", "type": "local" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!lock.exists());
+    let (status, body) = send(&running, "DELETE", Some(json!({ "name": "new" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!lock.exists());
 }
 
 #[tokio::test]

@@ -72,7 +72,7 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
+pub(crate) fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
     ensure!(
         metadata.is_dir(),
         "Journal metadata path is not a directory"

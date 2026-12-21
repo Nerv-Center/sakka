@@ -2,7 +2,7 @@
 //! The caller validates the destination under the project gate before writing.
 
 use crate::api::ApiError;
-use crate::project_lock::{ordinary, private_directory};
+use crate::project_lock::{check_private_directory, ordinary, private_directory};
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;
@@ -34,26 +34,61 @@ impl Drop for DestinationLock {
 
 impl DestinationLease {
     pub(crate) async fn shared(project: &Path, name: &str) -> Result<Self, ApiError> {
-        Self::acquire(project, name, false).await
+        Self::acquire_creating(project, name, false).await
     }
 
+    #[cfg(test)]
     pub(crate) async fn exclusive(project: &Path, name: &str) -> Result<Self, ApiError> {
-        Self::acquire(project, name, true).await
+        Self::acquire_creating(project, name, true).await
     }
 
-    async fn acquire(project: &Path, name: &str, exclusive: bool) -> Result<Self, ApiError> {
+    /// Settings must check again under the project gate before changing a destination.
+    pub(crate) async fn exclusive_if_present(
+        project: &Path,
+        name: &str,
+    ) -> Result<Option<Self>, ApiError> {
+        Self::acquire(project, name, true, false).await
+    }
+
+    async fn acquire_creating(
+        project: &Path,
+        name: &str,
+        exclusive: bool,
+    ) -> Result<Self, ApiError> {
+        Self::acquire(project, name, exclusive, true)
+            .await?
+            .ok_or_else(|| ApiError::internal_fault("Media lock was not created"))
+    }
+
+    async fn acquire(
+        project: &Path,
+        name: &str,
+        exclusive: bool,
+        create: bool,
+    ) -> Result<Option<Self>, ApiError> {
         let directory = project.join(LOCK_DIRECTORY);
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || {
-            private_directory(&directory)?;
+            if create {
+                private_directory(&directory)?;
+            } else {
+                let Some(metadata) = ordinary(&directory)? else {
+                    return Ok(None);
+                };
+                check_private_directory(&directory, &metadata)?;
+            }
             let path = directory.join(sakka_auth::sha256_hex(&name));
-            if ordinary(&path)?.is_some_and(|meta| !meta.is_file()) {
-                return Err(ApiError::internal_fault("Invalid media lock file"));
+            match ordinary(&path)? {
+                Some(metadata) if !metadata.is_file() => {
+                    return Err(ApiError::internal_fault("Invalid media lock file"));
+                }
+                None if !create => return Ok(None),
+                _ => {}
             }
             let file = OpenOptions::new()
                 .read(true)
                 .write(true)
-                .create(true)
+                .create(create)
                 .truncate(false)
                 .open(path)
                 .map_err(ApiError::internal_fault)?;
@@ -63,9 +98,9 @@ impl DestinationLease {
                 fs2::FileExt::try_lock_shared(&file)
             };
             match result {
-                Ok(()) => Ok(Self {
+                Ok(()) => Ok(Some(Self {
                     _lock: Arc::new(DestinationLock { _file: file }),
-                }),
+                })),
                 Err(error)
                     if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
                 {

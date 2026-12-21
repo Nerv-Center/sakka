@@ -250,9 +250,10 @@ pub async fn update_config(
 
     // A transfer can hold the project read gate for an entire copy. Report
     // contention before queueing, then recheck under the mutation gate.
-    DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+    drop(DestinationLease::exclusive_if_present(&state.project_dir, &payload.name).await?);
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        let _lease = DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+        let _lease =
+            DestinationLease::exclusive_if_present(&state.project_dir, &payload.name).await?;
         let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
                 .await?;
@@ -341,7 +342,7 @@ pub async fn delete_backend(
     if let Ok(mut saved) = crate::site_config::load(&state.project_dir).await {
         ensure_backends_map(&mut saved);
         if validate_removal(&saved.media, &payload.name).is_ok() {
-            DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+            drop(DestinationLease::exclusive_if_present(&state.project_dir, &payload.name).await?);
         }
     }
     crate::api::mutation::run(state.clone(), move |operation| async move {
@@ -351,7 +352,8 @@ pub async fn delete_backend(
 
         validate_removal(&config.media, &payload.name)?;
 
-        let _lease = DestinationLease::exclusive(&state.project_dir, &payload.name).await?;
+        let _lease =
+            DestinationLease::exclusive_if_present(&state.project_dir, &payload.name).await?;
         let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
                 .await?;

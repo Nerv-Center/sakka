@@ -213,6 +213,42 @@ async fn unpublished_reservation_keeps_its_backend() {
 }
 
 #[tokio::test]
+async fn a_writer_starting_after_the_first_check_blocks_queued_storage_changes() {
+    use crate::api::media::destination::lease_named;
+    use crate::mutation_store::{gate_observe, recovery};
+
+    let s = server(&format!("{BASE}{BOTH}")).await;
+    let project = s.tmp.path();
+    let settings = project.join("sakka.toml");
+    let before = std::fs::read(&settings).unwrap();
+    let gate = recovery::read(project, &s.state.pool).await.unwrap();
+    let edit = send(
+        &s,
+        "PUT",
+        Some(json!({"name":"archive","type":"local","public_url":"https://changed.example"})),
+    );
+    let remove = send(&s, "DELETE", Some(json!({"name":"archive"})));
+    let start_write = async {
+        while gate_observe::counts(project).exclusive_waiting < 2 {
+            tokio::task::yield_now().await;
+        }
+        let writer = lease_named(&s.state, &gate, "archive").await.unwrap();
+        drop(gate);
+        writer
+    };
+    let (edited, removed, _writer) =
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+            tokio::join!(edit, remove, start_write)
+        })
+        .await
+        .expect("both settings changes should queue before the writer starts");
+    for (status, body) in [edited, removed] {
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    }
+    assert_eq!(std::fs::read(settings).unwrap(), before);
+}
+
+#[tokio::test]
 async fn an_active_writer_blocks_removal_and_edits_even_before_publication() {
     let s = server(&format!("{BASE}{BOTH}")).await;
     let held = DestinationLease::shared(s.tmp.path(), "archive")
