@@ -16,26 +16,43 @@ fn open(project: &Path) -> Result<File> {
         .context("could not open the project maintenance lock")
 }
 
-pub(crate) fn serving(project: &Path) -> Result<File> {
+pub(crate) fn serving(project: &Path) -> Result<MaintenanceLease> {
     let file = open(project)?;
     fs2::FileExt::try_lock_shared(&file)
         .context("account maintenance is running; retry starting the server when it finishes")?;
-    Ok(file)
+    Ok(MaintenanceLease {
+        _sources: None,
+        _server_exclusion: file,
+    })
 }
 
 pub(crate) struct MaintenanceLease {
+    _sources: Option<File>,
     _server_exclusion: File,
-    _sources: File,
+}
+
+#[cfg(unix)]
+impl Drop for MaintenanceLease {
+    fn drop(&mut self) {
+        // A child can hold an inherited descriptor between fork and exec.
+        // Unlock explicitly so its descriptor cannot extend this lease.
+        if let Some(sources) = &self._sources {
+            let _ = fs2::FileExt::unlock(sources);
+        }
+        let _ = fs2::FileExt::unlock(&self._server_exclusion);
+    }
 }
 
 pub(crate) fn exclusive(project: &Path) -> Result<MaintenanceLease> {
     let file = open(project)?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("stop all servers for this project before account maintenance")?;
-    Ok(MaintenanceLease {
+    let mut lease = MaintenanceLease {
+        _sources: None,
         _server_exclusion: file,
-        _sources: crate::project_lock::source(project)?,
-    })
+    };
+    lease._sources = Some(crate::project_lock::source(project)?);
+    Ok(lease)
 }
 
 #[cfg(test)]
@@ -58,6 +75,36 @@ mod tests {
         assert!(serving(project.path()).is_ok());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn serving_releases_lock_with_inherited_descriptor_open() {
+        let project = tempfile::tempdir().unwrap();
+        let lease = serving(project.path()).unwrap();
+        let inherited = lease._server_exclusion.try_clone().unwrap();
+
+        assert!(exclusive(project.path()).is_err());
+        drop(lease);
+        assert!(exclusive(project.path()).is_ok());
+        drop(inherited);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn maintenance_releases_both_locks_with_inherited_descriptors_open() {
+        let project = tempfile::tempdir().unwrap();
+        let lease = exclusive(project.path()).unwrap();
+        let inherited_exclusion = lease._server_exclusion.try_clone().unwrap();
+        let inherited_sources = lease._sources.as_ref().unwrap().try_clone().unwrap();
+
+        assert!(serving(project.path()).is_err());
+        assert!(crate::project_lock::source(project.path()).is_err());
+        drop(lease);
+        let serving_available = serving(project.path()).is_ok();
+        let sources_available = crate::project_lock::source(project.path()).is_ok();
+        assert_eq!((serving_available, sources_available), (true, true));
+        drop((inherited_exclusion, inherited_sources));
+    }
+
     #[test]
     fn unrelated_projects_do_not_block_each_other() {
         let first = tempfile::tempdir().unwrap();
@@ -72,5 +119,6 @@ mod tests {
         std::fs::create_dir_all(project.path().join(".sakka-mutations/operations/pending"))
             .unwrap();
         assert!(exclusive(project.path()).is_err());
+        assert!(serving(project.path()).is_ok());
     }
 }
