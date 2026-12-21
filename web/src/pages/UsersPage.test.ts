@@ -32,9 +32,10 @@ vi.mock('@/api/users', () => ({
     default_upload_allowance_bytes: 2 * 1024 ** 3,
   })),
   updateUploadAllowance: vi.fn(async () => ({ kind: 'none', bytes: null })),
+  setUserDisabled: vi.fn(),
 }))
 
-import { getUserList, updateUploadAllowance } from '@/api/users'
+import { getUserList, setUserDisabled, updateUploadAllowance } from '@/api/users'
 import { updateUserRole } from '@/api/client'
 import UsersPage from './UsersPage.vue'
 
@@ -78,15 +79,15 @@ describe('UsersPage on a phone', () => {
   it('ellipsizes a long username and display name inside the user card', async () => {
     const wrapper = await mountOnPhone()
     const card = wrapper.get('.data-card')
-    const byText = (text: string) => card.findAll('div').find(div => div.text() === text)!
-
-    const username = byText('a_really_long_username_for_layout_testing')
-    const displayName = byText('A display name long enough to overflow a phone card')
+    const username = card.get('div.font-medium')
+    const displayName = username.element.parentElement!.nextElementSibling!
+    expect(username.text()).toBe('a_really_long_username_for_layout_testing')
+    expect(displayName.textContent).toBe('A display name long enough to overflow a phone card')
     expect(username.classes()).toContain('truncate')
-    expect(displayName.classes()).toContain('truncate')
+    expect(displayName.classList).toContain('truncate')
 
     // The names' column may shrink below its text; the role badge keeps its size.
-    const names = username.element.parentElement!
+    const names = username.element.parentElement!.parentElement!
     expect(names.classList).toContain('min-w-0')
     expect(names.nextElementSibling!.classList).toContain('shrink-0')
   })
@@ -193,7 +194,8 @@ describe('UsersPage uploads', () => {
 
   it('wraps a long username in the table', async () => {
     const wrapper = await mountOnPhone(false)
-    const name = wrapper.get('tbody tr td').findAll('div').find(d => d.text() === 'a_really_long_username_for_layout_testing')!
+    const name = wrapper.get('tbody tr td div.font-medium')
+    expect(name.text()).toBe('a_really_long_username_for_layout_testing')
     expect(name.classes()).toContain('[overflow-wrap:anywhere]')
     expect(name.classes()).toContain('max-w-[200px]')
   })
@@ -229,6 +231,80 @@ describe('UsersPage uploads', () => {
     expect(labels).toEqual(['Email', 'Origin', 'Uploads', 'Created'])
     expect(card.text()).toContain('1.2 GB of 2.0 GB')
     const buttons = card.findAll('button').filter(b => !b.classes('select-trigger')).map(b => b.text())
-    expect(buttons).toEqual(['Upload allowance', 'Delete'])
+    expect(buttons).toEqual(['Upload allowance', 'Disable', 'Delete'])
+  })
+})
+
+describe('UsersPage account access', () => {
+  const username = 'a_really_long_username_for_layout_testing'
+  const accessButton = (action: 'Enable' | 'Disable') =>
+    `button[aria-label="${action} account ${username}"]`
+
+  it('only offers account access changes for rows with the capability', async () => {
+    const list = await getUserList()
+    vi.mocked(getUserList).mockResolvedValueOnce({
+      ...list,
+      users: [
+        list.users[0]!,
+        { ...list.users[0]!, id: 1, username: 'admin', role: 'admin', can_change_access: false },
+      ],
+      total: 2,
+    })
+    const wrapper = await mountOnPhone(false)
+    expect(wrapper.get(accessButton('Disable')).find('.i-carbon-locked').exists()).toBe(true)
+    const protectedRow = wrapper.findAll('tbody tr').find(row => row.text().includes('admin'))!
+    expect(protectedRow.find('button[aria-label^="Disable account"]').exists()).toBe(false)
+  })
+
+  it('preserves the access status of both rows when changing a role and an allowance', async () => {
+    const list = await getUserList()
+    const enabled = list.users[0]!
+    const disabled = { ...enabled, id: 3, username: 'disabled-user', disabled: true }
+    vi.mocked(getUserList).mockResolvedValueOnce({ ...list, users: [enabled, disabled], total: 2 })
+    vi.mocked(updateUserRole).mockResolvedValueOnce({ ...disabled, role: 'admin' })
+    const wrapper = await mountOnPhone(false)
+    const row = wrapper.findAll('tbody tr').find(candidate => candidate.text().includes(disabled.username))!
+    const enabledRow = wrapper.findAll('tbody tr').find(candidate => candidate.text().includes(username))!
+    const assertAccess = () => {
+      expect(row.get('button[aria-label="Enable account disabled-user"]').find('.i-carbon-unlocked').exists()).toBe(true)
+      expect(row.get('.badge--warning').text()).toBe('Disabled')
+      expect(enabledRow.find(accessButton('Disable')).exists()).toBe(true)
+      expect(enabledRow.find('.badge--warning').exists()).toBe(false)
+    }
+
+    await row.get('.select-trigger').trigger('click')
+    await settle()
+    await row.get('[role="option"][data-value="admin"]').trigger('click')
+    await settle()
+    expect(row.get('.select-trigger').text()).toBe('Admin')
+    assertAccess()
+
+    await row.get('button[aria-label="Upload allowance"]').trigger('click')
+    await flushPromises()
+    const dialog = document.querySelector('dialog')!
+    const none = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+      .find(radio => radio.closest('label')!.textContent!.trim() === 'No limit')!
+    none.checked = true
+    none.dispatchEvent(new Event('change'))
+    await flushPromises()
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent!.trim() === 'Save')!.click()
+    await flushPromises()
+    expect(updateUploadAllowance).toHaveBeenLastCalledWith(disabled.id, 'none')
+    assertAccess()
+  })
+
+  it('changes just the confirmed row after a successful save', async () => {
+    const list = await getUserList()
+    const other = { ...list.users[0]!, id: 3, username: 'another-user' }
+    vi.mocked(getUserList).mockResolvedValueOnce({ ...list, users: [...list.users, other], total: 2 })
+    vi.mocked(setUserDisabled).mockResolvedValueOnce({ id: 2, disabled: true })
+    const wrapper = await mountOnPhone()
+    await wrapper.get(accessButton('Disable')).trigger('click')
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(setUserDisabled).toHaveBeenLastCalledWith(2, true)
+    expect(wrapper.get(accessButton('Enable')).text()).toBe('Enable')
+    expect(wrapper.get('button[aria-label="Disable account another-user"]').text()).toBe('Disable')
+    expect(wrapper.findAll('.badge--warning').map(badge => badge.text())).toEqual(['Disabled'])
   })
 })

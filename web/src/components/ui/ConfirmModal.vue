@@ -11,8 +11,10 @@ withDefaults(defineProps<{
   cancelLabel?: string
   variant?: 'danger' | 'primary'
   loading?: boolean
+  dismissible?: boolean
 }>(), {
   variant: 'danger',
+  dismissible: true,
 })
 
 const emit = defineEmits<{
@@ -24,13 +26,14 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <BaseModal :title="title" @close="emit('cancel')">
+  <BaseModal :title="title" :dismissible="dismissible" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted">
       <template v-if="details?.length">
         <p v-if="message" class="m-0">{{ message }}</p>
         <p v-for="(sentence, i) in details" :key="i" class="m-0 mt-2 first:mt-0">{{ sentence }}</p>
       </template>
       <template v-else>{{ message }}</template>
+      <slot name="content" />
     </div>
 
     <template #footer>

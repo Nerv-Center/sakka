@@ -1,4 +1,17 @@
 {
   "role": "Role",
-  "deleteUser": "Delete {username}"
+  "deleteUser": "Delete {username}",
+  "access": {
+    "disabled": "Disabled",
+    "disable": "Disable",
+    "enable": "Enable",
+    "disableTitle": "Disable account",
+    "enableTitle": "Enable account",
+    "disableUser": "Disable account {username}",
+    "enableUser": "Enable account {username}",
+    "disableMessage": "Disable “{username}”? This signs them out everywhere and revokes their API tokens.",
+    "enableMessage": "Allow “{username}” to sign in again? Revoked API tokens stay revoked.",
+    "disableError": "Could not disable this account. Try again.",
+    "enableError": "Could not enable this account. Try again."
+  }
 }
