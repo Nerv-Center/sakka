@@ -5,6 +5,54 @@ use axum::http::StatusCode;
 
 const CHILD: &str = "SAKKA_TEST_DESTINATION_LOCK_PROJECT";
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn shared_lock_releases_after_last_clone_with_inherited_descriptor_open() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let lease = DestinationLease::shared(project, "archive").await.unwrap();
+    let clone = lease.clone();
+    let inherited = lease._lock._file.try_clone().unwrap();
+
+    drop(lease);
+    let refused = DestinationLease::exclusive(project, "archive").await;
+    assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);
+    let other_writer = DestinationLease::shared(project, "archive").await.unwrap();
+    drop(clone);
+    let refused = DestinationLease::exclusive(project, "archive").await;
+    assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);
+    drop(other_writer);
+
+    let _edit = DestinationLease::exclusive(project, "archive")
+        .await
+        .unwrap();
+    drop(inherited);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn exclusive_lock_releases_after_last_clone_with_inherited_descriptor_open() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let lease = DestinationLease::exclusive(project, "archive")
+        .await
+        .unwrap();
+    let clone = lease.clone();
+    let inherited = lease._lock._file.try_clone().unwrap();
+    let other_edit = DestinationLease::exclusive(project, "other").await.unwrap();
+
+    drop(lease);
+    let refused = DestinationLease::shared(project, "archive").await;
+    assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);
+    drop(clone);
+
+    let refused = DestinationLease::shared(project, "other").await;
+    assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);
+    let _writer = DestinationLease::shared(project, "archive").await.unwrap();
+    drop(inherited);
+    drop(other_edit);
+}
+
 #[tokio::test]
 async fn exclusive_open_in_child() {
     let Some(project) = std::env::var_os(CHILD) else {

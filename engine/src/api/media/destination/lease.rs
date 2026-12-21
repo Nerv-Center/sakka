@@ -12,11 +12,24 @@ mod tests;
 
 pub(crate) const LOCK_DIRECTORY: &str = ".sakka-media-locks";
 
-/// The last owner closes the handle. Never unlink the lock file, as another
+/// The last owner releases the lock. Never unlink the lock file, as another
 /// process may already have it open.
 #[derive(Clone, Debug)]
 pub(crate) struct DestinationLease {
-    _file: Arc<File>,
+    _lock: Arc<DestinationLock>,
+}
+
+#[derive(Debug)]
+struct DestinationLock {
+    _file: File,
+}
+
+#[cfg(unix)]
+impl Drop for DestinationLock {
+    fn drop(&mut self) {
+        // A child can still hold an inherited descriptor before exec.
+        let _ = fs2::FileExt::unlock(&self._file);
+    }
 }
 
 impl DestinationLease {
@@ -51,7 +64,7 @@ impl DestinationLease {
             };
             match result {
                 Ok(()) => Ok(Self {
-                    _file: Arc::new(file),
+                    _lock: Arc::new(DestinationLock { _file: file }),
                 }),
                 Err(error)
                     if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
