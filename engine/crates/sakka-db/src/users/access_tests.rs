@@ -291,6 +291,14 @@ async fn account_access_allows_an_operator_to_disable_and_enable_another_operato
     let target = account(&pool, "target-operator", Role::Admin).await;
     crate::operators::grant(&pool, admin).await.unwrap();
     crate::operators::grant(&pool, target).await.unwrap();
+    let assignment_time = crate::operators::list(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|account| account.user_id == target)
+        .unwrap()
+        .assigned_at;
+    assert!(crate::operators::has(&pool, target).await.unwrap());
     let hash = session(&pool, admin, "acting-operator-session").await;
     let actor = GrantActor::Personal {
         user_id: admin,
@@ -309,6 +317,17 @@ async fn account_access_allows_an_operator_to_disable_and_enable_another_operato
             disabled
         );
         assert!(crate::operators::assigned(&pool, target).await.unwrap());
+        let listed = crate::operators::list(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|account| account.user_id == target)
+            .unwrap();
+        assert_eq!(listed.assigned_at, assignment_time);
+        assert_eq!(
+            crate::operators::has(&pool, target).await.unwrap(),
+            !disabled
+        );
     }
 }
 
