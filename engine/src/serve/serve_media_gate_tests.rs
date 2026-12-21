@@ -30,6 +30,7 @@ async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
             &temporary.path().join("archive"),
         )),
     );
+    crate::api::media::destination::record_test_local_backend(&mut application, "archive");
     let state = std::sync::Arc::new(application);
     let source = b"%PDF-1.4 private original";
     state

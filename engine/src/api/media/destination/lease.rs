@@ -10,6 +10,8 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
+pub(crate) const LOCK_DIRECTORY: &str = ".sakka-media-locks";
+
 /// The last owner closes the handle. Never unlink the lock file, as another
 /// process may already have it open.
 #[derive(Clone, Debug)]
@@ -27,7 +29,7 @@ impl DestinationLease {
     }
 
     async fn acquire(project: &Path, name: &str, exclusive: bool) -> Result<Self, ApiError> {
-        let directory = project.join(".sakka-media-locks");
+        let directory = project.join(LOCK_DIRECTORY);
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || {
             private_directory(&directory)?;
