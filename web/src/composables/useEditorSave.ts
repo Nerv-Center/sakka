@@ -59,7 +59,12 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const hasScheduledDate = computed(() => !!opts.publishAt.value &&
     new Date(opts.publishAt.value) > new Date())
 
-  async function doSave(action?: 'draft' | 'publish' | 'schedule') {
+  function isCurrentDocument(space: string, category: string, slug: string) {
+    return !disposed && space === opts.selectedSpace.value &&
+      category === opts.selectedCategory.value && slug === opts.slug.value
+  }
+
+  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string) {
     if (!canSave.value) return
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
@@ -74,8 +79,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
-    const stillCurrent = () => !disposed && space === opts.selectedSpace.value &&
-      category === opts.selectedCategory.value && oldSlug === opts.slug.value
+    const stillCurrent = () => isCurrentDocument(space, category, oldSlug)
     try {
       const common = {
         byline: sent.byline, title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
@@ -85,7 +89,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       const result = editing
         ? await updatePost(space, category, oldSlug, {
           ...common, summary: sent.summary, license: sent.license ?? '', cover: sent.cover ?? '',
-          slug: sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined,
+          slug: renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
           note: sent.versionNote || undefined, date: sent.date,
           publish_at: sent.publishAt ?? '',
           parent_category: sent.parentCategory ?? '', parent_slug: sent.parentSlug ?? '',
@@ -138,15 +142,26 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
 
-  async function save(action?: 'draft' | 'publish' | 'schedule') {
+  async function save(action?: 'draft' | 'publish' | 'schedule', renameTo?: string) {
     if (pendingSave) return
     leaving = false
-    const operation = doSave(action)
+    const operation = doSave(action, renameTo)
     pendingSave = operation
     const target = await operation
     pendingSave = null
     if (target && !leaving && !disposed) await router.replace(target)
   }
+
+  async function renameSlug(newSlug: string) {
+    // Let an ordinary autosave finish, but never carry the rename to another document.
+    if (pendingSave) {
+      const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+      const target = await pendingSave
+      if (target || leaving || !isCurrentDocument(space, category, slug)) return
+    }
+    await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
+  }
+
   async function prepareToLeave() {
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
@@ -162,8 +177,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     leaving = false
     saving.value = true
     opts.error.value = ''
-    const stillCurrent = () => !disposed && space === opts.selectedSpace.value &&
-      category === opts.selectedCategory.value && slug === opts.slug.value
+    const stillCurrent = () => isCurrentDocument(space, category, slug)
     const operation = (async (): Promise<string | undefined> => {
       try {
         const created = await createPost(space, category, {
@@ -211,5 +225,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save('draft'), publish: () => save('publish'),
     schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
+    renameSlug,
   }
 }

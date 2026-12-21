@@ -96,6 +96,55 @@ describe('useEditorSave', () => {
     })
   })
 
+  it('waits for the note autosave before sending a confirmed rename', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    const saving = editor.saveDraft()
+    const renaming = editor.renameSlug('new-slug')
+    expect(updatePost).toHaveBeenCalledOnce()
+    await Promise.all([saving, renaming])
+
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: 'new-slug', draft: true }))
+  })
+
+  it('drops a pending rename when the writer leaves during autosave', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    await Promise.all([editor.saveDraft(), editor.renameSlug('new-slug'), editor.prepareToLeave()])
+    expect(updatePost).toHaveBeenCalledOnce()
+    expect(opts.slug.value).toBe('test-slug')
+  })
+
+  it('does not send a pending rename to a different space with the same slug', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    const saving = editor.saveDraft()
+    const renaming = editor.renameSlug('new-slug')
+    opts.selectedSpace.value = 'other'
+    await Promise.all([saving, renaming])
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  it('does not retry a refused note rename when saving the next edit', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    vi.mocked(updatePost).mockRejectedValueOnce(new Error('Address in use'))
+
+    await editor.renameSlug('taken')
+    expect(updatePost).toHaveBeenCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: 'taken', draft: true }))
+    expect(opts.error.value).toBe('Address in use')
+    expect(opts.slug.value).toBe('test-slug')
+
+    opts.body.value = 'another edit'
+    await editor.saveDraft()
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: undefined, body: 'another edit', draft: true }))
+  })
+
   describe('duplicate', () => {
     it('creates a separate private draft from current fields without changing the source', async () => {
       const opts = makeOpts({

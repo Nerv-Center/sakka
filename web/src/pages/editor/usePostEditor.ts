@@ -370,7 +370,7 @@ export function usePostEditor() {
   // --- Save ---
   const {
     saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, updatePublished, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saveDraft, publish, schedule, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
@@ -492,14 +492,19 @@ export function usePostEditor() {
     else updatePublished()
   }
 
-  /**
-   * Triggered from the Note info section in EditorMetaRail (notes mode only).
-   * Uses a simple prompt. Not done yet: a dedicated rename dialog.
-   */
-  function handleRenameSlugFromRail() {
+  let renamingFromRail = false
+  async function handleRenameSlugFromRail() {
+    if (renamingFromRail) return
     const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)
-    if (newSlug && newSlug !== slug.value) {
-      handleSlugRename(newSlug)
+    if (!newSlug || newSlug === slug.value) return
+    if (!isEditing.value) return handleSlugRename(newSlug)
+
+    // Keep a rejected prompt answer out of the form and subsequent autosaves.
+    renamingFromRail = true
+    try {
+      await renameSlug(newSlug)
+    } finally {
+      renamingFromRail = false
     }
   }
 

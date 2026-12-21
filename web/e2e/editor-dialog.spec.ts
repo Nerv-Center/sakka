@@ -1,5 +1,5 @@
-import { test, expect } from './fixtures'
-import { ensureNotesSpace, seedPost, deletePost } from './_helpers'
+import { test, expect, type Page } from './fixtures'
+import { ensureNotesSpace, seedPost, deletePost, purgePost } from './_helpers'
 import { addPortalSection } from './_portal'
 
 // Shortcuts that must not act behind a modal dialog (the launchers, the
@@ -30,6 +30,15 @@ const SPACE = 'editor-dialog-e2e'
 const CATEGORY = 'general'
 const SLUG = 'editor-dialog-note'
 
+async function openNoteInfo(page: Page) {
+  await page.getByTestId('left-rail-rail').click()
+  const section = page.getByTestId('meta-section-note-info')
+  await expect(section).toBeVisible({ timeout: 5_000 })
+  if (!(await page.getByTestId('meta-note-info-body').isVisible())) {
+    await section.getByRole('button').first().click()
+  }
+}
+
 test.describe('post editor dialog', () => {
   test.beforeAll(async () => {
     await ensureNotesSpace(SPACE, 'Editor Dialog E2E')
@@ -55,13 +64,7 @@ test.describe('post editor dialog', () => {
     await page.keyboard.press('Control+End')
     await editor.pressSequentially(' edit', { delay: 10 })
 
-    // The meta rail starts closed; its Note info section holds the licence link.
-    await page.getByTestId('left-rail-rail').click()
-    await expect(page.getByTestId('meta-section-note-info')).toBeVisible({ timeout: 5_000 })
-    const noteInfoBody = page.getByTestId('meta-note-info-body')
-    if (!(await noteInfoBody.isVisible())) {
-      await page.getByTestId('meta-section-note-info').getByRole('button').first().click()
-    }
+    await openNoteInfo(page)
     await page.getByTestId('note-info-license').click()
     const dialog = page.getByRole('dialog', { name: 'License' })
     await expect(dialog).toBeVisible()
@@ -87,4 +90,62 @@ test.describe('post editor dialog', () => {
     await expect(dialog).toHaveCount(0)
     await expect(preview).toBeVisible()
   })
+})
+
+test('renaming a note from the pinned Note info rail saves its new address', async ({ page }) => {
+  const originalSlug = 'editor-dialog-rename'
+  const newSlug = 'editor-dialog-renamed'
+  const location = { space: SPACE, category: CATEGORY }
+  const posts = `/api/spaces/${SPACE}/${CATEGORY}/posts`
+  const editor = `/_kanri/write/${SPACE}/${CATEGORY}`
+  const title = 'Note for Rename'
+  const text = 'Keep this note text after renaming.'
+
+  await ensureNotesSpace(SPACE, 'Editor Dialog E2E')
+  await purgePost(newSlug, location)
+  try {
+    await seedPost(originalSlug, title, { ...location, body: `= ${title}\n\n${text}\n` })
+    await page.addInitScript(() => {
+      localStorage.setItem('sakka-sidebar-mode', 'pinned')
+      localStorage.setItem('sakka-sidebar-side', 'right')
+    })
+    await page.goto(`${editor}/${originalSlug}`)
+    await expect(page.locator('.cm-content')).toBeVisible({ timeout: 10_000 })
+    await openNoteInfo(page)
+
+    // Hold the save while a second click arrives. Only offer a rename we can submit.
+    const prompts: string[] = []
+    page.on('dialog', dialog => {
+      prompts.push(dialog.type())
+      return dialog.accept(newSlug)
+    })
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    await page.route(`**${posts}/${originalSlug}`, async route => {
+      if (route.request().method() === 'PUT') await hold
+      await route.continue()
+    })
+    const sent = page.waitForRequest(request =>
+      new URL(request.url()).pathname === `${posts}/${originalSlug}` && request.method() === 'PUT')
+    const saved = page.waitForResponse(response =>
+      new URL(response.url()).pathname === `${posts}/${originalSlug}` && response.request().method() === 'PUT')
+    const rename = page.getByTestId('note-info-rename')
+    try {
+      await rename.click()
+      await sent
+      await rename.click()
+    } finally {
+      release()
+    }
+    expect((await saved).ok()).toBe(true)
+    expect(prompts).toEqual(['prompt'])
+
+    const renamed = await page.request.get(`${posts}/${newSlug}`)
+    expect(renamed.status()).toBe(200)
+    expect(await renamed.json()).toMatchObject({ slug: newSlug, body: expect.stringContaining(text) })
+    await expect(page).toHaveURL(`${editor}/${newSlug}`)
+  } finally {
+    await purgePost(newSlug, location)
+    await purgePost(originalSlug, location)
+  }
 })
