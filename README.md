@@ -31,6 +31,10 @@ sakka build
 
 The CMS is at `http://localhost:4444/_kanri/`. First visit prompts you to create an admin account.
 
+## Upgrading
+
+Read the [upgrade notes](CHANGELOG.md#upgrade-notes) and back up your site before starting the new version.
+
 ## Build output and static deployment
 
 Sakka builds into a new folder under `public/.sakka-public/generations/`.
