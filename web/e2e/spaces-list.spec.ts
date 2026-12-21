@@ -3,7 +3,7 @@ import { test, expect, type Page } from './fixtures'
 // The search field shows its spaces placeholder only while it has focus or text.
 const search = (page: Page) => page.getByRole('main').getByRole('textbox', { name: 'Search...', exact: true })
 
-test('spaces table opens a space from its row and its row menu, and lists a new space after a reload', async ({ page, request }) => {
+test('spaces table opens a space from its row and its row menu', async ({ page, request }) => {
   const name = `Table space ${Date.now()}`
   const created = await request.post('/api/spaces', { data: { name, space_type: 'blog' } })
   expect(created.ok(), await created.text()).toBe(true)
@@ -19,11 +19,13 @@ test('spaces table opens a space from its row and its row menu, and lists a new 
   await expect(page).toHaveURL(new RegExp(`/s/${slug}/settings$`))
 
   await page.goBack()
+  await search(page).fill(slug)
   await row.getByRole('button', { name: 'Actions' }).click()
   await page.getByRole('menuitem', { name: 'Customize' }).click()
   await expect(page).toHaveURL(new RegExp(`/s/${slug}/customize$`))
 
   await page.goBack()
+  await search(page).fill(slug)
   await row.getByText(name, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/s/${slug}(/overview)?$`))
 })
