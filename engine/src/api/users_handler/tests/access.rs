@@ -140,6 +140,15 @@ async fn account_access_rejects_malformed_and_unauthorized_requests() {
     let (target, user_token) = create_test_user(&state.pool, "target", Role::User).await;
     let app = crate::api::router(state.clone());
 
+    let mut duplicate = patch_request(
+        &format!("/admin/users/{target}/access"),
+        Some(&admin_token),
+        json!({}),
+    );
+    *duplicate.body_mut() = axum::body::Body::from(r#"{"disabled":true,"disabled":false}"#);
+    let response = app.clone().oneshot(duplicate).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
     for (id, token, body, expected) in [
         (
             target,
@@ -183,6 +192,12 @@ async fn account_access_rejects_malformed_and_unauthorized_requests() {
             json!({ "disabled": true, "role": "admin" }),
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
+        (
+            target,
+            Some(admin_token.as_str()),
+            json!([true]),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
     ] {
         let response = app
             .clone()
@@ -193,7 +208,7 @@ async fn account_access_rejects_malformed_and_unauthorized_requests() {
             ))
             .await
             .unwrap();
-        assert_eq!(response.status(), expected);
+        assert_eq!(response.status(), expected, "request to account {id}");
     }
 
     let mut request = patch_request(

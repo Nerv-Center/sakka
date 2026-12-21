@@ -235,10 +235,11 @@ pub async fn update_role(
     )))
 }
 
+// An untagged struct variant restricts Serde to object input for this request.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateAccess {
-    pub disabled: bool,
+#[serde(untagged, deny_unknown_fields)]
+pub enum UpdateAccess {
+    Object { disabled: bool },
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -252,7 +253,7 @@ pub async fn update_access(
     State(state): State<Arc<AppState>>,
     authority: WriteAuthority,
     Path(id): Path<i64>,
-    Json(UpdateAccess { disabled }): Json<UpdateAccess>,
+    Json(UpdateAccess::Object { disabled }): Json<UpdateAccess>,
 ) -> Result<Json<UserAccess>, ApiError> {
     use sakka_db::users::AccessUpdate;
 
