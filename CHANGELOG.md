@@ -3,10 +3,10 @@
 ## Upgrade notes
 
 1. Check the worker requirements below. In hub mode, let running jobs finish before upgrading. Any jobs still running at upgrade time will need a retry from the admin queue.
-2. Stop Sakka and keep the previous binary or container image. Back up the entire site directory, including `sakka.toml`, any `.secrets.toml`, the SQLite database if used, content, custom themes and local media. Back up external media and any PostgreSQL database configured by `DATABASE_URL` separately.
+2. Stop every Sakka instance and any other process that writes to the site, database or media. Keep the previous binary or container image. Back up the entire site directory, including `sakka.toml`, any `.secrets.toml`, the SQLite database if used, content, custom themes and local media. Back up external media and any PostgreSQL database configured by `DATABASE_URL` separately.
 3. Start the new version. Check the home page, navigation, a private draft and an existing media URL. Try uploading an image and building the site.
 
-**Rollback** requires a matching backup. The previous binary cannot open the migrated database. Stop Sakka, restore the pre-upgrade site, database and media together, then start the previous version and repeat the checks.
+**Rollback** returns the site to the time of the backup. Changes made since then will be missing. The previous binary cannot open the migrated database. Stop all instances and other writers again. Keep the upgraded data separately and restore the matching pre-upgrade site and media into empty locations. For PostgreSQL, restore into an empty database. Point the previous version at the restored site, database and media, then start it and repeat the checks.
 
 - The site home is edited as a Portal document, with a draft and Publish, like a space Portal. Its sections are converted from the old home settings on first start.
 - Custom `home.html` theme overrides are no longer used. The engine renders the home's page title, body class, canonical link, `og:` tags and the `article.page` wrapper around its sections, with no page heading; a theme's `section_page.html` and `page.html` no longer change them. The home still sits inside the theme's `base.html`; a theme whose `base.html` has no `title`, `body_class`, `head` or `content` block keeps rendering its home through its own `section_page.html`.
@@ -17,7 +17,7 @@
 - Creating a submit key needs `--owner` and one of `--space`, `--all-spaces` or `--instance-media`; a key reaches only media its owner can read.
 - Resubmit queued encoding jobs created before source-bound worker capabilities were introduced. Use Retry in the admin queue for failed jobs whose originals are unchanged.
 - Existing sites keep their upload destination. An operator can select **Make default** on a loaded destination to redirect new uploads immediately. Existing files and space URLs stay unchanged. Restart Sakka after adding or editing a storage definition.
-- Before removing a destination, move its files and choose a replacement if it is the default. If the default is unavailable, choose another default or select a working destination for the upload. After an upload conflict, check the destination and file list before retrying.
+- Before removing a destination, make sure another working destination is the upload default. Move the files and reassign every space that uses the old destination. If the default is unavailable, choose another default or select a working destination for the upload. After an upload conflict, check the destination and file list before retrying.
 - Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
 
 - Private-content investigations require an exact item URL and a recorded reason. Access is read-only, expires within one hour, and is visible to the space's administrators after it ends.
