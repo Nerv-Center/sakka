@@ -95,7 +95,7 @@ mod export {
     use crate::api::trash::TrashedPost;
     use crate::api::upload_allowance_handler::UploadAllowance;
     use crate::api::user_profile_handler::UserProfileResponse;
-    use crate::api::users_handler::{UserEntry, UserListResponse};
+    use crate::api::users_handler::{UserAccess, UserEntry, UserListResponse};
     use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use baitai_types::BaitaiJobsResponse;
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
@@ -251,6 +251,7 @@ mod export {
             ("trashed_post", schema_for_root::<TrashedPost>()),
             ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),
+            ("user_access", schema_for_root::<UserAccess>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
             (
                 "upload_usage_response",

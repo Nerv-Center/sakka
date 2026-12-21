@@ -6,7 +6,7 @@
 // of truth - do not re-declare these shapes by hand. Nested shapes that have
 // no standalone schema root are derived structurally from their parent.
 export type {
-  UserInfo, PostLight, SpaceInfo, PostFull, UserEntry,
+  UserInfo, PostLight, SpaceInfo, PostFull, UserAccess, UserEntry,
   UserListResponse, UserProfileResponse, InvitationListResponse,
   CrawlerObservation, CrawlerObservationStatus,
   EncodingCatalog, EncodingPreset, EncodingBatchResponse,

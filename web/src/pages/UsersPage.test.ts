@@ -20,6 +20,8 @@ vi.mock('@/api/users', () => ({
       display_name: 'A display name long enough to overflow a phone card',
       email: null,
       role: 'user',
+      disabled: false,
+      can_change_access: true,
       providers: [],
       created_at: 1_760_000_000,
       updated_at: 1_760_000_000,

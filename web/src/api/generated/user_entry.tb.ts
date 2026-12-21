@@ -20,7 +20,9 @@ import { Value } from "@sinclair/typebox/value";
 export type UserEntry = Static<typeof UserEntry>;
 export const UserEntry = /* @__PURE__ */ (() => (Type.Object(
   {
+    can_change_access: Type.Boolean(),
     created_at: Type.Number({ format: "int64" }),
+    disabled: Type.Boolean(),
     display_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     email: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     id: Type.Number({ format: "int64" }),

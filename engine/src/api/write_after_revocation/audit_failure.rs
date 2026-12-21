@@ -71,6 +71,11 @@ const LOUD_BY_DESIGN: &[(&str, &str, &str)] = &[
 /// `(method, route, actions)`. Every other fixture's control run writes none.
 const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("PATCH", "/admin/users/{id}/role", &["user.role_change"]),
+    (
+        "PATCH",
+        "/admin/users/{id}/access",
+        &[sakka_db::audit::actions::USER_DISABLE],
+    ),
     ("DELETE", "/admin/users/{id}", &["user.delete"]),
     (
         "PUT",

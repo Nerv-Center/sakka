@@ -103,6 +103,7 @@ describe('PostFull (flattened PostInfo + nested Contributor)', () => {
 describe('UserEntry + UserListResponse (/admin/users)', () => {
   const user = {
     id: 1, username: 'bob', role: 'user', display_name: null,
+    disabled: false, can_change_access: true,
     email: null, created_at: 1, updated_at: 2, providers: [],
     upload_used_bytes: 0, upload_allowance: { kind: 'default', bytes: null },
   }
@@ -112,6 +113,12 @@ describe('UserEntry + UserListResponse (/admin/users)', () => {
   })
   it('rejects when providers drifts from string[]', () => {
     expect(Value.Check(UserEntry, { ...user, providers: null })).toBe(false)
+  })
+  it('requires both account access fields', () => {
+    const { disabled: _disabled, ...withoutDisabled } = user
+    const { can_change_access: _canChangeAccess, ...withoutCapability } = user
+    expect(Value.Check(UserEntry, withoutDisabled)).toBe(false)
+    expect(Value.Check(UserEntry, withoutCapability)).toBe(false)
   })
   it('rejects a malformed row inside the envelope', () => {
     expect(Value.Check(UserListResponse, { users: [{ id: 1 }], total: 1 })).toBe(false)

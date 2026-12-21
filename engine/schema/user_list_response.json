@@ -57,9 +57,15 @@
     "UserEntry": {
       "type": "object",
       "properties": {
+        "can_change_access": {
+          "type": "boolean"
+        },
         "created_at": {
           "type": "integer",
           "format": "int64"
+        },
+        "disabled": {
+          "type": "boolean"
         },
         "display_name": {
           "type": [
@@ -107,6 +113,8 @@
         "id",
         "username",
         "role",
+        "disabled",
+        "can_change_access",
         "created_at",
         "updated_at",
         "providers",

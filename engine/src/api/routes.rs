@@ -737,6 +737,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             axum::routing::patch(users_handler::update_role),
         )
         .route(
+            "/admin/users/{id}/access",
+            axum::routing::patch(users_handler::update_access),
+        )
+        .route(
             "/admin/users/{id}/upload-allowance",
             axum::routing::put(upload_allowance_handler::update),
         )
