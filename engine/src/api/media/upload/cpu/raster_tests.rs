@@ -138,6 +138,20 @@ async fn an_avif_is_cleaned_by_the_worker() {
     assert_ne!(raster.last_pid(), 0);
 }
 
+#[tokio::test]
+async fn a_valid_avif_reaches_storage_through_the_upload_route() {
+    let project = tempfile::TempDir::new().unwrap();
+    let state = Arc::new(state_with(&project, CompilerService::standalone_raster_uploads()).await);
+    let (status, body) = upload(router(state.clone()), "sample.avif", AVIF).await;
+    assert_eq!(status, StatusCode::OK, "{body:?}");
+    let row = sakka_db::media::find(&state.pool, "sample.avif")
+        .await
+        .unwrap()
+        .expect("the cleaned file should have a media entry");
+    assert_eq!(row.content_type, "image/avif");
+    assert!(project.path().join("media").join("sample.avif").is_file());
+}
+
 /// The published rav1d 1.1.0 panics inside its C API on an AV1 frame that
 /// fails to decode, which aborts the worker and answers "could not be
 /// processed". baitai's copy of rav1d returns an error instead, so the
