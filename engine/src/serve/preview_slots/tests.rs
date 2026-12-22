@@ -70,3 +70,18 @@ fn simultaneous_requests_observe_both_limits() {
         let _fresh = [1, 1, 2, 2].map(|id| slots.try_acquire(id).unwrap());
     }
 }
+
+#[test]
+fn permits_can_be_released_and_reused_after_a_panic() {
+    let slots = Arc::new(PreviewSlots::default());
+    let first = slots.try_acquire(7).unwrap();
+    let panic = std::panic::catch_unwind(|| {
+        let _owners = slots.owners.lock().unwrap();
+        panic!("interrupt a slot lookup");
+    });
+    assert!(panic.is_err());
+    drop(first);
+    let _second = slots.try_acquire(7).unwrap();
+    let _replacement = slots.try_acquire(7).unwrap();
+    assert!(slots.try_acquire(7).is_none());
+}
