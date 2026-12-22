@@ -455,8 +455,13 @@ const { relative } = useUiDates()
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :license="license"
+          :default-license="es.siteConfig.value?.default_license ?? null"
           :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
+          @rename-slug="handleRenameSlugFromRail"
+          @change-license="openDialog = 'license'"
+          @delete="confirmDelete"
         />
         <OutlinePanel
           v-else
@@ -576,8 +581,13 @@ const { relative } = useUiDates()
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :license="license"
+          :default-license="es.siteConfig.value?.default_license ?? null"
           :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
+          @rename-slug="handleRenameSlugFromRail"
+          @change-license="openDialog = 'license'"
+          @delete="confirmDelete"
         />
         <OutlinePanel
           v-else
