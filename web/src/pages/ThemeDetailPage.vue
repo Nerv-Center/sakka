@@ -6,8 +6,9 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { getThemeManifest } from '@/api/theme-manifest'
 import {
-  getThemeOverrides, putThemeTokens, getThemeManifest,
+  getThemeOverrides, putThemeTokens,
   deleteTheme, exportTheme, createTheme, waitForBuild, getSettings,
   listComponents, getComponentConfig, updateComponentConfig,
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,

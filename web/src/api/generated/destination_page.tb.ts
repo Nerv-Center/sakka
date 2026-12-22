@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type DestinationPage = Static<typeof DestinationPage>;
-export const DestinationPage = /* @__PURE__ */ (() => (Type.Object(
+export const DestinationPage = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     items: Type.Array(
       Type.Object({
@@ -518,4 +518,5 @@ export const DestinationPage = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "DestinationPage",
   }
-)))();
+))
+})();

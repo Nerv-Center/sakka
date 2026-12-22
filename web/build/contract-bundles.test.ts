@@ -35,10 +35,8 @@ describe('generated contract bundles', () => {
     // The unrelated 80KB theme schema used to execute merely because this
     // consumer imports the generated barrel for its login response.
     const unusedTheme = chunk.modules[resolve('src/api/generated/theme_manifest.tb.ts').replaceAll('\\', '/')]
-    // A small registry initializer may remain; constructing the unused theme
-    // contract must not. Check emitted size, since Rollup drops variable names
-    // while retaining constructor calls whose side effects are unknown.
-    expect(unusedTheme?.renderedLength ?? 0).toBeLessThan(1_000)
+    // Even a registration here would make the lazy theme depend on startup.
+    expect(unusedTheme?.renderedLength ?? 0).toBe(0)
     const exports: {
       check?: (value: unknown) => boolean
       clean?: (value: unknown) => unknown
