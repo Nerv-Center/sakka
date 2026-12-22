@@ -65,7 +65,7 @@ def restore(root: Path, home: Path) -> None:
         config.write('[net]\noffline = true\n')
     # Populate checkouts for tools reading source directly. Prove the snapshot
     # resolves the entire lockfile before any narrower per-target operation.
-    subprocess.run(['cargo', 'metadata', '--locked', '--format-version', '1'], cwd=root,
+    subprocess.run(['cargo', 'metadata', '--locked', '--all-features', '--format-version', '1'], cwd=root,
                    env=dict(os.environ, CARGO_HOME=str(home)), stdout=subprocess.DEVNULL, check=True)
 
 

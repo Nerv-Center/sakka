@@ -44,6 +44,16 @@ class CargoSnapshotTests(unittest.TestCase):
         with ZipFile(self.archive) as source:
             self.assertEqual(set(wanted), {name for name in source.namelist() if not name.endswith('/')})
 
+    def test_restore_checks_the_locked_graph_with_optional_features(self):
+        self.home.mkdir()
+        snapshot.prepare(self.root, self.home)
+        snapshot.restore(self.root, self.root / 'consumer')
+        metadata = self.fetch.call_args.args[0]
+        self.assertEqual(['cargo', 'metadata'], metadata[:2])
+        self.assertIn('--locked', metadata)
+        self.assertIn('--all-features', metadata)
+        self.assertNotIn('--filter-platform', metadata)
+
     def test_failed_prepare_invalidates_an_older_archive(self):
         self.archive.parent.mkdir()
         self.archive.write_bytes(b'old run')
@@ -138,6 +148,28 @@ class OfflineCargoTests(unittest.TestCase):
         before = copies[1].read_bytes()
         copies[0].write_text('changed')
         self.assertEqual(before, copies[1].read_bytes())
+
+    def test_missing_optional_dependency_is_detected_before_a_release_build(self):
+        extra = repository(self.root / 'optional')
+        self.package(extra, 'optional', 'pub fn value() -> u8 { 1 }')
+        git(extra, 'add', '.')
+        git(extra, 'commit', '-qm', 'optional')
+        with (self.root / 'Cargo.toml').open('a') as manifest:
+            manifest.write(f'optional = {{ git = "{extra.as_uri()}", optional = true }}\n')
+        self.cargo(self.root / 'initial', 'generate-lockfile')
+        self.run_helper('prepare', self.root / 'producer')
+        archive = self.root / 'target/ci-cargo-sources.zip'
+        original = archive.rename(archive.with_suffix('.complete'))
+        with ZipFile(original) as source, ZipFile(archive, 'w') as partial:
+            partial.comment = source.comment
+            removed = [name for name in source.namelist() if name.startswith('git/db/optional-')]
+            self.assertTrue(removed)
+            for name in source.namelist():
+                if name not in removed:
+                    partial.writestr(name, source.read(name))
+        result = self.run_helper('restore', self.root / 'consumer', check=False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('offline', result.stderr.lower())
 
     def test_missing_dependency_fails_even_with_source_available(self):
         archive = self.root / 'target/ci-cargo-sources.zip'

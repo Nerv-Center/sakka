@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
+CHECKS = ('fetch-cargo', 'build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
           'check-clippy', 'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-bins',
           'test-engine-read-access-walk', 'test-engine-write-after-revocation', 'test-engine-no-features',
           'test-engine-postgres',
@@ -100,6 +100,40 @@ def dependency_names(step: dict) -> list:
     return [dep['name'] if isinstance(dep, dict) else dep for dep in step.get('depends_on', [])]
 
 
+def _combine_cargo_fetches(workflows: dict[str, dict]) -> None:
+    """The hosted workspaces are independent. Local replay shares a single archive."""
+    main = workflows['main']['steps']
+    postgres = workflows['postgres']['steps']
+    fetch = main.get('fetch-cargo')
+    other = postgres.get('fetch-postgres-cargo')
+    if not fetch or not other:
+        raise ValueError('Missing Cargo preparation step')
+    # Only the main workflow has a separate repair route that skips preparation.
+    # Require the actual setup, even if both files drift in the same way.
+    editor = main.get('build-editor-syntax', {})
+    expected = {
+        'image': editor.get('image'),
+        'environment': {'CARGO_NET_RETRY': '20'},
+        'commands': ['apt-get update -qq && apt-get install -yqq --no-install-recommends python3',
+                     'python3 scripts/_cargo_snapshot.py prepare'],
+        'depends_on': [],
+    }
+    if other != expected or fetch != {**expected, 'when': editor.get('when')}:
+        raise ValueError('Inconsistent Cargo preparation steps')
+    for steps, producer, consumers in (
+        (main, 'fetch-cargo', ('build-editor-syntax', 'build-post-file')),
+        (postgres, 'fetch-postgres-cargo', ('test-engine-postgres', 'test-database-postgres')),
+    ):
+        for name in consumers:
+            if producer not in steps.get(name, {}).get('depends_on', []):
+                raise ValueError(f'{name} must require {producer}')
+    del postgres['fetch-postgres-cargo']
+    for step in postgres.values():
+        if 'fetch-postgres-cargo' in step.get('depends_on', []):
+            step['depends_on'] = ['fetch-cargo' if dep == 'fetch-postgres-cargo' else dep
+                                  for dep in step['depends_on']]
+
+
 def local_pipeline(workflows: dict[str, dict]) -> dict:
     """One pipeline that runs the release checks of every workflow, one after another.
 
@@ -109,6 +143,8 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
     """
     if set(workflows) != WORKFLOWS:
         raise ValueError(f'Unclassified or missing CI workflows: {sorted(workflows)}')
+    workflows = deepcopy(workflows)
+    _combine_cargo_fetches(workflows)
     steps, services = {}, {}
     for workflow, config in workflows.items():
         if set(config) - {'steps', 'when', 'variables', 'services'}:
@@ -125,13 +161,12 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
         missing.add('publish-image')
     if unknown or missing:
         raise ValueError(f'Unclassified or missing CI steps: unknown={sorted(unknown)}, missing={sorted(missing)}')
-    services = deepcopy(services)
     if _has_secret(services) or any('settings' in service for service in services.values()):
         raise ValueError('Local checks cannot use secrets or publishing plugins: services')
     selected = {}
     previous = None
     for name in CHECKS:
-        step = assembly_step(steps['publish-image']) if name == 'assemble-image' else deepcopy(steps[name])
+        step = assembly_step(steps['publish-image']) if name == 'assemble-image' else steps[name]
         if _has_secret(step) or 'settings' in step:
             raise ValueError('Local checks cannot use secrets or publishing plugins: ' + name)
         if any(dep not in selected for dep in dependency_names(step) if dep not in COMPILE_CACHE):
