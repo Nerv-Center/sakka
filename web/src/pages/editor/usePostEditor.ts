@@ -514,12 +514,6 @@ export function usePostEditor() {
     if (tab === 'versions') loadHistory()
   })
 
-  async function confirmDelete() {
-    if (window.confirm(t('pages.editorPage.deleteConfirm'))) {
-      handleDelete()
-    }
-  }
-
   // --- Dialogs (from ··· menu) ---
   const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
 
@@ -882,7 +876,7 @@ export function usePostEditor() {
     focusMode, effectiveSlug, navigatorSearch, isWikiMode,
     outlinePlacement, outlineSide, body, cursorLine,
     license, es, slugInfoMap, onMetaRailNavigate,
-    handleRenameSlugFromRail, openDialog, confirmDelete, handleJumpToLine,
+    handleRenameSlugFromRail, openDialog, handleJumpToLine,
     loading, t, isNotesMode, title,
     tags, noteUpdatedAt, onNavigateToTag, breadcrumbsForCurrent,
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,

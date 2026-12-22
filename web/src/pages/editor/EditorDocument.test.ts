@@ -25,7 +25,7 @@ const SidebarStub = defineComponent({
 
 let openDialog: Ref<string | null>
 let handleRenameSlugFromRail: ReturnType<typeof vi.fn>
-let confirmDelete: ReturnType<typeof vi.fn>
+let handleDelete: ReturnType<typeof vi.fn>
 
 function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' | 'right') {
   state.overrides = {
@@ -46,7 +46,7 @@ function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' |
     effectiveSlug: ref('p'),
     openDialog,
     handleRenameSlugFromRail,
-    confirmDelete,
+    handleDelete,
     historyEntries: ref([]),
     t: (k: string) => k,
   }
@@ -64,7 +64,7 @@ describe('EditorDocument meta rail actions', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     openDialog = ref(null)
     handleRenameSlugFromRail = vi.fn()
-    confirmDelete = vi.fn()
+    handleDelete = vi.fn()
   })
 
   const layouts: Array<['pinned' | 'inline' | 'floating', 'left' | 'right']> = [
@@ -88,6 +88,6 @@ describe('EditorDocument meta rail actions', () => {
     expect(openDialog.value).toBe('license')
 
     rail.vm.$emit('delete')
-    expect(confirmDelete).toHaveBeenCalledTimes(1)
+    expect(handleDelete).toHaveBeenCalledTimes(1)
   })
 })

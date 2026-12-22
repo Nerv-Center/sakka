@@ -3097,8 +3097,7 @@
       "publishSettingsTitle": "Publish settings",
       "licenseTitle": "License",
       "coverImageTitle": "Cover image",
-      "renameSlugPrompt": "Rename slug:",
-      "deleteConfirm": "Delete this post? It moves to trash."
+      "renameSlugPrompt": "Rename slug:"
     },
     "themeEditorPage": {
       "loading": "Loading...",

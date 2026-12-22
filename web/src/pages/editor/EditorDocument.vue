@@ -67,7 +67,6 @@ const {
   onMetaRailNavigate,
   handleRenameSlugFromRail,
   openDialog,
-  confirmDelete,
   handleJumpToLine,
   loading,
   t,
@@ -238,7 +237,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else
@@ -307,7 +306,7 @@ const { relative } = useUiDates()
       @update:summary="summary = $event"
       @update:tags="tags = $event"
       @duplicate="handleDuplicate"
-      @delete="confirmDelete"
+      @delete="handleDelete"
     />
 
     <!-- Tab strip — Save/Publish actions hidden in live mode (notes + wiki are
@@ -461,7 +460,7 @@ const { relative } = useUiDates()
           @navigate="onMetaRailNavigate"
           @rename-slug="handleRenameSlugFromRail"
           @change-license="openDialog = 'license'"
-          @delete="confirmDelete"
+          @delete="handleDelete"
         />
         <OutlinePanel
           v-else
@@ -587,7 +586,7 @@ const { relative } = useUiDates()
           @navigate="onMetaRailNavigate"
           @rename-slug="handleRenameSlugFromRail"
           @change-license="openDialog = 'license'"
-          @delete="confirmDelete"
+          @delete="handleDelete"
         />
         <OutlinePanel
           v-else
@@ -690,7 +689,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else
@@ -722,7 +721,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else
