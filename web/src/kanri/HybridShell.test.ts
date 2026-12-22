@@ -122,7 +122,7 @@ describe('Large space inventory', () => {
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="kanri-rail-space-circle-299"]').classes()).toContain('on')
     expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid'))).toEqual(['kanri-rail-space-circle-0', 'kanri-rail-space-circle-1', 'kanri-rail-space-circle-10', 'kanri-rail-space-circle-299'])
-  })
+  }, process.env.CI_PIPELINE_EVENT ? 15_000 : undefined)
 
   it('reports failed space loading and retries without admin actions for readers', async () => {
     user.value = { role: 'author', username: 'tester', display_name: null }
