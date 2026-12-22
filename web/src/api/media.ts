@@ -39,6 +39,12 @@ export function listSpaceMedia(space: string): Promise<SpaceMediaEntry[]> {
   return request(`/spaces/${e(space)}/media`, {}, Type.Array(SpaceMediaEntrySchema))
 }
 
+/** The named files of a space that the caller may read, up to 100 distinct names. */
+export function listSpaceMediaByName(space: string, names: string[]): Promise<SpaceMediaEntry[]> {
+  const params = new URLSearchParams({ names: names.join('\n') })
+  return request(`/spaces/${e(space)}/media?${params}`, {}, Type.Array(SpaceMediaEntrySchema))
+}
+
 export function listMediaBackends(): Promise<MediaBackendsResponse> {
   return request('/media/backends', {}, MediaBackendsResponseSchema)
 }

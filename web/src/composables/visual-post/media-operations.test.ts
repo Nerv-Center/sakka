@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { openGate } from './session-gate'
-import { getUploadUsage, listSpaceMedia } from '../../api/media'
+import { getUploadUsage, listSpaceMedia, listSpaceMediaByName } from '../../api/media'
 import { NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError } from '../../editor/visual/editor-host'
@@ -9,15 +9,17 @@ import { createPostMediaOperations, nextMediaName } from './media-operations'
 import { deferred } from './test-fixtures'
 import type { SpaceMediaEntry } from '../../api/types'
 
-vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn(), getUploadUsage: vi.fn() }))
+vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn(), listSpaceMediaByName: vi.fn(), getUploadUsage: vi.fn() }))
 vi.mock('../../api/media-metadata', () => ({ getMediaMetadata: vi.fn() }))
 vi.mock('../../api/media-upload', async original => ({ ...await original<typeof import('../../api/media-upload')>(), uploadMediaFile: vi.fn() }))
 const list = vi.mocked(listSpaceMedia)
+const byName = vi.mocked(listSpaceMediaByName)
 const upload = vi.mocked(uploadMediaFile)
 const entry = (filename: string, content_type: string, size = 10): SpaceMediaEntry => ({ filename, url: `/media/${filename}`, size, content_type, is_private: false })
 const entries = [entry('blog/cat.jpg', 'image/jpeg', 11), entry('blog/clip.mp4', 'video/mp4', 22), entry('blog/old.MOV', 'application/octet-stream', 33), entry('blog/notes.pdf', 'application/pdf')]
 beforeEach(() => {
   list.mockReset(); list.mockResolvedValue(entries)
+  byName.mockReset(); byName.mockResolvedValue([])
   upload.mockReset(); upload.mockImplementation(async ({ name }) => ({ name: `blog/${name}`, size: 3, url: `/media/blog/${name}` }))
 })
 const operations = (namePrefix = 'my-trip') => createPostMediaOperations({ gate: openGate, space: 'blog', namePrefix: () => namePrefix })
@@ -72,11 +74,154 @@ it('loads the space list once', async () => {
   expect(await kept).toBe('/media/blog/cat.jpg')
 })
 
-it('cannot tell a missing name from one past the first 500 files', async () => {
-  list.mockResolvedValueOnce(Array.from({ length: 500 }, (_, index) => entry(`blog/${index}.jpg`, 'image/jpeg')))
-  await expect(operations().resolve('blog/old.jpg')).rejects.toThrow('not in the first 500 files')
+/** A listing of 500 files out of 501 in the space: the newest ones only. */
+const cutShort = () => Array.from({ length: 500 }, (_, index) => entry(`blog/${index}.jpg`, 'image/jpeg'))
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+it('looks a name past the newest 500 files up by name', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  byName.mockResolvedValueOnce([entry('blog/old.jpg', 'image/jpeg')])
+  const media = operations()
+  expect(await media.resolve('blog/old.jpg')).toBe('/media/blog/old.jpg')
+  expect(byName).toHaveBeenCalledTimes(1)
+  expect(byName).toHaveBeenCalledWith('blog', ['blog/old.jpg'])
+  const picker = await media.list('image')
+  expect(picker).toHaveLength(500)
+  expect(picker.some(item => item.name === 'blog/old.jpg')).toBe(false)
+})
+
+it('shares one lookup between names resolved together', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  byName.mockResolvedValueOnce([entry('blog/a.jpg', 'image/jpeg'), entry('blog/c.jpg', 'image/jpeg')])
+  const media = operations()
+  const results = await Promise.all([media.resolve('blog/a.jpg'), media.resolve('blog/b.jpg'), media.resolve('blog/c.jpg'), media.resolve('blog/a.jpg')])
+  expect(results).toEqual(['/media/blog/a.jpg', undefined, '/media/blog/c.jpg', '/media/blog/a.jpg'])
+  expect(byName).toHaveBeenCalledTimes(1)
+  expect(byName).toHaveBeenCalledWith('blog', ['blog/a.jpg', 'blog/b.jpg', 'blog/c.jpg'])
+})
+
+it('remembers a name the lookup did not return', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const media = operations()
+  expect(await media.resolve('blog/gone.jpg')).toBeUndefined()
+  expect(await media.resolve('blog/gone.jpg')).toBeUndefined()
+  expect(byName).toHaveBeenCalledTimes(1)
+})
+
+it('sends at most 100 names in a request', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const names = Array.from({ length: 150 }, (_, index) => `blog/old-${index}.jpg`)
+  byName.mockImplementation(async (_space, requested) => requested.map(name => entry(name, 'image/jpeg')))
+  const media = operations()
+  const urls = await Promise.all(names.map(name => media.resolve(name)))
+  expect(urls).toEqual(names.map(name => `/media/${name}`))
+  expect(byName.mock.calls.map(([, requested]) => requested.length)).toEqual([100, 50])
+})
+
+it('rejects every waiting resolve when the lookup fails and asks again later', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  byName.mockRejectedValueOnce(new Error('offline'))
+  const media = operations()
+  const settled = await Promise.allSettled([media.resolve('blog/a.jpg'), media.resolve('blog/b.jpg')])
+  expect(settled.map(result => result.status)).toEqual(['rejected', 'rejected'])
+  expect(byName).toHaveBeenCalledTimes(1)
+  byName.mockResolvedValueOnce([entry('blog/a.jpg', 'image/jpeg')])
+  expect(await media.resolve('blog/a.jpg')).toBe('/media/blog/a.jpg')
+  expect(byName).toHaveBeenCalledTimes(2)
+})
+
+it('lets one waiting resolve abort without cancelling the lookup for the other', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const pending = deferred<SpaceMediaEntry[]>()
+  byName.mockReturnValueOnce(pending.promise)
+  const media = operations(), controller = new AbortController()
+  const aborted = media.resolve('blog/a.jpg', controller.signal), kept = media.resolve('blog/b.jpg')
+  await tick(); await tick()
+  controller.abort(new Error('stopped'))
+  await expect(aborted).rejects.toThrow('stopped')
+  pending.resolve([entry('blog/a.jpg', 'image/jpeg'), entry('blog/b.jpg', 'image/jpeg')])
+  expect(await kept).toBe('/media/blog/b.jpg')
+  // The aborted name's answer was still kept.
+  expect(await media.resolve('blog/a.jpg')).toBe('/media/blog/a.jpg')
+  expect(byName).toHaveBeenCalledTimes(1)
+})
+
+it('waits on a request in flight instead of sending a name again', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const pending = deferred<SpaceMediaEntry[]>()
+  byName.mockReturnValueOnce(pending.promise)
+  const media = operations()
+  const first = media.resolve('blog/a.jpg')
+  await tick(); await tick()
+  const second = media.resolve('blog/a.jpg')
+  await tick()
+  pending.resolve([entry('blog/a.jpg', 'image/jpeg')])
+  expect(await Promise.all([first, second])).toEqual(['/media/blog/a.jpg', '/media/blog/a.jpg'])
+  expect(byName).toHaveBeenCalledTimes(1)
+})
+
+it('leaves no unhandled rejection when a waiter aborts before its lookup starts and the lookup then fails', async () => {
+  const unhandled: unknown[] = []
+  const record = (reason: unknown) => { unhandled.push(reason) }
+  process.on('unhandledRejection', record)
+  try {
+    // The abort lands between the library settling and the resolve joining the lookup, for some number of microtasks after the load.
+    for (let hops = 0; hops < 12; hops++) {
+      const shared = deferred<SpaceMediaEntry[]>()
+      list.mockReturnValueOnce(shared.promise)
+      byName.mockRejectedValueOnce(new Error('offline'))
+      const media = operations(), controller = new AbortController()
+      const pending = media.resolve('blog/a.jpg', controller.signal).catch(() => {})
+      shared.resolve(cutShort())
+      let chain: Promise<void> = Promise.resolve()
+      for (let hop = 0; hop < hops; hop++) chain = chain.then(() => {})
+      void chain.then(() => controller.abort())
+      await pending
+      await tick(); await tick()
+    }
+  } finally { process.off('unhandledRejection', record) }
+  expect(unhandled).toEqual([])
+})
+
+it('splits lookups so no request carries more than 6000 encoded characters of names', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const names = Array.from({ length: 30 }, (_, index) => `blog/${index}-${(index < 10 ? 'é'.repeat(100) : "'~".repeat(120))}.jpg`)
+  const media = operations()
+  await Promise.all(names.map(name => media.resolve(name)))
+  expect(byName.mock.calls.length).toBeGreaterThan(1)
+  for (const [, requested] of byName.mock.calls) expect(new URLSearchParams({ names: requested.join('\n') }).toString().slice('names='.length).length).toBeLessThanOrEqual(6000)
+  expect(byName.mock.calls.flatMap(([, requested]) => requested)).toEqual(names)
+})
+
+it('skips a name too long to fit in one lookup', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const media = operations()
+  expect(await media.resolve(`blog/${'~'.repeat(2000)}.jpg`)).toBeUndefined()
+  expect(byName).not.toHaveBeenCalled()
+})
+
+it('still sends 100 short names in one request', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const media = operations()
+  await Promise.all(Array.from({ length: 100 }, (_, index) => media.resolve(`blog/s-${index}.jpg`)))
+  expect(byName).toHaveBeenCalledTimes(1)
+})
+
+it('uses the ordinary listing for known names and when fewer than 500 files exist', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  expect(await operations().resolve('blog/1.jpg')).toBe('/media/blog/1.jpg')
   list.mockResolvedValueOnce(entries.slice(0, 3))
   expect(await operations().resolve('blog/old.jpg')).toBeUndefined()
+  expect(byName).not.toHaveBeenCalled()
+})
+
+it('does not look up an empty name or a name with a line break', async () => {
+  list.mockResolvedValueOnce(cutShort())
+  const media = operations()
+  expect(await media.resolve('')).toBeUndefined()
+  expect(await media.resolve('blog/a.jpg\nblog/b.jpg')).toBeUndefined()
+  expect(await media.resolve('blog/a.jpg\r')).toBeUndefined()
+  expect(byName).not.toHaveBeenCalled()
 })
 
 it('takes the smallest free number, ignoring case', () => {

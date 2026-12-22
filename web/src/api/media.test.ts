@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { listAdminMedia, listMediaBackends, setDefaultUploadBackend, uploadMedia } from './media'
+import { listAdminMedia, listMediaBackends, listSpaceMediaByName, setDefaultUploadBackend, uploadMedia } from './media'
 import { HttpError } from './http-error'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -85,4 +85,15 @@ it('preserves the message and HTTP status of an upload conflict', async () => {
   const result = uploadMedia(files)
   await expect(result).rejects.toBeInstanceOf(HttpError)
   await expect(result).rejects.toMatchObject({ message: 'The upload default changed.', status: 409 })
+})
+
+it('listSpaceMediaByName sends the names joined by line breaks', async () => {
+  const body = [{ filename: 'news/a b.png', url: '/media/news/a b.png', size: 12, content_type: 'image/png', is_private: false }]
+  const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(body)))
+  vi.stubGlobal('fetch', fetch)
+  await expect(listSpaceMediaByName('news', ['news/a b.png', 'news/c.jpg'])).resolves.toEqual(body)
+  const url = new URL(fetch.mock.calls[0]![0], 'http://x')
+  expect(url.pathname.endsWith('/spaces/news/media')).toBe(true)
+  expect(url.searchParams.get('names')).toBe('news/a b.png\nnews/c.jpg')
+  expect(url.searchParams.has('q')).toBe(false)
 })
