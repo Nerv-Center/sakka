@@ -83,7 +83,6 @@ import {
   ThemeInfo as ThemeInfoSchema,
   ThemeFile as ThemeFileSchema,
   ThemeFileContent as ThemeFileContentSchema,
-  ThemeManifest as ThemeManifestSchema,
   ThemeTokens as ThemeTokensSchema,
   ThemeStructure as ThemeStructureSchema,
   ThemeOverrides as ThemeOverridesSchema,
@@ -93,8 +92,6 @@ import {
   ScopedValueResponse as ScopedValueResponseSchema,
   SavedPath as SavedPathSchema,
   CardStyleInfo as CardStyleInfoSchema,
-  CardPayload as CardPayloadSchema,
-  SectionPayload as SectionPayloadSchema,
   OkKeyResponse as OkKeyResponseSchema,
   ComponentInfo as ComponentInfoSchema,
   ComponentConfigState as ComponentConfigStateSchema,
@@ -707,9 +704,7 @@ export interface ThemeTokens {
 /** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
 export type ThemeScope = 'default' | 'homepage' | `space.${string}`
 
-export function getThemeManifest(theme: string): Promise<ThemeManifest> {
-  return request(`/themes/${e(theme)}/manifest`, {}, ThemeManifestSchema)
-}
+export { getThemeManifest } from './theme-manifest'
 
 export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {}, ThemeTokensSchema)
@@ -1596,8 +1591,7 @@ export interface OkKeyResponse {
   key: string
 }
 
-export const getCard = (theme: string, key: string): Promise<CardPayload> =>
-  request(`/themes/${e(theme)}/cards/${e(key)}`, {}, CardPayloadSchema)
+export { getCard } from './card-payload'
 
 export const putCard = (theme: string, key: string, body: CardPayload): Promise<OkKeyResponse> =>
   request(
@@ -1646,8 +1640,7 @@ export async function cardPreview(
 
 // --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
 
-export const getSection = (theme: string, key: string): Promise<SectionPayload> =>
-  request(`/themes/${e(theme)}/sections/${e(key)}`, {}, SectionPayloadSchema)
+export { getSection } from './section-payload'
 
 export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
   request(
