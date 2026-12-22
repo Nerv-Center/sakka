@@ -384,7 +384,19 @@ pub struct SpaceMediaEntry {
     pub is_private: bool,
 }
 
+/// Optional filename lookup for the per-space media listing.
+#[derive(Deserialize, Default)]
+pub struct SpaceMediaQuery {
+    /// Exact stored filenames separated by LF.
+    pub names: Option<String>,
+}
+
+const MAX_NAMED_FILES: usize = 100;
+
 /// `GET /api/spaces/{space}/media` — per-space media, readable-scoped.
+///
+/// Without a query, returns up to 500 readable files. With `names`, returns the
+/// readable matches for one to 100 distinct nonempty filenames, in the same order.
 ///
 /// The contributor-facing counterpart to the admin-only
 /// `GET /api/admin/media?space=`. Returns the media files belonging to one
@@ -406,6 +418,7 @@ pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    Query(query): Query<SpaceMediaQuery>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
 
@@ -423,8 +436,30 @@ pub async fn list_for_space(
         return Err(ApiError::not_found("space not found"));
     }
 
-    let filtered =
-        sakka_db::media::list_in_space(&state.pool, &space, can_see_private, 500).await?;
+    let filtered = if let Some(text) = query.names.as_deref() {
+        let mut names = std::collections::HashSet::new();
+        for name in text.split('\n').filter(|name| !name.is_empty()) {
+            names.insert(name);
+            if names.len() > MAX_NAMED_FILES {
+                return Err(ApiError::bad_request(format!(
+                    "Look up at most {MAX_NAMED_FILES} files at a time"
+                )));
+            }
+        }
+        if names.is_empty() {
+            return Err(ApiError::bad_request("Name at least one file"));
+        }
+
+        // NUL cannot occur in a stored filename or be bound as PostgreSQL text.
+        let names = names
+            .into_iter()
+            .filter(|name| !name.contains('\0'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        sakka_db::media::list_named_in_space(&state.pool, &space, can_see_private, &names).await?
+    } else {
+        sakka_db::media::list_in_space(&state.pool, &space, can_see_private, 500).await?
+    };
 
     let mut entries = Vec::with_capacity(filtered.len());
     for r in filtered {

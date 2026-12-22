@@ -11,7 +11,7 @@ pub mod rename;
 pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
-pub use listing::{list_filtered, list_in_space};
+pub use listing::{list_filtered, list_in_space, list_named_in_space};
 pub use read_facts::{ReadFacts, read_facts_many};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
