@@ -293,7 +293,7 @@ pub fn file_diff(project_dir: &Path, commit_id: &str, rel_path: &str) -> Result<
 
     let mut opts = git2::DiffOptions::new();
     opts.context_lines(3);
-    opts.pathspec(rel_path);
+    opts.pathspec(rel_path)?;
 
     let diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
 

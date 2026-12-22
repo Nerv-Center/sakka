@@ -15,7 +15,7 @@ path = "src/lib.rs"
 [dependencies]
 sakka-content = { path = "../sakka-content" }
 
-git2      = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
+git2      = { version = "0.22", default-features = false, features = ["vendored-libgit2", "https"] }
 anyhow    = { workspace = true }
 serde     = { workspace = true }
 schemars  = { workspace = true }

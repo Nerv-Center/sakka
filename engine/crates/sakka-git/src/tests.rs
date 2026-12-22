@@ -247,6 +247,24 @@ fn squash_collapses_consecutive_edits() {
 }
 
 #[test]
+fn file_diff_rejects_an_invalid_path_instead_of_showing_every_file() {
+    let tmp = TempDir::new().unwrap();
+    setup_project(tmp.path());
+    let repo = Repository::open(tmp.path()).unwrap();
+    let head = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .id()
+        .to_string();
+
+    let lines = file_diff(tmp.path(), &head, "themes/default/layout.html").unwrap();
+    assert!(!lines.is_empty());
+    assert!(file_diff(tmp.path(), &head, "themes/\0layout.html").is_err());
+}
+
+#[test]
 fn file_history_returns_correct_entries() {
     let tmp = TempDir::new().unwrap();
     setup_project(tmp.path());
