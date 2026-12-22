@@ -603,7 +603,7 @@ pub fn run(
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
-            preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
+            preview_slots: Arc::default(),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             compiler: crate::compiler_process::supervisor::shared().clone(),
             svg_validator: crate::compiler_process::supervisor::svg_validator().clone(),

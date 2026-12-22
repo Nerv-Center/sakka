@@ -48,9 +48,6 @@ const MAX_CONVERSION_TASKS: usize = 4;
 // Each admitted conversion can hold one raster upload worker.
 const _: () = assert!(crate::compiler_process::RASTER_UPLOAD_PERMITS == MAX_CONVERSION_TASKS);
 
-/// Bound section-preview rendering separately from the shared native compiler.
-const MAX_CONCURRENT_PREVIEWS: usize = 4;
-
 /// Per-user preview budget: a burst of 60 compiles, refilled at 3/second. The
 /// editor debounces previews to ~2.5/second, so legitimate editing never
 /// throttles, while a script hammering the endpoint is capped per user.
@@ -74,6 +71,7 @@ mod bootstrap;
 mod cors;
 mod handlers;
 mod policy;
+mod preview_slots;
 mod state;
 pub(crate) mod web_config;
 
@@ -92,6 +90,7 @@ use policy::security_header_map;
 #[cfg(test)]
 use policy::static_cache_control;
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
+pub(crate) use preview_slots::{PreviewPermit, PreviewSlots};
 pub use state::{
     AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
     PasskeyRegState, SessionCache,

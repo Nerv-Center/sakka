@@ -197,11 +197,9 @@ pub struct AppState {
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
     /// Retained by investigation response buffers until their bytes are released.
     pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Bounds concurrent Typst preview compilations (the 30s timeout caps each
-    /// one; this caps how many run at once so a burst can't exhaust the pool).
-    pub preview_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Per-user token bucket for the preview compiler — one author may
-    /// flurry-edit but cannot monopolise the shared compile budget.
+    /// Shared by all page renders, including the optional page for a post.
+    pub(crate) preview_slots: Arc<PreviewSlots>,
+    /// Per-user request rate across page and article previews.
     pub preview_rate_limiter: TokenBucket<i64>,
     /// Compiler pool the article preview admits compiles through. The server
     /// holds the process-wide pool here, so previews and builds share one
@@ -457,7 +455,7 @@ pub(crate) fn test_app_state_over(
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
-        preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        preview_slots: Arc::default(),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
         compiler: crate::compiler_process::supervisor::CompilerService::standalone(),
         svg_validator: crate::compiler_process::supervisor::CompilerService::standalone_svg(),

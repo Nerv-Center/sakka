@@ -150,9 +150,8 @@ async fn render(
     let page_request = if page {
         location.map(|location| {
             state
-                .preview_semaphore
-                .clone()
-                .try_acquire_owned()
+                .preview_slots
+                .try_acquire(user.id)
                 .map(|permit| (location, permit))
                 .context("Preview server busy")
         })

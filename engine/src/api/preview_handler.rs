@@ -26,7 +26,7 @@ use axum::response::IntoResponse;
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::auth::{generate_token, sha256_hex};
-use crate::serve::AppState;
+use crate::serve::{AppState, PreviewPermit};
 
 mod assets;
 pub use assets::get_preview_asset;
@@ -123,6 +123,7 @@ pub(crate) async fn store_section_preview_html(
     theme: &str,
     user: &AuthUser,
     sources: Arc<crate::mutation_store::ReadGate>,
+    permit: Arc<PreviewPermit>,
 ) -> Result<String, ApiError> {
     store_section_preview_render(
         state,
@@ -131,6 +132,7 @@ pub(crate) async fn store_section_preview_html(
         theme,
         user,
         sources,
+        permit,
     )
     .await
 }
@@ -143,17 +145,33 @@ pub(crate) async fn store_section_preview_render(
     theme: &str,
     user: &AuthUser,
     sources: Arc<crate::mutation_store::ReadGate>,
+    permit: Arc<PreviewPermit>,
 ) -> Result<String, ApiError> {
-    let assets = assets::build_theme_assets(state, theme, sources).await?;
-    let html = tokio::task::spawn_blocking(render)
+    // Asset preparation spans several blocking file jobs. On disconnect let
+    // it finish with its directory and slot, without starting another render.
+    let assets = {
+        let state = Arc::clone(state);
+        let theme = theme.to_owned();
+        let capture = Arc::clone(&permit);
+        tokio::spawn(async move {
+            let _permit = capture;
+            assets::build_theme_assets(&state, &theme, sources).await
+        })
         .await
-        .map_err(|_| ApiError::internal("Preview task failed"))?
-        .map_err(
-            |error| match error.downcast::<crate::compiler_process::CompileError>() {
-                Ok(error) => crate::api::build_handler::compiler_error(error),
-                Err(error) => ApiError::from(error),
-            },
-        )?;
+        .map_err(|_| ApiError::internal("Preview task failed"))??
+    };
+    let html = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        render()
+    })
+    .await
+    .map_err(|_| ApiError::internal("Preview task failed"))?
+    .map_err(
+        |error| match error.downcast::<crate::compiler_process::CompileError>() {
+            Ok(error) => crate::api::build_handler::compiler_error(error),
+            Err(error) => ApiError::from(error),
+        },
+    )?;
     let owner_id = (user.role != "admin").then_some(user.id);
     store_preview_entry(state, html, Some(script_sources), Some(assets), owner_id).await
 }

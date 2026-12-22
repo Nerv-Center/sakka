@@ -161,11 +161,7 @@ impl Fixture {
             post.post_id.clone(),
             envelope,
             format!("<p>{}</p>", draft.body),
-            self.state
-                .preview_semaphore
-                .clone()
-                .try_acquire_owned()
-                .unwrap(),
+            self.state.preview_slots.try_acquire(self.uid).unwrap(),
         )
         .await
         .unwrap();
@@ -391,13 +387,7 @@ async fn preview_without_page_returns_no_page_url() {
     let post = fixture
         .save("entry", document("Body only", "Saved text"))
         .await;
-    let _permit = fixture
-        .state
-        .preview_semaphore
-        .clone()
-        .acquire_many_owned(fixture.state.preview_semaphore.available_permits() as u32)
-        .await
-        .unwrap();
+    let _permits = [1, 1, 2, 2].map(|id| fixture.state.preview_slots.try_acquire(id).unwrap());
     let mut omitted = body.clone();
     omitted.as_object_mut().unwrap().remove("page");
     for request in [body, omitted] {
@@ -586,27 +576,28 @@ async fn a_busy_page_renderer_still_returns_the_body_preview() {
     let fixture = Fixture::new("public").await;
     let draft = document("Lantern", "Busy lantern text");
     let post = fixture.save("entry", draft.clone()).await;
-    let _permits = fixture
-        .state
-        .preview_semaphore
-        .clone()
-        .acquire_many_owned(fixture.state.preview_semaphore.available_permits() as u32)
-        .await
-        .unwrap();
-    let preview = fixture
-        .preview(
-            &format!("/post-documents/{}/preview", post.post_id),
-            saved_body(draft, true),
-        )
-        .await;
-    assert!(
-        preview["html"]
-            .as_str()
-            .unwrap()
-            .contains("Busy lantern text")
-    );
-    assert_eq!(preview["pageUrl"], serde_json::Value::Null);
-    assert!(fixture.state.preview_store.lock().await.is_empty());
+    let at_account_limit = [fixture.uid; 2];
+    let at_server_limit = [101, 101, 102, 102];
+    for owners in [at_account_limit.as_slice(), at_server_limit.as_slice()] {
+        let _permits: Vec<_> = owners
+            .iter()
+            .map(|&id| fixture.state.preview_slots.try_acquire(id).unwrap())
+            .collect();
+        let preview = fixture
+            .preview(
+                &format!("/post-documents/{}/preview", post.post_id),
+                saved_body(draft.clone(), true),
+            )
+            .await;
+        assert!(
+            preview["html"]
+                .as_str()
+                .unwrap()
+                .contains("Busy lantern text")
+        );
+        assert_eq!(preview["pageUrl"], serde_json::Value::Null);
+        assert!(fixture.state.preview_store.lock().await.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -703,13 +694,19 @@ async fn page_failure_keeps_the_template_error_cause() {
         "<p>Lantern text</p>".into(),
         fixture
             .state
-            .preview_semaphore
-            .clone()
-            .try_acquire_owned()
+            .preview_slots
+            .try_acquire(fixture.uid)
             .unwrap(),
     )
     .await
     .unwrap_err();
+    let _available = [(); 2].map(|()| {
+        fixture
+            .state
+            .preview_slots
+            .try_acquire(fixture.uid)
+            .unwrap()
+    });
     let detail = format!("{error:#}");
     assert!(
         detail.contains("no_such_variable"),
