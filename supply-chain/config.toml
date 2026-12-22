@@ -702,7 +702,7 @@ version = "0.14.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.git2]]
-version = "0.21.0"
+version = "0.22.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.glidesort]]
@@ -1050,7 +1050,7 @@ version = "0.4.13"
 criteria = "safe-to-deploy"
 
 [[exemptions.libgit2-sys]]
-version = "0.18.5+1.9.4"
+version = "0.19.0+2.0.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.libm]]
