@@ -132,6 +132,14 @@ describe('PresentationSection', () => {
     expect((wrapper.get('[data-setting-id="cover_remix_id"] select').element as HTMLSelectElement).value).toBe('')
   })
 
+  it('keeps the folder of a cover from the space\'s own files', async () => {
+    const wrapper = await mountSection()
+    await wrapper.get('[data-action="choose-cover"]').trigger('click')
+    wrapper.findComponent({ name: 'MediaPickerModal' }).vm.$emit('select', '/media/docs/header.jpg')
+    await flushPromises()
+    expect(vi.mocked(patchSpaceSettings).mock.calls.at(-1)).toEqual(['docs', expect.objectContaining({ cover: 'docs/header.jpg' })])
+  })
+
   it('keeps remix options for the newest cover when an older lookup resolves last', async () => {
     let resolvePoster!: (value: { id: number; label: string }[]) => void
     let resolveBeta!: (value: { id: number; label: string }[]) => void
