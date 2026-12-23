@@ -177,6 +177,7 @@ pub(super) fn rewrite_video_variants(
     media_base: &str,
     manifest: &std::collections::HashMap<String, bool>,
 ) -> String {
+    use sakka_content::render::library_media::decode_attribute;
     use sakka_content::video_paths::video_variant_path;
     let prefix = format!("{}/", media_base.trim_end_matches('/'));
     let mut out = String::with_capacity(html.len());
@@ -200,12 +201,15 @@ pub(super) fn rewrite_video_variants(
         let elem_end = gt + 1 + close_rel + "</video>".len();
         let original = &tag_region[..elem_end];
 
-        let replacement = match attr_span(attrs, "src") {
-            Some((s, e, src))
-                if src.starts_with(&prefix) && manifest.contains_key(&src[prefix.len()..]) =>
-            {
-                let file = &src[prefix.len()..];
-                let av1 = manifest[file];
+        // The manifest has the plain name. `file` stays as the page writes it,
+        // so the new addresses are escaped the same way.
+        let encoded = attr_span(attrs, "src").and_then(|(s, e, src)| {
+            let file = src.strip_prefix(&prefix)?.to_owned();
+            let av1 = *manifest.get(decode_attribute(&file).as_ref())?;
+            Some((s, e, src, file, av1))
+        });
+        let replacement = match encoded {
+            Some((s, e, src, file, av1)) => {
                 // Drop the src attribute (and one leading space) from the tag.
                 let lead = if s > 0 && attrs.as_bytes()[s - 1] == b' ' {
                     s - 1
@@ -217,20 +221,20 @@ pub(super) fn rewrite_video_variants(
                 if av1 {
                     sources.push_str(&format!(
                         "<source src=\"{prefix}{}\" type='video/mp4; codecs=\"av01.0.08M.08\"'>",
-                        video_variant_path(file, "av1"),
+                        video_variant_path(&file, "av1"),
                     ));
                 }
                 sources.push_str(&format!(
                     "<source src=\"{prefix}{}\" type=\"video/mp4\">",
-                    video_variant_path(file, "mp4"),
+                    video_variant_path(&file, "mp4"),
                 ));
-                let media_type = original_video_type(file)
+                let media_type = original_video_type(&file)
                     .map(|media_type| format!(" type=\"{media_type}\""))
                     .unwrap_or_default();
                 sources.push_str(&format!("<source src=\"{src}\"{media_type}>"));
                 format!("<video{kept}>{sources}</video>")
             }
-            _ => original.to_string(),
+            None => original.to_string(),
         };
         out.push_str(&replacement);
         rest = &tag_region[elem_end..];

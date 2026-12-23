@@ -31,6 +31,11 @@ pub fn placement_alt(own: &str, decorative: bool) -> &str {
     }
 }
 
+/// An HTML attribute value with its character references decoded.
+pub fn decode_attribute(value: &str) -> std::borrow::Cow<'_, str> {
+    decode(value).text
+}
+
 /// The library values one media file contributes to a rendered page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibraryFacts {
