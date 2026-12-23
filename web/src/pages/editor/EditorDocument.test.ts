@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
+import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
@@ -117,6 +118,18 @@ it('takes no input in the page, its floating rail and its dialogs while the bloc
   openDialog.value = 'cover'
   await nextTick()
   expect(wrapper.getComponent(CoverBlock).element.closest('[inert]')).not.toBeNull()
+})
+
+it('closes the image settings over the page to input while the block of the post ends', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const endingBlock = ref(false)
+  const popover = mountLayout('pinned', 'right', {
+    endingBlock, previewVisible: ref(true), imageEditorIsDocked: ref(false), editingImage: ref({ params: { filename: 'a.png' } }),
+  }).getComponent(ImageEditPopover)
+  expect(popover.props('inert')).toBe(false)
+  endingBlock.value = true
+  await nextTick()
+  expect(popover.props('inert')).toBe(true)
 })
 
 it('tells each head when the post is changed only in part', () => {

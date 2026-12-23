@@ -570,6 +570,7 @@ const { relative } = useUiDates()
             :params="editingImage.params"
             :top="editingImage.top ?? 100"
             :left="editingImage.left ?? 100"
+            :inert="endingBlock"
             @update="handleImageUpdate"
             @close="closeImageEditor"
           />

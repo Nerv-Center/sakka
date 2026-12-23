@@ -120,13 +120,13 @@ it.each([['an earlier day', '2026-10-20T09:30'], ['a half-typed year', '0020-01-
 it('puts the writer back where they typed after the block ended', async () => {
   const post = {
     slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',
-    publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true,
+    publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true, limited_editing: true,
   }
   getPost.mockReset().mockResolvedValue(post)
   let answer!: (saved: { slug: string }) => void
   updatePost.mockReset().mockReturnValue(new Promise(resolve => { answer = resolve }))
   const { editor, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
-  const field = wrapper.get<HTMLInputElement>('input[type="text"]').element
+  const field = wrapper.get<HTMLInputElement>('input[type="text"]:not([disabled])').element
   editor.publishAt.value = '2100-01-01T09:30:00.000Z'
   field.focus()
   editor.updatePublished()

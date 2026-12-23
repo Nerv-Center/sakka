@@ -169,6 +169,7 @@ describe('useEditorSave', () => {
     it('takes no input while the save that ends the block runs', async () => {
       const seen: boolean[] = []
       const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
       const look = <T>(answer: T) => async () => { seen.push(editor.endingBlock.value); return answer }
       vi.mocked(updatePost).mockImplementationOnce(look({ slug: 'test-slug' } as never))
         .mockImplementationOnce(look({ slug: 'test-slug' } as never))
@@ -180,14 +181,25 @@ describe('useEditorSave', () => {
       await editor.updatePublished()
       expect([seen, editor.endingBlock.value]).toEqual([[false, true, true], false])
       opts.blockedTime.value = time
+      opts.limitedEditing.value = true
       await editor.updatePublished()
       expect([seen, editor.endingBlock.value]).toEqual([[false, true, true, true], false])
+    })
+
+    it('takes input from the author while the block ends', async () => {
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      const saving = editor.updatePublished()
+      expect([editor.saving.value, editor.endingBlock.value]).toEqual([true, false])
+      await saving
+      expect(opts.blockedTime.value).toBeNull()
     })
 
     it('takes input again when the way back to the list fails', async () => {
       vi.mocked(getPost).mockRejectedValueOnce(missing)
       replace.mockRejectedValueOnce(new Error('page not loaded'))
       const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
       opts.publishAt.value = newTime
       await expect(editor.updatePublished()).rejects.toThrow('page not loaded')
       expect(editor.endingBlock.value).toBe(false)

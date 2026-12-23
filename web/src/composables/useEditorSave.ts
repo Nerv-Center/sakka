@@ -60,7 +60,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const { isAdmin } = useAuth()
   const saving = ref(false)
   const saveFailed = ref(false)
-  /** A save that ends the blocked schedule runs. It can close the post, so the page takes no input until then. */
+  /** A save runs that can close the post to this user, so the page takes no input until it is done. */
   const endingBlock = ref(false)
   const saveState = computed<EditorSaveState>(() => {
     if (opts.loaded?.value === false) return 'loading'
@@ -113,7 +113,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const effectiveSlug = opts.effectiveSlug.value
     const oldDraftKey = opts.draftAutosave.draftKey()
     saving.value = true
-    endingBlock.value = endsBlock
+    endingBlock.value = endsBlock && opts.limitedEditing.value
     saveFailed.value = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
