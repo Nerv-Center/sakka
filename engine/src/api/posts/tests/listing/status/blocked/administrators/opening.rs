@@ -46,6 +46,20 @@ impl House {
         let path = format!("content/{space}/general/{slug}.typ");
         std::fs::read_to_string(self.state.project_dir.join(path)).unwrap()
     }
+
+    /// Make a blocked post a draft as the scheduler does when its time comes.
+    async fn make_draft(&self, space: &str, slug: &str) {
+        let path = format!("content/{space}/general/{slug}.typ");
+        let drafted = self
+            .file(space, slug)
+            .replace("draft = false", "draft = true");
+        std::fs::write(self.state.project_dir.join(path), drafted).unwrap();
+        let mut tx = self.state.pool.begin().await.unwrap();
+        sakka_db::post_schedules::block_file_post(&mut tx, space, "general", slug)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -182,6 +196,32 @@ async fn a_new_time_gives_the_post_back_to_its_author() {
     assert_eq!(house.listed(&token).await, BTreeSet::new());
 }
 
+/// The scheduler made the post a draft. The editor sends all fields with the
+/// new time, and turns the draft off.
+#[tokio::test]
+async fn a_new_time_schedules_a_blocked_post_that_was_made_a_draft() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    let form = json!({
+        "title": "blocked", "body": "Body\n", "tags": [], "summary": "", "byline": "",
+        "draft": false, "date": "2026-10-27", "publish_at": NEW, "visibility": "public",
+        "sticky": false, "license": "", "cover": "", "parent_category": "", "parent_slug": "",
+    });
+    for space in SPACES {
+        let uri = uri(space, "blocked");
+        house.make_draft(space, "blocked").await;
+        assert_eq!(house.get(&token, &uri).await["draft"], true);
+        house.put(&token, &uri, form.clone(), StatusCode::OK).await;
+        house.assert_missing(&token, space, "blocked").await;
+
+        grant_space_role(&house.state.pool, house.author, space, "author").await;
+        let post = house.get(&house.author_token, &uri).await;
+        assert_eq!(post["publish_at"], NEW);
+        assert_eq!(post["draft"], false);
+        assert_eq!(post.get("schedule_blocked"), None);
+    }
+}
+
 /// Also when the scheduler has made the post a draft. An edit that keeps the
 /// draft and its time does not end the block.
 #[tokio::test]
@@ -189,16 +229,7 @@ async fn an_administrator_publishes_a_blocked_post_and_keeps_it_open() {
     let house = house().await;
     let token = house.user("admin", Role::Admin, Some("author")).await;
     for space in SPACES {
-        let path = format!("content/{space}/general/orphan.typ");
-        let drafted = house
-            .file(space, "orphan")
-            .replace("draft = false", "draft = true");
-        std::fs::write(house.state.project_dir.join(path), drafted).unwrap();
-        let mut tx = house.state.pool.begin().await.unwrap();
-        sakka_db::post_schedules::block_file_post(&mut tx, space, "general", "orphan")
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
+        house.make_draft(space, "orphan").await;
         for slug in ["blocked", "orphan"] {
             let uri = uri(space, slug);
             let draft = slug == "orphan";

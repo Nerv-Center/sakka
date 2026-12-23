@@ -379,7 +379,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, blockedTime, isDirty, error,
+    isEditing, postStatus, isLiveMode, blockedTime, isDirty, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {

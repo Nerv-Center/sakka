@@ -48,6 +48,7 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     effectiveSlug: computed(() => 'test-slug'),
     isEditing: computed(() => false),
     postStatus: computed(() => 'draft'),
+    isLiveMode: ref(false),
     blockedTime: ref(null),
     error: ref(''),
     isDirty: ref(false),
@@ -170,6 +171,13 @@ describe('useEditorSave', () => {
       expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
       expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
       expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('drops a new time when a blog post is saved as a draft', async () => {
+      const { opts, editor } = open(true)
+      opts.publishAt.value = newTime
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: '' }))
     })
 
     it('drops the time of a post that is made a draft', async () => {

@@ -20,6 +20,8 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   effectiveSlug: ComputedRef<string>
   isEditing: ComputedRef<boolean>
   postStatus: ComputedRef<string>
+  /** Whether the space holds notes or wiki pages, which have no Schedule button. */
+  isLiveMode: Ref<boolean>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
   isDirty: Ref<boolean>
@@ -84,8 +86,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (!canSave.value) return
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
-    if (action) sent.draft = action === 'draft'
     const blockedTime = opts.blockedTime.value
+    // The time of a blocked post says when to publish it, also after the server made it a draft.
+    const hasNewTime = blockedTime !== null && before.publishAt !== null && before.publishAt !== blockedTime
+    if (action === 'draft' && before.draft && hasNewTime && opts.isLiveMode.value) action = 'schedule'
+    if (action) sent.draft = action === 'draft'
     // Saving the text of a blocked draft leaves it blocked.
     const staysBlocked = action === 'draft' && before.draft && blockedTime !== null && before.publishAt === blockedTime
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null

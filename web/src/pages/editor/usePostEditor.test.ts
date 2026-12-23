@@ -49,14 +49,19 @@ it('starts a new note for a missing daily note that was asked for', async () => 
   expect(createCategory).toHaveBeenCalledExactlyOnceWith('notes', { name: 'Daily' })
 })
 
-it('saves a complete new time for a blocked note and closes it when that hides it', async () => {
+it.each([
+  ['a blocked note', false, false], ['a blocked note', false, true],
+  ['a blocked note that was made a draft', true, false], ['a blocked note that was made a draft', true, true],
+])('saves a complete new time for %s and closes it when that hides it (draft %s, hidden %s)', async (_, draft, hidden) => {
   const post = {
-    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',
-    publish_at: '2099-01-01T00:00:00Z', schedule_blocked: true,
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft, body: 'Text', visibility: 'public',
+    publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true,
   }
-  getPost.mockReset().mockResolvedValueOnce(post).mockRejectedValue(new HttpError('Post not found', 404))
+  getPost.mockReset().mockResolvedValueOnce(post)
+  if (hidden) getPost.mockRejectedValue(new HttpError('Post not found', 404))
+  else getPost.mockResolvedValue(post)
   updatePost.mockReset().mockResolvedValue({ slug: 'due' })
-  const { missing, router, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+  const { missing, editor, router, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
   expect(wrapper.text()).toContain('Schedule blocked')
 
   vi.useFakeTimers()
@@ -72,7 +77,8 @@ it('saves a complete new time for a blocked note and closes it when that hides i
   await flushPromises()
   const time = new Date('2100-01-01T09:30').toISOString()
   expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ draft: false, publish_at: time }))
-  expect([router.currentRoute.value.path, history.state.saved]).toEqual(['/s/notes/posts', true])
+  expect([router.currentRoute.value.path, history.state.saved]).toEqual(hidden ? ['/s/notes/posts', true] : ['/write/notes/ideas/due', undefined])
+  if (!hidden) expect([editor.postStatus.value, editor.scheduleBlocked.value, editor.isDirty.value]).toEqual(['scheduled', false, false])
   expect(missing).not.toHaveBeenCalled()
 })
 
