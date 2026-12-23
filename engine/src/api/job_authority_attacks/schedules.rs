@@ -209,20 +209,20 @@ async fn legacy_schedule_does_not_publish_after_its_author_is_disabled() {
     }
 }
 
-/// Somebody with access to both spaces moves the post where its author has no
-/// role. The author loses nothing by that, and later loses only the old space.
+/// Only its author sees a scheduled post, so the author moves it. Losing the old
+/// space afterwards takes nothing from the post in the new one.
 #[tokio::test]
-async fn a_post_moved_to_a_space_without_its_author_publishes_on_time() {
+async fn a_moved_post_publishes_on_time_after_its_author_loses_the_old_space() {
     const MAGAZINE: &str = "magazine";
     let n = newsroom().await;
     n.schedule_legacy().await;
     n.h.space(MAGAZINE, "public").await;
-    n.h.grant(n.keeper.0, MAGAZINE, "space-admin").await;
+    n.h.grant(n.author.0, MAGAZINE, "author").await;
     let (status, moved) =
         n.h.json(
             "POST",
             &format!("/spaces/{NEWS}/general/posts/legacy/move"),
-            Credential::Session(&n.keeper.1),
+            Credential::Session(&n.author.1),
             json!({"target_space": MAGAZINE, "target_category": "general"}),
         )
         .await;
