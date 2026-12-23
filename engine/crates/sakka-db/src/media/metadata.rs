@@ -45,6 +45,8 @@ pub struct RenderFacts {
     pub alt_text: Option<String>,
     pub focal: Option<FocalPoint>,
     pub is_private: bool,
+    /// The name of the storage that holds the file.
+    pub backend: String,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -65,6 +67,7 @@ struct RenderRow {
     focal_x: Option<i64>,
     focal_y: Option<i64>,
     is_private: bool,
+    backend: String,
 }
 
 fn focal_point(focal_x: Option<i64>, focal_y: Option<i64>) -> Result<Option<FocalPoint>> {
@@ -110,6 +113,7 @@ impl RenderRow {
                 alt_text: self.alt_text,
                 focal,
                 is_private: self.is_private,
+                backend: self.backend,
             },
         ))
     }
@@ -228,20 +232,40 @@ pub async fn apply_in(
     }
 }
 
-/// Alt text and focal point of every file that has either, with the file's
-/// privacy, keyed by filename.
+const RENDER_FACTS: &str = "SELECT media.filename, m.alt_text, m.focal_x, m.focal_y,
+            media.is_private, media.backend
+     FROM media LEFT JOIN media_metadata m ON m.filename = media.filename";
+
+/// What a rendered page needs to know about every media file, by filename.
 pub async fn for_render(pool: &Pool) -> Result<HashMap<String, RenderFacts>> {
-    let rows = sqlx::query_as::<_, RenderRow>(crate::sq(
-        "SELECT m.filename, m.alt_text, m.focal_x, m.focal_y, media.is_private
-         FROM media_metadata m JOIN media ON media.filename = m.filename
-         WHERE m.alt_text IS NOT NULL OR m.focal_x IS NOT NULL",
-    ))
-    .fetch_all(pool)
-    .await?;
+    sqlx::query_as::<_, RenderRow>(crate::sq(RENDER_FACTS))
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(RenderRow::into_facts)
+        .collect()
+}
+
+/// [`for_render`] for the named files only, leaving out names with no row.
+pub async fn for_render_many(
+    pool: &Pool,
+    filenames: &[String],
+) -> Result<HashMap<String, RenderFacts>> {
     let mut out = HashMap::new();
-    for row in rows {
-        let (filename, facts) = row.into_facts()?;
-        out.insert(filename, facts);
+    for chunk in filenames.chunks(500) {
+        let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "{RENDER_FACTS} WHERE media.filename IN ({})",
+            placeholders.join(", "),
+        );
+        let mut query = sqlx::query_as::<_, RenderRow>(crate::sq(&raw));
+        for filename in chunk {
+            query = query.bind(filename);
+        }
+        for row in query.fetch_all(pool).await? {
+            let (filename, facts) = row.into_facts()?;
+            out.insert(filename, facts);
+        }
     }
     Ok(out)
 }

@@ -390,7 +390,7 @@ async fn library_facts_skip_private_files_and_spaces() {
     .await
     .unwrap();
 
-    let facts = library_facts(&pool).await.unwrap();
+    let facts = library_facts(&pool, None).await.unwrap();
     assert_eq!(
         facts
             .keys()
@@ -414,8 +414,11 @@ async fn library_facts_skip_private_files_and_spaces() {
         facts["public-space/file.png"].alt_text.as_deref(),
         Some("Public space alt")
     );
+    assert!(facts["root.png"].public);
+    assert!(facts["public-space/file.png"].public);
     for filename in ["private.png", "private-space/file.png", "blocked.png"] {
         assert_eq!(facts[filename].alt_text, None, "{filename}");
+        assert!(!facts[filename].public, "{filename}");
     }
 }
 
