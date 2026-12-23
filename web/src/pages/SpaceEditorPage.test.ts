@@ -38,6 +38,11 @@ beforeEach(() => {
   vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
 })
 
+// The locale files are compiled when they are imported, so a message in `en`
+// is an object. Texts to compare with come from `t`.
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+const { t } = i18n.global
+
 function storageSelect(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAllComponents(SearchSelect).find(s => (s.props('options') as { slug: string }[]).some(o => o.slug === 'bunny'))
 }
@@ -45,7 +50,7 @@ function storageSelect(wrapper: ReturnType<typeof mount>) {
 async function render() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces/:slug', component: SpaceEditorPage }, { path: '/:rest(.*)*', component: { template: '<div />' } }] })
   await router.push('/admin/spaces/notes')
-  const wrapper = mount(SpaceEditorPage, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { MediaPickerModal: true } } })
+  const wrapper = mount(SpaceEditorPage, { attachTo: document.body, global: { plugins: [router, i18n], stubs: { MediaPickerModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -69,7 +74,7 @@ describe('space editor instance defaults', () => {
     ])
     select.vm.$emit('update:modelValue', 'bunny')
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === en.pages.spaceEditorPage.save)!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === t('pages.spaceEditorPage.save'))!.trigger('click')
     await flushPromises()
     expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ backend_name: 'bunny' }))
   })
@@ -83,7 +88,7 @@ describe('space editor instance defaults', () => {
   it('hides the media section when there is a single backend', async () => {
     vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['local'], s3_backends: [] })
     const wrapper = await render()
-    expect(wrapper.text()).not.toContain(en.pages.spaceEditorPage.labelStorageBackend)
+    expect(wrapper.text()).not.toContain(t('pages.spaceEditorPage.labelStorageBackend'))
   })
 
   it('names the instance default license in the license placeholder', async () => {

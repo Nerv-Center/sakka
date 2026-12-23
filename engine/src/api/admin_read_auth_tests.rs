@@ -253,7 +253,8 @@ async fn media_backend_catalog_names_the_default_backend() {
         body,
         serde_json::json!({
             "default_backend": "local",
-            "backends": ["ctf-private-cdn", "local"]
+            "backends": ["ctf-private-cdn", "local"],
+            "s3_backends": []
         })
     );
 }
