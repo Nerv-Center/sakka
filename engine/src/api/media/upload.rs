@@ -233,7 +233,8 @@ impl Uploader {
     }
 
     /// Waits for a processing slot. The file is here already, so only a server
-    /// shutdown, a client that leaves or the route's total limit end the wait.
+    /// shutdown, the route's total limit and, for the last file of a request, a
+    /// client that leaves end the wait.
     async fn processing_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
         let slot = self.state.conversion_semaphore.clone().acquire_owned();
         tokio::select! {

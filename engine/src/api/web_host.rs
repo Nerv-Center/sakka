@@ -223,8 +223,9 @@ impl SakkaWebHost {
     }
 }
 
-/// Ends an access check after [`ROUTE_TIMEOUT`]. The limit around the checks
-/// leaves room for a whole upload, and the one of a route starts after them.
+/// Ends an access check after [`ROUTE_TIMEOUT`]. The upload route's own limit
+/// leaves room for a whole upload, so its access checks need a shorter one. The
+/// network check runs outside the limit of every route.
 async fn within_route_timeout<T, E>(
     check: impl Future<Output = Result<T, E>>,
     refuse: impl FnOnce(axum::response::Response) -> E,
