@@ -4,7 +4,10 @@ use axum::response::IntoResponse;
 use tempfile::TempDir;
 
 mod read_boundary;
+mod remote_redirect;
 mod scoped_legacy;
+mod stored_parts;
+mod video_files;
 
 fn anon_request() -> axum::http::Request<axum::body::Body> {
     axum::http::Request::builder()

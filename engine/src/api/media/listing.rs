@@ -117,7 +117,7 @@ const DEFAULT_PAGE_SIZE: i64 = 100;
 /// while still has working image URLs) against the exposure window if a
 /// signed URL leaks (e.g. via a shared screenshot, proxy log, or Referer
 /// header).
-const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
+pub(crate) const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
 
 /// Override `entry.url` with a short-lived pre-signed URL if `backend` mints
 /// one for this filename. Used by `list()`, whose entries come from the
@@ -157,9 +157,9 @@ pub(super) async fn apply_presigned_url(
 /// visibility filter before reaching it.
 ///
 /// If signing fails, or the named backend isn't registered at runtime, a
-/// private row fails CLOSED to the app's gated `/media` path (which 404s for a
-/// non-local object and re-checks visibility) rather than degrading to the raw
-/// public bucket URL, which would expose the private object.
+/// private row fails CLOSED to the app's gated `/media` path (which re-checks
+/// visibility and signs the URL or answers 404) rather than degrading to the
+/// raw public bucket URL, which would expose the private object.
 pub(super) async fn resolve_media_url(
     state: &AppState,
     media_config: &sakka_content::config::MediaConfig,
@@ -178,8 +178,8 @@ pub(super) async fn resolve_media_url(
     // Private object-store row: sign the URL. If signing fails, or the backend is
     // not registered at runtime, fail CLOSED to the app's gated /media path — do
     // NOT fall back to `plain_url` (the raw public bucket URL), which would expose
-    // the private object. The gated path 404s for a non-local object and
-    // re-checks visibility. (Signing is pure local HMAC and does not fail in
+    // the private object. The gated path re-checks visibility and never gives
+    // the raw URL of a private object. (Signing is pure local HMAC and does not fail in
     // practice with our fixed expiry; this guards the principle and any future
     // change such as a configurable expiry.)
     let gated = || format!("/media/{}", filename);

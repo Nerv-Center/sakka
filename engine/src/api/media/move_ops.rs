@@ -1,4 +1,6 @@
 //! Media relocation retains storage claims; source references commit separately.
+mod old_name;
+mod reencode;
 mod references;
 #[cfg(test)]
 use references::{bulk_update_media_references, update_media_references};
@@ -156,8 +158,6 @@ async fn move_file_owned(
         }
     };
     let entry = media_backend.rename(&body.from, &body.to).await?;
-    // No old derivative may become public if the source name is reused.
-    super::operations::delete_variants(media_backend.as_ref(), &body.from).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("media-move-metadata", &auth_user.username)
         .await;
@@ -213,11 +213,12 @@ async fn move_file_owned(
         None,
     )
     .await?;
-    claim.release(&mut tx, true).await?;
+    claim.release_except(&mut tx, &body.from).await?;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
     tx.commit().await?;
-    claim.committed();
+    claim.narrow_to(&body.from);
+    old_name::clear(media_backend.as_ref(), claim, &body.from).await;
     drop(destination);
     drop(lease);
     #[cfg(test)]
@@ -226,6 +227,7 @@ async fn move_file_owned(
         &auth_user.username,
     )
     .await;
+    reencode::queue(&state, &auth_user, presenting_hash.as_deref(), &body.to).await;
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -301,7 +303,6 @@ async fn bulk_move_owned(
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let mut moved = Vec::new();
     let mut failed = Vec::new();
-    let mut diverged = 0;
     // DB row migrations (old filename → new row) deferred until after the rename
     // loop so they commit in a single transaction rather than holding a write
     // lock across the slow filesystem/object-store rename I/O.
@@ -427,17 +428,6 @@ async fn bulk_move_owned(
 
         match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
-                if let Err(error) =
-                    super::operations::delete_variants(media_backend.as_ref(), filename).await
-                {
-                    failed.push(BulkDeleteFailure::new(
-                        filename.clone(),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("variant cleanup failed: {error}"),
-                    ));
-                    diverged += 1;
-                    continue;
-                }
                 // Defer the DB row migration to the single post-loop transaction.
                 if let Some(old_row) = db_row {
                     db_moves.push((
@@ -526,7 +516,7 @@ async fn bulk_move_owned(
                 .await?;
             }
             for moved in &renamed {
-                moved.claim.release(&mut tx, true).await?;
+                moved.claim.release_except(&mut tx, &moved.from).await?;
             }
             rebuild.changed();
             tx.commit().await?;
@@ -540,7 +530,7 @@ async fn bulk_move_owned(
             }
             Ok(None) => {
                 for moved in &mut renamed {
-                    moved.claim.committed();
+                    moved.claim.narrow_to(&moved.from);
                 }
                 #[cfg(test)]
                 crate::api::auth::credential_race_tests::pause(
@@ -568,7 +558,28 @@ async fn bulk_move_owned(
         }
     }
     drop(lease);
+    if db_sync_error.is_none() {
+        for moved in renamed {
+            // A lease for each file, as for its rename. Without one the claim
+            // keeps the old name blocked when it is dropped.
+            match recovery::read(&state.project_dir, &state.pool).await {
+                Ok(_lease) => {
+                    old_name::clear(moved.backend.as_ref(), moved.claim, &moved.from).await;
+                }
+                Err(error) => tracing::warn!(
+                    filename = %moved.from,
+                    status = %error.status(),
+                    "Media moved but the files made from it were not deleted; its old name stays blocked"
+                ),
+            }
+        }
+    }
     drop(destinations);
+    if db_sync_error.is_none() {
+        for entry in moved.iter().filter(|entry| entry.from != entry.to) {
+            reencode::queue(&state, &auth_user, presenting_hash.as_deref(), &entry.to).await;
+        }
+    }
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
@@ -589,8 +600,7 @@ async fn bulk_move_owned(
     }
 
     let changed = moved.iter().filter(|entry| entry.from != entry.to).count();
-    let (status, error) =
-        super::batch::status(changed, diverged, "moved", db_sync_error.clone(), &failed);
+    let (status, error) = super::batch::status(changed, 0, "moved", db_sync_error.clone(), &failed);
     Ok(super::batch::BatchReply {
         status,
         error,
@@ -1093,6 +1103,14 @@ async fn migrate_owned(
             }
         }
         claim.finish().await?;
+        drop(gate);
+        reencode::queue(
+            &state,
+            &auth_user,
+            presenting_hash.as_deref(),
+            &row.filename,
+        )
+        .await;
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause(
             "media-migrate-file-committed",

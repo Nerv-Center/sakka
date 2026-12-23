@@ -42,7 +42,7 @@ test('editor preview conceals spoilers and reveals them with the keyboard', asyn
   await page.route('**/api/preview', route => route.fulfill({
     json: { html: `<div class="sakka-spoiler"><input type="checkbox" class="sp-toggle" id="preview-spoiler">
 <div class="sp-wrap"><div class="sp-blur"><div class="sp-body">Hidden answer</div></div>
-<label for="preview-spoiler" class="sp-btn"><span class="sp-btn-label">Reveal</span></label></div></div>` },
+<label for="preview-spoiler" class="sp-btn"><span class="sp-btn-label">Reveal</span></label></div></div>`, media_bases: ['/media'] },
   }))
   // The Typst editor's preview pane, on a note: blog posts open in the visual editor.
   await ensureNotesSpace('release-notes-e2e', 'Release Notes E2E')

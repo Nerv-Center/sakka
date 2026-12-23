@@ -244,6 +244,7 @@ async fn set_metadata_owned(
     claim.verify(&mut tx).await?;
     let stored =
         sakka_db::media::metadata::apply_in(&mut tx, &path, &patch, Some(auth_user.id)).await?;
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();

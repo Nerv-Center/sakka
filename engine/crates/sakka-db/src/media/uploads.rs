@@ -39,6 +39,8 @@ pub struct Claim {
     pool: Pool,
     token: String,
     names: Vec<String>,
+    /// The claimed names that had a version, each with the one the claim ended.
+    ended_versions: Vec<(String, String)>,
     retained: bool,
     armed: bool,
     unknown_on_drop: bool,
@@ -489,6 +491,7 @@ async fn acquire_inner(
             }
         }
     }
+    let mut ended_versions = Vec::new();
     for name in &names {
         if let Some((expected, backend)) = expected {
             if !crate::media::versions::lock_matches(&mut tx, name, expected).await? {
@@ -512,7 +515,8 @@ async fn acquire_inner(
             .execute(&mut **tx)
             .await?;
         } else {
-            crate::media::versions::replace(&mut tx, name).await?;
+            let ended = crate::media::versions::replace(&mut tx, name).await?;
+            ended_versions.extend(ended.map(|version| (name.clone(), version)));
         }
     }
     // Register before committing the row: another local request may observe
@@ -525,6 +529,7 @@ async fn acquire_inner(
         pool: pool.clone(),
         token,
         names,
+        ended_versions,
         retained,
         armed: true,
         unknown_on_drop: true,
@@ -612,19 +617,29 @@ impl Claim {
     /// Release confirmed work, preserving any previously uncertain authority.
     pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
         for name in &self.names {
-            sqlx::query(crate::sq(
-                "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
-            )).bind(name).bind(&self.token).execute(&mut **tx).await?;
-            sqlx::query(crate::sq(
-                "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1
-                 WHERE filename = $2 AND token = $3",
-            ))
-            .bind(verified)
-            .bind(name)
-            .bind(&self.token)
-            .execute(&mut **tx)
-            .await?;
+            self.release_name(tx, name, verified).await?;
         }
+        Ok(())
+    }
+
+    async fn release_name(
+        &self,
+        tx: &mut Transaction<'_, Db>,
+        name: &str,
+        verified: bool,
+    ) -> Result<()> {
+        sqlx::query(crate::sq(
+            "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
+        )).bind(name).bind(&self.token).execute(&mut **tx).await?;
+        sqlx::query(crate::sq(
+            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1
+             WHERE filename = $2 AND token = $3",
+        ))
+        .bind(verified)
+        .bind(name)
+        .bind(&self.token)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 
@@ -690,12 +705,12 @@ impl Drop for Claim {
 }
 
 /// Keep read and ownership authority for an operation whose storage outcome
-/// is unknown.
+/// is unknown, over the names it has not released.
 async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-         retain_authority = TRUE WHERE token = $1",
+         retain_authority = TRUE WHERE token = $1 AND pending = TRUE",
     ))
     .bind(token)
     .execute(&mut **tx)
@@ -993,6 +1008,8 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
+mod encodes;
+mod moved_name;
 mod mutation_authority;
 pub use mutation_authority::*;
 

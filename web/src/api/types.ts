@@ -492,6 +492,8 @@ export interface PreviewRequest {
 
 export interface PreviewResult {
   html: string
+  /** The address prefixes media files can have in `html`. */
+  media_bases: string[]
 }
 
 /** `POST /api/preview/html` response — a short-lived token for the theme

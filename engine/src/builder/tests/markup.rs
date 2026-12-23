@@ -12,7 +12,34 @@ async fn pruned_job_history_preserves_video_sources_in_built_markup() {
     let out = rewrite_video_variants(&media_html("clip.mov"), "/media", &manifest);
     assert!(out.contains("/media/.variants/clip.mov.av1.mp4"), "{out}");
     assert!(out.contains("/media/.variants/clip.mov.mp4"), "{out}");
-    assert!(!out.contains("src=\"/media/clip.mov\""), "{out}");
+    assert!(!out.contains("<video src="), "{out}");
+    // A browser skips a source of the type `video/quicktime` without trying it.
+    assert!(
+        out.contains("<source src=\"/media/clip.mov\"></video>"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_encoded_video_keeps_its_original_as_the_last_source() {
+    for (file, media_type) in [
+        ("clip.mp4", " type=\"video/mp4\""),
+        ("Clip.WEBM", " type=\"video/webm\""),
+        ("clip.mov", ""),
+        ("clip.ogv", ""),
+    ] {
+        for av1 in [true, false] {
+            let manifest = std::collections::HashMap::from([(file.to_owned(), av1)]);
+            let html = format!("<video controls src=\"/media/{file}\"></video>");
+            let out = rewrite_video_variants(&html, "/media", &manifest);
+            assert!(out.starts_with("<video controls><source "), "{out}");
+            assert_eq!(out.matches("<source ").count(), 2 + usize::from(av1));
+            let last = format!("<source src=\"/media/{file}\"{media_type}></video>");
+            assert!(out.ends_with(&last), "{out}");
+            // The page passes this step again as a whole.
+            assert_eq!(rewrite_video_variants(&out, "/media", &manifest), out);
+        }
+    }
 }
 
 #[test]
@@ -29,9 +56,10 @@ fn video_variant_rewrite_prefers_av1_then_mp4() {
         out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
         "normalized mp4 source missing: {out}"
     );
+    assert_eq!(out.matches("/media/clip.mp4").count(), 1, "{out}");
     assert!(
-        !out.contains("src=\"/media/clip.mp4\""),
-        "original single src must be gone: {out}"
+        out.contains("<source src=\"/media/clip.mp4\" type=\"video/mp4\"></video>"),
+        "the original must be the last source: {out}"
     );
     assert!(
         out.contains("controls"),
@@ -54,9 +82,10 @@ fn video_variant_rewrite_mp4_only_when_no_av1() {
         out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
         "normalized mp4 source missing: {out}"
     );
+    assert_eq!(out.matches("/media/clip.mp4").count(), 1, "{out}");
     assert!(
-        !out.contains("src=\"/media/clip.mp4\""),
-        "original single src must be gone: {out}"
+        out.contains("<source src=\"/media/clip.mp4\" type=\"video/mp4\"></video>"),
+        "the original must be the last source: {out}"
     );
 }
 
@@ -113,9 +142,10 @@ fn video_variant_rewrite_handles_card_cover_video() {
         "mp4 source: {out}"
     );
     assert!(
-        !out.contains(r#"src="/media/cover.mp4""#),
-        "original src replaced: {out}"
+        out.contains(r#"<source src="/media/cover.mp4" type="video/mp4"></video>"#),
+        "the original must be the last source: {out}"
     );
+    assert_eq!(out.matches("/media/cover.mp4").count(), 1, "{out}");
     assert!(
         out.contains(r#"class="card-media sakka-card-media""#),
         "class preserved: {out}"

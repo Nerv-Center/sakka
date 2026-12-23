@@ -683,3 +683,27 @@ async fn tag_change_and_search_limits_at_the_boundary() {
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer, json!({"options": []}));
 }
+
+#[tokio::test]
+async fn a_video_keeps_its_encodes_when_its_tags_change() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "s", "public").await;
+    let (author, token) = create_test_user(&state.pool, "tags-film", Role::User).await;
+    grant_space_role(&state.pool, author, "s", "author").await;
+    seed_file(&state, "s/clip.mov", Some(author), false).await;
+    let list = instance_list_in(&state, "Topics", "s").await;
+    let cat = general_tag(&state, list, "cat").await;
+    sakka_db::test_support::baitai_jobs::finish_video(&state.pool, "s/clip.mov", "local")
+        .await
+        .unwrap();
+
+    for change in [json!({"add": [cat.0]}), json!({"remove": [cat.0]})] {
+        let (status, body) = put_tags(&state, "s/clip.mov", &token, change.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{change}: {body}");
+        let encode = sakka_db::baitai_jobs::video_variant(&state.pool, "s/clip.mov")
+            .await
+            .unwrap();
+        assert_eq!(encode, Some(true), "{change}");
+    }
+}

@@ -29,6 +29,15 @@ pub(super) async fn delete_variants(
     backend
         .delete(&sakka_media::variants::thumbnail_path(filename))
         .await?;
+    if baitai_media::is_video_convertible(filename) {
+        for format in ["mp4", "av1"] {
+            backend
+                .delete(&sakka_content::video_paths::video_variant_path(
+                    filename, format,
+                ))
+                .await?;
+        }
+    }
     Ok(())
 }
 

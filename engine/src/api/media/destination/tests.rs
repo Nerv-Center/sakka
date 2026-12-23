@@ -13,6 +13,7 @@ use std::time::Duration;
 use tower::ServiceExt;
 
 mod open_body;
+mod page_addresses;
 mod private_space;
 
 const SITE: &str = "title = 'Storage test'\nbase_url = 'http://localhost:8080'\n";

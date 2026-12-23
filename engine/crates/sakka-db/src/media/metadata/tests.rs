@@ -384,7 +384,7 @@ async fn move_rows_carries_metadata() {
 }
 
 #[tokio::test]
-async fn for_render_reports_privacy() {
+async fn for_render_reports_storage_and_privacy() {
     let (pool, owner, _) = fixture("private.png", true).await;
     add_media(&pool, owner, "public.png", false).await;
     add_media(&pool, owner, "caption-only.png", false).await;
@@ -419,8 +419,19 @@ async fn for_render_reports_privacy() {
     )
     .await;
 
-    let facts = for_render(&pool).await.unwrap();
-    assert_eq!(facts.len(), 2);
+    add_media(&pool, owner, "plain.png", false).await;
+    sqlx::query("UPDATE media SET backend = 'cold' WHERE filename = 'plain.png'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let described = for_render(&pool).await.unwrap();
+    assert_eq!(described.len(), 2);
+    let facts = for_render_all(&pool).await.unwrap();
+    assert_eq!(facts.len(), 4);
+    for (filename, file) in described {
+        assert_eq!(file, facts[&filename], "{filename}");
+    }
     assert_eq!(
         facts.get("private.png").map(|facts| facts.is_private),
         Some(true)
@@ -429,5 +440,14 @@ async fn for_render_reports_privacy() {
         facts.get("public.png").map(|facts| facts.is_private),
         Some(false)
     );
-    assert!(!facts.contains_key("caption-only.png"));
+    assert_eq!(facts["caption-only.png"].alt_text, None);
+    assert_eq!(facts["plain.png"].backend, "cold");
+    assert_eq!(facts["plain.png"].focal, None);
+
+    let named = ["plain.png".to_owned(), "missing.png".to_owned()];
+    let some = for_render_many(&pool, &named).await.unwrap();
+    assert_eq!(
+        some,
+        HashMap::from([("plain.png".to_owned(), facts["plain.png"].clone())])
+    );
 }

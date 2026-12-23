@@ -297,6 +297,7 @@ async fn batch_loading_uses_the_database_space_and_media_facts() {
         handle: tokio::runtime::Handle::current(),
         pool,
         local_backends: HashSet::from(["local".into()]),
+        every_file: false,
     };
     let loaded = tokio::task::spawn_blocking(move || {
         loader.load(
@@ -390,7 +391,7 @@ async fn library_facts_skip_private_files_and_spaces() {
     .await
     .unwrap();
 
-    let facts = library_facts(&pool).await.unwrap();
+    let facts = library_facts(&pool, LibraryFiles::Every).await.unwrap();
     assert_eq!(
         facts
             .keys()
@@ -414,8 +415,11 @@ async fn library_facts_skip_private_files_and_spaces() {
         facts["public-space/file.png"].alt_text.as_deref(),
         Some("Public space alt")
     );
+    assert!(facts["root.png"].public);
+    assert!(facts["public-space/file.png"].public);
     for filename in ["private.png", "private-space/file.png", "blocked.png"] {
         assert_eq!(facts[filename].alt_text, None, "{filename}");
+        assert!(!facts[filename].public, "{filename}");
     }
 }
 
@@ -465,14 +469,15 @@ async fn finish_rendered_html_fills_library_alt_and_focal() {
 
     let html = finish_rendered_html(
         &pool,
-        project.path(),
+        media_addresses(project.path()).await.unwrap(),
         format!(
             r#"<img src="/media/a.png" alt="{}">"#,
             sakka_content::render::library_media::LIBRARY_ALT
         ),
         None,
     )
-    .await;
+    .await
+    .unwrap();
     assert_eq!(
         html,
         r#"<img src="/media/a.png" alt="A cat" style="--focal:25% 75%;">"#
@@ -491,14 +496,15 @@ async fn finish_rendered_html_removes_placeholder_without_library_alt() {
     let pool = sakka_db::test_support::pool().await;
     let html = finish_rendered_html(
         &pool,
-        project.path(),
+        media_addresses(project.path()).await.unwrap(),
         format!(
             r#"<img src="/media/a.png" alt="{}">"#,
             sakka_content::render::library_media::LIBRARY_ALT
         ),
         None,
     )
-    .await;
+    .await
+    .unwrap();
     assert_eq!(html, r#"<img src="/media/a.png">"#);
 }
 
@@ -646,4 +652,52 @@ fn resolve_in_matches_resolve_for_a_real_folder() {
         let expected = format!("{:?}", resolve(&media, name));
         assert_eq!(format!("{:?}", resolve_in(&root, name)), expected, "{name}");
     }
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn files_without_alt_text_or_focal_point_are_loaded_for_a_remote_storage_only() {
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "plain.png".into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "plain".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    for (every_file, expected) in [(false, 0), (true, 1)] {
+        let rows = DbMediaRows {
+            handle: tokio::runtime::Handle::current(),
+            pool: pool.clone(),
+            local_backends: HashSet::from(["local".into()]),
+            every_file,
+        };
+        let library = tokio::task::spawn_blocking(move || rows.library())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(library.len(), expected, "every_file: {every_file}");
+    }
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn previews_have_no_file_limit_without_a_remote_storage() {
+    let pool = sakka_db::test_support::pool().await;
+    let html: String = (0..=MAX_PREVIEW_FILES)
+        .map(|index| format!(r#"<img src="/media/{index}.png">"#))
+        .collect();
+    let finished = finish_rendered_html(&pool, MediaAddresses::default(), html.clone(), None)
+        .await
+        .unwrap();
+    assert!(finished == html);
 }

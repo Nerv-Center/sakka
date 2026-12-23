@@ -32,14 +32,15 @@ export function buildMediaLineMap(source: string): Map<string, number> {
 
 /**
  * Injects data-media-line attributes into preview HTML by matching
- * img/video src filenames to the source line map.
+ * img/video src filenames to the source line map. `mediaBases` are the
+ * address prefixes of the site's own media files.
  */
-export function injectMediaLineAttrs(html: string, lineMap: Map<string, number>): string {
+export function injectMediaLineAttrs(html: string, lineMap: Map<string, number>, mediaBases: string[] = []): string {
   if (lineMap.size === 0) return html
 
   const mediaTags = /<(img|video)\s([^>]*?)src="([^"]*)"([^>]*?)>/gi
-  const keyFor = (src: string) => src.startsWith('/media/') ? src.slice('/media/'.length) :
-    src.startsWith('__MEDIA_BASE__/') ? src.slice('__MEDIA_BASE__/'.length) : src
+  const prefixes = [...mediaBases, '/media', '__MEDIA_BASE__'].map((base) => `${base}/`)
+  const keyFor = (src: string) => src.slice(prefixes.find((prefix) => src.startsWith(prefix))?.length ?? 0)
   const counts = new Map<string, number>()
   for (const match of html.matchAll(mediaTags)) {
     const key = keyFor(match[3]!)

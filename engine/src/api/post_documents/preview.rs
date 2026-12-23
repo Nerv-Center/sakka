@@ -242,6 +242,13 @@ async fn render(
         }
         _ => None,
     };
+    let html = match html {
+        Some(html) => Some(
+            crate::media_read::finish_rendered_html(&state.pool, context.addresses, html, None)
+                .await?,
+        ),
+        None => None,
+    };
     Ok(PrivateJson(DocumentPreview {
         local_revision,
         dependency_key,

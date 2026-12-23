@@ -592,3 +592,33 @@ async fn bulk_move_keeps_metadata() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["alt_text"], "A bulk moved cat");
 }
+
+#[tokio::test]
+async fn a_video_keeps_its_encodes_when_its_details_change() {
+    let tmp = TempDir::new().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let (user_id, token) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "metadata-film",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    seed_file(&state, "clip.mov", Some(user_id), false).await;
+    sakka_db::test_support::baitai_jobs::finish_video(&state.pool, "clip.mov", "local")
+        .await
+        .unwrap();
+
+    for patch in [
+        serde_json::json!({"alt_text": "A cat"}),
+        serde_json::json!({"caption": "The cat at home"}),
+        serde_json::json!({"focal": {"x": 2500, "y": 7500}}),
+    ] {
+        let (status, body) =
+            put_metadata_response(&state, "clip.mov", Some(&token), patch.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{patch}: {body}");
+        let encode = sakka_db::baitai_jobs::video_variant(&state.pool, "clip.mov")
+            .await
+            .unwrap();
+        assert_eq!(encode, Some(true), "{patch}");
+    }
+}

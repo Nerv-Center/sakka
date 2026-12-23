@@ -104,7 +104,7 @@ describe('PackageListResponse (/api/packages)', () => {
 })
 
 describe('PreviewResult (/api/preview)', () => {
-  const valid = { html: '<p>Hello</p>' }
+  const valid = { html: '<p>Hello</p>', media_bases: ['/media'] }
   it('accepts a complete payload', () => {
     expect(Value.Check(PreviewResult, valid)).toBe(true)
   })

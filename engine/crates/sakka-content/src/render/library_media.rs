@@ -1,10 +1,19 @@
 //! A placeholder marks placement alt text that belongs to the media library.
-//! One pass over built HTML replaces it and adds focal points from the library.
+//! One pass over built HTML replaces it, adds focal points from the library and
+//! gives each library file the address of the storage it is in.
 //! The pass never changes anything else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use crate::render::pages::escape_attr;
+
+mod addresses;
+mod markup;
+
+pub use addresses::MediaAddresses;
+use addresses::{Corrector, Lookup};
+use markup::{Edit, StartTag, apply_edits, comment_length, decode, parse_start_tag};
 
 /// Alt value of a placement with no alt text of its own, replaced after
 /// rendering by the library's alt text.
@@ -28,6 +37,10 @@ pub struct LibraryFacts {
     pub alt_text: Option<String>,
     /// x and y, each 0 to 10000.
     pub focal: Option<(u16, u16)>,
+    /// The name of the storage that holds the file, when known.
+    pub storage: Option<String>,
+    /// Whether anyone may read the file without a login.
+    pub public: bool,
 }
 
 /// Formats focal coordinates as percentages.
@@ -56,76 +69,118 @@ pub fn parse_focal_css(value: &str) -> Option<(u16, u16)> {
     Some((parse_part(x)?, parse_part(y)?))
 }
 
-/// Applies library alt text and focal points to every img start tag.
+/// Applies the library to a rendered page: alt text and focal points on img
+/// tags and, when a storage has a public address of its own, the address of
+/// the storage each file is in.
 pub fn apply_to_html(
     html: &str,
-    media_prefixes: &[String],
+    addresses: &MediaAddresses,
     facts: &HashMap<String, LibraryFacts>,
 ) -> String {
-    let mut media_prefixes: Vec<String> = media_prefixes
-        .iter()
-        .map(|prefix| prefix.trim().trim_end_matches('/').to_owned())
-        .filter(|prefix| !prefix.is_empty())
-        .collect();
-    media_prefixes.sort_by_key(|prefix| std::cmp::Reverse(prefix.len()));
-
-    if !html.contains('\u{E000}')
-        && !html.contains("&#")
-        && !facts.values().any(|facts| facts.focal.is_some())
-    {
+    let no_facts = if addresses.has_remote() {
+        facts.is_empty()
+    } else {
+        facts.values().all(|file| file.focal.is_none())
+    };
+    if no_facts && !html.contains('\u{E000}') && !html.contains("&#") {
         return html.to_owned();
     }
+    rewrite_html(html, addresses, &mut |name| facts.get(name))
+}
 
-    if !html.contains('<') {
-        return html.to_owned();
-    }
+/// The names under which `html` can refer to library files, so a caller can
+/// load the facts of those files only. `None` when there are more than `limit`.
+pub fn media_names(html: &str, addresses: &MediaAddresses, limit: usize) -> Option<Vec<String>> {
+    let mut names = HashSet::new();
+    rewrite_html(html, addresses, &mut |name| {
+        if names.len() <= limit && !names.contains(name) {
+            names.insert(name.to_owned());
+        }
+        None
+    });
+    (names.len() <= limit).then(|| names.into_iter().collect())
+}
 
+/// The address `url` should have when it is a library file's address under
+/// another storage's prefix.
+pub fn corrected_url(
+    url: &str,
+    addresses: &MediaAddresses,
+    facts: &HashMap<String, LibraryFacts>,
+) -> Option<String> {
+    Corrector::new(addresses).url(url, &mut |name| facts.get(name))
+}
+
+/// The names under which `url` can refer to a library file.
+pub fn media_names_in_url(url: &str, addresses: &MediaAddresses) -> Vec<String> {
+    let mut names = Vec::new();
+    Corrector::new(addresses).url(url, &mut |name| {
+        names.push(name.to_owned());
+        None
+    });
+    names
+}
+
+fn rewrite_html(html: &str, addresses: &MediaAddresses, lookup: &mut Lookup<'_, '_>) -> String {
+    let correct = addresses.has_remote();
+    let corrector = Corrector::new(addresses);
     let mut output = String::with_capacity(html.len());
     let mut cursor = 0;
-    while cursor < html.len() {
-        let Some(relative_start) = html[cursor..].find('<') else {
-            output.push_str(&html[cursor..]);
-            break;
-        };
+    while let Some(relative_start) = html[cursor..].find('<') {
         let start = cursor + relative_start;
         output.push_str(&html[cursor..start]);
 
-        if html[start..].starts_with("<!--") {
-            let end = html[start + 4..]
-                .find("-->")
-                .map(|relative_end| start + 4 + relative_end + 3)
-                .unwrap_or(html.len());
-            output.push_str(&html[start..end]);
-            cursor = end;
+        if let Some(length) = comment_length(&html[start..]) {
+            cursor = start + length;
+            output.push_str(&html[start..cursor]);
             continue;
         }
 
-        if let Some(end) = raw_element_end(html, start) {
-            output.push_str(&html[start..end]);
-            cursor = end;
-            continue;
-        }
-
-        if html[start..].starts_with("<img") {
-            if !is_img_start(html, start) {
-                output.push_str("<img");
-                cursor = start + "<img".len();
-                continue;
+        if let Some(element) = raw_element(html, start) {
+            let css = (correct && element.style)
+                .then(|| corrector.css(&html[element.content.clone()], lookup))
+                .flatten();
+            match css {
+                Some(css) => {
+                    output.push_str(&html[start..element.content.start]);
+                    output.push_str(&css);
+                    output.push_str(&html[element.content.end..element.end]);
+                }
+                None => output.push_str(&html[start..element.end]),
             }
-            let Some(relative_end) = find_tag_end(&html[start..]) else {
-                output.push_str(&html[start..]);
-                return output;
-            };
-            let end = start + relative_end + 1;
-            let tag = &html[start..end];
-            output.push_str(&rewrite_tag(tag, &media_prefixes, facts));
-            cursor = end;
+            cursor = element.end;
             continue;
         }
 
-        output.push('<');
-        cursor = start + 1;
+        let name = &html[start + 1..];
+        if !name.starts_with(|first: char| first.is_ascii_alphabetic())
+            || !(correct || name.starts_with("img"))
+        {
+            output.push('<');
+            cursor = start + 1;
+            continue;
+        }
+        let Some(tag) = parse_start_tag(&html[start..]) else {
+            output.push_str(&html[start..]);
+            return output;
+        };
+        let source = &html[start..start + tag.end];
+        let mut edits = if correct {
+            corrector.tag_edits(&tag, lookup)
+        } else {
+            Vec::new()
+        };
+        if tag.name == "img" {
+            add_img_edits(source, &tag, &corrector, lookup, &mut edits);
+        }
+        if edits.is_empty() {
+            output.push_str(source);
+        } else {
+            output.push_str(&apply_edits(source, edits));
+        }
+        cursor = start + tag.end;
     }
+    output.push_str(&html[cursor..]);
     output
 }
 
@@ -139,46 +194,23 @@ fn percentage(value: u16) -> String {
     }
 }
 
-#[derive(Debug)]
-struct Attribute {
-    name: String,
-    token_start: usize,
-    token_end: usize,
-    value_start: usize,
-    value_end: usize,
-    quoted: bool,
-    value: String,
+/// An element whose content is text to an HTML parser, not markup.
+struct RawElement {
+    style: bool,
+    content: Range<usize>,
+    end: usize,
 }
 
-fn is_img_start(html: &str, start: usize) -> bool {
-    html.as_bytes()
-        .get(start + 4)
-        .is_some_and(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'))
-}
-
-fn find_tag_end(tag: &str) -> Option<usize> {
-    let mut quote = None;
-    for (index, byte) in tag.bytes().enumerate().skip(4) {
-        match quote {
-            Some(delimiter) if byte == delimiter => quote = None,
-            None if matches!(byte, b'\'' | b'"') => quote = Some(byte),
-            None if byte == b'>' => return Some(index),
-            _ => {}
-        }
-    }
-    None
-}
-
-fn raw_element_end(html: &str, start: usize) -> Option<usize> {
+fn raw_element(html: &str, start: usize) -> Option<RawElement> {
     let bytes = html.as_bytes();
-    if bytes.get(start) != Some(&b'<') {
-        return None;
-    }
-
     for (name, close) in [
         ("script", "</script"),
         ("style", "</style"),
         ("textarea", "</textarea"),
+        ("title", "</title"),
+        ("iframe", "</iframe"),
+        ("noscript", "</noscript"),
+        ("xmp", "</xmp"),
     ] {
         let name_end = start + 1 + name.len();
         if !ascii_case_eq_at(html, start + 1, name)
@@ -189,18 +221,18 @@ fn raw_element_end(html: &str, start: usize) -> Option<usize> {
             continue;
         }
 
-        let Some(open_relative_end) = find_tag_end(&html[start..]) else {
-            return Some(html.len());
-        };
-        let content_start = start + open_relative_end + 1;
-        let Some(close_start) = find_closing_tag(html, content_start, close) else {
-            return Some(html.len());
-        };
-        let close_end = html[close_start..]
+        let content_start =
+            parse_start_tag(&html[start..]).map_or(html.len(), |tag| start + tag.end);
+        let content_end = find_closing_tag(html, content_start, close).unwrap_or(html.len());
+        let end = html[content_end..]
             .find('>')
-            .map(|relative_end| close_start + relative_end + 1)
+            .map(|relative_end| content_end + relative_end + 1)
             .unwrap_or(html.len());
-        return Some(close_end);
+        return Some(RawElement {
+            style: name == "style",
+            content: content_start..content_end,
+            end,
+        });
     }
     None
 }
@@ -245,224 +277,79 @@ fn ascii_case_eq_at(html: &str, start: usize, needle: &str) -> bool {
     })
 }
 
-fn attributes(tag: &str) -> Vec<Attribute> {
-    let end = tag.len().saturating_sub(1);
-    let bytes = tag.as_bytes();
-    let mut index = 4;
-    let mut out = Vec::new();
-    while index < end {
-        while index < end && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= end || bytes[index] == b'/' {
-            break;
-        }
-        let token_start = index;
-        let name_start = index;
-        while index < end
-            && !bytes[index].is_ascii_whitespace()
-            && !matches!(bytes[index], b'=' | b'/' | b'>')
-        {
-            index += 1;
-        }
-        if index == name_start {
-            index += 1;
-            continue;
-        }
-        let name_end = index;
-        let name = tag[name_start..name_end].to_owned();
-        while index < end && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
+/// Adds the edits that fill in an img tag's library alt text and focal point.
+fn add_img_edits(
+    source: &str,
+    tag: &StartTag<'_>,
+    corrector: &Corrector<'_>,
+    lookup: &mut Lookup<'_, '_>,
+    edits: &mut Vec<Edit>,
+) {
+    let facts = tag
+        .attribute("src")
+        .and_then(|src| corrector.facts(decode(src.value).text.trim_ascii(), lookup));
 
-        let (value_start, value_end, quoted) = if index < end && bytes[index] == b'=' {
-            index += 1;
-            while index < end && bytes[index].is_ascii_whitespace() {
-                index += 1;
-            }
-            if index < end && matches!(bytes[index], b'\'' | b'"') {
-                let delimiter = bytes[index];
-                index += 1;
-                let value_start = index;
-                while index < end && bytes[index] != delimiter {
-                    index += 1;
-                }
-                let value_end = index;
-                if index < end {
-                    index += 1;
-                }
-                (value_start, value_end, true)
-            } else {
-                let value_start = index;
-                while index < end && !bytes[index].is_ascii_whitespace() && bytes[index] != b'>' {
-                    index += 1;
-                }
-                (value_start, index, false)
-            }
-        } else {
-            (name_end, name_end, false)
-        };
-        out.push(Attribute {
-            name,
-            token_start,
-            token_end: index,
-            value_start,
-            value_end,
-            quoted,
-            value: tag[value_start..value_end].to_owned(),
-        });
-    }
-    out
-}
-
-fn rewrite_tag(
-    tag: &str,
-    media_prefixes: &[String],
-    facts: &HashMap<String, LibraryFacts>,
-) -> String {
-    let attributes = attributes(tag);
-    let src = attributes
-        .iter()
-        .find(|attribute| attribute.name == "src")
-        .and_then(|attribute| resolve_media_file(&attribute.value, media_prefixes));
-    let alt = attributes.iter().find(|attribute| attribute.name == "alt");
-    let style = attributes
-        .iter()
-        .find(|attribute| attribute.name == "style");
-    let mut replacements = Vec::new();
-
-    if let Some(alt) = alt
-        && unescape_html(&alt.value) == LIBRARY_ALT
+    if let Some(alt) = tag.attribute("alt")
+        && decode(alt.value).text == LIBRARY_ALT
     {
-        match src
-            .as_ref()
-            .and_then(|file| facts.get(file))
-            .and_then(|file| file.alt_text.as_deref())
-        {
-            Some(text) => replacements.push((
-                alt.token_start,
-                alt.token_end,
-                format!("alt=\"{}\"", escape_attr(text)),
-            )),
+        match facts.and_then(|file| file.alt_text.as_deref()) {
+            Some(text) => edits.push(Edit {
+                start: alt.token_start,
+                end: alt.token_end,
+                text: format!("alt=\"{}\"", escape_attr(text)),
+            }),
             None => {
                 let start = alt
                     .token_start
                     .checked_sub(1)
-                    .filter(|start| tag.as_bytes()[*start].is_ascii_whitespace())
+                    .filter(|start| source.as_bytes()[*start].is_ascii_whitespace())
                     .unwrap_or(alt.token_start);
-                replacements.push((start, alt.token_end, String::new()));
+                edits.push(Edit {
+                    start,
+                    end: alt.token_end,
+                    text: String::new(),
+                });
             }
         }
     }
 
-    if let Some(focal) = src
-        .as_ref()
-        .and_then(|file| facts.get(file))
-        .and_then(|file| file.focal)
-    {
-        let focal = focal_css(focal.0, focal.1);
-        match style {
-            Some(style) if !style.value.contains("--focal") => {
-                if style.quoted {
-                    replacements.push((
-                        style.value_start,
-                        style.value_end,
-                        format!("--focal:{focal};{}", style.value),
-                    ));
-                } else {
-                    replacements.push((
-                        style.token_start,
-                        style.token_end,
-                        format!(
-                            "style=\"--focal:{focal};{}\"",
-                            escape_attr(&unescape_html(&style.value))
-                        ),
-                    ));
-                }
-            }
-            None => {
-                let mut insertion = tag.len() - 1;
-                if insertion > 0 && tag.as_bytes()[insertion - 1] == b'/' {
-                    insertion -= 1;
-                }
-                while insertion > 0 && tag.as_bytes()[insertion - 1].is_ascii_whitespace() {
-                    insertion -= 1;
-                }
-                replacements.push((insertion, insertion, format!(" style=\"--focal:{focal};\"")));
-            }
-            Some(_) => {}
+    let Some((x, y)) = facts.and_then(|file| file.focal) else {
+        return;
+    };
+    let focal = focal_css(x, y);
+    match tag.attribute("style") {
+        Some(style) if style.value.contains("--focal") => {}
+        Some(style) if style.quoted => edits.push(Edit {
+            start: style.value_start,
+            end: style.value_start,
+            text: format!("--focal:{focal};"),
+        }),
+        Some(style) => {
+            let css = decode(style.value).text;
+            let css = corrector
+                .css(&css, lookup)
+                .unwrap_or_else(|| css.into_owned());
+            // This edit writes the whole attribute, corrected addresses included.
+            edits.retain(|edit| edit.start < style.token_start || edit.start >= style.token_end);
+            edits.push(Edit {
+                start: style.token_start,
+                end: style.token_end,
+                text: format!("style=\"--focal:{focal};{}\"", escape_attr(&css)),
+            });
         }
-    }
-
-    if replacements.is_empty() {
-        return tag.to_owned();
-    }
-    replacements.sort_by_key(|replacement| std::cmp::Reverse(replacement.0));
-    let mut output = tag.to_owned();
-    for (start, end, replacement) in replacements {
-        output.replace_range(start..end, &replacement);
-    }
-    output
-}
-
-fn resolve_media_file(src: &str, media_prefixes: &[String]) -> Option<String> {
-    let src = unescape_html(src);
-    let cut = [src.find('?'), src.find('#')]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(src.len());
-    let src = &src[..cut];
-    media_prefixes.iter().find_map(|prefix| {
-        let file = src.strip_prefix(prefix)?.strip_prefix('/')?;
-        (!file.is_empty()).then(|| file.to_owned())
-    })
-}
-
-fn unescape_html(value: &str) -> String {
-    if !value.contains('&') {
-        return value.to_owned();
-    }
-    let mut output = String::with_capacity(value.len());
-    let mut cursor = 0;
-    while let Some(relative_start) = value[cursor..].find('&') {
-        let start = cursor + relative_start;
-        output.push_str(&value[cursor..start]);
-        let Some(relative_end) = value[start..].find(';') else {
-            output.push_str(&value[start..]);
-            return output;
-        };
-        let end = start + relative_end + 1;
-        let entity = &value[start + 1..end - 1];
-        if let Some(decoded) = decode_entity(entity) {
-            output.push(decoded);
-        } else {
-            output.push_str(&value[start..end]);
-        }
-        cursor = end;
-    }
-    output.push_str(&value[cursor..]);
-    output
-}
-
-fn decode_entity(entity: &str) -> Option<char> {
-    match entity {
-        "amp" => Some('&'),
-        "quot" => Some('"'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "#39" | "#x27" => Some('\''),
-        "#xE000" | "#xe000" => char::from_u32(0xE000),
-        entity => {
-            let number = entity.strip_prefix('#')?;
-            if let Some(hex) = number
-                .strip_prefix('x')
-                .or_else(|| number.strip_prefix('X'))
-            {
-                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
-            } else {
-                number.parse::<u32>().ok().and_then(char::from_u32)
+        None => {
+            let mut insertion = source.len() - 1;
+            if insertion > 0 && source.as_bytes()[insertion - 1] == b'/' {
+                insertion -= 1;
             }
+            while insertion > 0 && source.as_bytes()[insertion - 1].is_ascii_whitespace() {
+                insertion -= 1;
+            }
+            edits.push(Edit {
+                start: insertion,
+                end: insertion,
+                text: format!(" style=\"--focal:{focal};\""),
+            });
         }
     }
 }
