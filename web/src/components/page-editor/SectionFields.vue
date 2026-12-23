@@ -97,7 +97,7 @@ function selectImage(url: string) {
   </template>
   <template v-else>
     <template v-for="field in fields" :key="field.name">
-      <HeroBackground v-if="section.type === 'hero' && field.name === 'hero_image'" :section="section" @update="emit('update', $event)" />
+      <HeroBackground v-if="section.type === 'hero' && field.name === 'hero_image'" :section="section" :upload-space="defaultSpace" @update="emit('update', $event)" />
       <DestinationField v-else-if="destinationOwner && section.type === 'hero' && field.name === 'cta_url'" :model-value="section.cta_target ? { target: section.cta_target, section_id: section.cta_section_id ?? undefined } : null" :legacy-url="section.cta_url" removable :error="section.cta_text.trim() && !section.cta_url.trim() && !section.cta_target ? t('buttonLinkMissing') : undefined" @update:model-value="heroDestination" @update:legacy-url="emit('update', { cta_url: $event })" />
       <SectionFieldRow class="shared-field" v-else-if="sharedTypes.includes(field.field_type)" :field="{ ...field, control: field.control ?? undefined, hint: field.hint ?? undefined }"
         :value="sectionValue(field.name)" :theme="theme" @update="emit('update', { [field.name]: $event })" />
@@ -125,11 +125,11 @@ function selectImage(url: string) {
           @input="emit('update', { [field.name]: inputUpdate(field, ($event.target as HTMLInputElement).value) })">
       </label>
     </template>
-    <SectionCollection v-if="section.type === 'hero'" kind="layers" :items="section.layers" :links="section.links ?? {}" @update="(items, links) => emit('update', { layers: items, ...(links ? { links } : {}) })" />
-    <SectionCollection v-if="section.type === 'hero'" kind="buttons" :items="section.buttons" :links="section.links ?? {}" @update="(items, links) => emit('update', { buttons: items, ...(links ? { links } : {}) })" />
-    <SectionCollection v-if="section.type === 'carousel'" kind="slides" :items="section.slides" :links="section.links ?? {}" @update="(items, links) => emit('update', { slides: items, ...(links ? { links } : {}) })" />
-    <SectionCollection v-if="section.type === 'gallery'" kind="images" :items="section.images" :links="section.links ?? {}" @update="(items, links) => emit('update', { images: items, ...(links ? { links } : {}) })" />
-    <SectionCollection v-if="section.type === 'buttons'" kind="buttons" :items="section.items" :links="section.links ?? {}" @update="(items, links) => emit('update', { items: items, ...(links ? { links } : {}) })" />
+    <SectionCollection v-if="section.type === 'hero'" kind="layers" :items="section.layers" :links="section.links ?? {}" :upload-space="defaultSpace" @update="(items, links) => emit('update', { layers: items, ...(links ? { links } : {}) })" />
+    <SectionCollection v-if="section.type === 'hero'" kind="buttons" :items="section.buttons" :links="section.links ?? {}" :upload-space="defaultSpace" @update="(items, links) => emit('update', { buttons: items, ...(links ? { links } : {}) })" />
+    <SectionCollection v-if="section.type === 'carousel'" kind="slides" :items="section.slides" :links="section.links ?? {}" :upload-space="defaultSpace" @update="(items, links) => emit('update', { slides: items, ...(links ? { links } : {}) })" />
+    <SectionCollection v-if="section.type === 'gallery'" kind="images" :items="section.images" :links="section.links ?? {}" :upload-space="defaultSpace" @update="(items, links) => emit('update', { images: items, ...(links ? { links } : {}) })" />
+    <SectionCollection v-if="section.type === 'buttons'" kind="buttons" :items="section.items" :links="section.links ?? {}" :upload-space="defaultSpace" @update="(items, links) => emit('update', { items: items, ...(links ? { links } : {}) })" />
     <TabSections v-if="section.type === 'tabs'" :tabs="section.tabs" :types="types ?? []" :depth="depth ?? 0" :section-count="sectionCount ?? 0" @update="emit('update', { tabs: $event })" @select="emit('select', $event)" />
     <template v-if="section.type === 'group'">
       <label v-if="groupStyle" class="editor-field"><span>{{ groupStyle.label }}</span><select :value="section.style" @change="emit('update', { style: ($event.target as HTMLSelectElement).value })"><option v-for="option in groupStyle.options" :key="option" :value="option">{{ option || t('themeDefault') }}</option></select></label>
@@ -142,8 +142,8 @@ function selectImage(url: string) {
       <label class="editor-field"><span>{{ field.label }}</span><select :value="sectionValue(field.name)" @change="emit('update', { [field.name]: ($event.target as HTMLSelectElement).value })"><option v-for="option in field.options" :key="option" :value="option">{{ option || t('themeDefault') }}</option></select></label>
     </template>
   </details>
-  <SectionBand :model-value="section.band" :theme="theme" @update:model-value="emit('update', { band: $event })" />
-  <MediaPickerModal v-if="picking !== null" @select="selectImage" @close="picking = null" />
+  <SectionBand :model-value="section.band" :theme="theme" :upload-space="defaultSpace" @update:model-value="emit('update', { band: $event })" />
+  <MediaPickerModal v-if="picking !== null" :upload-space="defaultSpace" @select="selectImage" @close="picking = null" />
 </template>
 
 <style scoped>

@@ -689,6 +689,7 @@ async function handleDeleteCategory(
   <!-- Category icon picker -->
   <MediaPickerModal
     v-if="iconPickerCatSlug"
+    :upload-space="slug"
     @select="handleIconSelect"
     @close="iconPickerCatSlug = null"
   />

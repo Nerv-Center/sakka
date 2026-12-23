@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
 import { getSpaceScopedSettings, listRemixesForFile, patchSpaceSettings } from '@/api/client'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import PresentationSection from './PresentationSection.vue'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
@@ -247,4 +248,11 @@ it('only offers the instance remix editor to instance admins with editing enable
   expect(wrapper.find('a[href^="/admin/media/remix/"]').exists()).toBe(true)
   await wrapper.setProps({ canCustomize: false })
   expect(wrapper.find('a[href^="/admin/media/remix/"]').exists()).toBe(false)
+})
+
+it.each(['choose-cover', 'choose-video'])('stores an upload from the %s picker in the space', async (action) => {
+  vi.mocked(getSpaceScopedSettings).mockResolvedValue({ values: { ...VALUES, card_source: 'video' } })
+  const wrapper = await mountSection()
+  await wrapper.get(`[data-action="${action}"]`).trigger('click')
+  expect(wrapper.getComponent(MediaPickerModal).props('uploadSpace')).toBe('docs')
 })

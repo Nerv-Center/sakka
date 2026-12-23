@@ -8,6 +8,7 @@ import {
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
 import en from '@/i18n/locales/en.json'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import SpaceEditorPage from './SpaceEditorPage.vue'
@@ -44,7 +45,7 @@ function storageSelect(wrapper: ReturnType<typeof mount>) {
 async function render() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces/:slug', component: SpaceEditorPage }, { path: '/:rest(.*)*', component: { template: '<div />' } }] })
   await router.push('/admin/spaces/notes')
-  const wrapper = mount(SpaceEditorPage, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+  const wrapper = mount(SpaceEditorPage, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { MediaPickerModal: true } } })
   await flushPromises()
   return wrapper
 }
@@ -89,4 +90,11 @@ describe('space editor instance defaults', () => {
     const wrapper = await render()
     expect(wrapper.getComponent(LicensePicker).props('placeholder')).toBe('Instance default (CC BY 4.0)')
   })
+})
+
+it('stores an uploaded category icon in the space', async () => {
+  vi.mocked(listCategories).mockResolvedValue([{ slug: 'general', name: 'General', icon: null, color: null, post_count: 0 }] as never)
+  const wrapper = await render()
+  await wrapper.get('.cat-icon-btn').trigger('click')
+  expect(wrapper.getComponent(MediaPickerModal).props('uploadSpace')).toBe('notes')
 })

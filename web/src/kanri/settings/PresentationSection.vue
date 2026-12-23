@@ -127,7 +127,7 @@ function coverCommitted(next: unknown) {
               <button type="button" class="picker-button" :disabled="disabled" data-action="choose-cover" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showCoverPicker = true">
                 {{ value ? t('kanri.settings.presentationSection.changeCover') : t('kanri.settings.presentationSection.chooseCover') }}
               </button>
-              <MediaPickerModal v-if="showCoverPicker" @select="(url: string) => { commit(mediaFilename(url)); showCoverPicker = false }" @close="showCoverPicker = false" />
+              <MediaPickerModal v-if="showCoverPicker" :upload-space="space.slug" @select="(url: string) => { commit(mediaFilename(url)); showCoverPicker = false }" @close="showCoverPicker = false" />
             </div>
           </template>
         </SettingRow>
@@ -161,7 +161,7 @@ function coverCommitted(next: unknown) {
               <button type="button" class="picker-button" :disabled="disabled" data-action="choose-video" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showVideoPicker = true">
                 {{ value ? t('kanri.settings.presentationSection.changeVideo') : t('kanri.settings.presentationSection.chooseVideo') }}
               </button>
-              <MediaPickerModal v-if="showVideoPicker" @select="(url: string) => { commit(mediaFilename(url)); showVideoPicker = false }" @close="showVideoPicker = false" />
+              <MediaPickerModal v-if="showVideoPicker" :upload-space="space.slug" @select="(url: string) => { commit(mediaFilename(url)); showVideoPicker = false }" @close="showVideoPicker = false" />
             </div>
           </template>
         </SettingRow>

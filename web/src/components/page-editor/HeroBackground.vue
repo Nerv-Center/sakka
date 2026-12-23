@@ -5,7 +5,7 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import MediaImage from '@/components/ui/MediaImage.vue'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 
-const props = defineProps<{ section: Extract<PageSection, { type: 'hero' }> }>()
+const props = defineProps<{ section: Extract<PageSection, { type: 'hero' }>; uploadSpace?: string }>()
 const emit = defineEmits<{ update: [values: Record<string, unknown>] }>()
 const { t } = usePageEditorI18n()
 const mode = ref(props.section.background_video ? 'video' : 'image')
@@ -36,7 +36,7 @@ function select(src: string) {
       <label class="check"><input type="checkbox" :checked="section.video_loop" @change="emit('update', { video_loop: ($event.target as HTMLInputElement).checked })">{{ t('loop') }}</label>
     </template>
     <div v-else class="media"><span>{{ t('image') }}</span><MediaImage v-if="section.hero_image" class="image-still" :src="section.hero_image" alt="" /><div class="actions"><button type="button" @click="picking = 'hero_image'">{{ t('chooseImage') }}</button><button v-if="section.hero_image" type="button" @click="emit('update', { hero_image: '' })">{{ t('removeImage') }}</button></div></div>
-    <MediaPickerModal v-if="picking" :extensions="picking === 'background_video' ? ['mp4','webm','ogv'] : picking === 'video_poster' ? ['png','jpg','jpeg','webp','avif','gif'] : undefined" :title="picking === 'background_video' ? t('video') : t('image')" @select="select" @close="picking = null" />
+    <MediaPickerModal v-if="picking" :upload-space="uploadSpace" :extensions="picking === 'background_video' ? ['mp4','webm','ogv'] : picking === 'video_poster' ? ['png','jpg','jpeg','webp','avif','gif'] : undefined" :title="picking === 'background_video' ? t('video') : t('image')" @select="select" @close="picking = null" />
   </div>
 </template>
 

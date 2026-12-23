@@ -14,7 +14,7 @@ import { useLibraryAltLookup, type LibraryDetails } from '@/composables/useLibra
 
 type Kind = 'layers' | 'slides' | 'buttons' | 'images'
 type Item = Record<string, unknown>
-const props = defineProps<{ kind: Kind; items: Item[]; links?: TextLinks }>()
+const props = defineProps<{ kind: Kind; items: Item[]; links?: TextLinks; uploadSpace?: string }>()
 const emit = defineEmits<{ update: [items: Item[], links?: TextLinks] }>()
 const { t } = usePageEditorI18n()
 const destinationOwner = useDestinationOwner()
@@ -123,7 +123,7 @@ function setDecorative(index: number, decorative: boolean) {
     </div>
     <button type="button" :disabled="items.length >= (kind === 'layers' ? 16 : 32)" @click="add">{{ t('addItem') }}</button>
   </div>
-  <MediaPickerModal v-if="picking" @select="choose" @close="picking = null" />
+  <MediaPickerModal v-if="picking" :upload-space="uploadSpace" @select="choose" @close="picking = null" />
 </template>
 
 <style scoped>
