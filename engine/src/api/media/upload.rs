@@ -31,8 +31,8 @@ use placement::{Destinations, Placement};
 use receive::{Form, ReceivedFile, shutting_down, stopped};
 
 /// How long checking one received file may take, and each lookup before it.
-/// Storing it has no limit here: a storage ends its own requests, and a write
-/// given up here would still go on.
+/// Storing it has no limit here, because a write given up here would still go
+/// on. S3 storage ends a write itself after five minutes.
 const FILE_WORK_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a received file turned out to be.

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use s3::Region;
@@ -11,9 +13,15 @@ use super::{
     is_variant_path,
 };
 
+/// How long one write may take. 50 MB need about 1.4 Mbit/s. Every other
+/// request has the 60 seconds of the library.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
 #[derive(Debug)]
 pub struct S3Backend {
     bucket: Box<Bucket>,
+    /// The same bucket with [`WRITE_TIMEOUT`].
+    writes: Box<Bucket>,
     public_url: String,
 }
 
@@ -51,7 +59,15 @@ impl S3Backend {
             bucket = bucket.with_path_style();
         }
 
-        Ok(Self { bucket, public_url })
+        let writes = bucket
+            .with_request_timeout(WRITE_TIMEOUT)
+            .context("Failed to create S3 bucket handle")?;
+
+        Ok(Self {
+            bucket,
+            writes,
+            public_url,
+        })
     }
 
     /// Legacy constructor from flat `MediaConfig` fields.
@@ -132,7 +148,7 @@ impl MediaBackend for S3Backend {
         let safe_name = safe_object_key(filename)?;
 
         let response = self
-            .bucket
+            .writes
             .put_object_with_content_type(&safe_name, data, content_type)
             .await
             .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
@@ -160,7 +176,7 @@ impl MediaBackend for S3Backend {
         let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
         // Clone the handle so the condition cannot leak into normal variant
         // writes or any concurrently issued operation on this backend.
-        let mut bucket = self.bucket.clone();
+        let mut bucket = self.writes.clone();
         bucket.add_header("If-None-Match", "*");
         let response = bucket
             .put_object_with_content_type(&safe_name, data, content_type)

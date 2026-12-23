@@ -1,7 +1,8 @@
-//! Uploads to an S3 storage that loses an answer.
+//! Uploads to an S3 storage that loses an answer or never sends one.
 
 use super::*;
 use sakka_media::s3::S3Backend;
+use sakka_media::{MediaBackend, UploadNewError};
 use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -91,4 +92,26 @@ async fn a_write_whose_answer_is_lost_keeps_its_row_and_makes_no_second_file() {
     assert_eq!(claims(&state).await, 1);
     assert_nothing_locked(project.path(), &state).await;
     server.abort();
+}
+
+#[tokio::test]
+async fn a_write_without_an_answer_ends_after_5_minutes_and_a_read_after_60_seconds() {
+    // Connections are open once the system has them, without an accept.
+    let (_listener, backend) = listen().await;
+    tokio::time::pause();
+    let whole_seconds = |started: Instant| started.elapsed().as_secs();
+
+    let started = Instant::now();
+    let written = backend.upload_new("a.pdf", b"a", "application/pdf").await;
+    assert!(matches!(written, Err(UploadNewError::Unknown(_))));
+    assert_eq!(whole_seconds(started), 300);
+
+    let started = Instant::now();
+    let variant = backend.upload(".variants/a.webp", b"a", "image/webp").await;
+    assert!(variant.is_err());
+    assert_eq!(whole_seconds(started), 300);
+
+    let started = Instant::now();
+    assert!(backend.get("a.pdf").await.is_err());
+    assert_eq!(whole_seconds(started), 60);
 }
