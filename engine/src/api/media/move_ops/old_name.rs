@@ -3,18 +3,25 @@
 
 use sakka_db::media::uploads::Claim;
 
-/// Delete the files made from a moved file under its old name `from`, which
-/// `claim` still holds, and free the name. Whoever used the name again could
-/// make an old derivative public, so when a deletion fails the name stays
-/// blocked.
+/// Delete what is left under the old name `from` of a moved file, which `claim`
+/// still holds, and free the name: the files made from it and, where a rename
+/// copies, the original. Whoever used the name again could make an old file
+/// public, so when a deletion fails the name stays blocked.
 pub(super) async fn clear(backend: &dyn sakka_media::MediaBackend, claim: Claim, from: &str) {
-    let settled = match super::super::operations::delete_variants(backend, from).await {
+    let deleted = async {
+        if backend.rename_copies() {
+            backend.delete(from).await?;
+        }
+        super::super::operations::delete_variants(backend, from).await
+    }
+    .await;
+    let settled = match deleted {
         Ok(()) => claim.finish().await,
         Err(error) => {
             tracing::warn!(
                 filename = %from,
                 error = %format!("{error:#}"),
-                "Media moved but the files made from it could not be deleted; its old name stays blocked"
+                "Media moved but its old files could not be deleted; the old name stays blocked"
             );
             claim.uncertain().await
         }

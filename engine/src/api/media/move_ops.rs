@@ -569,7 +569,7 @@ async fn bulk_move_owned(
                 Err(error) => tracing::warn!(
                     filename = %moved.from,
                     status = %error.status(),
-                    "Media moved but the files made from it were not deleted; its old name stays blocked"
+                    "Media moved but its old files were not deleted; the old name stays blocked"
                 ),
             }
         }

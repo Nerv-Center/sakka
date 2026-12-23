@@ -182,8 +182,16 @@ pub trait MediaBackend: Send + Sync {
     /// List all media entries.
     async fn list(&self) -> Result<Vec<MediaEntry>>;
 
-    /// Rename/move a file from one path to another.
+    /// Rename/move a file from one path to another. Where
+    /// [`Self::rename_copies`], the file under `from` stays, and the caller
+    /// deletes it once nothing refers to it.
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
+
+    /// Whether [`Self::rename`] writes a copy and leaves the original, as an
+    /// object storage without a rename does.
+    fn rename_copies(&self) -> bool {
+        false
+    }
 
     /// Enforce a global ceiling on total variant-cache bytes.
     ///

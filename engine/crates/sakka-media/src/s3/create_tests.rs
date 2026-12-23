@@ -116,3 +116,14 @@ async fn server_errors_preserve_uncertain_write_outcomes() {
     ));
     worker.join().unwrap();
 }
+
+#[tokio::test]
+async fn a_rename_only_copies() {
+    let (backend, worker) = fixture(vec![200, 200]);
+    let entry = backend.rename("from.mp4", "to.mp4").await.unwrap();
+    assert_eq!(entry.name, "to.mp4");
+    assert!(backend.rename_copies());
+    let requests = worker.join().unwrap();
+    assert!(requests[0].starts_with("get /fixture/from.mp4 "));
+    assert!(requests[1].starts_with("put /fixture/to.mp4 "));
+}

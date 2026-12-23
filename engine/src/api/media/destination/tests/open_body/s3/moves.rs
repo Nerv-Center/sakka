@@ -1,0 +1,205 @@
+//! A move on S3 copies the original first and deletes it last. A deletion that
+//! fails blocks only the name of the file that stays behind.
+
+use super::*;
+use crate::api::rbac_http_test::{grant_space_role, post_request, seed_space};
+use sakka_db::baitai_jobs::video_variant;
+use sakka_db::media::uploads;
+use sakka_db::test_support::baitai_jobs::finish_video;
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+struct Bucket {
+    objects: BTreeSet<String>,
+    /// The object whose deletion fails.
+    stuck: Option<String>,
+}
+
+async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
+    loop {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let head = read_request(&mut stream).await;
+        let mut words = head.split_whitespace();
+        let method = words.next().unwrap();
+        let path = words.next().unwrap().to_owned();
+        let (status, body) = {
+            let mut bucket = bucket.lock().unwrap();
+            match method {
+                "get" if bucket.objects.contains(&path) => (200, "a"),
+                "get" => (404, ""),
+                "put" if bucket.objects.insert(path.clone()) => (200, ""),
+                "put" => (412, ""),
+                "delete" if bucket.stuck.as_ref() == Some(&path) => (500, ""),
+                "delete" => {
+                    bucket.objects.remove(&path);
+                    (204, "")
+                }
+                other => panic!("unexpected request: {other} {path}"),
+            }
+        };
+        let length = body.len();
+        let answer = format!(
+            "HTTP/1.1 {status} Fixture\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+        );
+        stream.write_all(answer.as_bytes()).await.unwrap();
+    }
+}
+
+struct Moves {
+    _project: tempfile::TempDir,
+    state: Arc<AppState>,
+    session: String,
+    bucket: Arc<Mutex<Bucket>>,
+    server: JoinHandle<()>,
+}
+
+impl Drop for Moves {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+impl Moves {
+    /// The video `from.mov` with a finished encode on S3, where deleting
+    /// `stuck` fails, and the space `news`.
+    async fn new(stuck: Option<&str>) -> Self {
+        let (project, state, session, listener) = s3_fixture().await;
+        let pool = &state.pool;
+        let admin = sakka_db::users::find_by_username(pool, "storage-admin")
+            .await
+            .unwrap()
+            .unwrap();
+        seed_space(pool, project.path(), "news", "public").await;
+        grant_space_role(pool, admin.id, "news", "author").await;
+        let row = sakka_db::media::MediaRow {
+            filename: "from.mov".into(),
+            content_type: "video/quicktime".into(),
+            size: 1,
+            sha256: "from".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        };
+        sakka_db::media::upsert(pool, &row).await.unwrap();
+        finish_video(pool, "from.mov", "local").await.unwrap();
+        let bucket = Arc::new(Mutex::new(Bucket {
+            objects: ["/fixture/from.mov".to_owned()].into(),
+            stuck: stuck.map(|name| format!("/fixture/{name}")),
+        }));
+        let server = tokio::spawn(serve_bucket(listener, bucket.clone()));
+        Self {
+            _project: project,
+            state,
+            session,
+            bucket,
+            server,
+        }
+    }
+
+    /// Move `from.mov` to `news/from.mov`, by itself or in a batch.
+    fn request(&self, bulk: bool) -> Request<Body> {
+        let (path, body) = if bulk {
+            (
+                "/admin/media/bulk-move",
+                serde_json::json!({"filenames": ["from.mov"], "target_space": "news"}),
+            )
+        } else {
+            (
+                "/admin/media/move",
+                serde_json::json!({"from": "from.mov", "to": "news/from.mov"}),
+            )
+        };
+        post_request(path, Some(&self.session), body)
+    }
+
+    /// Move the file, with the session ended before the move is stored.
+    async fn refused(&self, bulk: bool) -> StatusCode {
+        let pause = if bulk {
+            "media-bulk-move-metadata"
+        } else {
+            "media-move-metadata"
+        };
+        let (started, resume) =
+            crate::api::auth::credential_race_tests::install(pause, "storage-admin");
+        let app = crate::api::router(self.state.clone());
+        let answer = tokio::spawn(app.oneshot(self.request(bulk)));
+        tokio::time::timeout(HANG_LIMIT, started)
+            .await
+            .expect("the file is copied")
+            .unwrap();
+        assert_eq!(
+            self.objects(),
+            ["/fixture/from.mov", "/fixture/news/from.mov"]
+        );
+        let pool = &self.state.pool;
+        let admin = sakka_db::users::find_by_username(pool, "storage-admin")
+            .await
+            .unwrap()
+            .unwrap();
+        sakka_db::users::update_password_by_id(pool, admin.id, "new-hash")
+            .await
+            .unwrap();
+        resume.send(()).unwrap();
+        answer.await.unwrap().unwrap().status()
+    }
+
+    fn objects(&self) -> Vec<String> {
+        let bucket = self.bucket.lock().unwrap();
+        bucket.objects.iter().cloned().collect()
+    }
+
+    async fn is_blocked(&self, name: &str) -> bool {
+        uploads::read_blocked(&self.state.pool, name).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_moved_file_leaves_nothing_under_its_old_name() {
+    for bulk in [false, true] {
+        let moves = Moves::new(None).await;
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(moves.objects(), ["/fixture/news/from.mov"]);
+        assert!(!moves.is_blocked("from.mov").await);
+        assert!(!moves.is_blocked("news/from.mov").await);
+    }
+}
+
+#[tokio::test]
+async fn an_original_that_cannot_be_deleted_blocks_only_the_old_name() {
+    for bulk in [false, true] {
+        let moves = Moves::new(Some("from.mov")).await;
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(
+            moves.objects(),
+            ["/fixture/from.mov", "/fixture/news/from.mov"]
+        );
+        assert!(is_stored(&moves.state, "news/from.mov").await);
+        assert!(!is_stored(&moves.state, "from.mov").await);
+        assert!(!moves.is_blocked("news/from.mov").await);
+        assert!(moves.is_blocked("from.mov").await);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_move_deletes_only_the_copy() {
+    for bulk in [false, true] {
+        for stuck in [None, Some("news/from.mov")] {
+            let moves = Moves::new(stuck).await;
+            assert_eq!(moves.refused(bulk).await, StatusCode::UNAUTHORIZED);
+            let objects = moves.objects();
+            assert!(objects.contains(&"/fixture/from.mov".to_owned()));
+            assert_eq!(objects.len(), if stuck.is_some() { 2 } else { 1 });
+            assert!(is_stored(&moves.state, "from.mov").await);
+            assert!(!moves.is_blocked("from.mov").await);
+            assert_eq!(moves.is_blocked("news/from.mov").await, stuck.is_some());
+            let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
+            assert_eq!(encode, Some(true));
+        }
+    }
+}

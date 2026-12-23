@@ -146,13 +146,29 @@ pub(super) fn is_refusal(error: &ApiError) -> bool {
 
 /// Put a renamed file back after its metadata write was refused. When the
 /// rename back fails, the claim keeps authority over both names as an
-/// uncertain storage outcome and the request fails.
+/// uncertain storage outcome and the request fails. Where a rename copies, the
+/// original never left, so only the copy is deleted, and a failure blocks no
+/// more than the new name.
 pub(super) async fn rename_back(
     backend: &dyn sakka_media::MediaBackend,
     claim: sakka_db::media::uploads::Claim,
     from: &str,
     to: &str,
 ) -> Result<(), ApiError> {
+    if backend.rename_copies() {
+        match backend.delete(to).await {
+            Ok(()) => claim.finish_unchanged().await?,
+            Err(error) => {
+                tracing::warn!(
+                    filename = %to,
+                    error = %format!("{error:#}"),
+                    "Media move was refused but its copy could not be deleted; the new name stays blocked"
+                );
+                claim.finish_unchanged_except(to).await?;
+            }
+        }
+        return Ok(());
+    }
     match backend.rename(to, from).await {
         Ok(_) => {
             claim.finish_unchanged().await?;

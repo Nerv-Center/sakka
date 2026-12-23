@@ -311,9 +311,11 @@ impl MediaBackend for S3Backend {
             _ => "application/octet-stream",
         };
 
-        let entry = self.upload_new(to, &data, content_type).await?;
-        self.delete(from).await?;
-        Ok(entry)
+        Ok(self.upload_new(to, &data, content_type).await?)
+    }
+
+    fn rename_copies(&self) -> bool {
+        true
     }
 
     /// Sign `filename` under the same object key `upload` would have stored

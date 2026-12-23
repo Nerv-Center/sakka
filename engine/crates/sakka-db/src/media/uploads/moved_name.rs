@@ -21,4 +21,16 @@ impl Claim {
     pub fn narrow_to(&mut self, held: &str) {
         self.names.retain(|name| name == held);
     }
+
+    /// End the claim of a refused move that left a copy under its new name
+    /// `held`: that name stays blocked, and the others are freed as by
+    /// [`Self::finish_unchanged`].
+    pub async fn finish_unchanged_except(mut self, held: &str) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        self.keep_encodes(&mut tx).await?;
+        self.release_except(&mut tx, held).await?;
+        tx.commit().await?;
+        self.narrow_to(held);
+        self.uncertain().await
+    }
 }
