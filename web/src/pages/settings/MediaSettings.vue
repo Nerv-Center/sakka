@@ -226,6 +226,11 @@ async function saveBackend(name: string) {
 
 const removeBackendAction = useConfirmAction<string>()
 
+function storageTypeLabel(name: string): string {
+  const s3 = config.value?.backends.some(b => b.name === name && b.type === 's3')
+  return t(s3 ? 'settings.mediaSettings.backends.s3Label' : 'settings.mediaSettings.backends.localLabel')
+}
+
 function askRemoveBackend(name: string) {
   if (backendBusy.value || name === config.value?.selected_upload_backend) return
   removeBackendAction.request(name)
@@ -649,7 +654,7 @@ async function runMigration() {
     <ConfirmModal
       v-if="removeBackendAction.pending.value"
       :title="t('settings.mediaSettings.backends.removeConfirmTitle')"
-      :message="t('settings.mediaSettings.backends.removeConfirm', { name: removeBackendAction.pending.value })"
+      :subject="{ name: removeBackendAction.pending.value, label: storageTypeLabel(removeBackendAction.pending.value) }"
       :confirm-label="t('settings.mediaSettings.backends.remove')"
       :loading="removeBackendAction.loading.value"
       variant="danger"

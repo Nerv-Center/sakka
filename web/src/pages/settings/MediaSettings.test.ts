@@ -502,6 +502,19 @@ describe('MediaSettings', () => {
       expect(setDefaultUploadBackend).toHaveBeenCalledExactlyOnceWith('studio')
     })
 
+    it.each([
+      { name: 'archive', label: 'S3 storage' },
+      { name: 'studio', label: 'Local storage' },
+    ])('names $name and its type in the removal dialog, without a sentence', async ({ name, label }) => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, name, 'Remove')!.trigger('click')
+      const { title, subject, message, details } = w.getComponent(ConfirmModal).props()
+      expect({ title, subject, message, details }).toEqual({
+        title: 'Remove backend', subject: { name, label }, message: undefined, details: undefined,
+      })
+    })
+
     it('keeps the backend and explains a refused removal', async () => {
       vi.mocked(getMediaConfig).mockResolvedValue(storage)
       vi.mocked(deleteBackendConfig).mockRejectedValueOnce(new Error('Cannot remove archive. Move its files to another backend first.'))

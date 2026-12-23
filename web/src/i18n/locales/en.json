@@ -1588,6 +1588,7 @@
         "defaultPrivateKept": "Private spaces are not affected.",
         "defaultPrivateBlocked": "Private spaces can't upload without local storage.",
         "s3Label": "S3 storage",
+        "localLabel": "Local storage",
         "unsavedChanges": "Unsaved changes",
         "pauseUploadsWarning": "Saving will pause uploads to {name} until Sakka restarts.",
         "defaultUnavailable": "Default storage is unavailable. Choose a replacement or restore the default and restart Sakka.",
@@ -1620,7 +1621,6 @@
         "add": "Add",
         "cancel": "Cancel",
         "removeConfirmTitle": "Remove backend",
-        "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
         "removedLabel": "removed",
         "required": "Required"
       },
