@@ -208,6 +208,26 @@ pub(super) async fn rename_failed(
     Ok(())
 }
 
+/// End the claim of a move to `to` that the database did not record, before
+/// its commit was sent. Where a rename copies, the original is still in use
+/// and only the new name stays blocked, because it holds the copy. Elsewhere
+/// the file is under its new name, so dropping the claim blocks both.
+pub(super) async fn move_not_recorded(
+    backend: &dyn sakka_media::MediaBackend,
+    claim: sakka_db::media::uploads::Claim,
+    to: &str,
+) {
+    if backend.rename_copies()
+        && let Err(error) = claim.finish_unchanged_except(to).await
+    {
+        tracing::warn!(
+            filename = %to,
+            error = %format!("{error:#}"),
+            "Media was not moved and its original stays blocked"
+        );
+    }
+}
+
 /// The storage a delete of `filename` works on: the one in its `row`, else the
 /// one noted for a name whose files may remain, else the default.
 pub(super) async fn storage_name(

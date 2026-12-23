@@ -224,3 +224,47 @@ async fn a_copy_that_fails_blocks_only_the_new_name() {
         assert_eq!(encode, Some(true));
     }
 }
+
+#[tokio::test]
+async fn a_move_the_database_did_not_record_frees_the_original() {
+    use sakka_db::test_support::{reject_commit, reject_write};
+    for bulk in [false, true] {
+        // Whether the database fails on the commit itself, which may have
+        // been stored, or before it.
+        for at_commit in [false, true] {
+            let case = format!("bulk: {bulk}, at commit: {at_commit}");
+            let moves = Moves::new(None).await;
+            let pool = &moves.state.pool;
+            if at_commit {
+                reject_commit(pool, "audit_log").await;
+            } else {
+                reject_write(pool, "audit_log", "INSERT").await;
+            }
+            let app = crate::api::router(moves.state.clone());
+            let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+            assert_eq!(
+                moves.objects(),
+                ["/fixture/from.mov", "/fixture/news/from.mov"],
+                "{case}"
+            );
+            assert!(is_stored(&moves.state, "from.mov").await, "{case}");
+            assert_eq!(moves.is_blocked("from.mov").await, at_commit, "{case}");
+            assert!(moves.is_blocked("news/from.mov").await, "{case}");
+            if at_commit {
+                continue;
+            }
+            let encode = video_variant(pool, "from.mov").await.unwrap();
+            assert_eq!(encode, Some(true), "{case}");
+            if bulk {
+                let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["moved"], serde_json::json!([]), "{body}");
+                assert_eq!(body["failed"][0]["filename"], "from.mov", "{body}");
+                assert!(body.get("db_sync_error").is_none(), "{body}");
+            }
+        }
+    }
+}

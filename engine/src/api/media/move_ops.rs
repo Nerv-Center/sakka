@@ -170,56 +170,26 @@ async fn move_file_owned(
 
     // Recheck the caller where the move commits. A revocation that finished
     // while the bytes moved refuses it, and the file goes back.
-    let mut tx = claim.transaction().await?;
-    let names = [body.from.clone(), body.to.clone()];
-    if let Some(error) = super::operations::refusal(
-        sakka_db::media::uploads::authorize_mutation(
-            &mut tx,
-            super::operations::actor(&auth_user, presenting_hash.as_deref()),
-            sakka_db::media::uploads::MutationPurpose::Move {
-                destination: &body.to,
-            },
-            &names,
-        )
-        .await?,
-    ) {
-        drop(tx);
-        super::operations::rename_back(media_backend.as_ref(), claim, &body.from, &body.to).await?;
-        return Err(error);
-    }
-    if let Some(old_row) = db_row {
-        let probe = old_row.probe_json.clone();
-        sakka_db::media::rename::rename_row(
-            &mut tx,
-            &body.from,
-            &sakka_db::media::MediaRow {
-                filename: body.to.clone(),
-                content_type: old_row.content_type,
-                size: old_row.size,
-                sha256: old_row.sha256,
-                uploaded_at: old_row.uploaded_at,
-                uploaded_by: old_row.uploaded_by,
-                backend: old_row.backend,
-                is_private: old_row.is_private || claim.retained(),
-                probe_json: None,
-            },
-        )
-        .await?;
-        if let Some(probe) = probe {
-            sakka_db::media::set_probe_json(&mut **tx, &body.to, &probe).await?;
-        }
-    }
-    sakka_db::audit::log_in(
-        &mut tx,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::MEDIA_MOVE,
-        Some("media"),
-        Some(&body.to),
-        Some(&format!("moved from {}", body.from)),
-        None,
+    let recorded = record_move(
+        &claim,
+        &auth_user,
+        presenting_hash.as_deref(),
+        &body,
+        db_row,
     )
-    .await?;
-    claim.release_except(&mut tx, &body.from).await?;
+    .await;
+    let tx = match recorded {
+        Ok(Ok(tx)) => tx,
+        Ok(Err(refused)) => {
+            super::operations::rename_back(media_backend.as_ref(), claim, &body.from, &body.to)
+                .await?;
+            return Err(refused);
+        }
+        Err(error) => {
+            super::operations::move_not_recorded(media_backend.as_ref(), claim, &body.to).await;
+            return Err(error.into());
+        }
+    };
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     rebuild.changed();
     tx.commit().await?;
@@ -259,6 +229,60 @@ async fn move_file_owned(
         tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
     Ok(Json(MoveMediaResponse { entry }))
+}
+
+/// Write the new name of a moved file, its audit row and the release of that
+/// name, after rechecking the caller. Returns the transaction to commit, or
+/// the answer to a caller who may no longer move the file.
+async fn record_move(
+    claim: &sakka_db::media::uploads::Claim,
+    auth_user: &AuthUser,
+    presenting_hash: Option<&str>,
+    body: &MoveMediaRequest,
+    db_row: Option<MediaRow>,
+) -> anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> {
+    let mut tx = claim.transaction().await?;
+    let authority = sakka_db::media::uploads::authorize_mutation(
+        &mut tx,
+        super::operations::actor(auth_user, presenting_hash),
+        sakka_db::media::uploads::MutationPurpose::Move {
+            destination: &body.to,
+        },
+        &[body.from.clone(), body.to.clone()],
+    )
+    .await?;
+    if let Some(error) = super::operations::refusal(authority) {
+        return Ok(Err(error));
+    }
+    if let Some(old_row) = db_row {
+        let probe = old_row.probe_json.clone();
+        sakka_db::media::rename::rename_row(
+            &mut tx,
+            &body.from,
+            &MediaRow {
+                filename: body.to.clone(),
+                is_private: old_row.is_private || claim.retained(),
+                probe_json: None,
+                ..old_row
+            },
+        )
+        .await?;
+        if let Some(probe) = probe {
+            sakka_db::media::set_probe_json(&mut **tx, &body.to, &probe).await?;
+        }
+    }
+    sakka_db::audit::log_in(
+        &mut tx,
+        Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::MEDIA_MOVE,
+        Some("media"),
+        Some(&body.to),
+        Some(&format!("moved from {}", body.from)),
+        None,
+    )
+    .await?;
+    claim.release_except(&mut tx, &body.from).await?;
+    Ok(Ok(tx))
 }
 
 /// `POST /api/admin/media/bulk-move`
@@ -479,12 +503,15 @@ async fn bulk_move_owned(
     // Apply every DB row migration in one transaction (one commit instead of
     // 2N auto-committed writes), after rechecking the caller for every pair
     // in it. A refused recheck puts every renamed file back. A database
-    // failure leaves the files renamed on disk and the media table out of
-    // sync; it is logged loudly and reported back (`db_sync_error`) so an
-    // operator can run a resync, rather than passing silently.
+    // failure before the commit fails the files that were only copied, whose
+    // originals stay in use. It leaves the others renamed on disk and the
+    // media table out of sync; that is logged loudly and reported back
+    // (`db_sync_error`) so an operator can run a resync, rather than passing
+    // silently.
     let mut db_sync_error = None;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     let lease = lease_or_put_back(&state, &mut renamed).await?;
+    let mut committing = false;
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
@@ -526,6 +553,7 @@ async fn bulk_move_owned(
                 moved.claim.release_except(&mut tx, &moved.from).await?;
             }
             rebuild.changed();
+            committing = true;
             tx.commit().await?;
             Ok(None)
         }
@@ -549,18 +577,43 @@ async fn bulk_move_owned(
             Err(e) => {
                 // `{:#}` walks the full anyhow context chain (stage + filename).
                 let detail = format!("{e:#}");
-                tracing::error!(
-                    renamed_on_disk = db_moves.len(),
-                    "bulk move: database row migration failed and was rolled back; \
-                     {} file(s) are renamed on disk but the media table is now out \
-                     of sync (resync needed): {detail}",
-                    db_moves.len(),
-                );
-                db_sync_error = Some(format!(
-                    "{} file(s) were moved on disk but the media database could not \
-                     be updated: {detail}. Run a media resync to reconcile.",
-                    db_moves.len(),
-                ));
+                if !committing {
+                    let (copied, on_disk): (Vec<_>, Vec<_>) = renamed
+                        .into_iter()
+                        .partition(|file| file.backend.rename_copies());
+                    renamed = on_disk;
+                    for file in copied {
+                        db_moves.retain(|(old, _)| *old != file.from);
+                        moved.retain(|entry| entry.from != file.from);
+                        super::operations::move_not_recorded(
+                            file.backend.as_ref(),
+                            file.claim,
+                            &file.to,
+                        )
+                        .await;
+                        failed.push(BulkDeleteFailure::new(
+                            file.from,
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            detail.clone(),
+                        ));
+                    }
+                }
+                if renamed.is_empty() {
+                    tracing::error!("bulk move: database row migration failed: {detail}");
+                } else {
+                    tracing::error!(
+                        renamed_on_disk = db_moves.len(),
+                        "bulk move: database row migration failed and was rolled back; \
+                         {} file(s) are renamed on disk but the media table is now out \
+                         of sync (resync needed): {detail}",
+                        db_moves.len(),
+                    );
+                    db_sync_error = Some(format!(
+                        "{} file(s) were moved on disk but the media database could not \
+                         be updated: {detail}. Run a media resync to reconcile.",
+                        db_moves.len(),
+                    ));
+                }
             }
         }
     }

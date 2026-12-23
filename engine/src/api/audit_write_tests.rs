@@ -84,7 +84,7 @@ const ALLOWED: &[Allowed] = &[
         "MEDIA_MOVE",
         "the error leaves an async block whose result is checked after it: a \
          failed audit insert fails the batch's metadata transaction, which sets \
-         db_sync_error, and the batch answers 500",
+         db_sync_error or lists the files as failed, and the batch answers 500",
     ),
 ];
 
