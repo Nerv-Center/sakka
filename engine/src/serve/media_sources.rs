@@ -14,73 +14,67 @@ use url::{Host, Url};
 /// When the configuration file was written, and its size.
 type Stamp = (SystemTime, u64);
 
-struct Storage {
-    name: String,
-    public: Option<String>,
-}
-
-/// The S3 storages of the configuration file as last read.
+/// The policy sources of the S3 storages, each with a space before it to
+/// follow the sources a directive already has, and the stamp of the
+/// configuration file they were read from.
 #[derive(Default)]
-pub struct MediaSources(tokio::sync::RwLock<Option<(Stamp, Arc<[Storage]>)>>);
+pub struct MediaSources(tokio::sync::RwLock<(Option<Stamp>, String)>);
 
 impl MediaSources {
-    /// Reads the configuration only when the file changed. When it cannot be
-    /// read, the storages read before stay in use.
-    async fn storages(&self, project_dir: &Path) -> Arc<[Storage]> {
+    /// Reads the configuration once for each change of the file. When it
+    /// cannot be read, the sources read before stay in use.
+    async fn read(&self, project_dir: &Path) -> String {
         let stamp = match tokio::fs::metadata(project_dir.join("sakka.toml")).await {
             Ok(file) => file.modified().ok().map(|time| (time, file.len())),
             Err(_) => None,
         };
-        let known = match &*self.0.read().await {
-            Some((read_at, storages)) if Some(*read_at) == stamp => return storages.clone(),
-            Some((_, storages)) => storages.clone(),
-            None => Arc::from([]),
-        };
-        let Some(stamp) = stamp else {
-            return known;
-        };
-        let config = match crate::site_config::load(project_dir).await {
-            Ok(config) => config,
-            Err(error) => {
-                tracing::warn!(%error, "could not read the media storages for the content security policy");
-                return known;
+        {
+            let known = self.0.read().await;
+            if stamp.is_none() || known.0 == stamp {
+                return known.1.clone();
             }
-        };
-        let storages: Arc<[Storage]> = s3_storages(&config).into();
-        *self.0.write().await = Some((stamp, storages.clone()));
-        storages
+        }
+        // Requests that saw the same change wait here for the first one.
+        let mut known = self.0.write().await;
+        if known.0 != stamp {
+            match crate::site_config::load(project_dir).await {
+                Ok(config) => known.1 = s3_sources(&config),
+                Err(error) => {
+                    tracing::warn!(%error, "could not read the media storages for the content security policy");
+                }
+            }
+            known.0 = stamp;
+        }
+        known.1.clone()
     }
 }
 
-fn s3_storages(config: &SiteConfig) -> Vec<Storage> {
+fn s3_sources(config: &SiteConfig) -> String {
     let policy = config.headers.content_security_policy.as_deref();
-    let mut storages: Vec<Storage> = config
-        .media
-        .resolved_backends()
+    let mut sources = std::collections::BTreeSet::new();
+    for (name, storage) in config.media.resolved_backends() {
+        let Some(address) = storage.public_url.filter(|_| storage.backend_type == "s3") else {
+            continue;
+        };
+        let Some(public) = source(&address) else {
+            tracing::warn!(
+                storage = %name,
+                "browsers block videos on this storage: its public address cannot be used in the content security policy"
+            );
+            continue;
+        };
+        if policy.is_some_and(|policy| !names(policy, &public)) {
+            tracing::warn!(
+                storage = %name,
+                "content_security_policy in [headers] does not name {public} in media-src, so browsers can block videos on this storage"
+            );
+        }
+        sources.insert(public);
+    }
+    sources
         .into_iter()
-        .filter(|(_, storage)| storage.backend_type == "s3")
-        .map(|(name, storage)| {
-            let public = storage.public_url.as_deref().and_then(source);
-            match &public {
-                Some(public) if policy.is_some_and(|policy| !names(policy, public)) => {
-                    tracing::warn!(
-                        storage = %name,
-                        "content_security_policy in [headers] does not name {public} in media-src, so browsers can block videos on this storage"
-                    );
-                }
-                None if storage.public_url.is_some() => {
-                    tracing::warn!(
-                        storage = %name,
-                        "browsers block videos on this storage: its public address cannot be used in the content security policy"
-                    );
-                }
-                _ => {}
-            }
-            Storage { name, public }
-        })
-        .collect();
-    storages.sort_by(|a, b| a.name.cmp(&b.name));
-    storages
+        .map(|source| format!(" {source}"))
+        .collect()
 }
 
 /// The folder at `address` as a policy source. `None` for an address that is
@@ -121,16 +115,6 @@ fn source(address: &str) -> Option<String> {
     Some(source)
 }
 
-/// The folder of the object at `address`, a signed address.
-fn signed_source(address: &str) -> Option<String> {
-    let mut url = Url::parse(address).ok()?;
-    url.set_query(None);
-    url.set_fragment(None);
-    let folder = url.path().rsplit_once('/')?.0.to_owned();
-    url.set_path(&folder);
-    source(url.as_str())
-}
-
 /// Whether `policy` lets a page play media from `source`, by its scheme, its
 /// host or a folder above it. Host wildcards are not resolved.
 fn names(policy: &str, source: &str) -> bool {
@@ -162,44 +146,12 @@ fn names(policy: &str, source: &str) -> bool {
     })
 }
 
-/// Each source once, with a space before it, to follow the sources a
-/// directive already has.
-fn join(sources: Vec<String>) -> String {
-    let mut joined = String::new();
-    for (index, source) in sources.iter().enumerate() {
-        if !sources[..index].contains(source) {
-            joined.push(' ');
-            joined.push_str(source);
-        }
-    }
-    joined
-}
-
-/// The public addresses, for previews and for visitors who are not signed in.
-/// `/media` never redirects either to a signed address: a preview's sandbox
-/// keeps the session cookie off its requests.
+/// The public addresses of the S3 storages, the same for every page and every
+/// reader. The address files are signed for can be an internal one, so it is
+/// never named: a private video plays only when that address has the host of
+/// the storage's public address.
 pub(crate) async fn for_pages(state: &AppState) -> String {
-    let storages = state.media_sources.storages(&state.project_dir).await;
-    join(storages.iter().filter_map(|s| s.public.clone()).collect())
-}
-
-/// The public addresses and the ones private files are signed for, for the
-/// admin pages and for published pages sent with a session cookie: `/media`
-/// redirects a member there to a signed address.
-pub(super) async fn for_members(state: &AppState) -> String {
-    let storages = state.media_sources.storages(&state.project_dir).await;
-    let mut sources = Vec::new();
-    for storage in storages.iter() {
-        sources.extend(storage.public.clone());
-        let Some(client) = state.backend(&storage.name) else {
-            continue;
-        };
-        let signed = client
-            .presigned_url("video", api::media::PRESIGNED_URL_EXPIRY_SECS)
-            .await;
-        sources.extend(signed.as_deref().and_then(signed_source));
-    }
-    join(sources)
+    state.media_sources.read(&state.project_dir).await
 }
 
 /// Adds the storages to the default policy of a page. `default` is `None`
@@ -213,10 +165,12 @@ pub(super) async fn page_policy(
     req: Request,
     next: Next,
 ) -> axum::response::Response {
-    let session = api::auth::extract_cookie_token(req.headers(), state.is_https).is_some();
+    // A 304 for a theme file has no document to protect.
+    let theme_file = req.uri().path().starts_with("/static/");
     let mut response = next.run(req).await;
     // A browser can take the policy of a page it kept from the 304.
-    let page = policy::is_html(&response) || response.status() == StatusCode::NOT_MODIFIED;
+    let page = policy::is_html(&response)
+        || (response.status() == StatusCode::NOT_MODIFIED && !theme_file);
     let Some(default) = default.filter(|_| page) else {
         return response;
     };
@@ -226,11 +180,7 @@ pub(super) async fn page_policy(
     {
         return response;
     }
-    let sources = if session {
-        for_members(&state).await
-    } else {
-        for_pages(&state).await
-    };
+    let sources = for_pages(&state).await;
     if sources.is_empty() {
         return response;
     }

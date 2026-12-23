@@ -480,7 +480,7 @@ pub(super) async fn serve_cms(
         }
     };
     let storages = if crate::serve::policy::is_html(&response) {
-        media_sources::for_members(&state).await
+        media_sources::for_pages(&state).await
     } else {
         String::new()
     };

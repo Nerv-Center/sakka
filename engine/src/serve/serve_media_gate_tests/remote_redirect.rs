@@ -263,53 +263,55 @@ async fn a_file_that_turns_private_during_the_request_is_refused() {
     assert_eq!(answer, missing);
 }
 
-/// The media sources of `response`'s content security policy.
-fn media_sources_of(response: &axum::response::Response) -> &str {
-    response.headers()[header::CONTENT_SECURITY_POLICY]
-        .to_str()
-        .unwrap()
-        .split("; ")
-        .find_map(|directive| directive.strip_prefix("media-src "))
-        .unwrap()
-}
-
 #[tokio::test]
-async fn a_private_video_plays_for_a_member() {
+async fn no_page_names_the_host_that_files_are_signed_for() {
     let site = Site::new().await;
-    let (status, headers, _) = site.get("vault/clip.mp4", Some(site.member)).await;
-    assert_eq!(status, StatusCode::FOUND);
+    let (_, headers, _) = site.get("vault/clip.mp4", Some(site.member)).await;
     let location = headers[header::LOCATION].to_str().unwrap();
+    assert!(location.starts_with("https://signed.example/"));
 
-    let storages = media_sources::for_members(&site.state).await;
-    let mut admin = axum::response::Html("<main>Admin</main>").into_response();
-    crate::serve::policy::apply_cms_headers(&mut admin, &storages);
-
+    let default = HeaderValue::from_static("default-src 'self'");
     let pages = axum::Router::new()
         .route(
             "/",
             axum::routing::get(|| async { axum::response::Html("page") }),
         )
         .layer(axum::middleware::from_fn_with_state(
-            (
-                site.state.clone(),
-                Some(HeaderValue::from_static("default-src 'self'")),
-            ),
+            (site.state.clone(), Some(default)),
             media_sources::page_policy,
         ));
-    let mut request = authed_request(&site.state, site.member).await;
-    *request.uri_mut() = "/".parse().unwrap();
-    let member = pages.clone().oneshot(request).await.unwrap();
-    let visitor = pages.oneshot(anon_request()).await.unwrap();
-
-    let all = "https://cdn.example/files/ https://signed.example/ https://stopped.example/";
-    assert_eq!(media_sources_of(&admin), format!("'self' blob: {all}"));
-    assert_eq!(media_sources_of(&member), format!("'self' {all}"));
-    assert!(all.split(' ').any(|source| location.starts_with(source)));
-
-    let (status, ..) = site.get("vault/clip.mp4", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        media_sources_of(&visitor),
-        "'self' https://cdn.example/files/ https://stopped.example/"
+    let mut made_up = anon_request();
+    made_up.headers_mut().insert(
+        header::COOKIE,
+        HeaderValue::from_static("sakka_session=made-up"),
     );
+    let mut answers = Vec::new();
+    for request in [
+        anon_request(),
+        authed_request(&site.state, site.member).await,
+        made_up,
+    ] {
+        let answer = pages.clone().oneshot(request).await.unwrap();
+        answers.push(("'self'", answer));
+    }
+    let mut admin = axum::response::Html("<main>Admin</main>").into_response();
+    let storages = media_sources::for_pages(&site.state).await;
+    crate::serve::policy::apply_cms_headers(&mut admin, &storages);
+    answers.push(("'self' blob:", admin));
+
+    for (own, answer) in answers {
+        let policy = answer.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let sources = policy
+            .split("; ")
+            .find_map(|directive| directive.strip_prefix("media-src "));
+        assert_eq!(
+            sources,
+            Some(format!("{own} https://cdn.example/files/ https://stopped.example/").as_str())
+        );
+        for value in answer.headers().values() {
+            assert!(!value.to_str().unwrap().contains("signed.example"));
+        }
+    }
 }

@@ -77,7 +77,7 @@ async fn the_policy_is_unchanged_without_an_s3_storage() {
         .await
         .unwrap();
     assert_eq!(policy, default_policy());
-    assert_eq!(for_members(&state).await, "");
+    assert_eq!(for_pages(&state).await, "");
 }
 
 #[tokio::test]
@@ -188,20 +188,28 @@ fn an_address_cannot_change_the_policy() {
     }
 }
 
-#[test]
-fn a_signed_address_gives_the_folder_of_its_object() {
-    for (address, expected) in [
-        (
-            "https://bucket.s3.example.com/video?X-Amz-Expires=3600",
-            "https://bucket.s3.example.com/",
-        ),
-        (
-            "https://s3.example.com/bucket/video?X-Amz-Expires=3600",
-            "https://s3.example.com/bucket/",
-        ),
-    ] {
-        assert_eq!(signed_source(address).as_deref(), Some(expected));
-    }
+/// Writes `text`, padded to `length`, with the file time `time`.
+fn write_at(path: &Path, text: &str, length: usize, time: SystemTime) {
+    std::fs::write(path, format!("{text:\n<length$}")).unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+#[tokio::test]
+async fn a_broken_configuration_is_read_once_for_each_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = state(tmp.path(), SITE).await;
+    let path = tmp.path().join("sakka.toml");
+    let changed = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    write_at(&path, "title = ", 400, changed);
+    assert_eq!(for_pages(&state).await, "");
+
+    let repaired = [SITE, &s3("cold", "https://cdn.example")].concat();
+    write_at(&path, &repaired, 400, changed);
+    assert_eq!(for_pages(&state).await, "");
+
+    write_at(&path, &repaired, 400, changed + Duration::from_secs(1));
+    assert_eq!(for_pages(&state).await, " https://cdn.example/");
 }
 
 #[test]

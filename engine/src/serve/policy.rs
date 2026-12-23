@@ -4,7 +4,7 @@ use crate::serve::*;
 
 /// The compiled admin document previews inert original files through local blobs.
 /// Script and frame sources remain independent of those image/media permissions.
-/// `storages` holds the media sources from [`media_sources::for_members`].
+/// `storages` holds the media sources from [`media_sources::for_pages`].
 pub(super) fn apply_cms_headers(res: &mut axum::response::Response, storages: &str) {
     if is_html(res) {
         let policy = format!(
