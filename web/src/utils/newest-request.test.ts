@@ -1,5 +1,7 @@
-import { expect, it, vi } from 'vitest'
-import { createNewestRequest } from './newest-request'
+import { afterEach, expect, it, vi } from 'vitest'
+import { createNewestRequest, REQUEST_LIMIT_MS } from './newest-request'
+
+afterEach(() => { vi.useRealTimers() })
 
 function fixture() {
   const sent: { argument: string; resolve: (value: string) => void; reject: (error: Error) => void }[] = []
@@ -63,4 +65,29 @@ it('sends nothing after it is disposed and releases the waiting caller', async (
   sent[0]!.resolve('A'); await first
   await newest.request('c')
   expect(send).toHaveBeenCalledTimes(1); expect(succeeded).not.toHaveBeenCalled()
+})
+
+it('fails a request without an answer at the time limit and drops its late answer', async () => {
+  vi.useFakeTimers()
+  const { sent, succeeded, failed, ended, newest } = fixture()
+  const first = newest.request('a')
+  await vi.advanceTimersByTimeAsync(REQUEST_LIMIT_MS - 1)
+  expect(failed).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1); await first
+  expect(failed.mock.calls).toEqual([[new Error()]]); expect(ended).toHaveBeenCalledTimes(1)
+  sent[0]!.resolve('A'); await vi.advanceTimersByTimeAsync(0)
+  expect(succeeded).not.toHaveBeenCalled()
+})
+
+it('sends the waiting request once an unanswered one reaches the time limit', async () => {
+  vi.useFakeTimers()
+  const { sent, succeeded, failed, newest } = fixture()
+  void newest.request('a')
+  const last = newest.request('b')
+  await vi.advanceTimersByTimeAsync(REQUEST_LIMIT_MS)
+  expect(failed).not.toHaveBeenCalled()
+  expect(sent.map(request => request.argument)).toEqual(['a', 'b'])
+  sent[1]!.resolve('B'); await last
+  expect(succeeded.mock.calls).toEqual([['B', 'b']])
+  expect(vi.getTimerCount()).toBe(0)
 })
