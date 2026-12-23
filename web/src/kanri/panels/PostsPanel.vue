@@ -318,6 +318,22 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
     // Preserve the list's unit when merging the update response.
     if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated }
   }
+  await refreshStatus(key)
+}
+
+/** Shows the state of a saved post, which only the lists give. The save stands when they cannot be read. */
+async function refreshStatus(key: string) {
+  const request = blockedRequest
+  try {
+    const [listed, blocked] = await Promise.all([
+      props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts(),
+      showsBlocked.value ? listEveryBlockedPost(scopeSlug.value) : null,
+    ])
+    if (blocked && request === blockedRequest) blockedPosts.value = blocked
+    const fresh = [...listed, ...(blocked ?? [])].find(p => postKey(p) === key)
+    const row = posts.value.find(p => postKey(p) === key)
+    if (row && fresh) row.status = fresh.status
+  } catch { /* The row keeps the state it had. */ }
 }
 </script>
 

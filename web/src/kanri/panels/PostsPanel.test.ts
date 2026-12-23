@@ -323,6 +323,20 @@ describe('PostsPanel Schedule blocked filter', () => {
     expect(rowTitles(wrapper).sort()).toEqual(['B title', 'C title'])
   })
 
+  it('takes a post out of the list once a quick edit published it', async () => {
+    const published = { ...post('a', 'A title'), status: { ...blocked('a', 'A title').status!, state: 'published' as const, scheduledFor: null } }
+    postLists.listEveryBlockedPost.mockResolvedValueOnce([blocked('a', 'A title'), blocked('b', 'B title')]).mockResolvedValue([blocked('b', 'B title')])
+    const wrapper = await render([])
+    await choose(wrapper, 'scheduleBlocked')
+    api.updatePost.mockResolvedValue(post('a', 'A title'))
+    api.listReadablePosts.mockResolvedValue([published])
+    await wrapper.getComponent(PostTable).props('savePost')(blocked('a', 'A title'), { draft: false })
+    await flushPromises()
+    expect(rowTitles(wrapper)).toEqual(['B title'])
+    await choose(wrapper, '')
+    expect(wrapper.getComponent(PostTable).props('posts').find((p: PostEntry) => p.slug === 'a')?.status?.state).toBe('published')
+  })
+
   it('keeps the filter bar when the posts cannot be loaded, and loads them on Retry', async () => {
     postLists.listEveryBlockedPost.mockRejectedValueOnce(new Error('Database is unavailable.')).mockResolvedValueOnce([blocked('a', 'A title')])
     const wrapper = await render([])

@@ -207,3 +207,31 @@ it('preserves milliseconds from the update response without changing the date', 
   await flushPromises()
   expect(table.props('posts')[0].modified).toBe(1791849600000)
 })
+
+describe('PostsPanel row state after a quick edit', () => {
+  const status = (state: string) => ({ state, draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: null, live: null })
+  const before = { ...post('edited', true), status: status('scheduleBlocked') }
+
+  async function save() {
+    vi.mocked(listSpacePosts).mockResolvedValueOnce([before] as never)
+    vi.mocked(updatePost).mockResolvedValue(post('edited', false) as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const table = w.findComponent({ name: 'PostTable' })
+    await table.props('savePost')(before, { draft: false })
+    await flushPromises()
+    return table.props('posts')[0]
+  }
+
+  it('shows the state the server gives the saved post', async () => {
+    vi.mocked(listSpacePosts).mockResolvedValue([{ ...post('edited', false), title: 'From the list', status: status('published') }] as never)
+    const row = await save()
+    expect([row.title, row.draft, row.status.state]).toEqual(['edited', false, 'published'])
+  })
+
+  it('keeps the saved fields when the state cannot be read', async () => {
+    vi.mocked(listSpacePosts).mockRejectedValue(new Error('Offline'))
+    const row = await save()
+    expect([row.draft, row.status.state]).toEqual([false, 'scheduleBlocked'])
+  })
+})
