@@ -252,7 +252,8 @@ impl Site {
         .unwrap();
     }
 
-    /// Another member gives `refused` a new time, which has passed.
+    /// A site administrator with a role in the space gives `refused` a new
+    /// time, which has passed.
     async fn reschedule(&self) {
         const NEW: &str = "2021-01-01T00:00:00Z";
         if self.kind != Kind::Managed {
@@ -263,7 +264,7 @@ impl Site {
             return;
         }
         let editor =
-            sakka_db::users::create(&self.pool, "editor", "x", sakka_db::users::Role::User)
+            sakka_db::users::create(&self.pool, "editor", "x", sakka_db::users::Role::Admin)
                 .await
                 .unwrap();
         sakka_db::permissions::set(&self.pool, editor, "news", "space-admin")
