@@ -118,7 +118,8 @@ const localPublishAt = computed({
         <DateInput v-model="localPublishAt" time class="w-full" />
         <button
           v-if="publishAt"
-          class="mt-1 text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0"
+          class="mt-1 text-xs text-admin-muted enabled:hover:text-admin-fg bg-transparent border-none cursor-pointer p-0 disabled:opacity-50 disabled:cursor-default"
+          :disabled="limitedEditing"
           @click="publishAt = null"
         >
           {{ t('editor.publishingBlock.clearSchedule') }}

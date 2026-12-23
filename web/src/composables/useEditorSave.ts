@@ -103,8 +103,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
     if (action === 'draft' && before.draft && hasNewTime && opts.isLiveMode.value) action = 'schedule'
     if (action) sent.draft = action === 'draft'
-    // A blocked draft leaves that state only for a time still to come. Any other time is not saved.
-    const staysBlocked = action === 'draft' && before.draft && time !== null && !hasNewTime
+    // A blocked draft leaves that state only for a time still to come, or for none. Any other time is not saved.
+    // An administrator could not open the draft of another author without its blocked time.
+    const staysBlocked = action === 'draft' && blockedTime !== null &&
+      (opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime))
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
     const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime

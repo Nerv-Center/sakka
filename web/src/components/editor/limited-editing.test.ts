@@ -64,7 +64,7 @@ it('does not open the summary of an article that is changed in part', async () =
 })
 
 it.each([
-  ['publishing', ['settings-article-title', 'datetime-local', 'Clear schedule', 'text']],
+  ['publishing', ['settings-article-title', 'datetime-local', 'text']],
   ['identity', []], ['sharing', []], ['presentation', []], ['danger', []],
 ])('leaves only the title, the time and the version note to change in the %s settings', async (section, always) => {
   route.query = { section }
