@@ -190,10 +190,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     leaving = false
     const operation = doSave(action, renameTo)
     pendingSave = operation
-    const target = await operation
-    pendingSave = null
-    if (target && !leaving && !disposed) await router.replace(target)
-    endingBlock.value = false
+    try {
+      const target = await operation
+      pendingSave = null
+      if (target && !leaving && !disposed) await router.replace(target)
+    } finally { endingBlock.value = false }
   }
 
   /** Waits for a running save. False when the editor has moved to another document since, or is about to. */

@@ -183,6 +183,15 @@ describe('useEditorSave', () => {
       expect([seen, editor.endingBlock.value]).toEqual([[false, true, true, true], false])
     })
 
+    it('takes input again when the way back to the list fails', async () => {
+      vi.mocked(getPost).mockRejectedValueOnce(missing)
+      replace.mockRejectedValueOnce(new Error('page not loaded'))
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      await expect(editor.updatePublished()).rejects.toThrow('page not loaded')
+      expect(editor.endingBlock.value).toBe(false)
+    })
+
     it('keeps the time of a draft whose text is saved', async () => {
       const { opts, editor } = open(true)
       await editor.saveDraft()
