@@ -13,7 +13,8 @@ use crate::{Db, Pool, content_references, reach, sq};
 /// Block the scheduled posts of `user`, in `space` or everywhere, before the
 /// caller takes the user's access. Only a space where the enabled account holds
 /// a write role now can lose it, so a post that got a new time after an earlier
-/// loss keeps it. A post whose time has passed stays public and is not changed.
+/// loss keeps it. A post whose time has passed stays public and is not changed,
+/// and a draft has no schedule to block.
 /// The caller holds the publication queue, so no scheduler publishes one of
 /// them at the same time.
 pub(crate) async fn block_scheduled_in(
@@ -24,7 +25,7 @@ pub(crate) async fn block_scheduled_in(
     let now = sakka_content::dates::now_seconds();
     let posts = format!(
         "UPDATE posts SET access_lost_at=$1 WHERE author_id=$2 AND access_lost_at IS NULL \
-         AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3) AND {writes}",
+         AND draft=FALSE AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3) AND {writes}",
         due = reach::due_by("posts.publish_at", now),
         writes = reach::may_write("$2", "posts.space"),
     );

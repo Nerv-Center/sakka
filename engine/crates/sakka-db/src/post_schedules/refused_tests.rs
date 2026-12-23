@@ -298,8 +298,28 @@ async fn a_blocked_post_restored_from_the_trash_stays_blocked() {
     }
 }
 
+/// Nothing schedules a draft, so a loss of access blocks nothing.
+#[tokio::test]
+async fn a_loss_is_not_recorded_on_a_draft() {
+    for loss in LOSSES {
+        let (pool, author) = desk("blog", LATER).await;
+        sqlx::query("UPDATE posts SET draft=TRUE")
+            .execute(&pool)
+            .await
+            .unwrap();
+        lose(&pool, author, loss).await;
+        assert_eq!(
+            refused_schedules(&pool).await.unwrap(),
+            Default::default(),
+            "{loss:?}"
+        );
+        cleanup(pool).await;
+    }
+}
+
 /// Accounts without access before the upgrade: a post already due or without a
-/// time stays public, and one with a later or unreadable time is blocked.
+/// time stays public, and one with a later or unreadable time is blocked. A
+/// draft is not.
 #[tokio::test]
 async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
     use crate::content_references::{ReferenceState, backfill, owned};
@@ -317,19 +337,21 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
                 .await
                 .unwrap();
         }
-        for (when, publish_at) in [
-            ("due", PAST),
-            ("empty", ""),
-            ("later", LATER),
-            ("unreadable", "soon"),
+        for (when, publish_at, draft) in [
+            ("due", PAST, false),
+            ("empty", "", false),
+            ("later", LATER, false),
+            ("unreadable", "soon", false),
+            ("draft", LATER, true),
         ] {
             sqlx::query(sq(
-                "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id,publish_at) \
-                 VALUES('desk','general',$1,$1,'2026-01-01',0,$2,$3)",
+                "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id,publish_at,draft) \
+                 VALUES('desk','general',$1,$1,'2026-01-01',0,$2,$3,$4)",
             ))
             .bind(format!("{name}-{when}"))
             .bind(author)
             .bind(publish_at)
+            .bind(draft)
             .execute(&pool)
             .await
             .unwrap();

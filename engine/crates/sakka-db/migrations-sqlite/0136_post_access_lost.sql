@@ -27,9 +27,10 @@ DROP TABLE trashed_post_authors;
 ALTER TABLE trashed_post_authors_new RENAME TO trashed_post_authors;
 
 -- Authors without access now lost it now: a time that has passed keeps its
--- post public, and a later one is blocked.
+-- post public, and a later one is blocked. A draft has no schedule.
 UPDATE posts SET access_lost_at = CAST(strftime('%s','now') AS INTEGER)
-WHERE author_id IS NOT NULL AND publish_at IS NOT NULL AND publish_at <> ''
+WHERE draft = FALSE AND author_id IS NOT NULL
+  AND publish_at IS NOT NULL AND publish_at <> ''
   AND NOT EXISTS (
     SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
     WHERE u.id = posts.author_id AND u.disabled = FALSE
