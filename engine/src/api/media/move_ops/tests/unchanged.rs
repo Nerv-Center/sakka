@@ -1,19 +1,21 @@
-//! A move that is refused or put back leaves its videos with their encodes and
-//! frees their names.
+//! A move that is refused or put back, or an upload with a taken name, leaves
+//! the videos with their encodes and frees their names.
 
 use super::base_row;
 use crate::api::mutation::endpoint_tests::operator;
 use crate::api::rbac_http_test::{grant_space_role, post_request, seed_space};
 use crate::serve::AppState;
-use axum::http::StatusCode;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
 use sakka_db::baitai_jobs::video_variant;
 use sakka_db::media::{self, uploads};
+use sakka_db::settings;
 use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tower::ServiceExt;
 
-const BYTES: &[u8] = b"video bytes";
+const BYTES: &[u8] = b"\0\0\0\x14ftypqt  video bytes";
 
 struct Setup {
     tmp: tempfile::TempDir,
@@ -67,6 +69,27 @@ impl Setup {
             .await
             .unwrap()
             .status()
+    }
+
+    /// Upload `bytes` as `a.mov` without a space.
+    async fn upload(&self, bytes: &[u8]) -> (StatusCode, serde_json::Value) {
+        let mut body = b"--part\r\nContent-Disposition: form-data; name=\"file\"; \
+            filename=\"a.mov\"\r\nContent-Type: video/quicktime\r\n\r\n"
+            .to_vec();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n--part--\r\n");
+        let request = Request::post("/media")
+            .header("cookie", format!("sakka_session={}", self.session))
+            .header("content-type", "multipart/form-data; boundary=part")
+            .body(Body::from(body))
+            .unwrap();
+        let response = crate::api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
     }
 
     /// Send a request whose session ends when it reaches `pause`.
@@ -187,4 +210,50 @@ async fn a_storage_move_that_copies_nothing_keeps_the_encodes() {
     assert_eq!(other.get("taken.mov").await.unwrap(), existing);
     assert!(other.get("altered.mov").await.is_err());
     assert!(setup.tmp.path().join("media/taken.mov").exists());
+}
+
+#[tokio::test]
+async fn an_upload_leaves_a_file_with_its_name_as_it_was() {
+    let another = b"\0\0\0\x14ftypqt  other bytes";
+    for (site_cap, bytes, expected) in [
+        ("0", another.as_slice(), StatusCode::OK),
+        ("0", BYTES, StatusCode::OK),
+        ("1", another.as_slice(), StatusCode::INSUFFICIENT_STORAGE),
+    ] {
+        let setup = Setup::new().await;
+        let pool = &setup.state.pool;
+        for (setting, value) in [
+            (settings::MEDIA_CONVERT_VIDEO_NORMALIZE, "false"),
+            (settings::MEDIA_CONVERT_VIDEO_OPTIMIZE, "false"),
+            (settings::MEDIA_CONVERT_VIDEO_AV1, "false"),
+            (settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES, "0"),
+            (settings::MEDIA_UPLOAD_SITE_CAP_BYTES, site_cap),
+        ] {
+            settings::set(pool, setting, value).await.unwrap();
+        }
+        setup.add("a.mov").await;
+        // The source copy stays, so the name keeps an earlier claim.
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+        });
+        let status = setup.post("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::OK);
+        finish_video(pool, "a.mov", "other").await.unwrap();
+        let before = media::find(pool, "a.mov").await.unwrap().unwrap();
+
+        let (status, answer) = setup.upload(bytes).await;
+        assert_eq!(status, expected, "{answer}");
+        if status == StatusCode::OK {
+            assert_eq!(answer[0]["name"], "a-2.mov");
+        }
+        let after = media::find(pool, "a.mov").await.unwrap().unwrap();
+        assert_eq!(after.sha256, before.sha256);
+        assert_eq!(after.backend, "other");
+        assert!(!after.is_private);
+        let other = setup.state.backend("other").unwrap();
+        assert_eq!(other.get("a.mov").await.unwrap(), BYTES);
+        assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
+        let encode = video_variant(pool, "a.mov").await.unwrap();
+        assert_eq!(encode, Some(true));
+    }
 }

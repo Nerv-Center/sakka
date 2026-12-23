@@ -5,12 +5,18 @@ use crate::{Db, Pool};
 use anyhow::Result;
 use sqlx::Transaction;
 
-/// Whether an upload may use the unverified name `filename` again. It may retry
-/// an upload whose result is unknown, which has a row in the library. A name
-/// without one can still have files of another upload, and only a delete, which
-/// removes them, frees it.
-pub(super) async fn may_retry(tx: &mut Transaction<'_, Db>, filename: &str) -> Result<bool> {
-    Ok(crate::media::find(&mut **tx, filename).await?.is_some())
+/// Whether an upload may use `filename`, a name with an earlier claim. A
+/// verified name is taken while it has a row in the library, and free after
+/// that. An unverified one with a row is an upload whose result is unknown,
+/// which may be retried. Without a row it can still have files of another
+/// upload, and only a delete, which removes them, frees it.
+pub(super) async fn may_upload(
+    tx: &mut Transaction<'_, Db>,
+    filename: &str,
+    verified: bool,
+) -> Result<bool> {
+    let has_row = crate::media::find(&mut **tx, filename).await?.is_some();
+    Ok(verified != has_row)
 }
 
 /// Note for each name claimed with `token` which storage holds its files: the
@@ -104,6 +110,53 @@ mod tests {
             uploads::reject(claim, previous.as_ref(), "clip.mov")
                 .await
                 .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_takes_only_a_free_name_or_one_whose_upload_is_unknown() {
+        for (verified, has_row, allowed) in [
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            let case = format!("verified: {verified}, row: {has_row}");
+            let pool = crate::test_support::pool().await;
+            let owner = crate::users::create(&pool, "owner", "*", crate::users::Role::User)
+                .await
+                .unwrap();
+            if has_row {
+                crate::media::upsert(&pool, &row(owner)).await.unwrap();
+            }
+            sqlx::query(crate::sq(
+                "INSERT INTO media_uploads
+                 (filename, token, uploaded_by, pending, verified, retain_authority)
+                 VALUES ('clip.mov', 'earlier', $1, FALSE, $2, TRUE)",
+            ))
+            .bind(owner)
+            .bind(verified)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let reserved = uploads::reserve(&pool, &row(owner), Some(owner), false)
+                .await
+                .unwrap();
+            assert_eq!(reserved.is_some(), allowed, "{case}");
+            if let Some((claim, previous)) = reserved {
+                uploads::reject(claim, previous.as_ref(), "clip.mov")
+                    .await
+                    .unwrap();
+            }
+            // An upload that wrote nothing leaves the name as it was.
+            let after: (bool, bool) = sqlx::query_as("SELECT pending, verified FROM media_uploads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(after, (false, verified), "{case}");
+            let stored = crate::media::find(&pool, "clip.mov").await.unwrap();
+            assert_eq!(stored.is_some(), has_row, "{case}");
         }
     }
 

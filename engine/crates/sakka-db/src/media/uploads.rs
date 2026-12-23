@@ -180,7 +180,7 @@ async fn acquire_inner(
             {
                 return Ok(ClaimAdmission::Conflict);
             }
-            if upload && !old.verified && !stored_files::may_retry(&mut tx, name).await? {
+            if upload && !stored_files::may_upload(&mut tx, name, old.verified).await? {
                 return Ok(ClaimAdmission::Conflict);
             }
             let result = sqlx::query(crate::sq(
