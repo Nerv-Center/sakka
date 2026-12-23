@@ -380,7 +380,7 @@ mod enqueue_policy_tests {
 async fn derive_is_private_from_space(
     pool: &sakka_db::Pool,
     filename: &str,
-) -> Result<bool, sqlx::Error> {
+) -> anyhow::Result<bool> {
     let Some(space_slug) = media::scoped_prefix(filename) else {
         return Ok(false);
     };
