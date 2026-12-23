@@ -2,6 +2,7 @@
 
 use super::DestinationLease;
 use axum::http::StatusCode;
+use std::time::Duration;
 
 const CHILD: &str = "SAKKA_TEST_DESTINATION_LOCK_PROJECT";
 
@@ -117,4 +118,32 @@ async fn backend_lock_is_shared_by_name_across_processes() {
         .await
         .unwrap_err();
     assert_eq!(refused.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_outlasts_a_momentary_lock_test() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let test = DestinationLease::exclusive(project, "archive")
+        .await
+        .unwrap();
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        drop(test);
+    };
+    let (writer, ()) = tokio::join!(DestinationLease::shared(project, "archive"), release);
+    writer.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_gives_up_on_a_held_lock_after_a_tenth_of_a_second() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let _edit = DestinationLease::exclusive(project, "archive")
+        .await
+        .unwrap();
+    let start = tokio::time::Instant::now();
+    let refused = DestinationLease::shared(project, "archive").await;
+    assert_eq!(refused.unwrap_err().status(), StatusCode::CONFLICT);
+    assert!(start.elapsed() <= Duration::from_millis(110));
 }

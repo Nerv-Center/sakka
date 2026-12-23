@@ -3,14 +3,25 @@
 
 use crate::api::ApiError;
 use crate::project_lock::{check_private_directory, ordinary, private_directory};
+use axum::http::StatusCode;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) const LOCK_DIRECTORY: &str = ".sakka-media-locks";
+
+/// Waits between a writer's attempts. A settings request tests the lock for
+/// a moment even when it changes nothing, and that must not refuse a writer.
+const SHARED_RETRY_DELAYS: [Duration; 4] = [
+    Duration::from_millis(5),
+    Duration::from_millis(15),
+    Duration::from_millis(30),
+    Duration::from_millis(50),
+];
 
 /// The last owner releases the lock. Never unlink the lock file, as another
 /// process may already have it open.
@@ -34,6 +45,14 @@ impl Drop for DestinationLock {
 
 impl DestinationLease {
     pub(crate) async fn shared(project: &Path, name: &str) -> Result<Self, ApiError> {
+        for delay in SHARED_RETRY_DELAYS {
+            match Self::acquire_creating(project, name, false).await {
+                Err(error) if error.status() == StatusCode::CONFLICT => {
+                    tokio::time::sleep(delay).await;
+                }
+                result => return result,
+            }
+        }
         Self::acquire_creating(project, name, false).await
     }
 
