@@ -244,8 +244,8 @@ async fn render(
     };
     let html = match html {
         Some(html) => Some(
-            crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, html, None)
-                .await,
+            crate::media_read::finish_rendered_html(&state.pool, context.addresses, html, None)
+                .await?,
         ),
         None => None,
     };

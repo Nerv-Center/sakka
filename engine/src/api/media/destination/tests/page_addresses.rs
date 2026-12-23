@@ -189,13 +189,17 @@ fn document(body: &str) -> DocumentDraft {
 }
 
 async fn text(response: axum::response::Response) -> String {
+    let (status, text) = answer(response).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    text
+}
+
+async fn answer(response: axum::response::Response) -> (StatusCode, String) {
     let status = response.status();
     let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024)
         .await
         .unwrap();
-    let text = String::from_utf8(bytes.to_vec()).unwrap();
-    assert_eq!(status, StatusCode::OK, "{text}");
-    text
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
 #[tokio::test]
@@ -266,5 +270,95 @@ async fn names_without_a_row_full_addresses_and_text_stay_as_written() {
         "src=\"https://cdn.example/files/news/a.png\"",
     ] {
         assert!(page.contains(expected), "{expected}: {page}");
+    }
+}
+
+/// The answers of the three preview routes to a page with a private S3 file.
+async fn preview_answers(site: &Site, post: &PostDocumentState) -> Vec<(StatusCode, String)> {
+    let body = "#media(\"news/secret.png\")";
+    let mut answers = Vec::new();
+    for (path, request) in [
+        ("/preview".to_owned(), serde_json::json!({ "body": body })),
+        (
+            "/preview/html".to_owned(),
+            serde_json::json!({ "html": format!("<img src=\"{CDN}/news/secret.png\">") }),
+        ),
+        (
+            format!("/post-documents/{}/preview", post.post_id),
+            serde_json::json!({
+                "document": document(body),
+                "localRevision": 1,
+                "dependencyKey": "",
+            }),
+        ),
+    ] {
+        let response = site
+            .router
+            .clone()
+            .oneshot(post_request(&path, Some(&site.session), request))
+            .await
+            .unwrap();
+        answers.push(answer(response).await);
+    }
+    answers
+}
+
+#[tokio::test]
+async fn a_preview_fails_when_its_files_cannot_be_looked_up() {
+    let site = Site::new().await;
+    site.use_s3_for_news().await;
+    site.add_file("news/secret.png", "cold", true).await;
+    let (post, _) = site.publish("Text").await;
+    for (status, answer) in preview_answers(&site, &post).await {
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(!answer.contains(&format!("{CDN}/")), "{answer}");
+    }
+
+    sqlx::query("ALTER TABLE media_metadata RENAME TO media_metadata_unavailable")
+        .execute(&site.state.pool)
+        .await
+        .unwrap();
+    for (status, answer) in preview_answers(&site, &post).await {
+        assert!(status.is_server_error(), "{status}: {answer}");
+        assert!(!answer.contains("secret.png"), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_preview_fails_when_the_configuration_cannot_be_read() {
+    let site = Site::new().await;
+    site.add_file("news/secret.png", "cold", true).await;
+    let (post, _) = site.publish("Text").await;
+    std::fs::write(site.state.project_dir.join("sakka.toml"), "title = ").unwrap();
+    for (status, answer) in preview_answers(&site, &post).await {
+        assert!(!status.is_success(), "{answer}");
+        assert!(!answer.contains("secret.png"), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_preview_with_too_many_files_is_refused() {
+    let site = Site::new().await;
+    let limit = crate::media_read::MAX_PREVIEW_FILES;
+    for (count, expected) in [
+        (limit, StatusCode::OK),
+        (limit + 1, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let html: String = (0..count)
+            .map(|index| format!("<img src=\"{CDN}/{index}.png\">"))
+            .collect();
+        let response = site
+            .router
+            .clone()
+            .oneshot(post_request(
+                "/preview/html",
+                Some(&site.session),
+                serde_json::json!({ "html": html }),
+            ))
+            .await
+            .unwrap();
+        let (status, text) = answer(response).await;
+        assert_eq!(status, expected);
+        assert!(!text.contains(CDN));
     }
 }

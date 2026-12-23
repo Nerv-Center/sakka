@@ -263,9 +263,9 @@ pub(crate) fn media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
 
 /// The decision for `name` by its remote row: readable only when the row
 /// that decides keeps its bytes on a backend other than this disk, whether
-/// or not `media/` also holds a copy. `/media` never serves such a file and
-/// the card build leaves it off, so only the cover check on save uses this
-/// decision.
+/// or not `media/` also holds a copy. The card build leaves such a file off,
+/// so only the cover check on save uses this decision. `/media` redirects to
+/// the file and decides by its two parts.
 #[cfg(feature = "serve")]
 pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     match (
@@ -283,7 +283,10 @@ pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRea
 /// [`row_requirement`] for a remote row: the first candidate with a row
 /// decides, and it must be on a remote backend.
 #[cfg(feature = "serve")]
-fn remote_row_requirement(name: &str, facts: &impl MediaFacts) -> Result<Option<String>, Refused> {
+pub(crate) fn remote_row_requirement(
+    name: &str,
+    facts: &impl MediaFacts,
+) -> Result<Option<String>, Refused> {
     row_requirement_at(name, facts, false, Err(Refused))
 }
 
@@ -315,6 +318,10 @@ pub(crate) struct DbMediaRows {
     pub handle: tokio::runtime::Handle,
     pub pool: sakka_db::Pool,
     pub local_backends: HashSet<String>,
+    /// Whether [`LoadMediaRows::library`] loads files with neither alt text
+    /// nor a focal point: a site with a remote storage corrects their
+    /// addresses.
+    pub every_file: bool,
 }
 
 #[cfg(feature = "serve")]
@@ -346,7 +353,12 @@ impl LoadMediaRows for DbMediaRows {
     }
 
     fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
-        self.handle.block_on(library_facts(&self.pool, None))
+        let files = if self.every_file {
+            LibraryFiles::Every
+        } else {
+            LibraryFiles::Described
+        };
+        self.handle.block_on(library_facts(&self.pool, files))
     }
 }
 
@@ -359,22 +371,36 @@ impl LoadMediaRows for NoMediaRows {
     }
 }
 
-/// Load what an anonymous rendered page may use of the library: of the files
-/// in `names`, or of every file.
+/// The files [`library_facts`] loads.
+#[cfg(feature = "serve")]
+pub(crate) enum LibraryFiles<'a> {
+    /// Files with alt text or a focal point.
+    Described,
+    Every,
+    Named(&'a [String]),
+}
+
+/// Load what an anonymous rendered page may use of the library.
 #[cfg(feature = "serve")]
 pub(crate) async fn library_facts(
     pool: &sakka_db::Pool,
-    names: Option<&[String]>,
+    files: LibraryFiles<'_>,
 ) -> anyhow::Result<HashMap<String, LibraryFacts>> {
     use sakka_db::media::{metadata, uploads};
 
-    let (rendered, blocked) = match names {
-        Some(names) => (
+    let (rendered, blocked) = match files {
+        LibraryFiles::Described => {
+            let rendered = metadata::for_render(pool).await?;
+            let names: Vec<String> = rendered.keys().cloned().collect();
+            let blocked = uploads::read_blocked_many(pool, &names).await?;
+            (rendered, blocked)
+        }
+        LibraryFiles::Named(names) => (
             metadata::for_render_many(pool, names).await?,
             uploads::read_blocked_many(pool, names).await?,
         ),
-        None => (
-            metadata::for_render(pool).await?,
+        LibraryFiles::Every => (
+            metadata::for_render_all(pool).await?,
             uploads::blocked_names(pool).await?,
         ),
     };
@@ -410,52 +436,56 @@ pub(crate) async fn library_facts(
         .collect())
 }
 
-/// The media address prefixes of the site at `project_dir`; `/media` alone
-/// when its configuration cannot be read.
+/// The media address prefixes of the site at `project_dir`.
 #[cfg(feature = "serve")]
-pub(crate) async fn media_addresses(project_dir: &Path) -> MediaAddresses {
-    match crate::site_config::load(project_dir).await {
-        Ok(config) => MediaAddresses::new(&config.base_url, &config.media),
-        Err(error) => {
-            tracing::warn!(%error, "media configuration lookup failed");
-            MediaAddresses::default()
-        }
-    }
+pub(crate) async fn media_addresses(project_dir: &Path) -> anyhow::Result<MediaAddresses> {
+    let config = crate::site_config::load(project_dir).await?;
+    Ok(MediaAddresses::new(&config.base_url, &config.media))
 }
+
+/// How many file names of one preview are looked up.
+#[cfg(feature = "serve")]
+pub(crate) const MAX_PREVIEW_FILES: usize = 5000;
 
 /// Complete rendered HTML for request paths with current library media values.
 /// The site build applies the same pass with a map loaded once per build in
-/// `builder::render::apply_library_media`. `permit` is the preview slot to
-/// keep until the rewrite ends, even if the request is cancelled.
+/// `builder::render::apply_library_media`. An error means the page may still
+/// hold the public address of a private file, so nothing of it is returned.
+/// `permit` is the preview slot to keep until the rewrite ends, even if the
+/// request is cancelled.
 #[cfg(feature = "serve")]
 pub(crate) async fn finish_rendered_html(
     pool: &sakka_db::Pool,
-    project_dir: &Path,
+    addresses: MediaAddresses,
     html: String,
     permit: Option<std::sync::Arc<crate::serve::PreviewPermit>>,
-) -> String {
+) -> Result<String, crate::api::ApiError> {
     use sakka_content::render::library_media::{apply_to_html, media_names};
 
-    let addresses = media_addresses(project_dir).await;
-    let held = permit.clone();
-    let (html, addresses, names) = crate::blocking::run(move || {
-        let _permit = held;
-        let names = media_names(&html, &addresses);
-        (html, addresses, names)
-    })
-    .await;
-    let facts = match library_facts(pool, Some(&names)).await {
-        Ok(facts) => facts,
-        Err(error) => {
-            tracing::warn!(%error, "preview library media lookup failed");
-            HashMap::new()
-        }
+    let (html, addresses, facts) = if addresses.has_remote() {
+        let held = permit.clone();
+        let (html, addresses, names) = crate::blocking::run(move || {
+            let _permit = held;
+            let names = media_names(&html, &addresses, MAX_PREVIEW_FILES);
+            (html, addresses, names)
+        })
+        .await;
+        let names = names.ok_or_else(|| {
+            crate::api::ApiError::payload_too_large(format!(
+                "Too many media files in this preview. The limit is {MAX_PREVIEW_FILES}."
+            ))
+        })?;
+        let facts = library_facts(pool, LibraryFiles::Named(&names)).await?;
+        (html, addresses, facts)
+    } else {
+        let facts = library_facts(pool, LibraryFiles::Described).await?;
+        (html, addresses, facts)
     };
-    crate::blocking::run(move || {
+    Ok(crate::blocking::run(move || {
         let _permit = permit;
         apply_to_html(&html, &addresses, &facts)
     })
-    .await
+    .await)
 }
 
 /// Read focal points for local space-cover values.

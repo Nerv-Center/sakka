@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use super::LibraryFacts;
-use super::markup::{Edit, StartTag, apply_edits, decode};
+use super::markup::{Attribute, Edit, StartTag, apply_edits, decode};
 use crate::config::MediaConfig;
 use crate::render::pages::escape_attr;
 
@@ -15,33 +15,7 @@ use crate::render::pages::escape_attr;
 const LOCAL: &str = "/media";
 
 /// Attributes whose whole value is one address.
-const URL_ATTRIBUTES: &[&str] = &[
-    "src",
-    "href",
-    "xlink:href",
-    "poster",
-    "data-thumbnail",
-    "data-video-url",
-];
-
-/// `property`, `name` or `itemprop` of a meta tag that holds a media address.
-const MEDIA_META: &[&str] = &[
-    "og:image",
-    "og:image:url",
-    "og:image:secure_url",
-    "og:video",
-    "og:video:url",
-    "og:video:secure_url",
-    "og:audio",
-    "og:audio:url",
-    "og:audio:secure_url",
-    "twitter:image",
-    "twitter:image:src",
-    "twitter:player:stream",
-    "image",
-    "thumbnailUrl",
-    "contentUrl",
-];
+const URL_ATTRIBUTES: &[&str] = &["src", "href", "poster", "data-thumbnail", "data-video-url"];
 
 /// Finds a file's library values by its stored name.
 pub(super) type Lookup<'l, 'f> = dyn FnMut(&str) -> Option<&'f LibraryFacts> + 'l;
@@ -69,6 +43,12 @@ impl MediaAddresses {
         }
     }
 
+    /// Whether a storage has a public address of its own. Without one every
+    /// file is under `/media` and no address can be wrong.
+    pub fn has_remote(&self) -> bool {
+        self.storages.values().any(|prefix| prefix != LOCAL)
+    }
+
     /// `/media` and every storage's prefix, longest first.
     pub fn storage_prefixes(&self) -> Vec<&str> {
         let mut prefixes: Vec<&str> = self.storages.values().map(String::as_str).collect();
@@ -94,7 +74,16 @@ fn longest_first(mut prefixes: Vec<&str>) -> Vec<&str> {
     prefixes
 }
 
-/// Corrects the media addresses of one page.
+/// A library file an address names.
+struct Found<'a, 'f> {
+    facts: &'f LibraryFacts,
+    /// The length of the prefix the address has.
+    prefix: usize,
+    /// The prefix the address should have, when that is another one.
+    target: Option<&'a str>,
+}
+
+/// Finds the files the addresses of a page name and corrects the addresses.
 pub(super) struct Corrector<'a> {
     addresses: &'a MediaAddresses,
     prefixes: Vec<&'a str>,
@@ -110,47 +99,59 @@ impl<'a> Corrector<'a> {
         }
     }
 
-    /// The length of the prefix to replace in `url` and its replacement.
-    /// `full` asks for an address that also works outside the site.
-    fn correction(
-        &self,
-        url: &str,
-        full: bool,
-        lookup: &mut Lookup<'_, '_>,
-    ) -> Option<(usize, Cow<'a, str>)> {
+    /// The file `url` names. When storage prefixes overlap, `url` can name a
+    /// file under each of them: a file that is not open to everyone comes
+    /// first, then one `url` is the right address of, then the one under the
+    /// longest prefix.
+    fn find<'f>(&self, url: &str, lookup: &mut Lookup<'_, 'f>) -> Option<Found<'a, 'f>> {
         let path = &url[..url.find(['?', '#']).unwrap_or(url.len())];
-        let site = self.addresses.site.as_deref();
-        let mut wrong = None;
+        let mut found: Option<Found<'a, 'f>> = None;
         for prefix in &self.prefixes {
-            let Some(name) = path
+            let Some(facts) = path
                 .strip_prefix(prefix)
                 .and_then(|rest| rest.strip_prefix('/'))
                 .filter(|name| !name.is_empty())
+                .and_then(|name| facts_of(name, lookup))
             else {
                 continue;
             };
-            let Some(facts) = find(name, lookup) else {
-                continue;
+            let local = *prefix == LOCAL || Some(*prefix) == self.addresses.site.as_deref();
+            let file = Found {
+                facts,
+                prefix: prefix.len(),
+                target: self
+                    .addresses
+                    .prefix_of(facts)
+                    .filter(|target| target != prefix && !(*target == LOCAL && local)),
             };
-            let target = self.addresses.prefix_of(facts)?;
-            let local = *prefix == LOCAL || Some(*prefix) == site;
-            if target == *prefix || (target == LOCAL && local) {
-                return None;
+            if facts.storage.is_some() && !facts.public {
+                return Some(file);
             }
-            wrong.get_or_insert((prefix.len(), target));
+            if found
+                .as_ref()
+                .is_none_or(|first| first.target.is_some() && file.target.is_none())
+            {
+                found = Some(file);
+            }
         }
-        let (length, target) = wrong?;
-        let target = match site {
-            Some(site) if full && target == LOCAL => site,
-            _ => target,
-        };
-        Some((length, encode_prefix(target)))
+        found
+    }
+
+    /// The library values of the file `url` names.
+    pub fn facts<'f>(&self, url: &str, lookup: &mut Lookup<'_, 'f>) -> Option<&'f LibraryFacts> {
+        self.find(url, lookup).map(|file| file.facts)
+    }
+
+    /// The length of the prefix to replace in `url` and its replacement.
+    fn correction(&self, url: &str, lookup: &mut Lookup<'_, '_>) -> Option<(usize, Cow<'a, str>)> {
+        let file = self.find(url, lookup)?;
+        Some((file.prefix, encode_prefix(file.target?)))
     }
 
     /// The corrected form of `url`, or `None` when it is right already or is
     /// not the address of a known file.
     pub fn url(&self, url: &str, lookup: &mut Lookup<'_, '_>) -> Option<String> {
-        let (length, prefix) = self.correction(url, false, lookup)?;
+        let (length, prefix) = self.correction(url, lookup)?;
         Some(format!("{prefix}{}", &url[length..]))
     }
 
@@ -159,7 +160,7 @@ impl<'a> Corrector<'a> {
         let edits: Vec<Edit> = css_urls(css)
             .into_iter()
             .filter_map(|range| {
-                let (length, prefix) = self.correction(&css[range.clone()], false, lookup)?;
+                let (length, prefix) = self.correction(&css[range.clone()], lookup)?;
                 Some(Edit {
                     start: range.start,
                     end: range.start + length,
@@ -174,16 +175,13 @@ impl<'a> Corrector<'a> {
     pub fn tag_edits(&self, tag: &StartTag<'_>, lookup: &mut Lookup<'_, '_>) -> Vec<Edit> {
         let mut edits = Vec::new();
         for attribute in &tag.attributes {
-            let Some(kind) = AddressKind::of(tag, attribute.name) else {
+            let Some(kind) = AddressKind::of(attribute) else {
                 continue;
             };
             let value = decode(attribute.value);
             for range in kind.ranges(&value.text) {
-                let Some((length, prefix)) = self.correction(
-                    &value.text[range.clone()],
-                    kind == AddressKind::Meta,
-                    lookup,
-                ) else {
+                let Some((length, prefix)) = self.correction(&value.text[range.clone()], lookup)
+                else {
                     continue;
                 };
                 let position = |index: usize| attribute.value_start + value.source_position(index);
@@ -202,24 +200,18 @@ impl<'a> Corrector<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AddressKind {
     Url,
-    Meta,
     Srcset,
     Css,
 }
 
 impl AddressKind {
-    fn of(tag: &StartTag<'_>, name: &str) -> Option<Self> {
-        let is = |other: &str| name.eq_ignore_ascii_case(other);
-        if URL_ATTRIBUTES.iter().any(|other| is(other))
-            || (is("data") && tag.name.eq_ignore_ascii_case("object"))
-        {
+    fn of(attribute: &Attribute<'_>) -> Option<Self> {
+        if URL_ATTRIBUTES.iter().any(|name| attribute.is(name)) {
             Some(Self::Url)
-        } else if is("srcset") || is("imagesrcset") {
+        } else if attribute.is("srcset") {
             Some(Self::Srcset)
-        } else if is("style") {
+        } else if attribute.is("style") {
             Some(Self::Css)
-        } else if is("content") && is_media_meta(tag) {
-            Some(Self::Meta)
         } else {
             None
         }
@@ -227,7 +219,7 @@ impl AddressKind {
 
     fn ranges(self, value: &str) -> Vec<Range<usize>> {
         match self {
-            Self::Url | Self::Meta => {
+            Self::Url => {
                 let start = value.len() - value.trim_ascii_start().len();
                 vec![start..start + value.trim_ascii().len()]
             }
@@ -235,17 +227,6 @@ impl AddressKind {
             Self::Css => css_urls(value),
         }
     }
-}
-
-fn is_media_meta(tag: &StartTag<'_>) -> bool {
-    tag.name.eq_ignore_ascii_case("meta")
-        && ["property", "name", "itemprop"].iter().any(|key| {
-            tag.attribute(key).is_some_and(|attribute| {
-                MEDIA_META
-                    .iter()
-                    .any(|name| attribute.value.eq_ignore_ascii_case(name))
-            })
-        })
 }
 
 /// The addresses in a `srcset` value, split as the HTML standard splits them.
@@ -358,7 +339,7 @@ fn css_string_end(bytes: &[u8], start: usize) -> usize {
 }
 
 /// The library values for a file name as it is written in an address.
-fn find<'f>(name: &str, lookup: &mut Lookup<'_, 'f>) -> Option<&'f LibraryFacts> {
+fn facts_of<'f>(name: &str, lookup: &mut Lookup<'_, 'f>) -> Option<&'f LibraryFacts> {
     let name = percent_decode(name)?;
     if let Some(facts) = lookup(&name) {
         return Some(facts);

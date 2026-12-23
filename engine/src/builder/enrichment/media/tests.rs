@@ -69,3 +69,19 @@ async fn backgrounds_and_decorations_use_the_storage_of_each_file() {
         })
     );
 }
+
+#[tokio::test]
+async fn nothing_is_looked_up_without_a_remote_storage() {
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query("ALTER TABLE media_metadata RENAME TO media_metadata_unavailable")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let addresses = MediaAddresses::new("https://site.example", &Default::default());
+    let mut scopes = json!({"space.news": [{"url": "/media/leaf.png"}]});
+    let before = scopes.clone();
+    correct_addresses(scopes.as_object_mut().unwrap(), &pool, &addresses)
+        .await
+        .unwrap();
+    assert_eq!(scopes, before);
+}

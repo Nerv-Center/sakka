@@ -7,6 +7,13 @@ use std::borrow::Cow;
 /// The longest character reference that is decoded, without `&` and `;`.
 const MAX_ENTITY_BYTES: usize = 12;
 
+#[cfg(test)]
+thread_local! {
+    /// How often an attribute's name was compared, for the tests that check
+    /// how the work grows with the page.
+    pub(super) static COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One attribute. Positions count from the `<` of its tag.
 #[derive(Debug)]
 pub(super) struct Attribute<'a> {
@@ -14,13 +21,14 @@ pub(super) struct Attribute<'a> {
     pub token_start: usize,
     pub token_end: usize,
     pub value_start: usize,
-    pub value_end: usize,
     pub quoted: bool,
     pub value: &'a str,
 }
 
 impl Attribute<'_> {
     pub fn is(&self, name: &str) -> bool {
+        #[cfg(test)]
+        COMPARISONS.with(|count| count.set(count.get() + 1));
         self.name.eq_ignore_ascii_case(name)
     }
 }
@@ -38,6 +46,37 @@ impl<'a> StartTag<'a> {
     pub fn attribute(&self, name: &str) -> Option<&Attribute<'a>> {
         self.attributes.iter().find(|attribute| attribute.is(name))
     }
+}
+
+/// The length of the comment or CDATA section that `html` begins with. An
+/// unclosed one takes the rest of the page.
+pub(super) fn comment_length(html: &str) -> Option<usize> {
+    if let Some(section) = html.strip_prefix("<![CDATA[") {
+        let length = section
+            .find("]]>")
+            .map(|end| html.len() - section.len() + end + 3);
+        return Some(length.unwrap_or(html.len()));
+    }
+    let comment = html.strip_prefix("<!--")?;
+    if comment.starts_with('>') {
+        return Some(5);
+    }
+    if comment.starts_with("->") {
+        return Some(6);
+    }
+    let mut index = 4;
+    while let Some(dashes) = html[index..].find("--") {
+        index += dashes;
+        let rest = &html[index + 2..];
+        if rest.starts_with('>') {
+            return Some(index + 3);
+        }
+        if rest.starts_with("!>") {
+            return Some(index + 4);
+        }
+        index += 1;
+    }
+    Some(html.len())
 }
 
 /// Reads the start tag that `html` begins with, or `None` when it never ends.
@@ -99,7 +138,6 @@ pub(super) fn parse_start_tag(html: &str) -> Option<StartTag<'_>> {
             token_start,
             token_end: index,
             value_start,
-            value_end,
             quoted,
             value: &html[value_start..value_end],
         });

@@ -186,8 +186,10 @@ async fn store_preview_entry(
     owner_id: Option<i64>,
     permit: Option<Arc<PreviewPermit>>,
 ) -> Result<String, ApiError> {
-    let (pool, project) = (&state.pool, &state.project_dir);
-    let html = crate::media_read::finish_rendered_html(pool, project, html, permit.clone()).await;
+    let addresses = crate::media_read::media_addresses(&state.project_dir).await?;
+    let html =
+        crate::media_read::finish_rendered_html(&state.pool, addresses, html, permit.clone())
+            .await?;
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry_hash = hash.clone();

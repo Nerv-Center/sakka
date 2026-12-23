@@ -441,10 +441,12 @@ pub(super) async fn build_in_generation(
     let out = output_dir.clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let capture = sources.clone();
+    let addresses = MediaAddresses::new(&config.base_url, &config.media);
     let cover_rows = crate::media_read::DbMediaRows {
         handle: tokio::runtime::Handle::current(),
         pool: pool.clone(),
         local_backends: local_media_backends,
+        every_file: addresses.has_remote(),
     };
     std::thread::Builder::new()
         .name("sakka-build".into())
@@ -498,7 +500,6 @@ pub(super) async fn build_in_generation(
 
     // Inject per-scope background effect and decoration layer config into
     // all HTML pages. The homepage scope follows the homepage theme setting.
-    let addresses = MediaAddresses::new(&config.base_url, &config.media);
     inject_bg_effect(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
     inject_deco_layers(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
 

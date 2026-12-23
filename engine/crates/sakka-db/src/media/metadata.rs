@@ -236,9 +236,25 @@ const RENDER_FACTS: &str = "SELECT media.filename, m.alt_text, m.focal_x, m.foca
             media.is_private, media.backend
      FROM media LEFT JOIN media_metadata m ON m.filename = media.filename";
 
-/// What a rendered page needs to know about every media file, by filename.
+/// Alt text and focal point of every file that has either, with the file's
+/// privacy and storage, keyed by filename.
 pub async fn for_render(pool: &Pool) -> Result<HashMap<String, RenderFacts>> {
-    sqlx::query_as::<_, RenderRow>(crate::sq(RENDER_FACTS))
+    render_facts(
+        pool,
+        "SELECT m.filename, m.alt_text, m.focal_x, m.focal_y, media.is_private, media.backend
+         FROM media_metadata m JOIN media ON media.filename = m.filename
+         WHERE m.alt_text IS NOT NULL OR m.focal_x IS NOT NULL",
+    )
+    .await
+}
+
+/// [`for_render`] for every media file, also one with neither.
+pub async fn for_render_all(pool: &Pool) -> Result<HashMap<String, RenderFacts>> {
+    render_facts(pool, RENDER_FACTS).await
+}
+
+async fn render_facts(pool: &Pool, query: &str) -> Result<HashMap<String, RenderFacts>> {
+    sqlx::query_as::<_, RenderRow>(crate::sq(query))
         .fetch_all(pool)
         .await?
         .into_iter()
@@ -246,7 +262,7 @@ pub async fn for_render(pool: &Pool) -> Result<HashMap<String, RenderFacts>> {
         .collect()
 }
 
-/// [`for_render`] for the named files only, leaving out names with no row.
+/// [`for_render_all`] for the named files only, leaving out names with no row.
 pub async fn for_render_many(
     pool: &Pool,
     filenames: &[String],

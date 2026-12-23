@@ -1,4 +1,3 @@
-
 use super::*;
 use std::collections::HashMap;
 
@@ -520,6 +519,11 @@ async fn max_entries_evicts_oldest() {
 #[tokio::test]
 async fn expired_preview_releases_theme_files_without_another_request() {
     let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Preview'\nbase_url = 'http://localhost'\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
     tokio::time::pause();
