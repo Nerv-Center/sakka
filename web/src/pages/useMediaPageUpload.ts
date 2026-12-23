@@ -44,6 +44,8 @@ export function useMediaPageUpload(
     get: () => backendChoice.value ?? effectiveDefault.value ?? '',
     set: (name: string) => { backendChoice.value = name === effectiveDefault.value ? null : name },
   })
+  const isS3 = (name: string) => config.value?.backends.some(backend => backend.name === name && backend.type === 's3') ?? false
+  const privateToS3 = computed(() => targetIsPrivate() && isS3(uploadBackend.value))
   const hasSelectedBackend = computed(() => uploadBackends.value.some(backend => backend.name === uploadBackend.value))
   const destinationReady = computed(() => settingsForbidden.value || hasSelectedBackend.value)
   const canUpload = computed(() => targetSpace() !== null && destinationReady.value)
@@ -129,7 +131,7 @@ export function useMediaPageUpload(
 
   return {
     settingsForbidden, loadInitialDestinations,
-    showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
+    showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault, isS3, privateToS3,
     canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
     onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
   }

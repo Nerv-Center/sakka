@@ -3,7 +3,7 @@ import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
-import { deleteBackendConfig, getMediaConfig, getUploadUsage, setDefaultUploadBackend, upsertBackendConfig } from '@/api/media'
+import { deleteBackendConfig, getMediaConfig, getUploadUsage, migrateMedia, setDefaultUploadBackend, upsertBackendConfig } from '@/api/media'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -460,12 +460,46 @@ describe('MediaSettings', () => {
       expect(setDefaultUploadBackend).not.toHaveBeenCalled()
       expect(w.text()).toContain('Default storage is unavailable.')
       expect(action(w, 'studio', 'Make default')).toBeUndefined()
-      await action(w, 'archive', 'Make default')!.trigger('click'); await flushPromises()
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
       expect(w.getComponent(ErrorBanner).text()).toContain('archive changed. Restore it and restart Sakka.')
       expect(card(w, 'archive').text()).not.toContain('Default for uploads')
-      await action(w, 'archive', 'Make default')!.trigger('click'); await flushPromises()
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
       expect(card(w, 'archive').text()).toContain('Default for uploads')
       expect(w.text()).not.toContain('Default storage is unavailable.')
+    })
+
+    it.each([
+      { privateDefault: 'local', lines: ['New uploads can be opened by anyone on the internet with the link.', 'Private spaces are not affected.'] },
+      { privateDefault: null, lines: ['New uploads can be opened by anyone on the internet with the link.', "Private spaces can't upload without local storage."] },
+    ])('asks before making an S3 storage the default (private uploads: $privateDefault)', async ({ privateDefault, lines }) => {
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...storage, private_upload_default: privateDefault })
+      vi.mocked(setDefaultUploadBackend).mockResolvedValue({ ...storage, upload_default: 'archive', selected_upload_backend: 'archive' })
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      const dialog = w.getComponent(ConfirmModal)
+      expect(dialog.props()).toMatchObject({
+        title: 'Change default storage', subject: { name: 'archive', label: 'S3 storage' }, details: lines,
+        confirmLabel: 'Make default', variant: 'primary',
+      })
+      dialog.vm.$emit('cancel'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect(setDefaultUploadBackend).not.toHaveBeenCalled()
+
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(setDefaultUploadBackend).toHaveBeenCalledExactlyOnceWith('archive')
+    })
+
+    it('makes a local storage the default without asking', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      vi.mocked(setDefaultUploadBackend).mockResolvedValue({ ...storage, upload_default: 'studio', selected_upload_backend: 'studio' })
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, 'studio', 'Make default')!.trigger('click'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect(setDefaultUploadBackend).toHaveBeenCalledExactlyOnceWith('studio')
     })
 
     it('keeps the backend and explains a refused removal', async () => {
@@ -568,6 +602,29 @@ describe('MediaSettings', () => {
   })
 
   describe('migration', () => {
+    it('labels S3 storages, warns when files go to one and sends the bare names', async () => {
+      const cold = { ...MEDIA.backends[0]!, name: 'cold', type: 's3' }
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [cold, MEDIA.backends[0]!] })
+      vi.mocked(migrateMedia).mockResolvedValue({ migrated: 0, failed: [] } as never)
+      const w = mount(MediaSettings); await flushPromises()
+      const picker = (label: string) => w.findAllComponents(FormField).find(f => f.props('label') === label)!
+      const pick = async (label: string, option: string) => {
+        await picker(label).get('.select-trigger').trigger('click')
+        const options = picker(label).findAll('[role="option"]')
+        expect(options.map(o => o.text())).toEqual(['cold (S3)', 'local'])
+        await options.find(o => o.text() === option)!.trigger('click')
+      }
+      const warning = 'Private files can be opened by anyone on the internet with the link.'
+      await pick('From', 'cold (S3)')
+      await pick('To', 'local')
+      expect(w.text()).not.toContain(warning)
+      await pick('From', 'local')
+      await pick('To', 'cold (S3)')
+      expect(w.text()).toContain(warning)
+      await w.findAll('button').find(b => b.text() === 'Preview')!.trigger('click'); await flushPromises()
+      expect(migrateMedia).toHaveBeenCalledWith('local', 'cold', { dryRun: true })
+    })
+
     it('names the From and To pickers by their labels', async () => {
       const archive = { name: 'archive', type: 'local', path_style: false, loaded: true }
       vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] } as never)

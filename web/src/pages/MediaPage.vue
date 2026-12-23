@@ -59,7 +59,7 @@ const usageLine = ref<InstanceType<typeof UploadUsageLine> | null>(null)
 const uploadBackendId = useId()
 const {
   settingsForbidden, loadInitialDestinations,
-  showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
+  showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault, isS3, privateToS3,
   canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
   onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
 } = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, uploadTargetIsPrivate, reloadAfterUpload, () => { void usageLine.value?.reload() })
@@ -387,6 +387,10 @@ function uploadTargetSpace(): string | undefined | null {
   if (uploadSpace.value) return uploadSpace.value
   if (activeSpace.value !== 'all' && activeSpace.value !== 'shared') return activeSpace.value
   return undefined
+}
+
+function storageLabel(name: string): string {
+  return isS3(name) ? mediaText('mediaPage.s3Name', { name }) : name
 }
 
 function uploadTargetIsPrivate(): boolean {
@@ -800,14 +804,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             >
               <option v-if="!effectiveDefault || !uploadBackend" value="" disabled>{{ mediaText('mediaPage.selectBackend') }}</option>
               <option v-if="effectiveDefault" :value="effectiveDefault">
-                {{ mediaText('mediaPage.uploadDefault', { value: effectiveDefault }) }}
+                {{ mediaText('mediaPage.uploadDefault', { value: storageLabel(effectiveDefault) }) }}
               </option>
               <option
                 v-for="b in uploadBackends.filter(b => b.name !== effectiveDefault)"
                 :key="b.name"
                 :value="b.name"
               >
-                {{ b.name }}
+                {{ storageLabel(b.name) }}
               </option>
             </select>
           </div>
@@ -826,6 +830,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             Cancel
           </button>
         </div>
+        <p v-if="privateToS3" class="mt-3 mb-0 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadPrivateToS3') }}
+        </p>
         <input
           ref="fileInputRef"
           type="file"

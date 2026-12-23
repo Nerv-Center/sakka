@@ -2,6 +2,8 @@
   "mediaPage": {
     "uploadBackend": "Backend",
     "uploadDefault": "Default ({value})",
+    "s3Name": "{name} (S3)",
+    "uploadPrivateToS3": "These files can be opened by anyone on the internet with the link.",
     "selectBackend": "Select backend",
     "chooseFiles": "Choose files",
     "uploadDefaultUnavailable": "Default storage is unavailable. Select a backend to upload files.",

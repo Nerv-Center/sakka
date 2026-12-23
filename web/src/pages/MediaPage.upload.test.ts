@@ -252,17 +252,22 @@ describe('MediaPage upload backend', () => {
     const wrapper = await render()
     await openPanel(wrapper)
     const selects = () => panel(wrapper)!.findAll('select')
+    const warning = 'These files can be opened by anyone on the internet with the link.'
     const defaultValue = () => selects()[1]!.findAll('option').find(o => o.text().startsWith('Default'))!.element.value
 
+    const options = { vault: ['Default (local)', 'cold (S3)'], news: ['Default (cold (S3))', 'local'] }
     for (const [space, storage] of [['vault', 'local'], ['news', 'cold']] as const) {
       await selects()[0]!.setValue(space)
       expect(defaultValue()).toBe(storage)
+      expect(selects()[1]!.findAll('option').map(o => o.text())).toEqual(options[space])
+      expect(panel(wrapper)!.text()).not.toContain(warning)
       await dropFile(wrapper)
       expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), space, undefined, storage)
     }
 
     await selects()[0]!.setValue('vault')
     await selects()[1]!.setValue('cold')
+    expect(panel(wrapper)!.text()).toContain(warning)
     await dropFile(wrapper)
     expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', 'cold', undefined)
   })
