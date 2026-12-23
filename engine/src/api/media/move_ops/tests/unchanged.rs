@@ -10,7 +10,10 @@ use axum::http::{Request, StatusCode};
 use sakka_db::baitai_jobs::video_variant;
 use sakka_db::media::{self, uploads};
 use sakka_db::settings;
-use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video, reject_write_when};
+use sakka_db::test_support::{
+    HANG_LIMIT, allow_write, baitai_jobs::finish_video, reject_commit, reject_write,
+    reject_write_when,
+};
 use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
@@ -161,6 +164,21 @@ impl Setup {
         let retained = claim.retained();
         claim.finish_unchanged().await.unwrap();
         retained
+    }
+
+    /// Wait until the dropped claim of `name` is ended, and check that the
+    /// file can be read and has the `record` it had before.
+    async fn assert_put_back(&self, name: &str, record: bool, case: &str) {
+        let pool = &self.state.pool;
+        let freed = async {
+            while uploads::read_blocked(pool, name).await.unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(HANG_LIMIT, freed)
+            .await
+            .unwrap_or_else(|_| panic!("{name} stays blocked, {case}"));
+        assert_eq!(self.has_record(name).await, record, "{name}, {case}");
     }
 
     async fn assert_unchanged(&self, names: &[&str]) {
@@ -537,6 +555,119 @@ async fn a_bulk_move_that_meets_a_database_error_puts_its_files_back() {
     setup.assert_unchanged(&["a.mov"]).await;
     let local = setup.state.backend("local").unwrap();
     assert!(local.get("news/a.mov").await.is_err());
+}
+
+#[tokio::test]
+async fn a_database_error_before_the_first_write_leaves_the_file_as_it_was() {
+    let single = serde_json::json!({"from": "a.mov", "to": "news/a.mov"});
+    let batch = serde_json::json!({"filenames": ["a.mov"], "target_space": "news"});
+    let storage = serde_json::json!({
+        "source": "local", "destination": "other", "filenames": ["a.mov"],
+        "delete_source": true,
+    });
+    // A move to another storage ends before it copies anything when the row
+    // does not match the stored file.
+    for (path, body, row_change) in [
+        ("/admin/media/move", &single, None),
+        ("/admin/media/bulk-move", &batch, None),
+        ("/admin/media/migrate", &storage, Some("sha256 = 'other'")),
+        ("/admin/media/migrate", &storage, Some("size = -1")),
+    ] {
+        for record in [false, true] {
+            let case = format!("{path}, {row_change:?}, record: {record}");
+            let setup = Setup::new().await;
+            let pool = &setup.state.pool;
+            for name in ["a.mov", "news/a.mov"] {
+                setup.add(name).await;
+                if record {
+                    record_earlier_use(pool, name).await;
+                }
+            }
+            if let Some(change) = row_change {
+                let change = format!("UPDATE media SET {change} WHERE filename = 'a.mov'");
+                sqlx::query(sqlx::AssertSqlSafe(change))
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+            // The request is refused, by the taken name or the changed row,
+            // and the database fails while its claim is ended.
+            reject_write(pool, "automatic_video_variants", "UPDATE").await;
+            let status = setup.post(path, body.clone()).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+            allow_write(pool, "automatic_video_variants", "UPDATE").await;
+            for name in ["a.mov", "news/a.mov"] {
+                setup.assert_put_back(name, record, &case).await;
+                let local = setup.state.backend("local").unwrap();
+                assert_eq!(local.get(name).await.unwrap(), BYTES, "{case}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_storage_move_the_database_did_not_record_keeps_the_original_in_use() {
+    for (table, event) in [("media", "UPDATE"), ("audit_log", "INSERT")] {
+        let setup = Setup::new().await;
+        let pool = &setup.state.pool;
+        setup.add("a.mov").await;
+        reject_write(pool, table, event).await;
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+            "delete_source": true,
+        });
+        let status = setup.post("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{table}");
+        allow_write(pool, table, event).await;
+        setup.assert_unchanged(&["a.mov"]).await;
+        let other = setup.state.backend("other").unwrap();
+        assert_eq!(other.get("a.mov").await.unwrap(), BYTES, "{table}");
+        assert!(setup.has_record("a.mov").await, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn a_database_error_that_leaves_the_files_place_unknown_blocks_it() {
+    let single = serde_json::json!({"from": "a.mov", "to": "news/a.mov"});
+    let batch = serde_json::json!({"filenames": ["a.mov"], "target_space": "news"});
+    let storage = serde_json::json!({
+        "source": "local", "destination": "other", "filenames": ["a.mov"],
+        "delete_source": true,
+    });
+    for (path, body, blocked) in [
+        ("/admin/media/move", single, vec!["a.mov", "news/a.mov"]),
+        ("/admin/media/bulk-move", batch, vec!["a.mov", "news/a.mov"]),
+        ("/admin/media/migrate", storage, vec!["a.mov"]),
+    ] {
+        let setup = Setup::new().await;
+        let pool = &setup.state.pool;
+        setup.add("a.mov").await;
+        if path.ends_with("migrate") {
+            reject_commit(pool, "audit_log").await;
+        } else {
+            reject_write(pool, "audit_log", "INSERT").await;
+        }
+        let status = setup.post(path, body).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        let ended = async {
+            let pending = "SELECT COUNT(*) FROM media_uploads WHERE pending = TRUE";
+            while sqlx::query_scalar::<_, i64>(pending)
+                .fetch_one(pool)
+                .await
+                .unwrap()
+                > 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(HANG_LIMIT, ended)
+            .await
+            .expect("the dropped claim is ended");
+        for name in blocked {
+            let is_blocked = uploads::read_blocked(pool, name).await.unwrap();
+            assert!(is_blocked, "{path}, {name}");
+        }
+    }
 }
 
 #[tokio::test]

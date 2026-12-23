@@ -22,7 +22,7 @@ async fn is_free(pool: &sakka_db::Pool, name: &str) -> bool {
     }
 }
 
-/// Give `name`, which has no file, a record of an earlier use.
+/// Give `name` a record of an earlier use, as a finished claim leaves it.
 pub(super) async fn record_earlier_use(pool: &sakka_db::Pool, name: &str) {
     sqlx::query(
         "INSERT INTO media_uploads (filename, token, pending, verified, retain_authority)

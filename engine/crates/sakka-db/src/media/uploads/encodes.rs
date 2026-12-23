@@ -22,6 +22,7 @@ impl Claim {
     /// back, and free its names. Unlike after [`Self::finish`], the files keep
     /// their finished encodes.
     pub async fn finish_unchanged(mut self) -> Result<()> {
+        self.storage_confirmed();
         let mut tx = self.transaction().await?;
         self.keep_encodes(&mut tx).await?;
         self.release(&mut tx, true).await?;

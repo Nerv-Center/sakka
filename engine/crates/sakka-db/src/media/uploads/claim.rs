@@ -29,6 +29,8 @@ pub struct Claim {
     pub(super) ended_versions: Vec<(String, String)>,
     /// The claimed names with an earlier claim on record.
     pub(super) retained: Vec<String>,
+    /// The claimed names that no earlier claim had left blocked.
+    pub(super) open_before: Vec<String>,
     pub(super) armed: bool,
     pub(super) unknown_on_drop: bool,
 }
@@ -39,7 +41,9 @@ impl Claim {
         self.unknown_on_drop = true;
     }
 
-    /// No storage request remains in flight or has an ambiguous outcome.
+    /// No storage request remains in flight or has an ambiguous outcome. A
+    /// claim dropped from here on leaves its names as they were before it,
+    /// except that finished encodes are not kept.
     pub fn storage_confirmed(&mut self) {
         self.unknown_on_drop = false;
     }
@@ -194,25 +198,47 @@ impl Drop for Claim {
         let pool = self.pool.clone();
         let token = self.token.clone();
         let unknown = self.unknown_on_drop;
+        let open_before = std::mem::take(&mut self.open_before);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if unknown {
                     let _ = mark_uncertain(&pool, &token).await;
-                } else {
-                    let result: Result<()> = async {
-                        let mut tx = crate::begin_write(&pool).await?;
-                        sqlx::query(crate::sq("DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE"))
-                            .bind(&token).execute(&mut **tx).await?;
-                        sqlx::query(crate::sq("UPDATE media_uploads SET pending = FALSE WHERE token = $1"))
-                            .bind(&token).execute(&mut **tx).await?;
-                        tx.commit().await?;
-                        Ok(())
-                    }.await;
-                    if let Err(error) = result { eprintln!("media claim cleanup failed: {error}"); }
+                } else if let Err(error) = put_back(&pool, &token, &open_before).await {
+                    eprintln!("media claim cleanup failed: {error}");
                 }
             });
         }
     }
+}
+
+/// Leave the names of a claim that changed nothing in storage as they were
+/// before it: those in `open_before` readable, the others blocked.
+async fn put_back(pool: &Pool, token: &str, open_before: &[String]) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE",
+    ))
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    for name in open_before {
+        sqlx::query(crate::sq(
+            "UPDATE media_uploads SET verified = TRUE, backend = NULL
+             WHERE filename = $1 AND token = $2 AND pending = TRUE",
+        ))
+        .bind(name)
+        .bind(token)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query(crate::sq(
+        "UPDATE media_uploads SET pending = FALSE WHERE token = $1",
+    ))
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Keep read and ownership authority for an operation whose storage outcome
@@ -228,4 +254,68 @@ async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::media::uploads;
+    use crate::test_support::HANG_LIMIT;
+
+    /// The row of `name`: pending, verified, kept for later uses, storage.
+    async fn state(pool: &crate::Pool, name: &str) -> Option<(bool, bool, bool, Option<String>)> {
+        sqlx::query_as(crate::sq(
+            "SELECT pending, verified, retain_authority, backend
+             FROM media_uploads WHERE filename = $1",
+        ))
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_claim_dropped_without_a_storage_write_leaves_its_names_as_they_were() {
+        let pool = crate::test_support::pool().await;
+        for (name, verified, backend) in [
+            ("closed.mov", false, Some("other")),
+            ("used.mov", true, None),
+        ] {
+            sqlx::query(crate::sq(
+                "INSERT INTO media_uploads
+                 (filename, token, pending, verified, retain_authority, backend)
+                 VALUES ($1, $1, FALSE, $2, TRUE, $3)",
+            ))
+            .bind(name)
+            .bind(verified)
+            .bind(backend)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let names = ["closed.mov", "used.mov", "new.mov"].map(str::to_owned);
+        let mut claim = uploads::acquire(&pool, &names, None, true, true, false)
+            .await
+            .unwrap()
+            .unwrap();
+        claim.storage_confirmed();
+        drop(claim);
+
+        // The names are freed in a task of their own.
+        tokio::time::timeout(HANG_LIMIT, async {
+            while state(&pool, "used.mov").await.is_some_and(|row| row.0) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the dropped claim frees its names");
+        assert_eq!(
+            state(&pool, "closed.mov").await,
+            Some((false, false, true, Some("other".into())))
+        );
+        assert_eq!(
+            state(&pool, "used.mov").await,
+            Some((false, true, true, None))
+        );
+        assert_eq!(state(&pool, "new.mov").await, None);
+    }
 }

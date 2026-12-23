@@ -116,6 +116,7 @@ async fn move_file_owned(
         },
     )
     .await?;
+    claim.storage_confirmed();
     // Check the current source under the held filename claim. Admin status
     // alone must not move private bytes into a space the caller can read.
     let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
@@ -158,6 +159,7 @@ async fn move_file_owned(
             return Err(error);
         }
     };
+    claim.storage_started();
     let entry = match media_backend.rename(&body.from, &body.to).await {
         Ok(entry) => entry,
         Err(error) => {
@@ -376,7 +378,7 @@ async fn bulk_move_owned(
         }
 
         let gate = lease_or_put_back(&state, &mut renamed).await?;
-        let claim = match super::operations::claim_current(
+        let mut claim = match super::operations::claim_current(
             &state,
             &auth_user,
             &headers,
@@ -398,6 +400,7 @@ async fn bulk_move_owned(
                 continue;
             }
         };
+        claim.storage_confirmed();
         // Look up which backend holds this file
         let db_row = or_put_back(
             sakka_db::media::find(&state.pool, filename).await,
@@ -464,6 +467,7 @@ async fn bulk_move_owned(
             }
         }
 
+        claim.storage_started();
         match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
                 // Defer the DB row migration to the single post-loop transaction.
@@ -935,7 +939,7 @@ async fn migrate_owned(
             ));
             continue;
         }
-        let claim = match super::operations::claim_current(
+        let mut claim = match super::operations::claim_current(
             &state,
             &auth_user,
             &headers,
@@ -956,6 +960,7 @@ async fn migrate_owned(
                 continue;
             }
         };
+        claim.storage_confirmed();
         let Some(current) = sakka_db::media::find(&state.pool, &row.filename).await? else {
             claim.finish().await?;
             continue;
@@ -1039,6 +1044,7 @@ async fn migrate_owned(
             continue;
         }
 
+        claim.storage_started();
         if let Err(e) = dst
             .upload_new(&row.filename, &data, &row.content_type)
             .await
@@ -1148,9 +1154,7 @@ async fn migrate_owned(
                 return Err(refused);
             }
             Err(e) => {
-                // Keep both bytes and authority: a superseding recovery or a
-                // failed commit must not trigger an unguarded destructive
-                // rollback.
+                super::operations::storage_move_not_recorded(claim, &row.filename).await;
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -1169,7 +1173,7 @@ async fn migrate_owned(
                 ""
             }
         );
-        sakka_db::audit::log_in(
+        let audited = sakka_db::audit::log_in(
             &mut tx,
             auth_user.account_id(),
             sakka_db::audit::actions::MEDIA_MIGRATE,
@@ -1178,9 +1182,15 @@ async fn migrate_owned(
             Some(&detail),
             None,
         )
-        .await?;
+        .await;
+        if let Err(error) = audited {
+            drop(tx);
+            super::operations::storage_move_not_recorded(claim, &row.filename).await;
+            return Err(error.into());
+        }
         rebuild.changed();
         if let Err(error) = tx.commit().await {
+            // The move may be stored. The dropped claim blocks the name.
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,

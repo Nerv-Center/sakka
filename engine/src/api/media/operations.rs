@@ -233,6 +233,27 @@ pub(super) async fn move_not_recorded(
     }
 }
 
+/// End the claim of a move to another storage that the database did not
+/// record, before its commit was sent. The source still holds the file in use,
+/// and the name keeps a record of the copy at the destination.
+pub(super) async fn storage_move_not_recorded(
+    claim: sakka_db::media::uploads::Claim,
+    filename: &str,
+) {
+    let ended = async {
+        claim.record_replica().await?;
+        claim.finish_unchanged().await
+    }
+    .await;
+    if let Err(error) = ended {
+        tracing::warn!(
+            filename = %filename,
+            error = %format!("{error:#}"),
+            "Media was not moved to the other storage and its claim could not be ended"
+        );
+    }
+}
+
 /// The storage a delete of `filename` works on: the one in its `row`, else the
 /// one noted for a name whose files may remain, else the default.
 pub(super) async fn storage_name(

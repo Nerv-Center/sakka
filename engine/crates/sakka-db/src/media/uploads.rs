@@ -164,6 +164,7 @@ async fn acquire_inner(
         (actor, admin, false)
     };
     let mut retained = Vec::new();
+    let mut open_before = Vec::new();
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
             "SELECT token, uploaded_by, pending, verified FROM media_uploads WHERE filename = $1",
@@ -172,6 +173,9 @@ async fn acquire_inner(
         .fetch_optional(&mut **tx)
         .await
         .context("reading existing media filename claim")?;
+        if old.as_ref().is_none_or(|old| old.verified) {
+            open_before.push(name.clone());
+        }
         if let Some(old) = old {
             if (!admin && (actor.is_none() || actor != old.uploaded_by))
                 || (old.pending && !recovery)
@@ -268,6 +272,7 @@ async fn acquire_inner(
         names,
         ended_versions,
         retained,
+        open_before,
         armed: true,
         unknown_on_drop: true,
     };
