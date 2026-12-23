@@ -468,3 +468,30 @@ async fn an_address_of_a_document_record_does_not_open_to_an_administrator() {
     let read = get_request(&filed, Some(&token));
     request(&desk.state, read, StatusCode::NOT_FOUND).await;
 }
+
+/// The lists show the records of a blog only, so in a space that is no blog any
+/// more nothing else leaves out the post at the address of a record.
+#[tokio::test]
+async fn an_address_of_a_document_record_is_not_listed_or_counted_for_an_administrator() {
+    let desk = desk().await;
+    let pool = &desk.state.pool;
+    let (admin, token) = create_test_user(pool, "admin", Role::Admin).await;
+    grant_space_role(pool, admin, "news", "editor").await;
+    assert_eq!(desk.blocked(&token).await, ["edited", "filed"]);
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(desk.blocked(&token).await, ["filed"]);
+    sqlx::query(
+        "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) \
+         VALUES('news','general','filed',$1,'general','filed')",
+    )
+    .bind(&desk.record.post_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(desk.blocked(&token).await, Vec::<String>::new());
+    let rows = desk.get(Some(&token), "/api/spaces/news/posts").await;
+    assert_eq!(rows, json!([]));
+}
