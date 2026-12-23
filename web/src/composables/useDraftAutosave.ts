@@ -14,6 +14,8 @@ interface DraftFields extends EditorFormRefs {
   isNew: Ref<boolean>
   /** Whether the user may change only a part of the post. */
   limitedEditing: Ref<boolean>
+  /** Whether the form takes the time from a page that is not public yet, which makes it a draft. */
+  timeRemoved: Ref<boolean>
   editorView: Ref<import('@codemirror/view').EditorView | null>
 }
 interface UseDraftAutosaveOptions {
@@ -61,7 +63,9 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     cancelPending()
     const key = draftKey()
     if (!key) return false
-    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now() }
+    const form = readEditorForm(fields)
+    // The copy may be opened after the time has passed, or after a save that did not answer.
+    const data: DraftData = { ...form, draft: form.draft || fields.timeRemoved.value, serverHash: currentServerHash, timestamp: Date.now() }
     if (!fields.slug.value) { data.space = fields.selectedSpace.value; data.category = fields.selectedCategory.value }
     try { localStorage.setItem(key, JSON.stringify(data)); return true }
     catch { return false }

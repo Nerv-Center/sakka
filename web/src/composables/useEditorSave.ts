@@ -24,6 +24,10 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   isLiveMode: Ref<boolean>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
+  /** The stored publish time of a post that is not a draft. */
+  storedTime: Ref<string | null>
+  /** Whether the form takes the time from a page that is not public yet, which makes it a draft. */
+  timeRemoved: ComputedRef<boolean>
   /** Whether the user may change only a part of the post; that ends with the block. */
   limitedEditing: Ref<boolean>
   isDirty: Ref<boolean>
@@ -101,12 +105,14 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const time = blockedTime === null ? null : before.publishAt
     const hasOldTime = blockedTime !== null && time !== null && isSameMinute(time, blockedTime)
     const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
+    if (action === undefined && opts.timeRemoved.value) action = 'draft'
     if (action === 'draft' && before.draft && hasNewTime && opts.isLiveMode.value) action = 'schedule'
     if (action) sent.draft = action === 'draft'
     // A blocked draft leaves that state only for a time still to come, or for none. Any other time is not saved.
     // An administrator could not open the draft of another author without its blocked time.
-    const staysBlocked = action === 'draft' && blockedTime !== null &&
-      (opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime))
+    const staysBlocked = blockedTime !== null && (action === 'draft'
+      ? opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime)
+      : action === undefined && opts.limitedEditing.value && opts.isLiveMode.value && time === null)
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
     const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
@@ -147,6 +153,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
+      opts.storedTime.value = sent.draft ? null : sent.publishAt
       if (endsBlock) {
         opts.blockedTime.value = null
         opts.limitedEditing.value = false

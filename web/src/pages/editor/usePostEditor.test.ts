@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createRouter, createWebHistory, RouterView } from 'vue-router'
@@ -14,7 +14,7 @@ const { getPost, updatePost, createCategory } = vi.hoisted(() => ({ getPost: vi.
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   getPost, updatePost, createCategory,
-  listSpaces: async () => [{ slug: 'notes', name: 'Notes', space_type: 'notes' }],
+  listSpaces: async () => [{ slug: 'notes', name: 'Notes', space_type: 'notes' }, { slug: 'wiki', name: 'Wiki', space_type: 'wiki' }, { slug: 'blog', name: 'Blog', space_type: 'blog' }],
   listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
   getPostHistory: async () => [], getSettings: async () => null, getMySpacePermission: async () => ({ can_write: true }),
 }))
@@ -198,4 +198,106 @@ it.each([
     await input.setValue('')
     expect(editor.publishAt.value).toBeNull()
   } finally { vi.useRealTimers() }
+})
+
+describe('a page that loses its publication time', () => {
+  const later = '2099-01-01T00:00:00Z'
+  const stored = (fields: Record<string, unknown>) => ({
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public', publish_at: later, ...fields,
+  })
+  type Page = Awaited<ReturnType<typeof open>>
+  const field = ({ wrapper }: Page) => wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+  const clear = ({ wrapper }: Page) => wrapper.findAll('button').find(button => button.text() === 'Clear schedule')!.trigger('click')
+  /** Empties the field and leaves it. */
+  async function empty(page: Page) {
+    field(page).element.focus()
+    await field(page).setValue('')
+    field(page).element.blur()
+  }
+  async function load(fields: Record<string, unknown> = {}, space = 'notes') {
+    getPost.mockReset().mockResolvedValue(stored(fields))
+    return open(noteRoute(space, 'ideas', 'due'))
+  }
+  const sent = () => updatePost.mock.calls.map(([,,, data]) => [data.draft, data.publish_at])
+  beforeEach(() => { updatePost.mockReset().mockResolvedValue({ slug: 'due' }); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each([['notes', 'the field', empty], ['notes', 'the button', clear], ['wiki', 'the field', empty], ['wiki', 'the button', clear]])(
+    'becomes a draft when it was scheduled (%s, with %s)', async (space, _, remove) => {
+      const page = await load({}, space)
+      await remove(page)
+      expect(page.wrapper.text()).toContain('Draft')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(sent()).toEqual([[true, '']])
+      expect([page.editor.postStatus.value, page.editor.isDirty.value]).toEqual(['draft', false])
+    })
+
+  it('stays public when its time is over', async () => {
+    const page = await load({ publish_at: '2026-10-01T09:00:00Z' })
+    await clear(page)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[false, '']])
+    expect(page.editor.postStatus.value).toBe('published')
+  })
+
+  it('becomes an ordinary draft when its author ends a blocked schedule', async () => {
+    const page = await load({ publish_at: '2026-10-01T09:00:00Z', schedule_blocked: true })
+    await empty(page)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[true, '']])
+    expect([page.editor.postStatus.value, page.editor.scheduleBlocked.value]).toEqual(['draft', false])
+  })
+
+  it('becomes a draft also when it was scheduled in this page', async () => {
+    const page = await load({ publish_at: null })
+    await field(page).setValue('2099-02-01T09:30')
+    await vi.advanceTimersByTimeAsync(5000)
+    await clear(page)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[false, new Date('2099-02-01T09:30').toISOString()], [true, '']])
+  })
+
+  it('keeps its schedule when the time is put back before the save, and is a draft when it is removed again', async () => {
+    const page = await load()
+    const shown = field(page).element.value
+    field(page).element.focus()
+    await field(page).setValue('')
+    await field(page).setValue(shown)
+    expect([page.editor.postStatus.value, new Date(page.editor.publishAt.value!).getTime()]).toEqual(['scheduled', Date.parse(later)])
+    await field(page).setValue('')
+    field(page).element.blur()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[true, '']])
+    await field(page).setValue(shown)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent().every(([draft]) => draft)).toBe(true)
+    expect(page.editor.postStatus.value).toBe('draft')
+  })
+
+  it.each([
+    ['is still scheduled', {}], ['was published at its time', { publish_at: '2026-10-01T09:00:00Z' }], ['was saved as a draft already', { draft: true, publish_at: null }],
+  ])('becomes a draft when the tab was closed before the save and the page %s', async (_, now) => {
+    const page = await load()
+    field(page).element.focus()
+    await field(page).setValue('')
+    window.dispatchEvent(new Event('pagehide'))
+    // A closed tab runs nothing more: the copy is all that is left of the page.
+    const copy = { ...localStorage }
+    page.wrapper.unmount()
+    localStorage.clear()
+    for (const [key, value] of Object.entries(copy)) localStorage.setItem(key, value)
+    const again = await load(now)
+    if (again.editor.pendingDraft.value) again.editor.draftAutosave.restoreDraft()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent().map(([draft]) => draft)).toEqual(sent().map(() => true))
+    expect(again.editor.postStatus.value).toBe('draft')
+  })
+
+  it('sends nothing for an article', async () => {
+    const page = await load({}, 'blog')
+    await clear(page)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(updatePost).not.toHaveBeenCalled()
+    expect(page.editor.isDirty.value).toBe(true)
+  })
 })

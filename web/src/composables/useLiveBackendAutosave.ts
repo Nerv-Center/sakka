@@ -14,6 +14,7 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  *
  * The save function is chosen at fire time based on `postStatus`:
  *   - 'draft'  → `saveDraft()`   (creates the post or updates the draft)
+ *                (also a scheduled page whose time was removed)
  *   - else     → `updatePublished()` (updates an already-live post in place)
  *
  * Guards:

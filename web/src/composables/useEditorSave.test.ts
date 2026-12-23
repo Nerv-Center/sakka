@@ -51,6 +51,8 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     isLiveMode: ref(false),
     blockedTime: ref(null),
     limitedEditing: ref(false),
+    storedTime: ref(null),
+    timeRemoved: computed(() => false),
     error: ref(''),
     isDirty: ref(false),
     takeSnapshot: vi.fn(),
@@ -276,6 +278,16 @@ describe('useEditorSave', () => {
       expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
       expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value, opts.limitedEditing.value]).toEqual([true, time, time, true])
       expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('changes nothing about a blocked page whose time an administrator removes', async () => {
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      opts.isLiveMode.value = true
+      opts.publishAt.value = null
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))
+      expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([false, time, time])
     })
 
     it('lets the author take the time from a blocked draft', async () => {

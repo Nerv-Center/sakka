@@ -1,19 +1,11 @@
 import { computed } from 'vue'
+import { editorKindOf } from '@/utils/editor-kind'
 import { useEditorState } from './useEditorState'
-
-export type EditorKind = 'blog' | 'notes' | 'wiki'
 
 export function useEditorKind() {
   const { selectedSpace, allSpaces } = useEditorState()
 
-  const kind = computed<EditorKind>(() => {
-    const slug = selectedSpace.value
-    if (!slug) return 'blog'
-    const space = allSpaces.value.find(s => s.slug === slug)
-    const t = space?.space_type ?? 'blog'
-    if (t === 'notes' || t === 'wiki') return t
-    return 'blog'
-  })
+  const kind = computed(() => editorKindOf(selectedSpace.value, allSpaces.value))
 
   const isBlogMode = computed(() => kind.value === 'blog')
 

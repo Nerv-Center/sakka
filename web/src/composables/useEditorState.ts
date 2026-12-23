@@ -1,6 +1,7 @@
 import { ref, computed, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
+import { editorKindOf } from '@/utils/editor-kind'
 
 // Module-level singleton state (same pattern as useLocale)
 const postId = ref<number | null>(null)
@@ -21,6 +22,8 @@ const versionNote = ref('')
 const publishAt = ref<string | null>(null)
 /** The stored publish time that does not publish the post, or null. */
 const blockedTime = ref<string | null>(null)
+/** The stored publish time of a post that is not a draft, or null. */
+const storedTime = ref<string | null>(null)
 /** Whether the user may change only the title, the text, the publish time and the draft state. */
 const limitedEditing = ref(false)
 const visibility = ref('public')
@@ -42,9 +45,19 @@ const editorView = shallowRef<EditorView | null>(null)
 const isNew = ref(true)
 const isEditing = computed(() => !!slug.value)
 
+/**
+ * Whether the form takes the time from a post that is not public yet. Notes and wiki pages save by themselves,
+ * so such a page becomes a draft instead of being published. An administrator cannot take a blocked time away.
+ */
+const timeRemoved = computed(() => {
+  if (draft.value || publishAt.value || limitedEditing.value) return false
+  if (editorKindOf(selectedSpace.value, allSpaces.value) === 'blog') return false
+  return blockedTime.value !== null || (storedTime.value !== null && new Date(storedTime.value) > new Date())
+})
+
 /** Derived post status: draft | scheduled | published */
 const postStatus = computed<'draft' | 'scheduled' | 'published'>(() => {
-  if (draft.value) return 'draft'
+  if (draft.value || timeRemoved.value) return 'draft'
   if (publishAt.value) {
     const dt = new Date(publishAt.value)
     if (dt > new Date()) return 'scheduled'
@@ -93,6 +106,7 @@ export function useEditorState() {
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
     blockedTime.value = post.schedule_blocked ? publishAt.value : null
+    storedTime.value = post.draft ? null : publishAt.value
     limitedEditing.value = post.limited_editing === true
     visibility.value = post.visibility ?? 'public'
     sticky.value = post.sticky ?? false
@@ -121,6 +135,7 @@ export function useEditorState() {
     versionNote.value = ''
     publishAt.value = null
     blockedTime.value = null
+    storedTime.value = null
     limitedEditing.value = false
     visibility.value = 'public'
     sticky.value = false
@@ -140,13 +155,13 @@ export function useEditorState() {
     // Form state
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, storedTime, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed
-    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, timeRemoved,
     // Methods
     clientSlugify, init, loadPost, reset,
   }

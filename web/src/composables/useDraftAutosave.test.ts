@@ -18,6 +18,7 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     selectedCategory: ref(''),
     isNew: ref(true),
     limitedEditing: ref(false),
+    timeRemoved: ref(false),
     editorView: ref(null),
     ...overrides,
   }
