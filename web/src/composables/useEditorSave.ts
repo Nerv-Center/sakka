@@ -37,6 +37,12 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   reloadHistory: () => void
 }
 
+/** Whether both times are in the same minute. The time field shows no seconds. */
+function isSameMinute(a: string, b: string): boolean {
+  const minute = (time: string) => Math.floor(Date.parse(time) / 60_000)
+  return a === b || minute(a) === minute(b)
+}
+
 /** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
 async function isGone(space: string, category: string, slug: string): Promise<boolean> {
   try {
@@ -90,12 +96,15 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const sent = { ...before, tags: [...before.tags] }
     const blockedTime = opts.blockedTime.value
     // The time of a blocked post says when to publish it, also after the server made it a draft.
-    const hasNewTime = blockedTime !== null && before.publishAt !== null && before.publishAt !== blockedTime
+    const time = blockedTime === null ? null : before.publishAt
+    const hasOldTime = blockedTime !== null && time !== null && isSameMinute(time, blockedTime)
+    const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
     if (action === 'draft' && before.draft && hasNewTime && opts.isLiveMode.value) action = 'schedule'
     if (action) sent.draft = action === 'draft'
-    // Saving the text of a blocked draft leaves it blocked.
-    const staysBlocked = action === 'draft' && before.draft && blockedTime !== null && before.publishAt === blockedTime
+    // A blocked draft leaves that state only for a time still to come. Any other time is not saved.
+    const staysBlocked = action === 'draft' && before.draft && time !== null && !hasNewTime
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
+    else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
     const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
     const oldSlug = opts.slug.value, editing = opts.isEditing.value

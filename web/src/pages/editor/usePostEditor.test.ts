@@ -92,6 +92,31 @@ it.each([
   expect(missing).not.toHaveBeenCalled()
 })
 
+it.each([['an earlier day', '2026-10-20T09:30'], ['a half-typed year', '0020-01-01T09:30'], ['the same time', null]])('saves a blocked draft note with %s as the draft it is', async (_, entered) => {
+  const stored = '2026-10-27T09:00:00Z'
+  getPost.mockReset().mockResolvedValue({
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: true, body: 'Text', visibility: 'public', publish_at: stored, schedule_blocked: true,
+  })
+  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  const { editor, router, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+  const input = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+  const shown = input.element.value
+
+  vi.useFakeTimers()
+  try {
+    input.element.focus()
+    await input.setValue(entered ?? '2100-01-01T09:30')
+    if (!entered) await input.setValue(shown)
+    editor.title.value = 'Edited'
+    input.element.blur()
+    await vi.advanceTimersByTimeAsync(5000)
+  } finally { vi.useRealTimers() }
+  await flushPromises()
+  expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: true, publish_at: stored }))
+  expect([input.element.value, editor.scheduleBlocked.value, editor.isDirty.value]).toEqual([shown, true, false])
+  expect(router.currentRoute.value.path).toBe('/write/notes/ideas/due')
+})
+
 it('puts the writer back where they typed after the block ended', async () => {
   const post = {
     slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',

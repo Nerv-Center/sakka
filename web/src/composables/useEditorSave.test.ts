@@ -119,7 +119,7 @@ describe('useEditorSave', () => {
   })
 
   describe('a post with a blocked schedule', () => {
-    const time = '2026-12-26T09:00:00Z', newTime = '2027-01-01T09:00:00Z'
+    const time = '2026-12-26T09:00:00Z', newTime = '2100-01-01T09:00:00Z'
     const missing = new HttpError('Post not found', 404)
     function open(isDraft: boolean) {
       const opts = makeOpts({
@@ -189,6 +189,29 @@ describe('useEditorSave', () => {
       expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
       expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
       expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['an earlier time', '2026-10-01T09:00:00.000Z'], ['a half-typed year', '0020-01-01T09:00:00.000Z'],
+      ['the same time in other text', '2026-12-26T09:00:00.000Z'], ['no time that can be read', 'soon'],
+    ])('saves only the text of a blocked draft with %s', async (_, entered) => {
+      for (const live of [true, false]) {
+        const { opts, editor } = open(true)
+        opts.isLiveMode.value = live
+        opts.publishAt.value = entered
+        await editor.saveDraft()
+        expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+        expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([true, time, time])
+      }
+      expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('keeps the stored text of the same time when the post is not a draft', async () => {
+      const { opts, editor } = open(false)
+      opts.publishAt.value = '2026-12-26T09:00:00.000Z'
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))
+      expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
     })
 
     it('drops a new time when a blog post is saved as a draft', async () => {
