@@ -152,6 +152,17 @@ pub trait MediaBackend: Send + Sync {
     /// Upload a file, returning the created entry.
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
 
+    /// [`Self::upload`] with more time where a storage limits its requests.
+    /// Only for a caller that keeps nobody from saving content meanwhile.
+    async fn upload_with_more_time(
+        &self,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> Result<MediaEntry> {
+        self.upload(filename, data, content_type).await
+    }
+
     /// Publish an original only if its destination does not already exist.
     /// Backends without atomic conditional writes reject this operation.
     async fn upload_new(
@@ -165,7 +176,7 @@ pub trait MediaBackend: Send + Sync {
         )))
     }
 
-    /// [`Self::upload_new`] with more time where a storage limits its writes.
+    /// [`Self::upload_new`] with more time where a storage limits its requests.
     /// Only for a caller that keeps nobody from saving content meanwhile.
     async fn upload_new_with_more_time(
         &self,
@@ -178,6 +189,12 @@ pub trait MediaBackend: Send + Sync {
 
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
+
+    /// [`Self::get`] with more time where a storage limits its requests. Only
+    /// for a caller that keeps nobody from saving content meanwhile.
+    async fn get_with_more_time(&self, filename: &str) -> Result<Vec<u8>> {
+        self.get(filename).await
+    }
 
     /// Resolve an encoded variant for streaming without loading its bytes.
     ///

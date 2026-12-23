@@ -221,10 +221,13 @@ async fn read_media(
         let backend = state
             .backend(backend_name)
             .ok_or_else(|| ApiError::service_unavailable("The original file is unavailable"))?;
-        let bytes = backend.get(&filename).await.map_err(|error| {
-            tracing::warn!(%error, "Investigation original could not be read");
-            ApiError::service_unavailable("Could not read the original file. Try again.")
-        })?;
+        let bytes = backend
+            .get_with_more_time(&filename)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "Investigation original could not be read");
+                ApiError::service_unavailable("Could not read the original file. Try again.")
+            })?;
         if bytes.len() > crate::api::media::MAX_FILE_SIZE {
             return Err(ApiError::payload_too_large("Original file exceeds 50 MB"));
         }

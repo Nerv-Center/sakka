@@ -110,10 +110,11 @@ pub async fn download_zip(
     }
 
     let first = &files[0];
-    let first =
-        first.backend.get(&first.filename).await.map_err(|e| {
-            ApiError::bad_request(format!("Failed to read '{}': {e}", first.filename))
-        })?;
+    let first = first
+        .backend
+        .get_with_more_time(&first.filename)
+        .await
+        .map_err(|e| ApiError::bad_request(format!("Failed to read '{}': {e}", first.filename)))?;
 
     let (chunks, receiver) = mpsc::channel(CHUNKS_WAITING);
     let runtime = tokio::runtime::Handle::current();
@@ -188,7 +189,7 @@ fn write_files<W: Write>(
         let data = match next.take() {
             Some(data) => data,
             None => runtime
-                .block_on(file.backend.get(&file.filename))
+                .block_on(file.backend.get_with_more_time(&file.filename))
                 .with_context(|| format!("reading '{}'", file.filename))?,
         };
         zip.start_file(file.name.as_str(), options)

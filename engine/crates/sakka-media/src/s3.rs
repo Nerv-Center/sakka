@@ -13,15 +13,20 @@ use super::{
     is_variant_path,
 };
 
-/// How long one [`MediaBackend::upload_new_with_more_time`] may take. 50 MB
-/// need about 1.4 Mbit/s. Every other request has the library's 60 seconds.
-const SLOW_WRITE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long one request may take, with the file it sends or receives. The
+/// project can be locked meanwhile. The library has a default of 60 seconds
+/// too, but its async client ignores it and waits without end.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long one request of the `_with_more_time` functions may take. The
+/// largest file, 55 MB, needs about 1.5 Mbit/s.
+const MORE_TIME_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug)]
 pub struct S3Backend {
     bucket: Box<Bucket>,
-    /// The same bucket with [`SLOW_WRITE_TIMEOUT`].
-    slow_writes: Box<Bucket>,
+    /// The same bucket with [`MORE_TIME_TIMEOUT`].
+    with_more_time: Box<Bucket>,
     public_url: String,
 }
 
@@ -59,13 +64,15 @@ impl S3Backend {
             bucket = bucket.with_path_style();
         }
 
-        let slow_writes = bucket
-            .with_request_timeout(SLOW_WRITE_TIMEOUT)
-            .context("Failed to create S3 bucket handle")?;
+        let limited = |timeout| {
+            bucket
+                .with_request_timeout(timeout)
+                .context("Failed to create S3 bucket handle")
+        };
 
         Ok(Self {
-            bucket,
-            slow_writes,
+            bucket: limited(REQUEST_TIMEOUT)?,
+            with_more_time: limited(MORE_TIME_TIMEOUT)?,
             public_url,
         })
     }
@@ -83,6 +90,61 @@ impl S3Backend {
             path_style: config.path_style,
         };
         Self::from_backend_config(&bc, "media")
+    }
+
+    async fn read(&self, bucket: &Bucket, filename: &str) -> Result<Vec<u8>> {
+        let is_structured =
+            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
+        if !is_structured
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
+        {
+            anyhow::bail!("Invalid filename: '{}'", filename);
+        }
+
+        let response = bucket
+            .get_object(filename)
+            .await
+            .with_context(|| format!("Failed to get {} from S3", filename))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()),
+            "S3 read returned HTTP {}",
+            response.status_code()
+        );
+
+        Ok(response.to_vec())
+    }
+
+    async fn put(
+        &self,
+        bucket: &Bucket,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> Result<MediaEntry> {
+        let safe_name = safe_object_key(filename)?;
+
+        let response = bucket
+            .put_object_with_content_type(&safe_name, data, content_type)
+            .await
+            .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()),
+            "S3 write returned HTTP {}",
+            response.status_code()
+        );
+
+        let url = format!("{}/{}", self.public_url, safe_name);
+
+        Ok(MediaEntry {
+            url,
+            name: safe_name,
+            size: data.len() as u64,
+        })
     }
 
     async fn put_new(
@@ -144,31 +206,11 @@ fn safe_object_key(filename: &str) -> Result<String> {
 #[async_trait]
 impl MediaBackend for S3Backend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        let is_structured =
-            is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
-        if !is_structured
-            && (filename.is_empty()
-                || filename.starts_with('.')
-                || filename.contains('/')
-                || filename.contains('\\')
-                || filename.contains('\0')
-                || filename == "..")
-        {
-            anyhow::bail!("Invalid filename: '{}'", filename);
-        }
+        self.read(&self.bucket, filename).await
+    }
 
-        let response = self
-            .bucket
-            .get_object(filename)
-            .await
-            .with_context(|| format!("Failed to get {} from S3", filename))?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status_code()),
-            "S3 read returned HTTP {}",
-            response.status_code()
-        );
-
-        Ok(response.to_vec())
+    async fn get_with_more_time(&self, filename: &str) -> Result<Vec<u8>> {
+        self.read(&self.with_more_time, filename).await
     }
 
     async fn output_access(&self, filename: &str, expiry_secs: u32) -> Result<OutputAccess> {
@@ -181,26 +223,17 @@ impl MediaBackend for S3Backend {
     }
 
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry> {
-        let safe_name = safe_object_key(filename)?;
+        self.put(&self.bucket, filename, data, content_type).await
+    }
 
-        let response = self
-            .bucket
-            .put_object_with_content_type(&safe_name, data, content_type)
+    async fn upload_with_more_time(
+        &self,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> Result<MediaEntry> {
+        self.put(&self.with_more_time, filename, data, content_type)
             .await
-            .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status_code()),
-            "S3 write returned HTTP {}",
-            response.status_code()
-        );
-
-        let url = format!("{}/{}", self.public_url, safe_name);
-
-        Ok(MediaEntry {
-            url,
-            name: safe_name,
-            size: data.len() as u64,
-        })
     }
 
     async fn upload_new(
@@ -219,7 +252,7 @@ impl MediaBackend for S3Backend {
         data: &[u8],
         content_type: &str,
     ) -> std::result::Result<MediaEntry, UploadNewError> {
-        self.put_new(&self.slow_writes, filename, data, content_type)
+        self.put_new(&self.with_more_time, filename, data, content_type)
             .await
     }
 
