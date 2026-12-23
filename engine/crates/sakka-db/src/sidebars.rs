@@ -21,12 +21,14 @@ pub struct SidebarWrite {
     tx: crate::WriteTransaction,
 }
 
-/// Acquire the current credential and operator assignment before writing.
+/// Acquire the current credential and operator assignment before writing. The
+/// publication queue is locked before the user, as an account change locks them.
 pub async fn begin_operator_write(
     pool: &Pool,
     actor: GrantActor<'_>,
 ) -> Result<BeginOperatorWrite> {
     let mut tx = crate::begin_write(pool).await?;
+    lock_queue(&mut tx).await?;
     match crate::grant_authority::current_operator(&mut tx, actor).await? {
         GrantStatus::Current => Ok(BeginOperatorWrite::Granted(SidebarWrite { tx })),
         GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),

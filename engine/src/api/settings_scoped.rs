@@ -35,10 +35,12 @@ use super::settings_manifest::{
 use super::write_authority::WriteAuthority;
 use crate::serve::{AppState, CrawlerCache};
 
+mod admin_write;
 mod instance_apply;
 mod reputation;
 mod space_apply;
 
+pub(crate) use admin_write::{begin_current_admin_write, begin_home_portal_publication};
 use space_apply::{apply_space_fields, check_space_theme};
 
 #[cfg(test)]
@@ -468,44 +470,6 @@ pub async fn get_instance_settings(
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
 /// requests a background rebuild, so the public pages show the new value,
 /// and names it in `build_id` for a page that shows the build result.
-pub(crate) async fn begin_current_admin_write(
-    state: &AppState,
-    auth_user: &AuthUser,
-    headers: &HeaderMap,
-    require_operator: bool,
-) -> Result<sakka_db::settings::admin_write::AdminWrite, ApiError> {
-    use sakka_db::grant_authority::GrantActor;
-    use sakka_db::settings::admin_write::BeginAdminWrite;
-
-    let hash = if auth_user.id == 0 {
-        None
-    } else {
-        Some(
-            super::presented_credential_hash(headers, state.is_https)
-                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
-        )
-    };
-    let actor = match hash.as_deref() {
-        Some(presenting_hash) => GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash,
-        },
-        None => GrantActor::GlobalToken,
-    };
-    match sakka_db::settings::admin_write::begin(&state.pool, actor, require_operator).await? {
-        BeginAdminWrite::Granted(writer) => Ok(writer),
-        BeginAdminWrite::CredentialRevoked => Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )),
-        BeginAdminWrite::AuthorityRevoked => Err(ApiError::forbidden(if require_operator {
-            "Operator permission required"
-        } else {
-            "Administrator permission required"
-        })),
-    }
-}
-
 pub async fn patch_instance_settings(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,

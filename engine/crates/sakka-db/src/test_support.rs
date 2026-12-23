@@ -213,6 +213,26 @@ pub async fn hold_publication_queue(pool: &crate::Pool) -> crate::WriteTransacti
     tx
 }
 
+/// Wait until a transaction on this test's pool is blocked by `holder`.
+#[cfg(all(test, feature = "postgres"))]
+pub(crate) async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
+    tokio::time::timeout(HANG_LIMIT, async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")
+                .bind(holder)
+                .fetch_one(p)
+                .await
+                .unwrap();
+            if blocked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("The writer never waited for the holder's row lock");
+}
+
 /// Open the database behind `pool` again, as a second or restarted server
 /// process does: the migrations and startup data upgrades run over the rows
 /// already stored.
