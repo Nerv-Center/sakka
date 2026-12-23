@@ -94,7 +94,12 @@ pub async fn list_all(
     // listed here. Anonymous callers must never receive drafts or content from
     // private spaces.
     let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
-    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
+    // The feed leaves out a post whose time does not publish it.
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| PostEntry::from_row(row, false))
+            .collect(),
+    ))
 }
 
 /// GET /api/spaces/:space_slug/posts
@@ -307,6 +312,7 @@ pub async fn get_one(
     populate_last_editor(&state, &space, &category, &slug, &mut info).await;
     Ok(Json(PostFull {
         info,
+        schedule_blocked: post.schedule_blocked(),
         body: post.into_body(),
     }))
 }

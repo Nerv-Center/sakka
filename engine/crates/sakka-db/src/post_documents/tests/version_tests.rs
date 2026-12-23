@@ -474,7 +474,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
         (false, None, 0, PostState::Published, None, None),
     ] {
         assert_eq!(
-            file_status(draft, at, now),
+            file_status(draft, at, false, now),
             PostStatus {
                 state,
                 scheduled_for: scheduled.map(str::to_owned),
@@ -486,6 +486,35 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             }
         );
     }
+}
+
+#[test]
+fn a_blocked_schedule_shows_its_time_unless_a_new_one_waits() {
+    let at = "2030-01-01T00:00:00Z";
+    for (draft, now) in [(false, 0), (true, 0), (false, i64::MAX), (true, i64::MAX)] {
+        let status = file_status(draft, Some(at), true, now);
+        assert_eq!(status.state, PostState::ScheduleBlocked, "{draft}, {now}");
+        assert_eq!(status.scheduled_for.as_deref(), Some(at));
+    }
+    let status = |waiting_due_at| {
+        crate::post_documents::status::status_from(
+            crate::post_documents::status::StatusInput {
+                live: None,
+                draft_publish_hash: None,
+                live_version: None,
+                base_version: None,
+                waiting_due_at,
+                blocked_at: Some(at),
+                draft_saved_at: None,
+            },
+            0,
+        )
+    };
+    assert_eq!(status(None).state, PostState::ScheduleBlocked);
+    assert_eq!(status(None).scheduled_for.as_deref(), Some(at));
+    let new = "2031-01-01T00:00:00Z";
+    assert_eq!(status(Some(new)).state, PostState::Scheduled);
+    assert_eq!(status(Some(new)).scheduled_for.as_deref(), Some(new));
 }
 
 /// A waiting schedule shows the post as scheduled, even when its live
@@ -505,6 +534,7 @@ fn a_waiting_schedule_shows_over_an_invalid_publish_time() {
         live_version: Some(1),
         base_version: Some(1),
         waiting_due_at,
+        blocked_at: None,
         draft_saved_at: None,
     };
     let invalid = crate::post_documents::status::status_from(input(None), 0);

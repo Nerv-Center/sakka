@@ -157,6 +157,9 @@ pub(crate) async fn move_post_core(
             Err(error) => return Err(ApiError::from(error)),
         }
     }
+    let schedule_blocked = sakka_db::post_schedules::refused_schedule_at(&mut *tx, to)
+        .await?
+        .refuses(to, fm.publish_at.as_deref());
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
     }
@@ -221,6 +224,7 @@ pub(crate) async fn move_post_core(
         status: Some(sakka_db::post_documents::file_status(
             fm.draft,
             fm.publish_at.as_deref(),
+            schedule_blocked,
             sakka_content::dates::now_seconds(),
         )),
         info: post_info(to.slug.clone(), &fm),

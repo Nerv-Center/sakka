@@ -1,8 +1,8 @@
-//! Shared record status from live metadata, draft identity and waiting schedules.
+//! Shared record status from live metadata, draft identity and schedules.
 //! File status needs no record; this module neither authorizes callers nor writes data.
 use crate::content_references::Connection;
 use crate::post_documents::storage::Head;
-use crate::post_documents::{DocumentError, PostSchedule, PostScheduleState};
+use crate::post_documents::{DocumentError, PostSchedule, PostScheduleState, schedule_blocked};
 use crate::sq;
 use sakka_content::content::source_envelope::SourceEnvelope;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,9 @@ pub enum PostState {
     // hides the post until it is fixed. A plain comment keeps the schema a
     // flat string enum.
     InvalidPublishAt,
+    // Its publication time does not publish it, now or later. The post needs a
+    // new time or to be published.
+    ScheduleBlocked,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -47,12 +50,25 @@ pub struct PostStatus {
     pub draft_saved_at: Option<i64>,
 }
 
-pub fn file_status(draft: bool, publish_at: Option<&str>, now: i64) -> PostStatus {
+/// The status of a post without a document record. `schedule_blocked` says
+/// that `publish_at` does not publish it (`post_schedules::refused_schedule_at`).
+pub fn file_status(
+    draft: bool,
+    publish_at: Option<&str>,
+    schedule_blocked: bool,
+    now: i64,
+) -> PostStatus {
     let scheduled_for = publish_at.filter(|at| {
         sakka_content::dates::parse_rfc3339(at).is_ok_and(|at| at.unix_parts() > (now, 0))
     });
     let invalid = publish_at.filter(|at| sakka_content::content::publish_at::is_invalid(at));
-    let (state, scheduled_for, invalid_publish_at) = if draft {
+    let (state, scheduled_for, invalid_publish_at) = if schedule_blocked {
+        (
+            PostState::ScheduleBlocked,
+            publish_at.map(str::to_owned),
+            None,
+        )
+    } else if draft {
         (PostState::Draft, None, None)
     } else if let Some(text) = invalid {
         (PostState::InvalidPublishAt, None, Some(text.to_owned()))
@@ -87,13 +103,15 @@ pub(crate) struct StatusInput<'a> {
     pub live_version: Option<i64>,
     pub base_version: Option<i64>,
     pub waiting_due_at: Option<&'a str>,
+    /// The time `schedule_blocked::managed_time` gives.
+    pub blocked_at: Option<&'a str>,
     pub draft_saved_at: Option<i64>,
 }
 
 pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
-    let mut status = file_status(true, None, now);
+    let mut status = file_status(true, None, false, now);
     if let Some(live) = input.live {
-        status = file_status(live.draft, live.publish_at, now);
+        status = file_status(live.draft, live.publish_at, false, now);
         status.draft_differs = input.draft_publish_hash != Some(live.publish_hash);
         status.live_changed = status.draft_differs && input.live_version != input.base_version;
         status.live = Some(LiveInfo {
@@ -102,8 +120,13 @@ pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
             published_by: live.published_by,
         });
     }
-    if let Some(due) = input.waiting_due_at {
-        status.state = PostState::Scheduled;
+    let schedule = match (input.waiting_due_at, input.blocked_at) {
+        (Some(due), _) => Some((PostState::Scheduled, due)),
+        (None, Some(due)) => Some((PostState::ScheduleBlocked, due)),
+        (None, None) => None,
+    };
+    if let Some((state, due)) = schedule {
+        status.state = state;
         status.scheduled_for = Some(due.to_owned());
         status.invalid_publish_at = None;
     }
@@ -181,6 +204,14 @@ pub(crate) async fn status_for(
         .await?
         .ok_or(DocumentError::Missing)?,
     );
+    let blocked_at: Option<String> = sqlx::query_scalar(sq(&format!(
+        "SELECT {} FROM post_document_heads h {} WHERE h.post_id=$1",
+        schedule_blocked::managed_time(),
+        schedule_blocked::LIVE_JOINS
+    )))
+    .bind(post)
+    .fetch_one(&mut *conn)
+    .await?;
     Ok(status_from(
         StatusInput {
             live,
@@ -190,6 +221,7 @@ pub(crate) async fn status_for(
             waiting_due_at: schedule
                 .filter(|s| s.state == PostScheduleState::Waiting)
                 .map(|s| s.due_at.as_str()),
+            blocked_at: blocked_at.as_deref(),
             draft_saved_at,
         },
         now,

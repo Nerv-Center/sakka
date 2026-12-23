@@ -1,6 +1,7 @@
 //! Frozen public sources and migration-aware legacy mutation admission.
 use super::*;
 use sakka_content::content::published_inputs::{PostLocation, PublishedInputOverlay};
+use sakka_db::post_documents::PostState;
 pub(super) async fn overlay(
     state: &AppState,
     space: &str,
@@ -51,16 +52,20 @@ pub(super) async fn require_legacy_write(
         ));
     }
     let mut conn = state.pool.acquire().await?;
-    let Some((live_version, file_removed)) =
+    let Some((live_draft, file_removed)) =
         sakka_db::posts::read_move_file_state_in(&mut conn, &document.location).await?
     else {
         return Err(ApiError::conflict(
             "Managed post requires the document editor",
         ));
     };
-    let live = live_version.is_some()
-        && !file_removed
-        && document.status.state != sakka_db::post_documents::PostState::Draft;
+    let live = !file_removed
+        && live_draft.is_some_and(|draft| match document.status.state {
+            PostState::Draft => false,
+            // The tick makes its live copy a draft once the time has passed.
+            PostState::ScheduleBlocked => !draft,
+            PostState::Published | PostState::Scheduled | PostState::InvalidPublishAt => true,
+        });
     Ok(LegacyTarget::Record {
         document: Box::new(document),
         live,

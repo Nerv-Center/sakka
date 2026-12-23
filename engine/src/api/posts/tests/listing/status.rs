@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use tower::ServiceExt;
 
+mod blocked;
+
 async fn fixture(tmp: &TempDir) -> (Arc<AppState>, i64, String) {
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;

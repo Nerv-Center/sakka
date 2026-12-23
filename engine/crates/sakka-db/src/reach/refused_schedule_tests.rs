@@ -133,7 +133,7 @@ async fn member_lists_leave_out_refused_due_posts() {
                 .unwrap()
                 .into_iter()
                 .map(|post| match post {
-                    ManagementPost::Legacy(row) => row.slug,
+                    ManagementPost::Legacy { row, .. } => row.slug,
                     ManagementPost::Managed(summary) => summary.location.slug,
                 })
                 .collect();

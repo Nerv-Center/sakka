@@ -5,7 +5,10 @@ use sakka_db::post_documents::ManagementPost;
 impl From<ManagementPost> for PostEntry {
     fn from(row: ManagementPost) -> Self {
         match row {
-            ManagementPost::Legacy(row) => Self::from(row),
+            ManagementPost::Legacy {
+                row,
+                schedule_blocked,
+            } => Self::from_row(row, schedule_blocked),
             ManagementPost::Managed(row) => {
                 let m = row.metadata;
                 let visibility = PostVisibility::from_stored(

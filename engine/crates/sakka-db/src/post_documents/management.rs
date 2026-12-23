@@ -15,7 +15,11 @@ pub struct ManagedPostSummary {
     pub modified: Option<i64>,
 }
 pub enum ManagementPost {
-    Legacy(crate::posts::PostRow),
+    Legacy {
+        row: crate::posts::PostRow,
+        /// The publication time of the row does not publish it.
+        schedule_blocked: bool,
+    },
     Managed(ManagedPostSummary),
 }
 /// Merge current private metadata for authorized writers with legacy discovery rows.
@@ -40,10 +44,12 @@ pub async fn list_management_posts(
     rows.into_iter()
         .map(|row| {
             let managed: i32 = row.try_get("is_managed")?;
+            let blocked_at: Option<String> = row.try_get("status_blocked_at")?;
             if managed == 0 {
-                Ok(ManagementPost::Legacy(crate::posts::PostRow::from_row(
-                    &row,
-                )?))
+                Ok(ManagementPost::Legacy {
+                    row: crate::posts::PostRow::from_row(&row)?,
+                    schedule_blocked: blocked_at.is_some(),
+                })
             } else {
                 let post: String = row.try_get("managed_post_id")?;
                 let revision: i64 = row.try_get("managed_revision")?;
@@ -84,6 +90,7 @@ pub async fn list_management_posts(
                         live_version,
                         base_version,
                         waiting_due_at: due_at.as_deref(),
+                        blocked_at: blocked_at.as_deref(),
                         draft_saved_at: row.try_get("status_draft_saved_at")?,
                     },
                     now,

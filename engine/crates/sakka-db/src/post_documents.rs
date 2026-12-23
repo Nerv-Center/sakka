@@ -31,6 +31,7 @@ mod mutations;
 mod proofs;
 mod queries;
 mod retained;
+mod schedule_blocked;
 mod upgrade;
 pub use queries::revision_metadata_newest;
 pub use queries::{

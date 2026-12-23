@@ -84,9 +84,13 @@ pub(crate) async fn resolve(
     let source_hash = store::source_hash(&raw);
     let envelope = SourceEnvelope::parse(raw).map_err(|error| source_error(error, len))?;
     let metadata = envelope.metadata();
+    let blocked = sakka_db::post_schedules::refused_schedule_at(&state.pool, &location)
+        .await
+        .map_err(DocumentError::Storage)?;
     let status = store::file_status(
         metadata.draft,
         metadata.publish_at.as_deref(),
+        blocked.refuses(&location, metadata.publish_at.as_deref()),
         sakka_content::dates::now_seconds(),
     );
     Ok(PrivateJson(ResolvedPost::File {

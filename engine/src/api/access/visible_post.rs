@@ -161,6 +161,8 @@ pub(crate) async fn access_to(
 /// A post the caller may see, with its source parsed if it parses.
 struct Located {
     parsed: Result<(Frontmatter, String), ApiError>,
+    /// The caller wrote the post and its publication time does not publish it.
+    schedule_blocked: bool,
     author_id: Option<i64>,
     source: PostSource,
 }
@@ -220,11 +222,23 @@ async fn locate(
         draft,
         scheduled,
     };
-    access_to(state, user, &facts, claim.as_ref())
+    let access = access_to(state, user, &facts, claim.as_ref())
         .await?
         .ok_or_else(post_hidden)?;
+    let schedule_blocked = match &parsed {
+        Ok((frontmatter, _)) if access == PostAccess::Author => {
+            refuses(
+                state,
+                (space, category, slug),
+                frontmatter.publish_at.as_deref(),
+            )
+            .await?
+        }
+        _ => false,
+    };
     Ok(Located {
         parsed,
+        schedule_blocked,
         author_id,
         source,
     })
@@ -235,12 +249,22 @@ async fn locate(
 /// before.
 async fn held_back(
     state: &AppState,
-    (space, category, slug): (&str, &str, &str),
+    address: (&str, &str, &str),
     publish_at: Option<&str>,
 ) -> Result<bool, ApiError> {
     if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
         return Ok(true);
     }
+    refuses(state, address, publish_at).await
+}
+
+/// Whether the author of the post lost access before `publish_at`, the
+/// publication time in its source, so that the time does not publish it.
+async fn refuses(
+    state: &AppState,
+    (space, category, slug): (&str, &str, &str),
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
     if publish_at.is_none_or(str::is_empty) {
         return Ok(false);
     }
@@ -304,6 +328,7 @@ pub(crate) async fn require_post_in_view(
 pub(crate) struct VisiblePost {
     frontmatter: Frontmatter,
     body: String,
+    schedule_blocked: bool,
     source: PostSource,
 }
 
@@ -323,12 +348,19 @@ impl VisiblePost {
         Ok(VisiblePost {
             frontmatter,
             body,
+            schedule_blocked: located.schedule_blocked,
             source: located.source,
         })
     }
 
     pub(crate) fn frontmatter(&self) -> &Frontmatter {
         &self.frontmatter
+    }
+
+    /// Whether the caller wrote the post and its publication time does not
+    /// publish it.
+    pub(crate) fn schedule_blocked(&self) -> bool {
+        self.schedule_blocked
     }
 
     pub(crate) fn source(&self) -> &PostSource {

@@ -47,7 +47,7 @@ async fn rows(
 fn titles(rows: Vec<ManagementPost>) -> Vec<String> {
     rows.into_iter()
         .map(|row| match row {
-            ManagementPost::Legacy(p) => p.title,
+            ManagementPost::Legacy { row, .. } => row.title,
             ManagementPost::Managed(p) => p.metadata.title,
         })
         .collect()

@@ -1,0 +1,263 @@
+//! Posts whose schedule does not publish them: what the Posts list says until
+//! they get a new time or are published, and who sees it.
+use super::*;
+
+const DUE: &str = "2099-01-01T00:00:00Z";
+const NEW: &str = "2100-01-01T00:00:00Z";
+
+struct Desk {
+    _tmp: TempDir,
+    state: Arc<AppState>,
+    owner: i64,
+    token: String,
+    /// Another author of the space, who may not see the posts of `owner`.
+    colleague: String,
+    stranger: String,
+    /// The post scheduled in the editor and never published.
+    record: PostDocumentState,
+}
+
+/// A file post `filed` and an editor post `edited`, both scheduled for `DUE` by
+/// an author who then lost the role in the space and got it back.
+async fn desk() -> Desk {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token) = fixture(&tmp).await;
+    let user = sakka_db::users::Role::User;
+    let (colleague_id, colleague) = create_test_user(&state.pool, "colleague", user).await;
+    let (_, stranger) = create_test_user(&state.pool, "stranger", user).await;
+    grant_space_role(&state.pool, colleague_id, "news", "author").await;
+    let content = tmp.path().join("content");
+    std::fs::write(
+        content.join("news/general/filed.typ"),
+        format!(
+            "---\ntitle = \"Filed\"\ndate = \"2026-10-27\"\npublish_at = \"{DUE}\"\n---\nBody\n"
+        ),
+    )
+    .unwrap();
+    sakka_db::posts::sync_from_dir(&state.pool, &content)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE posts SET author_id=$1 WHERE slug='filed'")
+        .bind(owner)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let record = create_record(&state, owner, "edited").await;
+    let desk = Desk {
+        _tmp: tmp,
+        state,
+        owner,
+        token,
+        colleague,
+        stranger,
+        record,
+    };
+    desk.schedule(None, DUE).await;
+    desk.expect("filed", "scheduled").await;
+    desk.expect("edited", "scheduled").await;
+    sakka_db::permissions::delete(&desk.state.pool, owner, "news")
+        .await
+        .unwrap();
+    grant_space_role(&desk.state.pool, owner, "news", "author").await;
+    desk
+}
+
+impl Desk {
+    async fn schedule(&self, version: Option<&str>, due: &str) {
+        let uri = format!("/api/post-documents/{}/schedule", self.record.post_id);
+        let body = json!({
+            "expectedRevision": self.record.draft_revision,
+            "expectedScheduleVersion": version,
+            "dueAt": due,
+            "requestId": uuid::Uuid::new_v4().to_string(),
+        });
+        request(
+            &self.state,
+            put_request(&uri, Some(&self.token), body),
+            StatusCode::OK,
+        )
+        .await;
+    }
+
+    /// Take back the schedule that waits.
+    async fn unschedule(&self) {
+        let uri = format!("/api/post-documents/{}", self.record.post_id);
+        let version = self.get(Some(&self.token), &uri).await["schedule"]["version"].clone();
+        let mut cancel = put_request(
+            &format!("{uri}/schedule"),
+            Some(&self.token),
+            json!({"expectedScheduleVersion": version}),
+        );
+        *cancel.method_mut() = axum::http::Method::DELETE;
+        request(&self.state, cancel, StatusCode::OK).await;
+    }
+
+    async fn update_file(&self, body: Value) {
+        let uri = "/api/spaces/news/general/posts/filed";
+        request(
+            &self.state,
+            put_request(uri, Some(&self.token), body),
+            StatusCode::OK,
+        )
+        .await;
+    }
+
+    async fn get(&self, token: Option<&str>, uri: &str) -> Value {
+        request(&self.state, get_request(uri, token), StatusCode::OK).await
+    }
+
+    /// The author sees the post `slug` in the state `expected`.
+    async fn expect(&self, slug: &str, expected: &str) {
+        for uri in ["/api/spaces/news/posts", "/api/posts/readable"] {
+            let rows = self.get(Some(&self.token), uri).await;
+            let row = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["slug"] == slug)
+                .unwrap_or_else(|| panic!("missing {slug} in {uri}: {rows}"));
+            assert_eq!(row["status"]["state"], expected, "{slug} in {uri}");
+        }
+    }
+
+    /// The time the post list of the author gives for `slug`.
+    async fn time(&self, slug: &str) -> i64 {
+        let row = listed(&self.state, &self.token, slug).await;
+        let at = row["status"]["scheduledFor"].as_str().unwrap();
+        sakka_content::dates::parse_rfc3339(at)
+            .unwrap()
+            .unix_parts()
+            .0
+    }
+}
+
+fn seconds(at: &str) -> i64 {
+    sakka_content::dates::parse_rfc3339(at)
+        .unwrap()
+        .unix_parts()
+        .0
+}
+
+#[tokio::test]
+async fn a_file_post_is_blocked_until_it_gets_a_new_time_or_is_published() {
+    let desk = desk().await;
+    desk.expect("filed", "scheduleBlocked").await;
+    assert_eq!(desk.time("filed").await, seconds(DUE));
+    desk.update_file(json!({"title": "Renamed"})).await;
+    desk.expect("filed", "scheduleBlocked").await;
+    desk.update_file(json!({"publish_at": NEW})).await;
+    desk.expect("filed", "scheduled").await;
+    assert_eq!(desk.time("filed").await, seconds(NEW));
+    desk.update_file(json!({"publish_at": ""})).await;
+    desk.expect("filed", "published").await;
+}
+
+#[tokio::test]
+async fn an_editor_post_is_blocked_until_it_gets_a_new_time_or_is_published() {
+    let desk = desk().await;
+    desk.expect("edited", "scheduleBlocked").await;
+    assert_eq!(desk.time("edited").await, seconds(DUE));
+    let uri = format!("/api/post-documents/{}", desk.record.post_id);
+    let document = desk.get(Some(&desk.token), &uri).await;
+    assert_eq!(document["status"]["state"], "scheduleBlocked");
+    let version = document["schedule"]["version"].as_str().unwrap();
+    desk.schedule(Some(version), NEW).await;
+    desk.expect("edited", "scheduled").await;
+    assert_eq!(desk.time("edited").await, seconds(NEW));
+    desk.unschedule().await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    desk.expect("edited", "published").await;
+}
+
+/// A publish ends the blocked schedule for good: after a later unpublish the
+/// post is a draft.
+#[tokio::test]
+async fn publishing_an_editor_post_ends_its_blocked_schedule() {
+    let desk = desk().await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    desk.expect("edited", "published").await;
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM post_document_schedules WHERE post_id=$1")
+            .bind(&desk.record.post_id)
+            .fetch_one(&desk.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "cancelled");
+}
+
+/// A post readers have a version of stays published when a later schedule of
+/// it is blocked.
+#[tokio::test]
+async fn a_live_editor_post_stays_published() {
+    let desk = desk().await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    sqlx::query("UPDATE post_document_schedules SET state='blocked' WHERE post_id=$1")
+        .bind(&desk.record.post_id)
+        .execute(&desk.state.pool)
+        .await
+        .unwrap();
+    desk.expect("edited", "published").await;
+}
+
+/// An unpublished post keeps its file as it is: a change goes to the draft.
+#[tokio::test]
+async fn an_edit_of_a_blocked_post_without_a_public_version_changes_the_draft() {
+    let desk = desk().await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    for sql in [
+        "UPDATE post_document_versions SET draft=TRUE WHERE post_id=$1",
+        "UPDATE post_document_schedules SET state='blocked' WHERE post_id=$1",
+    ] {
+        sqlx::query(sql)
+            .bind(&desk.record.post_id)
+            .execute(&desk.state.pool)
+            .await
+            .unwrap();
+    }
+    desk.expect("edited", "scheduleBlocked").await;
+    let file = desk
+        .state
+        .project_dir
+        .join("content/news/general/edited.typ");
+    let before = std::fs::read_to_string(&file).unwrap();
+    request(
+        &desk.state,
+        put_request(
+            "/api/spaces/news/general/posts/edited",
+            Some(&desk.token),
+            json!({"title": "Renamed"}),
+        ),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    let uri = format!("/api/post-documents/{}", desk.record.post_id);
+    let document = desk.get(Some(&desk.token), &uri).await;
+    assert_eq!(document["document"]["metadata"]["title"], "Renamed");
+}
+
+/// The address read tells only the author, and no one else finds the post.
+#[tokio::test]
+async fn only_the_author_is_told_that_a_schedule_is_blocked() {
+    let desk = desk().await;
+    let filed = "/api/spaces/news/general/posts/filed";
+    let post = desk.get(Some(&desk.token), filed).await;
+    assert_eq!(post["schedule_blocked"], true);
+    for token in [None, Some(&*desk.colleague), Some(&*desk.stranger)] {
+        request(
+            &desk.state,
+            get_request(filed, token),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    }
+    for token in [&desk.colleague, &desk.stranger] {
+        for uri in ["/api/spaces/news/posts", "/api/posts/readable"] {
+            assert_eq!(desk.get(Some(token), uri).await, json!([]), "{uri}");
+        }
+    }
+    assert_eq!(desk.get(None, "/api/posts").await, json!([]));
+    desk.update_file(json!({"publish_at": NEW})).await;
+    let post = desk.get(Some(&desk.token), filed).await;
+    assert_eq!(post.get("schedule_blocked"), None);
+}

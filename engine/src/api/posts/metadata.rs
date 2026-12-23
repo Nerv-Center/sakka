@@ -71,6 +71,9 @@ pub struct PostFull {
     #[serde(flatten)]
     pub(super) info: PostInfo,
     pub(super) body: String,
+    /// `publish_at` does not publish the post. Only its author is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) schedule_blocked: bool,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -151,13 +154,16 @@ pub(crate) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     }
 }
 
-impl From<sakka_db::posts::PostRow> for PostEntry {
-    fn from(row: sakka_db::posts::PostRow) -> Self {
+impl PostEntry {
+    /// The entry of a post without a document record. `schedule_blocked` says
+    /// that its publication time does not publish it.
+    pub(super) fn from_row(row: sakka_db::posts::PostRow, schedule_blocked: bool) -> Self {
         let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
         PostEntry {
             status: Some(sakka_db::post_documents::file_status(
                 row.draft,
                 row.publish_at.as_deref(),
+                schedule_blocked,
                 sakka_content::dates::now_seconds(),
             )),
             info: PostInfo {

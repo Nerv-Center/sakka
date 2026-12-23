@@ -8,7 +8,9 @@ use axum::{
     http::{Request, StatusCode},
 };
 use sakka_content::content::graph::ContentGraph;
-use sakka_db::post_documents::PostLocation;
+use sakka_db::post_documents::{
+    DocumentReader, ManagementPost, PostLocation, PostState, file_status, list_management_posts,
+};
 use std::path::{Path, PathBuf};
 
 /// How an author loses access.
@@ -192,6 +194,34 @@ impl Site {
         }
     }
 
+    /// What the author of `refused` sees in the Posts list.
+    async fn listed_state(&self) -> PostState {
+        let reader = DocumentReader::new(self.leaver);
+        list_management_posts(&self.pool, &reader, Some("news"), 100, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .find_map(|post| match post {
+                ManagementPost::Legacy {
+                    row,
+                    schedule_blocked,
+                } if row.slug == "refused" => {
+                    let now = sakka_content::dates::now_seconds();
+                    let at = row.publish_at.as_deref();
+                    Some(file_status(row.draft, at, schedule_blocked, now).state)
+                }
+                ManagementPost::Managed(post) if post.location.slug == "refused" => {
+                    assert_eq!(
+                        post.status.scheduled_for.as_deref(),
+                        Some("2020-01-01T00:00:00Z")
+                    );
+                    Some(post.status.state)
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
     async fn tick(&self, queue: &std::sync::Arc<BuildQueue>) {
         let now = sakka_content::dates::now();
         crate::post_schedules::run_tick(self.project(), &self.pool, queue, now)
@@ -358,6 +388,8 @@ async fn a_post_due_after_its_author_lost_access_needs_a_new_time() {
             assert!(source.contains("2020-01-01T00:00:00Z"), "{case}: {source}");
             if cause != Cause::AccountDeleted {
                 site.give_access().await;
+                let state = site.listed_state().await;
+                assert_eq!(state, PostState::ScheduleBlocked, "{case}");
             }
             site.tick(&queue).await;
             assert_eq!(queue.requested(), 1, "{case}: nothing left to do");
