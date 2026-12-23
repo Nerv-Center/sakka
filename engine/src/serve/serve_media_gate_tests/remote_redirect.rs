@@ -17,6 +17,8 @@ type = 'local'
 [media.backends.cold]
 type = 's3'
 public_url = 'https://cdn.example/files'
+[media.backends.bare]
+type = 's3'
 [media.backends.stopped]
 type = 's3'
 public_url = 'https://stopped.example'
@@ -65,9 +67,9 @@ impl Site {
         std::fs::write(project.path().join("sakka.toml"), CONFIG).unwrap();
         let pool = sakka_db::test_support::pool().await;
         let mut state = test_app_state(project.path(), pool.clone()).await;
-        state
-            .media_backends
-            .insert("cold".into(), Arc::new(Signing));
+        for name in ["cold", "bare"] {
+            state.media_backends.insert(name.into(), Arc::new(Signing));
+        }
         for slug in ["vault", "other"] {
             sqlx::query("INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, 'private')")
                 .bind(slug)
@@ -98,6 +100,7 @@ impl Site {
             ("vault/plan.png", "cold", false),
             ("vault/secret.png", "cold", true),
             ("vault/clip.mp4", "cold", false),
+            ("bare.png", "bare", false),
             ("stopped.png", "stopped", false),
             ("photo.jpg", "cold", false),
         ] {
@@ -183,6 +186,19 @@ async fn a_public_file_redirects_to_its_public_address() {
         response.headers()[header::CACHE_CONTROL],
         "public, no-cache"
     );
+}
+
+#[tokio::test]
+async fn a_storage_without_a_public_address_gives_a_signed_one() {
+    let site = Site::new().await;
+    for method in ["GET", "HEAD"] {
+        let request = site.request(method, "bare.png", None).await;
+        assert_redirect(
+            &site.send(request).await,
+            "https://signed.example/bare.png?expires=3600",
+            Some("private, no-store"),
+        );
+    }
 }
 
 #[tokio::test]

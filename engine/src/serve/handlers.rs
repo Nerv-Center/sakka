@@ -80,8 +80,8 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// `Vary: Accept` so caches store each variant separately.
 ///
 /// A file on a remote storage passes the same checks and is answered with a
-/// redirect to that storage: a signed address for a private file, the public
-/// address for any other.
+/// redirect to that storage: a signed address for a private file or a storage
+/// without a public address, the public address for any other.
 ///
 /// Cache-Control invariant: private files that pass the auth gate receive
 /// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
@@ -309,10 +309,8 @@ async fn storage_redirect(
     is_private: bool,
 ) -> Option<axum::response::Response> {
     let storage = state.backend(&row.backend)?;
-    let address = if is_private {
-        storage
-            .presigned_url(&row.filename, api::media::PRESIGNED_URL_EXPIRY_SECS)
-            .await?
+    let public = if is_private {
+        None
     } else {
         let config = match crate::site_config::load(&state.project_dir).await {
             Ok(config) => config,
@@ -322,19 +320,29 @@ async fn storage_redirect(
             }
         };
         // `/media`, the base of a storage without a public address, is no
-        // URL, so it cannot redirect to itself.
-        let mut url = url::Url::parse(&config.media.backend_base_url(&row.backend)).ok()?;
-        url.path_segments_mut()
-            .ok()?
-            .pop_if_empty()
-            .extend(row.filename.split('/'));
-        url.into()
+        // URL.
+        url::Url::parse(&config.media.backend_base_url(&row.backend)).ok()
+    };
+    let signed = public.is_none();
+    let address = match public {
+        Some(mut url) => {
+            url.path_segments_mut()
+                .ok()?
+                .pop_if_empty()
+                .extend(row.filename.split('/'));
+            url.into()
+        }
+        None => {
+            storage
+                .presigned_url(&row.filename, api::media::PRESIGNED_URL_EXPIRY_SECS)
+                .await?
+        }
     };
     let mut response = StatusCode::FOUND.into_response();
     response
         .headers_mut()
         .insert(header::LOCATION, HeaderValue::from_str(&address).ok()?);
-    if is_private {
+    if signed {
         response.headers_mut().insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
