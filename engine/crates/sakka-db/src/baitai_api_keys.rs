@@ -240,11 +240,19 @@ pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Res
     Ok(id)
 }
 
-/// Find a non-revoked key by its hash.
+/// SQL condition: the account in column `owner` is not disabled. Holds for a
+/// key without an owner.
+pub(crate) fn owner_not_disabled(owner: &str) -> String {
+    format!("NOT EXISTS (SELECT 1 FROM users ku WHERE ku.id = {owner} AND ku.disabled = TRUE)")
+}
+
+/// Find a non-revoked key by its hash. A key whose owner is disabled is not
+/// found.
 pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<BaitaiApiKey>> {
-    let row = sqlx::query_as::<_, BaitaiApiKey>(crate::sq(
-        "SELECT * FROM baitai_api_keys WHERE key_hash = $1 AND revoked = $2",
-    ))
+    let row = sqlx::query_as::<_, BaitaiApiKey>(crate::sq(&format!(
+        "SELECT * FROM baitai_api_keys WHERE key_hash = $1 AND revoked = $2 AND {}",
+        owner_not_disabled("owner_user_id")
+    )))
     .bind(key_hash)
     .bind(false)
     .fetch_optional(pool)

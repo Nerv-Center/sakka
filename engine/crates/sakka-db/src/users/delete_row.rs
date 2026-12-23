@@ -7,16 +7,15 @@ use super::{is_last_admin, lock_admin_changes};
 use crate::Pool;
 use anyhow::Result;
 
-/// A submit key revoked because its owner's account was deleted.
+/// A submit key revoked because its owner's account was deleted or disabled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevokedSubmitKey {
     pub id: i64,
     pub label: String,
 }
 
-/// Revoke `id`'s unrevoked submit keys, then delete the account row. Returns
-/// the revoked keys in id order.
-pub(crate) async fn delete_user_row(
+/// Revoke `id`'s unrevoked submit keys and return them in id order.
+pub(super) async fn revoke_submit_keys(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     id: i64,
 ) -> Result<Vec<RevokedSubmitKey>> {
@@ -29,14 +28,24 @@ pub(crate) async fn delete_user_row(
     .fetch_all(&mut **tx)
     .await?;
     revoked.sort_unstable();
-    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
     Ok(revoked
         .into_iter()
         .map(|(id, label)| RevokedSubmitKey { id, label })
         .collect())
+}
+
+/// Revoke `id`'s unrevoked submit keys, then delete the account row. Returns
+/// the revoked keys in id order.
+pub(crate) async fn delete_user_row(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    id: i64,
+) -> Result<Vec<RevokedSubmitKey>> {
+    let revoked = revoke_submit_keys(tx, id).await?;
+    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(revoked)
 }
 
 /// What [`delete_preserving_admin`] did.

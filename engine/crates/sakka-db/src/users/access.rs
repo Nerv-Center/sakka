@@ -1,9 +1,9 @@
 //! Serialize account access changes with administrator mutations and revoke
-//! the disabled account's personal credentials in the same commit.
+//! every credential the disabled account owns in the same commit.
 
 use super::{
-    authorized_role::{ApiTokensToRevoke, revoke_credentials},
-    can_manage_target, is_last_admin, lock_admin_changes,
+    authorized_role::revoke_credentials, can_manage_target, delete_row::revoke_submit_keys,
+    is_last_admin, lock_admin_changes,
 };
 use crate::{
     Pool,
@@ -25,9 +25,9 @@ pub enum AccessUpdate {
 }
 
 /// Change account access under current administrator authority. Disable
-/// revokes existing sessions and personal API tokens. Enable leaves
-/// credentials revoked. Only actual changes advance the site revision and
-/// record an audit event.
+/// revokes the account's sessions, its API tokens of every scope and the submit
+/// keys it owns. Enable leaves them revoked. Only actual changes advance the
+/// site revision and record an audit event.
 pub async fn set_disabled_authorized(
     pool: &Pool,
     id: i64,
@@ -79,7 +79,8 @@ pub async fn set_disabled_authorized(
     .await?;
 
     let action = if disabled {
-        revoke_credentials(&mut tx, id, ApiTokensToRevoke::Personal).await?;
+        revoke_credentials(&mut tx, id).await?;
+        revoke_submit_keys(&mut tx, id).await?;
         actions::USER_DISABLE
     } else {
         actions::USER_ENABLE

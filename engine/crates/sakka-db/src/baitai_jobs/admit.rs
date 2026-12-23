@@ -198,11 +198,13 @@ async fn hold_credential(
             let Some(hash) = admission.presented else {
                 return Ok(Some(Revocation::Credential));
             };
-            let current: Option<i64> = sqlx::query_scalar(crate::sq(
+            let current: Option<i64> = sqlx::query_scalar(crate::sq(&format!(
                 "UPDATE baitai_api_keys SET id = id
                   WHERE id = $1 AND key_hash = $2 AND role = 'submit' AND revoked = FALSE
+                    AND {}
                   RETURNING id",
-            ))
+                crate::baitai_api_keys::owner_not_disabled("owner_user_id")
+            )))
             .bind(key_id)
             .bind(hash)
             .fetch_optional(&mut **tx)

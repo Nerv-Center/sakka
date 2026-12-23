@@ -339,6 +339,20 @@ impl Harness {
         assert_eq!(status, StatusCode::OK, "demote: {body}");
     }
 
+    /// Another administrator turns `user`'s access off or on through
+    /// `PATCH /admin/users/{id}/access`.
+    async fn set_disabled(&self, by_session: &str, user: i64, disabled: bool) {
+        let (status, body) = self
+            .json(
+                "PATCH",
+                &format!("/admin/users/{user}/access"),
+                Credential::Session(by_session),
+                json!({"disabled": disabled}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "account access: {body}");
+    }
+
     /// The owner deletes its token through `DELETE /auth/tokens/{id}`.
     async fn delete_token(&self, owner_session: &str, token: i64) {
         let (status, body) = self
