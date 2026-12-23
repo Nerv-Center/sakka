@@ -186,7 +186,7 @@ async fn read_media(
         backend_name,
     )
     .await?;
-    let Some(claim) = claim else {
+    let Some(mut claim) = claim else {
         let mut tx = sakka_db::content_references::begin_hold(&state.pool).await?;
         let grant = owned(store::get_in(&mut tx, &hint.id).await?, &user)?;
         let unchanged = match content::media_snapshot(
@@ -217,6 +217,8 @@ async fn read_media(
         tx.commit().await.map_err(audit_error)?;
         return Err(gone());
     };
+    // This only reads, so a request that ends early leaves nothing in doubt.
+    claim.storage_confirmed();
     let result = async {
         let backend = state
             .backend(backend_name)
