@@ -208,3 +208,36 @@ async fn legacy_schedule_does_not_publish_after_its_author_is_disabled() {
         assert!(n.legacy_row_is_draft().await, "disabled: {disabled}");
     }
 }
+
+/// Somebody with access to both spaces moves the post where its author has no
+/// role. The author loses nothing by that, and later loses only the old space.
+#[tokio::test]
+async fn a_post_moved_to_a_space_without_its_author_publishes_on_time() {
+    const MAGAZINE: &str = "magazine";
+    let n = newsroom().await;
+    n.schedule_legacy().await;
+    n.h.space(MAGAZINE, "public").await;
+    n.h.grant(n.keeper.0, MAGAZINE, "space-admin").await;
+    let (status, moved) =
+        n.h.json(
+            "POST",
+            &format!("/spaces/{NEWS}/general/posts/legacy/move"),
+            Credential::Session(&n.keeper.1),
+            json!({"target_space": MAGAZINE, "target_category": "general"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "move: {moved}");
+    n.h.remove_grant(&n.keeper.1, NEWS, n.author.0).await;
+
+    n.tick().await;
+    let source =
+        n.h.state
+            .project_dir
+            .join("content")
+            .join(MAGAZINE)
+            .join("general/legacy.typ");
+    let raw = std::fs::read_to_string(source).unwrap();
+    let (frontmatter, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+    assert!(!frontmatter.draft, "{raw}");
+    assert_eq!(frontmatter.publish_at, None, "{raw}");
+}

@@ -85,3 +85,54 @@ async fn only_visible_files_count_towards_the_limit() {
     }
     cleanup(pool).await;
 }
+
+/// The newest 500 files belong to a space the account cannot open.
+#[tokio::test]
+async fn hidden_files_beyond_one_page_leave_an_older_visible_file_listed() {
+    let pool = pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name,visibility) VALUES('vault','Vault','private')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let user = crate::users::create(&pool, "plain", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    file(&pool, "older.png", false, None, 1).await;
+    for at in 2..=502 {
+        file(&pool, &format!("vault/{at}.png"), false, None, at).await;
+    }
+    let files = list_visible_on(&pool, user, "disk", 500).await.unwrap();
+    let names: Vec<&str> = files.iter().map(|file| file.filename.as_str()).collect();
+    assert_eq!(names, ["older.png"]);
+    cleanup(pool).await;
+}
+
+/// The part of a name before its first `/` is its space, however the rest
+/// reads. A file is hidden when no such space exists.
+#[tokio::test]
+async fn the_first_folder_of_a_file_is_its_space() {
+    let pool = pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name,visibility) VALUES('news','News','public')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let user = crate::users::create(&pool, "plain", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    for (at, name) in [
+        "news/deep/folder.png",
+        "news/.hidden.png",
+        "gone/deep/folder.png",
+        "gone/.hidden.png",
+        "my.site/picture.png",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        file(&pool, name, false, None, at as i64).await;
+    }
+    let files = list_visible_on(&pool, user, "disk", 100).await.unwrap();
+    let names: Vec<&str> = files.iter().map(|file| file.filename.as_str()).collect();
+    assert_eq!(names, ["news/.hidden.png", "news/deep/folder.png"]);
+    cleanup(pool).await;
+}

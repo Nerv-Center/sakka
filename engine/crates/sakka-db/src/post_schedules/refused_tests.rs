@@ -298,8 +298,8 @@ async fn a_blocked_post_restored_from_the_trash_stays_blocked() {
     }
 }
 
-/// Accounts without access before the upgrade: a post already due stays public
-/// and a later one is blocked.
+/// Accounts without access before the upgrade: a post already due or without a
+/// time stays public, and one with a later or unreadable time is blocked.
 #[tokio::test]
 async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
     use crate::content_references::{ReferenceState, backfill, owned};
@@ -317,7 +317,12 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
                 .await
                 .unwrap();
         }
-        for (when, publish_at) in [("due", PAST), ("later", LATER)] {
+        for (when, publish_at) in [
+            ("due", PAST),
+            ("empty", ""),
+            ("later", LATER),
+            ("unreadable", "soon"),
+        ] {
             sqlx::query(sq(
                 "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id,publish_at) \
                  VALUES('desk','general',$1,$1,'2026-01-01',0,$2,$3)",
@@ -344,7 +349,7 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
         .await
         .unwrap();
     backfill(&pool).await.unwrap();
-    for name in ["kept", "disabled"] {
+    for name in ["kept", "disabled", "removed"] {
         let slug = format!("{name}-later");
         let reference = owned(
             &pool,
@@ -370,10 +375,15 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
 
     crate::test_support::finish_migrations(&pool).await;
 
-    let expected: RefusedSchedules = ["disabled-later", "removed-later"]
-        .map(|slug| (location("general", slug), LATER.to_owned()))
-        .into_iter()
-        .collect();
+    let expected: RefusedSchedules = [
+        ("disabled-later", LATER),
+        ("disabled-unreadable", "soon"),
+        ("removed-later", LATER),
+        ("removed-unreadable", "soon"),
+    ]
+    .map(|(slug, publish_at)| (location("general", slug), publish_at.to_owned()))
+    .into_iter()
+    .collect();
     assert_eq!(refused_schedules(&pool).await.unwrap(), expected);
     let blocked: Vec<String> = sqlx::query_scalar(
         "SELECT h.slug FROM post_document_schedules s JOIN post_document_heads h \
@@ -385,11 +395,11 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
     assert_eq!(blocked, ["disabled", "removed"]);
     let trashed: Vec<String> = sqlx::query_scalar(
         "SELECT u.username FROM trashed_post_authors t JOIN users u ON u.id=t.author_id \
-         WHERE t.access_lost_at IS NOT NULL",
+         WHERE t.access_lost_at IS NOT NULL ORDER BY u.username",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(trashed, ["disabled"]);
+    assert_eq!(trashed, ["disabled", "removed"]);
     cleanup(pool).await;
 }
