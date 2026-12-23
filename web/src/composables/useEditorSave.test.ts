@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, effectScope } from 'vue'
 
 vi.mock('vue-router', () => ({
@@ -11,7 +11,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useEditorSave } from './useEditorSave'
-import { createPost, updatePost } from '@/api/client'
+import { createPost, updatePost, deletePost } from '@/api/client'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
 
@@ -159,6 +159,44 @@ describe('useEditorSave', () => {
     await editor.renameSlug('new-slug')
     expect(opts.error.value).toBe('')
     expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  describe('delete', () => {
+    const confirm = vi.fn()
+    beforeEach(() => { confirm.mockReturnValue(true); vi.stubGlobal('confirm', confirm) })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    function autosaving() {
+      let finish!: () => void
+      vi.mocked(updatePost).mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ slug: 'test-slug', title: 'Test Post', date: '2026-01-01', tags: [], draft: true, content_type: 'typst', visibility: 'public', sticky: false })
+      }))
+      const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+      const editor = useEditorSave(opts)
+      return { opts, editor, saved: editor.saveDraft(), finish }
+    }
+
+    it('waits for a running autosave, then asks and deletes', async () => {
+      const { editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      await Promise.resolve()
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(deletePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug')
+    })
+
+    it('does not ask about another document opened during the autosave', async () => {
+      const { opts, editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      opts.slug.value = 'other-post'
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
+    })
   })
 
   describe('duplicate', () => {

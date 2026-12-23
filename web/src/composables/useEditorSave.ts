@@ -153,13 +153,16 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (target && !leaving && !disposed) await router.replace(target)
   }
 
+  /** Waits for a running save. False when the editor has moved to another document since, or is about to. */
+  async function finishPendingSave(): Promise<boolean> {
+    if (!pendingSave) return true
+    const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+    const target = await pendingSave
+    return !target && !leaving && isCurrentDocument(space, category, slug)
+  }
+
   async function renameSlug(newSlug: string) {
-    // Let an ordinary autosave finish, but never carry the rename to another document.
-    if (pendingSave) {
-      const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
-      const target = await pendingSave
-      if (target || leaving || !isCurrentDocument(space, category, slug)) return
-    }
+    if (!await finishPendingSave()) return
     if (missingReason.value) {
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
       return
@@ -214,7 +217,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   async function handleDelete() {
-    if (!opts.isEditing.value || disposed || saving.value) return
+    if (!opts.isEditing.value || disposed) return
+    if (!await finishPendingSave() || saving.value) return
     if (!confirm(`Move "${opts.title.value}" to trash?`)) return
     saving.value = true
     try {
