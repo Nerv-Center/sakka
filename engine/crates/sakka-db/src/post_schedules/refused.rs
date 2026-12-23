@@ -83,8 +83,7 @@ pub async fn refused_managed_posts<'e>(
 }
 
 /// Make each of the [`refused_managed_posts`] that `writable` names a draft,
-/// and count them. Any other stays off the site
-/// through its record.
+/// and count them. Any other stays off the site through its record.
 pub async fn withdraw_refused_posts(
     pool: &Pool,
     now: jiff::Timestamp,
