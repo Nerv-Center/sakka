@@ -41,6 +41,15 @@ pub(super) async fn delete_variants(
     Ok(())
 }
 
+/// Delete `filename` and what was made from it, the file itself last.
+pub(super) async fn delete_with_variants(
+    backend: &dyn sakka_media::MediaBackend,
+    filename: &str,
+) -> anyhow::Result<()> {
+    delete_variants(backend, filename).await?;
+    backend.delete(filename).await
+}
+
 pub(super) async fn copy_variants(
     source: &dyn sakka_media::MediaBackend,
     destination: &dyn sakka_media::MediaBackend,

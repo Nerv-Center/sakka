@@ -108,6 +108,15 @@ impl Claim {
         Ok(())
     }
 
+    /// [`Self::retain_replica`] in a transaction of its own, for a copy found
+    /// or left behind outside a metadata change.
+    pub async fn record_replica(&self) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        self.retain_replica(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Release confirmed work, preserving any previously uncertain authority.
     pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
         for name in &self.names {

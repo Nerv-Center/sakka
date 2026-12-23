@@ -959,10 +959,11 @@ async fn migrate_owned(
             .upload_new(&row.filename, &data, &row.content_type)
             .await
         {
-            // After any other failure the destination may hold a copy.
-            if matches!(e, UploadNewError::Conflict | UploadNewError::Rejected(_)) {
-                claim.finish_unchanged().await?;
+            if matches!(e, UploadNewError::Unknown(_)) {
+                // The destination may hold a copy, now or later.
+                claim.record_replica().await?;
             }
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -974,6 +975,18 @@ async fn migrate_owned(
         if let Err(error) =
             super::operations::copy_variants(src.as_ref(), dst.as_ref(), &row.filename).await
         {
+            if let Err(error) =
+                super::operations::delete_with_variants(dst.as_ref(), &row.filename).await
+            {
+                tracing::warn!(
+                    filename = %row.filename,
+                    backend = %body.destination,
+                    error = %format!("{error:#}"),
+                    "Media was not moved and its copy could not be deleted"
+                );
+            }
+            claim.record_replica().await?;
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1034,13 +1047,9 @@ async fn migrate_owned(
             Ok(Ok(tx)) => tx,
             Ok(Err(refused)) => {
                 // The source still holds the file; remove the copy.
-                let cleanup = async {
-                    super::operations::delete_variants(dst.as_ref(), &row.filename).await?;
-                    dst.delete(&row.filename).await?;
-                    anyhow::Ok(())
-                }
-                .await;
-                if let Err(error) = cleanup {
+                if let Err(error) =
+                    super::operations::delete_with_variants(dst.as_ref(), &row.filename).await
+                {
                     claim.uncertain().await?;
                     return Err(ApiError::internal_logged(
                         "Media migration was refused and the destination copy could not be removed",
@@ -1102,13 +1111,9 @@ async fn migrate_owned(
         // The row now points at the destination; remove the source copy
         // while the filename is still claimed.
         if body.delete_source {
-            let cleanup = async {
-                super::operations::delete_variants(src.as_ref(), &row.filename).await?;
-                src.delete(&row.filename).await?;
-                anyhow::Ok(())
-            }
-            .await;
-            if let Err(error) = cleanup {
+            if let Err(error) =
+                super::operations::delete_with_variants(src.as_ref(), &row.filename).await
+            {
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,

@@ -11,8 +11,9 @@ use sakka_db::baitai_jobs::video_variant;
 use sakka_db::media::{self, uploads};
 use sakka_db::settings;
 use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video};
+use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const BYTES: &[u8] = b"\0\0\0\x14ftypqt  video bytes";
@@ -32,9 +33,7 @@ impl Setup {
         crate::api::media::destination::record_test_local_backend(state_mut, "other");
         state_mut.media_backends.insert(
             "other".into(),
-            Arc::new(sakka_media::local::LocalBackend::new(
-                &tmp.path().join("other"),
-            )),
+            Arc::new(LocalBackend::new(&tmp.path().join("other"))),
         );
         seed_space(&state.pool, tmp.path(), "news", "public").await;
         grant_space_role(&state.pool, admin, "news", "author").await;
@@ -255,5 +254,103 @@ async fn an_upload_leaves_a_file_with_its_name_as_it_was() {
         assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
         let encode = video_variant(pool, "a.mov").await.unwrap();
         assert_eq!(encode, Some(true));
+    }
+}
+
+/// A storage where the next write of `failing` ends without a known result,
+/// after storing the file when `stored`.
+struct Interrupted {
+    storage: LocalBackend,
+    failing: Mutex<Option<String>>,
+    stored: bool,
+}
+
+#[async_trait::async_trait]
+impl MediaBackend for Interrupted {
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.storage.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        let fails = {
+            let mut failing = self.failing.lock().unwrap();
+            failing.take_if(|failing| failing == name).is_some()
+        };
+        if !fails {
+            return self.storage.upload_new(name, data, mime).await;
+        }
+        if self.stored {
+            self.storage.upload_new(name, data, mime).await?;
+        }
+        Err(UploadNewError::Unknown(anyhow::anyhow!(
+            "connection closed"
+        )))
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.storage.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.storage.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.storage.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        self.storage.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    for failing in ["a.mov", thumbnail.as_str()] {
+        for stored in [false, true] {
+            let case = format!("{failing}, stored: {stored}");
+            let mut setup = Setup::new().await;
+            let other = Interrupted {
+                storage: LocalBackend::new(&setup.tmp.path().join("other")),
+                failing: Mutex::new(Some(failing.to_owned())),
+                stored,
+            };
+            Arc::get_mut(&mut setup.state)
+                .expect("state not shared yet")
+                .media_backends
+                .insert("other".into(), Arc::new(other));
+            setup.add("a.mov").await;
+            let local = setup.state.backend("local").unwrap();
+            local
+                .upload(&thumbnail, b"picture", "image/jpeg")
+                .await
+                .unwrap();
+            let body = serde_json::json!({
+                "source": "local", "destination": "other", "filenames": ["a.mov"],
+                "delete_source": true,
+            });
+            let status = setup.post("/admin/media/migrate", body.clone()).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+            setup.assert_unchanged(&["a.mov"]).await;
+            // The copy is deleted when it is known to be there.
+            let copy_remains = failing == "a.mov" && stored;
+            let other = setup.state.backend("other").unwrap();
+            assert_eq!(other.get("a.mov").await.is_ok(), copy_remains, "{case}");
+
+            let status = setup.post("/admin/media/migrate", body).await;
+            if copy_remains {
+                assert_ne!(status, StatusCode::OK, "{case}");
+                setup.assert_unchanged(&["a.mov"]).await;
+                continue;
+            }
+            assert_eq!(status, StatusCode::OK, "{case}");
+            let pool = &setup.state.pool;
+            let row = media::find(pool, "a.mov").await.unwrap().unwrap();
+            assert_eq!(row.backend, "other", "{case}");
+            assert_eq!(other.get("a.mov").await.unwrap(), BYTES, "{case}");
+            assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
+            assert!(local.get("a.mov").await.is_err(), "{case}");
+        }
     }
 }
