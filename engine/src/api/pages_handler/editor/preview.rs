@@ -123,6 +123,7 @@ pub(crate) async fn render_owned(
         sakka_db::sidebars::list_published(&state.pool).await?,
         snippets.clone(),
         allow_js,
+        true,
         Some(Arc::clone(&permit)),
     )
     .await?;

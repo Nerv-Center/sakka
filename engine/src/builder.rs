@@ -118,8 +118,9 @@ impl BuildReport {
 
 /// The shared sidebars of one render, from their published (or overriding)
 /// snapshots. [`SharedSidebars::new`] checks each sidebar's document again,
-/// CSS included, so it runs on the blocking pool. Keep the preview slot
-/// while validation runs even if the request is cancelled. Builds have no slot.
+/// CSS included, so it runs on the blocking pool. `permit` is the preview slot
+/// to keep while validation runs, even if the request is cancelled. `preview`
+/// alone decides how the sidebars render.
 ///
 /// [`SharedSidebars::new`]: sakka_content::render::pages::SharedSidebars::new
 #[cfg(feature = "serve")]
@@ -127,15 +128,12 @@ pub(crate) async fn shared_sidebars(
     snapshots: Vec<sakka_content::sidebar_document::SidebarSnapshot>,
     snippets: Vec<sakka_content::page_document::ManagedSnippet>,
     run_scripts: bool,
+    preview: bool,
     permit: Option<std::sync::Arc<crate::serve::PreviewPermit>>,
 ) -> anyhow::Result<sakka_content::render::pages::SharedSidebars> {
     crate::blocking::run(move || {
-        sakka_content::render::pages::SharedSidebars::new(
-            snapshots,
-            snippets,
-            run_scripts,
-            permit.is_some(),
-        )
+        let _permit = permit;
+        sakka_content::render::pages::SharedSidebars::new(snapshots, snippets, run_scripts, preview)
     })
     .await
 }
