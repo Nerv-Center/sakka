@@ -12,6 +12,8 @@ use tokio::time::Instant;
 
 mod access;
 mod queue;
+#[cfg(feature = "s3")]
+mod s3;
 mod storage;
 
 const END: &str = "\r\n--sakka-destination--\r\n";

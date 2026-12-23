@@ -20,6 +20,9 @@ pub struct S3Backend {
 impl S3Backend {
     /// Create from a named `BackendConfig` entry.
     pub fn from_backend_config(config: &BackendConfig, name: &str) -> Result<Self> {
+        // A repeated write finds the object its first attempt stored and is
+        // refused as a taken name. The library has one setting for all requests.
+        s3::set_retries(0);
         let ctx = |field: &str| format!("{}.{} is required for S3 backend", name, field);
         let endpoint = config.endpoint.as_deref().context(ctx("endpoint"))?;
         let bucket_name = config.bucket.as_deref().context(ctx("bucket"))?;
