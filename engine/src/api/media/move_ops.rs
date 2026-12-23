@@ -1132,7 +1132,7 @@ async fn migrate_owned(
             if let Some(probe) = &row.probe_json {
                 sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
             }
-            if !body.delete_source {
+            if !body.delete_source || copy.has_unowned() {
                 claim.retain_replica(&mut tx).await?;
             }
             Ok(Ok(tx))
@@ -1209,9 +1209,16 @@ async fn migrate_owned(
         migrated += 1;
 
         // The row now points at the destination; remove the source copy
-        // while the filename is still claimed.
+        // while the filename is still claimed. A file the destination already
+        // had can be the source itself, so nothing is deleted then.
         if body.delete_source {
-            if let Err(error) =
+            if copy.has_unowned() {
+                failed.push(BulkDeleteFailure::new(
+                    row.filename.clone(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "source cleanup failed: the destination already had this file",
+                ));
+            } else if let Err(error) =
                 super::operations::delete_with_variants(src.as_ref(), &row.filename).await
             {
                 failed.push(BulkDeleteFailure::new(

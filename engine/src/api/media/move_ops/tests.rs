@@ -9,6 +9,7 @@ mod old_name;
 mod records;
 mod reencode;
 mod reference_access;
+mod same_place;
 mod unchanged;
 
 fn writable_test_spaces() -> std::collections::HashSet<String> {

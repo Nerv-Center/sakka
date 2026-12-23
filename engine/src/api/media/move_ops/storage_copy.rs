@@ -14,7 +14,8 @@ pub(super) struct StorageCopy {
 impl StorageCopy {
     /// Store `data` at `path`. A file that is there already with the same
     /// bytes counts as copied, so that a move whose answer was lost can be
-    /// repeated.
+    /// repeated. It can be the source itself, because two storages can be the
+    /// same place: see [`Self::has_unowned`].
     pub(super) async fn put(
         &mut self,
         destination: &dyn MediaBackend,
@@ -84,7 +85,8 @@ impl StorageCopy {
     }
 
     /// Whether the destination may hold a copy that [`Self::delete_written`]
-    /// leaves: one that was there before, or one whose result is unknown.
+    /// leaves: one that was there before, or one whose result is unknown. The
+    /// source must then never be deleted, since it can be that same copy.
     pub(super) fn has_unowned(&self) -> bool {
         self.unowned
     }

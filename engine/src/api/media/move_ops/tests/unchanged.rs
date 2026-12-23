@@ -19,18 +19,18 @@ use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
-const BYTES: &[u8] = b"\0\0\0\x14ftypqt  video bytes";
+pub(super) const BYTES: &[u8] = b"\0\0\0\x14ftypqt  video bytes";
 
-struct Setup {
-    tmp: tempfile::TempDir,
-    state: Arc<AppState>,
+pub(super) struct Setup {
+    pub(super) tmp: tempfile::TempDir,
+    pub(super) state: Arc<AppState>,
     admin: i64,
     session: String,
 }
 
 impl Setup {
     /// A project with a second storage, `other`, and the space `news`.
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let (tmp, mut state, admin, session) = operator().await;
         let state_mut = Arc::get_mut(&mut state).expect("state not shared yet");
         crate::api::media::destination::record_test_local_backend(state_mut, "other");
@@ -69,7 +69,7 @@ impl Setup {
     }
 
     /// Store a video and give it a finished encode.
-    async fn add(&self, name: &str) {
+    pub(super) async fn add(&self, name: &str) {
         let local = self.state.backend("local").unwrap();
         local.upload(name, BYTES, "video/quicktime").await.unwrap();
         let row = media::MediaRow {
@@ -95,7 +95,7 @@ impl Setup {
             .unwrap();
     }
 
-    async fn post(&self, path: &str, body: serde_json::Value) -> StatusCode {
+    pub(super) async fn post(&self, path: &str, body: serde_json::Value) -> StatusCode {
         crate::api::router(self.state.clone())
             .oneshot(post_request(path, Some(&self.session), body))
             .await
@@ -103,7 +103,19 @@ impl Setup {
             .status()
     }
 
-    async fn delete(&self, name: &str) -> StatusCode {
+    /// Move files to another storage and return the answer.
+    pub(super) async fn migrate(&self, body: serde_json::Value) -> serde_json::Value {
+        let request = post_request("/admin/media/migrate", Some(&self.session), body);
+        let response = crate::api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    pub(super) async fn delete(&self, name: &str) -> StatusCode {
         let request = Request::delete(format!("/media/{name}"))
             .header("cookie", format!("sakka_session={}", self.session))
             .body(Body::empty())
@@ -172,7 +184,7 @@ impl Setup {
 
     /// Whether a later file under `name` has to be private, because older
     /// files of that name may remain.
-    async fn has_record(&self, name: &str) -> bool {
+    pub(super) async fn has_record(&self, name: &str) -> bool {
         let pool = &self.state.pool;
         let claim = uploads::acquire(pool, &[name.to_owned()], None, true, false, false)
             .await
@@ -210,6 +222,20 @@ impl Setup {
             assert_eq!(encode, Some(true), "{name}");
         }
     }
+}
+
+/// Check that the answer to a storage move names the files in `names`, and no
+/// other, as left on the source because the destination had them.
+pub(super) fn assert_source_kept(answer: &serde_json::Value, names: &[&str]) {
+    let failed = answer["failed"].as_array().unwrap();
+    let mut kept = Vec::new();
+    for failure in failed {
+        let reason = "source cleanup failed: the destination already had this file";
+        assert_eq!(failure["error"], reason, "{answer}");
+        kept.push(failure["filename"].as_str().unwrap());
+    }
+    kept.sort_unstable();
+    assert_eq!(kept, names, "{answer}");
 }
 
 #[tokio::test]
@@ -456,14 +482,17 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             let other = setup.state.backend("other").unwrap();
             assert_eq!(other.get("a.mov").await.is_ok(), copy_remains, "{case}");
 
-            let status = setup.post("/admin/media/migrate", body).await;
-            assert_eq!(status, StatusCode::OK, "{case}");
+            let answer = setup.migrate(body).await;
             let pool = &setup.state.pool;
             let row = media::find(pool, "a.mov").await.unwrap().unwrap();
             assert_eq!(row.backend, "other", "{case}");
             assert_eq!(other.get("a.mov").await.unwrap(), BYTES, "{case}");
             assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
-            assert!(local.get("a.mov").await.is_err(), "{case}");
+            // The source is deleted only when this try wrote every copy.
+            assert_eq!(local.get("a.mov").await.is_ok(), stored, "{case}");
+            assert_eq!(local.get(&thumbnail).await.is_ok(), stored, "{case}");
+            let kept = if stored { vec!["a.mov"] } else { vec![] };
+            assert_source_kept(&answer, &kept);
         }
     }
 }
@@ -766,8 +795,8 @@ async fn a_storage_move_the_database_did_not_record_keeps_the_original_in_use() 
         assert!(setup.has_record("a.mov").await, "{table}");
 
         // The next try finds its own copy, the thumbnail included.
-        let status = setup.post("/admin/media/migrate", body).await;
-        assert_eq!(status, StatusCode::OK, "{table}");
+        assert_source_kept(&setup.migrate(body).await, &["a.mov"]);
+        assert_eq!(local.get("a.mov").await.unwrap(), BYTES, "{table}");
         let row = media::find(pool, "a.mov").await.unwrap().unwrap();
         assert_eq!(row.backend, "other", "{table}");
         assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());

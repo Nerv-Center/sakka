@@ -403,3 +403,56 @@ async fn a_batch_with_a_file_that_fails_moves_the_other_or_neither() {
         assert_eq!(encode, Some(true));
     }
 }
+
+#[tokio::test]
+async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
+    const FILE: &str = "/fixture/from.mov";
+    const THUMBNAIL: &str = "/fixture/.variants/from.mov.thumb.jpg";
+    let mut moves = Moves::new(None).await;
+    let state = Arc::get_mut(&mut moves.state).expect("state not shared yet");
+    crate::api::media::destination::record_test_local_backend(state, "other");
+    let bucket = state.backend("local").unwrap().clone();
+    state.media_backends.insert("other".into(), bucket);
+    // The checksum of the "a" that the bucket answers with.
+    let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    sqlx::query("UPDATE media SET sha256 = $1")
+        .bind(checksum)
+        .execute(&moves.state.pool)
+        .await
+        .unwrap();
+    moves
+        .bucket
+        .lock()
+        .unwrap()
+        .objects
+        .insert(THUMBNAIL.into());
+    for (source, destination) in [("local", "other"), ("other", "local")] {
+        let body = serde_json::json!({
+            "source": source, "destination": destination, "delete_source": true,
+        });
+        let request = post_request("/admin/media/migrate", Some(&moves.session), body);
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["migrated"], 1, "{body}");
+        assert_eq!(
+            body["failed"][0]["error"],
+            "source cleanup failed: the destination already had this file",
+            "{body}"
+        );
+        assert_eq!(moves.objects(), [THUMBNAIL, FILE], "{body}");
+        let row = sakka_db::media::find(&moves.state.pool, "from.mov")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.backend, destination);
+        assert!(!moves.is_blocked("from.mov").await);
+    }
+}
