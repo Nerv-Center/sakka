@@ -5,6 +5,7 @@ import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
+import { useAuth } from '@/composables/useAuth'
 import { newNoteRoute, noteRoute } from '@/utils/note-paths'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
@@ -20,6 +21,7 @@ vi.mock('@/api/client', async importOriginal => ({
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
+  useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
   createCategory.mockReset()
   getPost.mockReset().mockRejectedValue(new HttpError('Post not found', 404))
 })
@@ -105,4 +107,39 @@ it.each([['a scheduled', '2099-01-01T00:00:00Z'], ['a published', null]])('waits
   const time = new Date('2100-01-02T09:30').toISOString()
   expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ draft: false, publish_at: time }))
   expect(router.currentRoute.value.path).toBe('/write/notes/ideas/due')
+})
+
+it.each([
+  ['a blocked', true, true], ['a blocked', true, false], ['a scheduled', false, false],
+])('keeps the last complete time of %s note while the time field is incomplete (blocked %s, draft %s)', async (_, blocked, draft) => {
+  const stored = blocked ? '2026-10-27T09:00:00Z' : '2099-01-01T00:00:00Z'
+  getPost.mockReset().mockResolvedValue({
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft, body: 'Text', visibility: 'public', publish_at: stored, schedule_blocked: blocked,
+  })
+  updatePost.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ slug: 'due' })
+  const { editor, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+  const input = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+  let incomplete = true
+  Object.defineProperty(input.element, 'validity', { get: () => ({ badInput: incomplete }) })
+
+  vi.useFakeTimers()
+  try {
+    input.element.focus()
+    await input.setValue('')
+    editor.title.value = 'Edited'
+    input.element.blur()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft, publish_at: stored }))
+    const copies = Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i)!)!).filter(value => value.includes('Edited'))
+    expect(copies.map(copy => JSON.parse(copy))).toEqual([expect.objectContaining({ publishAt: stored })])
+    if (draft) editor.saveDraft()
+    else editor.updatePublished()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith('notes', 'ideas', 'due', expect.objectContaining({ draft, publish_at: stored }))
+
+    incomplete = false
+    input.element.dispatchEvent(new Event('input'))
+    expect(editor.publishAt.value).toBeNull()
+  } finally { vi.useRealTimers() }
 })

@@ -13,6 +13,13 @@ const emit = defineEmits<{
 }>()
 
 const { locale } = useLocale()
+
+function handleInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  // The browser reports a time that is only partly entered as an empty value.
+  if (props.time && !input.value && input.validity.badInput) return
+  emit('update:modelValue', input.value)
+}
 </script>
 
 <template>
@@ -21,6 +28,6 @@ const { locale } = useLocale()
     :type="props.time ? 'datetime-local' : 'date'"
     :lang="locale || undefined"
     class="text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
-    @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
+    @input="handleInput"
   >
 </template>
