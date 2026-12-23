@@ -30,6 +30,8 @@ use super::space::SpaceConfig;
 use super::space_visibility::SpaceVisibility;
 mod owned_pages;
 mod portals;
+mod preloaded;
+pub use preloaded::PreloadedConfig;
 
 // --- Typed handles ---
 
@@ -120,24 +122,6 @@ pub struct ContentGraph {
     /// Spaces, categories and posts left out because their slug breaks the
     /// identifier rule.
     invalid_addresses: Vec<InvalidAddress>,
-}
-
-/// Pre-loaded space/category metadata from DB.
-/// When provided to `load()`, TOML files are not read for metadata.
-#[derive(Clone, PartialEq)]
-pub struct PreloadedConfig {
-    /// Frozen managed sources; listed routes never read mutable filesystem exports.
-    pub post_inputs: Option<Arc<crate::content::published_inputs::PublishedInputOverlay>>,
-    /// space slug → SpaceConfig
-    pub spaces: HashMap<String, SpaceConfig>,
-    /// (space slug, category slug) → CategoryConfig
-    pub categories: HashMap<(String, String), CategoryConfig>,
-    /// theme slug → resolved structural-variant values for that theme (manifest
-    /// defaults ⊕ the theme's `"structure"` default-scope override). The
-    /// DB-backed build fills this so per-scope structure overrides reach the
-    /// rendered site as `<body data-<key>="<value>">`; the file-based build
-    /// leaves it empty (structure then resolves to "nothing emitted").
-    pub structure_by_theme: HashMap<String, BTreeMap<String, String>>,
 }
 
 impl ContentGraph {
