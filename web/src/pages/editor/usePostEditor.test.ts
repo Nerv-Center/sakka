@@ -322,6 +322,16 @@ describe('a page that loses its publication time', () => {
     expect([again.editor.title.value, again.editor.publishAt.value]).toEqual(['Edited', taken])
   })
 
+  it.each([[later, 'scheduled'], ['2026-10-01T09:00:00Z', 'published']])('keeps the time %s that the page was given after a copy without a time', async (time, status) => {
+    const page = await load({ publish_at: null })
+    page.editor.title.value = 'Edited'
+    const again = await reopen(page, { publish_at: time })
+    if (again.editor.pendingDraft.value) again.editor.draftAutosave.restoreDraft()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(again.editor.postStatus.value).toBe(status)
+    expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: false, publish_at: time }))
+  })
+
   it('stays a draft when a copy from before is restored', async () => {
     const page = await load({ publish_at: null })
     page.editor.title.value = 'Edited'
@@ -423,7 +433,8 @@ describe('a page that loses its publication time', () => {
 
     it('opens the sign-in page once the session has ended, and keeps the copy as a draft', async () => {
       const page = await load()
-      updatePost.mockImplementation(async () => { void page.router.push('/login'); throw new SignedOutError() })
+      // The sign-in page opens from a router that is loaded first.
+      updatePost.mockImplementation(async () => { setTimeout(() => { void page.router.push('/login') }); throw new SignedOutError() })
       await empty(page)
       await page.router.push(elsewhere)
       await vi.advanceTimersByTimeAsync(5000)
@@ -444,6 +455,41 @@ describe('a page that loses its publication time', () => {
       expect([path(page), updatePost.mock.calls.length]).toEqual(['/write/notes/ideas/other', 1])
       const copies = Object.values({ ...localStorage }).map(copy => JSON.parse(copy as string))
       expect(copies).toEqual([expect.objectContaining({ draft: true, publishAt: null })])
+    })
+
+    it('stays when two pages are chosen before the save is refused', async () => {
+      const page = await load()
+      const { refuse } = answerLater()
+      await empty(page)
+      const first = page.router.push(elsewhere)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updatePost).toHaveBeenCalledOnce()
+      const going = [first, page.router.push('/s/notes/posts')]
+      await vi.advanceTimersByTimeAsync(0)
+      refuse(new HttpError('Access denied', 403))
+      await Promise.all(going)
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', 'Access denied'])
+      await page.router.push(elsewhere)
+      expect([path(page), updatePost.mock.calls.length]).toEqual(['/write/notes/ideas/other', 1])
+    })
+
+    it.each(['after', 'during'])('saves again before leaving when the form was changed %s the refused save', async (when) => {
+      const page = await load()
+      const { refuse } = answerLater()
+      page.editor.cover.value = '/gone.png'
+      await clear(page)
+      await vi.advanceTimersByTimeAsync(0)
+      if (when === 'during') page.editor.cover.value = null
+      refuse(new HttpError('Media file not found', 404))
+      await vi.advanceTimersByTimeAsync(0)
+      if (when === 'after') {
+        await page.router.push(elsewhere)
+        expect(path(page)).toBe('/write/notes/ideas/due')
+        page.editor.cover.value = null
+      }
+      await page.router.push(elsewhere)
+      expect(sent()).toEqual([[true, ''], [true, '']])
+      expect(path(page)).toBe('/write/notes/ideas/other')
     })
 
     it('shows the error of an automatic save again on the first attempt', async () => {

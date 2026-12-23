@@ -1,4 +1,4 @@
-import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, watch, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
@@ -50,8 +50,11 @@ function isSameMinute(a: string, b: string): boolean {
   return a === b || minute(a) === minute(b)
 }
 
-/** Whether the server refused the save because the session ended, the user lost access or the post is gone. */
-function isFinalRefusal(error: unknown): boolean {
+/**
+ * Whether the server refused the save because the session ended, the user has no access, or the post or something
+ * it names is gone.
+ */
+function isRefusal(error: unknown): boolean {
   return (error instanceof HttpError || error instanceof SignedOutError) && [401, 403, 404].includes(error.status)
 }
 
@@ -82,9 +85,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const lastSavedAt = ref<number | null>(null)
   let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
   let leaving = false
-  /** The error of a save the server refused in a way that no later save can change, or null. */
+  /** The error of a save that the server refuses again while the form stays the same, or null. */
   let refusal: string | null = null
   let refusalShown = false
+  let formChanges = 0
+  watch(() => readEditorForm(opts), () => { formChanges++; refusal = null; refusalShown = false }, { flush: 'sync' })
   let deleted = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
@@ -132,6 +137,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
     const oldDraftKey = opts.draftAutosave.draftKey()
+    const changesBefore = formChanges
     saving.value = true
     endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
@@ -203,7 +209,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         return `/editor/${space}/${category}/${result.slug}`
       }
     } catch (e: unknown) {
-      refusal = isFinalRefusal(e) ? toErrorMessage(e, 'Save failed') : null
+      refusal = isRefusal(e) && formChanges === changesBefore ? toErrorMessage(e, 'Save failed') : null
       if (refusal === null) refusalShown = false
       if (stillCurrent()) {
         saveFailed.value = true
@@ -245,14 +251,15 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
 
   /**
    * Waits for a running save, and saves a page whose time was removed: the server would still publish it. False when
-   * that failed. When no later save can succeed, the first attempt shows the error and the next one may leave.
+   * that failed. When the same save would be refused again, an attempt may leave once the error has been shown.
    */
   async function prepareToLeave(): Promise<boolean> {
+    const shownBefore = refusalShown
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
     while (pendingSave) await pendingSave
     if (!opts.timeRemoved.value || deleted) return true
-    if (refusal !== null) return leaveAfterRefusal(refusal)
+    if (refusal !== null) return leaveAfterRefusal(refusal, shownBefore)
     if (missingReason.value) {
       leaving = false
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
@@ -263,15 +270,15 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     await operation
     pendingSave = null
     if (!opts.timeRemoved.value) return true
-    if (refusal !== null) return leaveAfterRefusal(refusal)
+    if (refusal !== null) return leaveAfterRefusal(refusal, shownBefore)
     // The editor stays open, so a later save may change its address again.
     leaving = false
     return false
   }
 
-  /** False on the first attempt to leave, which shows the error. */
-  function leaveAfterRefusal(message: string): boolean {
-    if (refusalShown) return true
+  /** Shows the error, unless it was shown before this attempt to leave began. */
+  function leaveAfterRefusal(message: string, shownBefore: boolean): boolean {
+    if (shownBefore && refusalShown) return true
     refusalShown = true
     leaving = false
     opts.error.value = message

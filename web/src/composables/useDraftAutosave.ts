@@ -86,14 +86,16 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
   /**
    * The copy as the form takes it. A copy does not take a public post away from its readers, and does not publish a
    * draft: the server may have it as one because a save got no answer. Where posts save by themselves, a public post
-   * also keeps its time when the time of the copy would hide it.
+   * also keeps its time when the time of the copy would hide it, and any post keeps its time when the copy has none
+   * and is no draft: the time was set after the copy was written.
    */
   function takenFrom(data: DraftData): DraftData {
     if (fields.isNew.value) return data
     const isPublic = fields.isPublic()
-    const hides = isPublic && fields.savesItself() && postStatus({ draft: false, publish_at: data.publishAt }) !== 'published'
+    const hides = isPublic && postStatus({ draft: false, publish_at: data.publishAt }) !== 'published'
+    const keepsTime = fields.savesItself() && (hides || (!data.publishAt && !data.draft))
     const draft = !isPublic && (fields.draft.value || data.draft)
-    return { ...data, draft, ...(hides ? { publishAt: fields.publishAt.value } : {}) }
+    return { ...data, draft, ...(keepsTime ? { publishAt: fields.publishAt.value } : {}) }
   }
   /** Puts the copy into the form, without the fields that the user may no longer change. */
   function applyCopy(data: DraftData) {
