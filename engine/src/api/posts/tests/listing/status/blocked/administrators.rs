@@ -94,6 +94,38 @@ impl House {
         token
     }
 
+    /// Store `visibility` as the visibility of every post, in its file and in
+    /// its index row or only in its file.
+    async fn set_visibility(&self, visibility: &str, indexed: bool) {
+        use sakka_content::content::post_visibility::PostVisibility;
+        for space in SPACES {
+            for (slug, _) in POSTS {
+                let path = self
+                    .state
+                    .project_dir
+                    .join(format!("content/{space}/general/{slug}.typ"));
+                let file = std::fs::read_to_string(&path).unwrap();
+                let kept: Vec<_> = file
+                    .lines()
+                    .filter(|line| !line.starts_with("visibility = "))
+                    .collect();
+                let changed = kept.join("\n").replacen(
+                    "title = ",
+                    &format!("visibility = \"{visibility}\"\ntitle = "),
+                    1,
+                );
+                std::fs::write(&path, changed + "\n").unwrap();
+            }
+        }
+        if indexed {
+            sqlx::query("UPDATE posts SET visibility=$1")
+                .bind(PostVisibility::from_stored(visibility).as_str())
+                .execute(&self.state.pool)
+                .await
+                .unwrap();
+        }
+    }
+
     async fn get(&self, token: &str, uri: &str) -> Value {
         request(&self.state, get_request(uri, Some(token)), StatusCode::OK).await
     }
@@ -183,6 +215,29 @@ async fn only_a_site_administrator_who_may_write_finds_blocked_posts_of_others()
             let token = house.user(&name, site, role).await;
             assert_eq!(house.listed(&token).await, BTreeSet::new(), "{name}");
         }
+    }
+}
+
+/// Only its author and those it is shared with could read a private post after
+/// its publication, so it is not in the lists and counts of an administrator.
+#[tokio::test]
+async fn a_private_blocked_post_is_not_listed_for_an_administrator() {
+    let house = house().await;
+    let admin = sakka_db::users::Role::Admin;
+    let token = house.user("admin", admin, Some("space-admin")).await;
+    for (visibility, listed) in [
+        ("public", true),
+        ("private", false),
+        ("unlisted", true),
+        ("", false),
+    ] {
+        house.set_visibility(visibility, true).await;
+        let expected = if listed {
+            all_blocked()
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(house.listed(&token).await, expected, "{visibility:?}");
     }
 }
 

@@ -111,6 +111,35 @@ async fn only_an_administrator_who_may_write_opens_and_saves_a_blocked_post() {
     }
 }
 
+/// A private post is as good as missing for an administrator, also when only its
+/// file or only its index row says that it is private.
+#[tokio::test]
+async fn a_private_blocked_post_does_not_open_to_an_administrator() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("space-admin")).await;
+    for (visibility, indexed, opens) in [
+        ("private", false, false),
+        ("private", true, false),
+        ("public", false, false),
+        ("public", true, true),
+        ("", true, false),
+        ("unlisted", true, true),
+    ] {
+        house.set_visibility(visibility, indexed).await;
+        for space in SPACES {
+            for slug in ["blocked", "orphan"] {
+                if !opens {
+                    house.assert_missing(&token, space, slug).await;
+                    continue;
+                }
+                let post = house.get(&token, &uri(space, slug)).await;
+                assert_eq!(post["visibility"], visibility);
+                assert_eq!(post["schedule_blocked"], true);
+            }
+        }
+    }
+}
+
 /// The preview compiles the text it is sent, for everybody who may write.
 #[tokio::test]
 async fn an_administrator_previews_the_text_of_a_blocked_post() {

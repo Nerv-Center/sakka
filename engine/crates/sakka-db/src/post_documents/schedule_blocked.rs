@@ -35,11 +35,12 @@ pub(super) fn file_time() -> String {
 }
 
 /// The user `q.user_id` finds the post in the `posts` row `p` in their list and
-/// may open it, because they are an administrator and it is blocked. A post with
-/// a document record has its own rules.
+/// may open it, because they are an administrator and it is blocked. A private
+/// post stays with its author and those it is shared with, as it would once
+/// published. A post with a document record has its own rules.
 pub(super) fn open_to_administrator() -> String {
     format!(
-        "({} AND {ADMINISTRATOR} \
+        "({} AND p.visibility IN ('public','unlisted') AND {ADMINISTRATOR} \
          AND NOT EXISTS(SELECT 1 FROM post_document_heads record \
          WHERE record.space=p.space AND record.category=p.category AND record.slug=p.slug) \
          AND NOT EXISTS(SELECT 1 FROM post_route_reservations record \

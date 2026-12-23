@@ -10,8 +10,8 @@
 //! checked before any lookup, so a bad token answers the same for every post.
 //!
 //! A system admin gets no access from the system role, with one exception: the
-//! editor opens and saves a post for them while its schedule is blocked and they
-//! may write in its space ([`Purpose::Edit`]).
+//! editor opens and saves a public or unlisted post for them while its schedule is
+//! blocked and they may write in its space ([`Purpose::Edit`]).
 
 use std::sync::Arc;
 
@@ -40,8 +40,8 @@ pub(crate) enum PostAccess {
     Grant,
     /// A private post opened by a current share link.
     ShareToken,
-    /// A post whose schedule is blocked, for a site administrator who may write
-    /// in its space.
+    /// A public or unlisted post whose schedule is blocked, for a site
+    /// administrator who may write in its space.
     Blocked,
 }
 
@@ -244,6 +244,7 @@ async fn locate(
         access
     } else if purpose == Purpose::Edit
         && let (Ok((frontmatter, _)), Some(user)) = (&parsed, user)
+        && visibility.is_readable_without_grant()
         && blocked_for_administrator(
             state,
             user,
