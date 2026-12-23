@@ -5,8 +5,8 @@ import { Window } from 'happy-dom'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(resolve('../engine/scaffold/themes/vanilla-base/static/components.js'), 'utf8')
-function setup(html: string) {
-  const window = new Window({ url: 'http://localhost/', settings: { disableIframePageLoading: true } })
+function setup(html: string, url = 'http://localhost/') {
+  const window = new Window({ url, settings: { disableIframePageLoading: true } })
   const { document } = window
   document.body.innerHTML = html
   runInNewContext(source, { window, document, navigator: window.navigator, setInterval: () => 0 })
@@ -91,11 +91,13 @@ describe('authored page interactions', () => {
   })
 
   it.each([
-    ['/media/clip.mp4', true],
-    ['https://cdn.example/files/clip.mp4', true],
-    ['http://cdn.example/files/clip.mp4', false],
-  ])('plays a video file at %s only when it is local or sent over https', async (url, plays) => {
-    const c = setup(`<div class="page-video" data-video-url="${url}" data-video-presentation="overlay"><button class="page-video-open">Play video</button></div>`)
+    ['/media/clip.mp4', 'https://site.example/', true],
+    ['https://cdn.example/files/clip.mp4', 'https://site.example/', true],
+    ['https://cdn.example/files/clip.mp4', 'http://site.example/', true],
+    ['http://cdn.example/files/clip.mp4', 'http://site.example/', true],
+    ['http://cdn.example/files/clip.mp4', 'https://site.example/', false],
+  ])('plays a video file at %s on %s: %s', async (url, page, plays) => {
+    const c = setup(`<div class="page-video" data-video-url="${url}" data-video-presentation="overlay"><button class="page-video-open">Play video</button></div>`, page)
     try {
       c.document.querySelector('button')!.click()
       expect(c.document.querySelector('video') !== null).toBe(plays)

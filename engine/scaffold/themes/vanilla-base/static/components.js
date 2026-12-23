@@ -859,7 +859,8 @@ document.querySelectorAll('.page-video:not([data-video-ready]), .sakka-video:not
         var source = container.dataset.videoUrl || '';
         var remote = container.dataset.videoRemote === 'true';
         if (remote && !/^https:\/\/www\.youtube-nocookie\.com\/embed\/[a-zA-Z0-9_-]{11}$/.test(source)) return;
-        if (!remote && !/^(\/media\/|https:\/\/)[^\\]+\.(mp4|webm|ogv)([?#].*)?$/i.test(source)) return;
+        if (!remote && !/^(\/media\/|https?:\/\/)[^\\]+\.(mp4|webm|ogv)([?#].*)?$/i.test(source)) return;
+        if (/^http:/i.test(source) && window.location.protocol !== 'http:') return;
         var title = container.dataset.videoTitle || 'Video';
         player = document.createElement(remote ? 'iframe' : 'video');
         player.src = source + (remote ? '?autoplay=1' : '');
