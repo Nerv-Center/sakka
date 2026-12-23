@@ -66,6 +66,7 @@ const COMMIT_QUEUE_WINDOW_MS: u64 = 300;
 const IP_REP_DEFAULT_THRESHOLD: u8 = 80;
 const IP_REP_CACHE_TTL_SECS: u64 = 3600;
 
+mod account_slots;
 mod background;
 mod bootstrap;
 mod cors;
