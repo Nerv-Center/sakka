@@ -14,10 +14,18 @@
     "default_backend": {
       "description": "The name of the instance default backend.",
       "type": "string"
+    },
+    "s3_backends": {
+      "description": "Which of `backends` are S3 storages.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
     "default_backend",
-    "backends"
+    "backends",
+    "s3_backends"
   ]
 }

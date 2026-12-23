@@ -26,6 +26,9 @@ export const MediaBackendsResponse = /* @__PURE__ */ (() => (Type.Object(
     default_backend: Type.String({
       description: "The name of the instance default backend.",
     }),
+    s3_backends: Type.Array(Type.String(), {
+      description: "Which of `backends` are S3 storages.",
+    }),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
