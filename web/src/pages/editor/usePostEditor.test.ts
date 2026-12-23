@@ -75,3 +75,28 @@ it('saves a complete new time for a blocked note and closes it when that hides i
   expect([router.currentRoute.value.path, history.state.saved]).toEqual(['/s/notes/posts', true])
   expect(missing).not.toHaveBeenCalled()
 })
+
+it.each([['a scheduled', '2099-01-01T00:00:00Z'], ['a published', null]])('waits for a complete time in the time field of %s note', async (_, stored) => {
+  getPost.mockReset().mockResolvedValue({
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public', publish_at: stored,
+  })
+  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  const { router, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+
+  vi.useFakeTimers()
+  try {
+    const input = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+    input.element.focus()
+    for (const value of ['2100-01-01T09:30', '', '2100-01-02T09:30']) {
+      await input.setValue(value)
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+    expect(updatePost).not.toHaveBeenCalled()
+    input.element.blur()
+    await vi.advanceTimersByTimeAsync(5000)
+  } finally { vi.useRealTimers() }
+  await flushPromises()
+  const time = new Date('2100-01-02T09:30').toISOString()
+  expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ draft: false, publish_at: time }))
+  expect(router.currentRoute.value.path).toBe('/write/notes/ideas/due')
+})

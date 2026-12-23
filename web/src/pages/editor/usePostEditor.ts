@@ -404,8 +404,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postStatus,
     saveDraft,
     updatePublished,
-    isChoosingTime: () => blockedTime.value !== null && publishAt.value !== blockedTime.value
-      && document.activeElement?.getAttribute('type') === 'datetime-local',
+    isChoosingTime: () => document.activeElement?.getAttribute('type') === 'datetime-local',
     intervalMs: autosaveIntervalMs,
   })
 

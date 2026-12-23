@@ -30,7 +30,7 @@ describe('useLiveBackendAutosave', () => {
     vi.useRealTimers()
   })
 
-  it('waits until a new time for a blocked post is complete', () => {
+  it('waits until a new publication time is complete', () => {
     const opts = makeOpts({ postStatus: 'scheduled' })
     opts.isChoosingTime.mockReturnValue(true)
     useLiveBackendAutosave(opts).schedule()
