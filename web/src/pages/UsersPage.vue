@@ -164,8 +164,8 @@ async function confirmAccessChange() {
     if (updated.id !== user.id) throw new Error('Unexpected account in access response')
     if (row) row.disabled = updated.disabled
     pendingAccess.value = null
-  } catch {
-    accessError.value = lt(disabled ? 'access.disableError' : 'access.enableError')
+  } catch (e: unknown) {
+    accessError.value = toErrorMessage(e, lt(disabled ? 'access.disableError' : 'access.enableError'))
   } finally {
     savingAccess.value = false
   }

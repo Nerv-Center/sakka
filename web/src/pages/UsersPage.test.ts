@@ -37,6 +37,7 @@ vi.mock('@/api/users', () => ({
 
 import { getUserList, setUserDisabled, updateUploadAllowance } from '@/api/users'
 import { updateUserRole } from '@/api/client'
+import { HttpError } from '@/api/http-error'
 import UsersPage from './UsersPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -301,6 +302,17 @@ describe('UsersPage account access', () => {
     await flushPromises()
     expect(updateUploadAllowance).toHaveBeenLastCalledWith(disabled.id, 'none')
     assertAccess()
+  })
+
+  it('shows why the server refused to disable an account', async () => {
+    const reason = 'Cannot disable the last admin'
+    vi.mocked(setUserDisabled).mockRejectedValueOnce(new HttpError(reason, 400))
+    const wrapper = await mountOnPhone()
+    await wrapper.get(accessButton('Disable')).trigger('click')
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(document.querySelector('dialog [role="alert"]')!.textContent!.trim()).toBe(reason)
+    expect(wrapper.find('.badge--warning').exists()).toBe(false)
   })
 
   it('changes just the confirmed row after a successful save', async () => {
