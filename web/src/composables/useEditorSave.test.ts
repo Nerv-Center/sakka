@@ -195,6 +195,18 @@ describe('useEditorSave', () => {
       expect(opts.blockedTime.value).toBeNull()
     })
 
+    it('takes input from an administrator while the post is published, which leaves it open to them', async () => {
+      for (const entered of [null, '2026-10-01T09:00:00.000Z']) {
+        const { opts, editor } = open(false)
+        opts.limitedEditing.value = true
+        opts.publishAt.value = entered
+        const saving = editor.updatePublished()
+        expect([editor.saving.value, editor.endingBlock.value]).toEqual([true, false])
+        await saving
+        expect(opts.blockedTime.value).toBeNull()
+      }
+    })
+
     it('takes input again when the way back to the list fails', async () => {
       vi.mocked(getPost).mockRejectedValueOnce(missing)
       replace.mockRejectedValueOnce(new Error('page not loaded'))

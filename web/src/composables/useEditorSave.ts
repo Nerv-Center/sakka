@@ -110,12 +110,14 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
     const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
+    // An administrator may still open the post of another author once it is published.
+    const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
     const oldDraftKey = opts.draftAutosave.draftKey()
     saving.value = true
-    endingBlock.value = endsBlock && opts.limitedEditing.value
+    endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
@@ -173,7 +175,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       } else opts.draftAutosave.clearDraft(oldDraftKey)
       saveStatus.value = 'saved'
       lastSavedAt.value = Date.now()
-      // An administrator may open the post of another author only while it is blocked or published.
       if (endsBlock) {
         if (await isGone(space, category, result.slug)) return { path: `/s/${space}/posts`, state: { saved: true } }
         if (!isCurrentDocument(space, category, result.slug)) return
