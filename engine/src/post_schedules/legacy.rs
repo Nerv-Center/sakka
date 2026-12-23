@@ -59,29 +59,35 @@ pub(super) async fn publish_due(
                 else {
                     break;
                 };
-                let mut blocked = false;
-                if let Some((space, category, slug)) = post_location(&content, &path) {
-                    match legacy_authority(&mut tx, space, category, slug).await? {
-                        LegacyAuthority::Publish => {}
-                        LegacyAuthority::Keep => continue,
-                        LegacyAuthority::Refuse => {
-                            tracing::warn!(
-                                path = %path.display(),
-                                "scheduled publication refused: the post's author cannot write it"
-                            );
-                            blocked = true;
-                            block_file_post(&mut tx, space, category, slug).await?;
-                        }
+                let location = post_location(&content, &path);
+                let authority = match location {
+                    Some((space, category, slug)) => {
+                        legacy_authority(&mut tx, space, category, slug).await?
                     }
-                }
+                    None => LegacyAuthority::Publish,
+                };
+                let blocked = match authority {
+                    LegacyAuthority::Publish => false,
+                    LegacyAuthority::Keep => continue,
+                    LegacyAuthority::Refuse => true,
+                };
                 if blocked {
+                    tracing::warn!(
+                        path = %path.display(),
+                        "scheduled publication refused: the post's author cannot write it"
+                    );
                     frontmatter.draft = true;
                 } else {
                     frontmatter.publish_at = None;
                 }
+                // The row changes only once the file text exists, so a post
+                // that cannot be written keeps both as they were.
                 let Ok(raw) = frontmatter.serialize_with_body(&body) else {
                     continue;
                 };
+                if blocked && let Some((space, category, slug)) = location {
+                    block_file_post(&mut tx, space, category, slug).await?;
+                }
                 if rewritten == Rewritten::default() {
                     let receipt =
                         sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?;
