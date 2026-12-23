@@ -3,6 +3,7 @@
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
+use std::collections::HashSet;
 
 /// A shared project gate lease for one step of media work: a claim's
 /// credential check and the storage work under it, or the metadata commit
@@ -260,6 +261,34 @@ pub(super) async fn storage_name(
     }
     let noted = sakka_db::media::uploads::storage_of_closed_name(&state.pool, filename).await?;
     Ok(noted.unwrap_or_else(|| state.default_backend.clone()))
+}
+
+/// The storages that stopped answering during a batch. The next request to one
+/// would wait as long as the one that was cut off, so its other files are not
+/// tried. Files on other storages are.
+#[derive(Default)]
+pub(super) struct Stopped(HashSet<String>);
+
+impl Stopped {
+    /// Note how a request to `storage` ended.
+    pub(super) fn note(&mut self, storage: &str, answered: bool) {
+        if !answered {
+            self.0.insert(storage.to_owned());
+        }
+    }
+
+    pub(super) fn contains(&self, storage: &str) -> bool {
+        self.0.contains(storage)
+    }
+
+    /// Whether `filename` is on one of them.
+    pub(super) async fn has_file(&self, state: &AppState, filename: &str) -> anyhow::Result<bool> {
+        if self.0.is_empty() {
+            return Ok(false);
+        }
+        let row = sakka_db::media::find(&state.pool, filename).await?;
+        Ok(self.contains(&storage_name(state, filename, row.as_ref()).await?))
+    }
 }
 
 /// Reserve a filename only while the request's credential and current media

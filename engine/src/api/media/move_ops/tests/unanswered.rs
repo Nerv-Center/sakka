@@ -1,4 +1,4 @@
-//! A batch stops at the first request that its storage does not answer.
+//! A batch sends nothing more to a storage that did not answer a request.
 
 use super::unchanged::{BYTES, Setup};
 use axum::http::StatusCode;
@@ -32,6 +32,12 @@ impl Silent {
     fn asked_for(&self, name: &str) -> bool {
         let requests = self.requests.lock().unwrap();
         requests.iter().any(|request| request.contains(name))
+    }
+
+    fn deletions(&self) -> Vec<String> {
+        let mut requests = self.requests.lock().unwrap().clone();
+        requests.retain(|request| request.starts_with("delete"));
+        requests
     }
 }
 
@@ -190,16 +196,80 @@ async fn old_names_stay_blocked_once_the_storage_does_not_answer() {
     let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
     let (_, answer) = setup.answer("/admin/media/bulk-move", body).await;
     assert_eq!(answer["moved"].as_array().unwrap().len(), 3, "{answer}");
-    let requests = backend.requests.lock().unwrap().clone();
-    let deleted: Vec<_> = requests
-        .iter()
-        .filter(|request| request.starts_with("delete"))
-        .collect();
-    assert_eq!(deleted, ["delete a.mov"]);
+    assert_eq!(backend.deletions(), ["delete a.mov"]);
     let pool = &setup.state.pool;
     for name in NAMES {
         assert!(uploads::read_blocked(pool, name).await.unwrap(), "{name}");
         let new_name = format!("news/{name}");
         assert!(!uploads::read_blocked(pool, &new_name).await.unwrap());
+    }
+}
+
+/// [`project`] with the first and the third file on `other`, which does not
+/// answer the request `silent`, and the second on `local`, which answers.
+async fn two_storages(silent: &str) -> (Setup, Arc<Silent>) {
+    let (setup, other) = project("other", silent).await;
+    for name in ["a.mov", "c.mov"] {
+        other.upload(name, BYTES, "video/quicktime").await.unwrap();
+        sqlx::query("UPDATE media SET backend = 'other' WHERE filename = $1")
+            .bind(name)
+            .execute(&setup.state.pool)
+            .await
+            .unwrap();
+    }
+    (setup, other)
+}
+
+#[tokio::test]
+async fn files_on_another_storage_are_still_moved_and_deleted() {
+    for (silent, path, changed) in [
+        (
+            "get a.mov",
+            "/admin/media/bulk-move",
+            serde_json::json!({"moved": [{"from": "b.mov", "to": "news/b.mov"}]}),
+        ),
+        (
+            "delete a.mov",
+            "/admin/media/bulk-delete",
+            serde_json::json!({"deleted": ["b.mov"]}),
+        ),
+    ] {
+        let (setup, other) = two_storages(silent).await;
+        let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
+        let (status, answer) = setup.answer(path, body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        for (list, files) in changed.as_object().unwrap() {
+            assert_eq!(&answer[list], files, "{answer}");
+        }
+        let failed = answer["failed"].as_array().unwrap();
+        let names: Vec<_> = failed.iter().map(|file| &file["filename"]).collect();
+        assert_eq!(names, ["a.mov", "c.mov"], "{answer}");
+        assert_ne!(failed[0]["error"], NOT_TRIED, "{answer}");
+        assert_eq!(failed[1]["error"], NOT_TRIED, "{answer}");
+        assert!(!other.asked_for("c.mov"), "{silent}");
+        let pool = &setup.state.pool;
+        assert!(!uploads::read_blocked(pool, "c.mov").await.unwrap());
+        assert!(media::find(pool, "b.mov").await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn old_names_on_another_storage_are_still_cleaned_up() {
+    let (setup, other) = two_storages("delete a.mov").await;
+    let local = setup.state.backend("local").unwrap();
+    let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
+    local
+        .upload(&thumbnail, b"picture", "image/jpeg")
+        .await
+        .unwrap();
+    let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
+    let (_, answer) = setup.answer("/admin/media/bulk-move", body).await;
+    assert_eq!(answer["moved"].as_array().unwrap().len(), 3, "{answer}");
+    assert_eq!(other.deletions(), ["delete a.mov"]);
+    assert!(local.get(&thumbnail).await.is_err());
+    let pool = &setup.state.pool;
+    for (name, blocked) in [("a.mov", true), ("b.mov", false), ("c.mov", true)] {
+        let is_blocked = uploads::read_blocked(pool, name).await.unwrap();
+        assert_eq!(is_blocked, blocked, "{name}");
     }
 }

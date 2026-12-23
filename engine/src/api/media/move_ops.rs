@@ -354,8 +354,7 @@ async fn bulk_move_owned(
     // Each renamed file with its claim, so the batch can be put back.
     let mut renamed: Vec<Renamed> = Vec::new();
     let mut destinations = HashMap::new();
-    // Whether a storage request was cut off.
-    let mut stopped = false;
+    let mut stopped = super::operations::Stopped::default();
 
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
@@ -389,7 +388,7 @@ async fn bulk_move_owned(
             continue;
         }
 
-        if stopped {
+        if or_put_back(stopped.has_file(&state, filename).await, &mut renamed).await? {
             failed.push(super::batch::not_tried(filename));
             continue;
         }
@@ -524,7 +523,7 @@ async fn bulk_move_owned(
                     super::operations::rename_failed(media_backend.as_ref(), claim, &new_name, &e)
                         .await;
                 or_put_back(ended, &mut renamed).await?;
-                stopped = sakka_media::is_unanswered(&e);
+                stopped.note(&backend_name, !sakka_media::is_unanswered(&e));
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -656,9 +655,9 @@ async fn bulk_move_owned(
     }
     drop(lease);
     if db_sync_error.is_none() {
-        let mut answered = true;
+        let mut stopped = super::operations::Stopped::default();
         for moved in renamed {
-            if !answered {
+            if stopped.contains(&moved.storage) {
                 // The dropped claim keeps the old name blocked.
                 tracing::warn!(
                     filename = %moved.from,
@@ -670,8 +669,9 @@ async fn bulk_move_owned(
             // keeps the old name blocked when it is dropped.
             match recovery::read(&state.project_dir, &state.pool).await {
                 Ok(_lease) => {
-                    answered =
+                    let answered =
                         old_name::clear(moved.backend.as_ref(), moved.claim, &moved.from).await;
+                    stopped.note(&moved.storage, answered);
                 }
                 Err(error) => tracing::warn!(
                     filename = %moved.from,
@@ -959,7 +959,7 @@ async fn migrate_owned(
         .await
         .map_err(super::upload_limits_error)?;
     let mut destinations = None;
-    // Whether a storage request was cut off.
+    // Whether a storage request was cut off. Every file needs both storages.
     let mut stopped = false;
 
     for row in &files {

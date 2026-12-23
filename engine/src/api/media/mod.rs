@@ -503,14 +503,13 @@ async fn bulk_delete_owned(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
-    // Whether a storage request was cut off.
-    let mut stopped = false;
+    let mut stopped = operations::Stopped::default();
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
-        if stopped {
+        if stopped.has_file(&state, filename).await? {
             failed.push(batch::not_tried(filename));
             continue;
         }
@@ -551,7 +550,7 @@ async fn bulk_delete_owned(
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
                     let message = format!("variant cleanup failed: {error}");
-                    stopped = sakka_media::is_unanswered(&error);
+                    stopped.note(&backend_name, !sakka_media::is_unanswered(&error));
                     failed.push(BulkDeleteFailure::new(
                         filename.clone(),
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -617,7 +616,7 @@ async fn bulk_delete_owned(
                 .await;
             }
             Err(e) => {
-                stopped = sakka_media::is_unanswered(&e);
+                stopped.note(&backend_name, !sakka_media::is_unanswered(&e));
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
