@@ -44,8 +44,11 @@ function post(slug: string, title: string): PostEntry {
   } as PostEntry
 }
 
-async function render(selectedTitles = ['A title', 'B title', 'C title']) {
-  api.listReadablePosts.mockResolvedValue([post('a', 'A title'), post('b', 'B title'), post('c', 'C title')])
+async function render(
+  selectedTitles = ['A title', 'B title', 'C title'],
+  listed = [post('a', 'A title'), post('b', 'B title'), post('c', 'C title')],
+) {
+  api.listReadablePosts.mockResolvedValue(listed)
   api.listTags.mockResolvedValue([])
   api.listSpaces.mockResolvedValue([])
   api.getSettings.mockResolvedValue({ config: {} })
@@ -336,6 +339,25 @@ describe('PostsPanel Schedule blocked filter', () => {
     expect(rowTitles(wrapper)).toEqual(['B title'])
     await choose(wrapper, '')
     expect(wrapper.getComponent(PostTable).props('posts').find((p: PostEntry) => p.slug === 'a')?.status?.state).toBe('published')
+  })
+
+  it('shows the new state of a post after a quick edit ended its block, or removes a post that the edit hid', async () => {
+    const before = [blocked('a', 'A title'), blocked('b', 'B title'), post('c', 'C title')]
+    const wrapper = await render([], before)
+    const table = wrapper.getComponent(PostTable)
+    const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state]).sort()
+    api.updatePost.mockImplementation(async (_space, _category, slug: string) => post(slug, 'Edited'))
+
+    api.listReadablePosts.mockRejectedValueOnce(new Error('offline'))
+    await table.props('savePost')(before[0]!, { draft: false })
+    expect(states()).toEqual([['a', 'scheduleBlocked'], ['b', 'scheduleBlocked'], ['c', undefined]])
+
+    const scheduled = { ...before[1]!, status: { ...before[1]!.status!, state: 'scheduled' as const } }
+    api.listReadablePosts.mockResolvedValue([scheduled])
+    await table.props('savePost')(before[1]!, { draft: false })
+    await table.props('savePost')(before[0]!, { draft: false })
+    await table.props('savePost')(before[2]!, { title: 'Edited' })
+    expect(states()).toEqual([['b', 'scheduled'], ['c', undefined]])
   })
 
   it('keeps the filter bar when the posts cannot be loaded, and loads them on Retry', async () => {
