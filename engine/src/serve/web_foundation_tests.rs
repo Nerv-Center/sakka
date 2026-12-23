@@ -352,7 +352,9 @@ async fn a_request_that_is_no_upload_still_ends_after_30_seconds() {
             .body(Body::empty())
             .unwrap();
         let started = tokio::time::Instant::now();
-        let response = app.clone().oneshot(request).await.unwrap();
+        let response = crate::hang_guard::ending(app.clone().oneshot(request))
+            .await
+            .unwrap();
         assert_eq!(
             response.status(),
             StatusCode::GATEWAY_TIMEOUT,

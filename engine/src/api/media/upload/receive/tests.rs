@@ -1,6 +1,7 @@
 //! What the receiver takes from a client, and when it gives up.
 
 use super::*;
+use crate::hang_guard::ending;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -82,7 +83,7 @@ async fn a_stalled_text_field_ends_after_the_idle_limit() {
     let head = tokio_stream::once(Ok::<_, std::io::Error>(Bytes::from_static(TEXT.as_bytes())));
     let (mut form, _stop) = open(Body::from_stream(head.chain(tokio_stream::pending()))).await;
     let part = form.next_part().await.unwrap().unwrap();
-    let error = part.text().await.unwrap_err();
+    let error = ending(part.text()).await.unwrap_err();
     assert_eq!(error.status(), StatusCode::BAD_REQUEST);
     assert_eq!(error.1, "The upload stopped sending data. Try again.");
     assert!(started.elapsed() >= UPLOAD_IDLE_TIMEOUT);
@@ -97,7 +98,7 @@ async fn the_idle_limit_starts_again_after_the_servers_own_work() {
     let part = form.next_part().await.unwrap().unwrap();
     tokio::time::sleep(UPLOAD_IDLE_TIMEOUT * 2).await;
     let waiting = Instant::now();
-    assert!(part.text().await.is_err());
+    assert!(ending(part.text()).await.is_err());
     assert!(waiting.elapsed() >= UPLOAD_IDLE_TIMEOUT);
 }
 
@@ -112,7 +113,7 @@ async fn a_server_shutdown_ends_a_waiting_upload() {
         tokio::time::sleep(Duration::from_secs(1)).await;
         stop.send_replace(true);
     };
-    let (part, ()) = tokio::join!(form.next_part(), stopping);
+    let (part, ()) = ending(async { tokio::join!(form.next_part(), stopping) }).await;
     assert_eq!(
         part.err().unwrap().status(),
         StatusCode::SERVICE_UNAVAILABLE
