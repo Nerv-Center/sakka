@@ -166,6 +166,8 @@ export interface PostEntry extends PostInfo {
   space: string
   category: string
   status?: PostStatus
+  /** The user may change only the title, the text, the publish time and the draft state. */
+  limited_editing?: boolean
 }
 
 // NOTE: PostFull is re-exported from ./generated (the flat generated type).

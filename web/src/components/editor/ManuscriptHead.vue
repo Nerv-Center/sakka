@@ -17,6 +17,8 @@ const props = defineProps<{
   status: 'draft' | 'scheduled' | 'published'
   /** The publish time of a blocked schedule; it takes the place of the status. */
   blockedTime: string | null
+  /** The user may change only the title here. */
+  limited?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -82,6 +84,7 @@ const dekDraft = ref('')
 const dekInputEl = ref<HTMLInputElement | null>(null)
 
 async function startDekEdit() {
+  if (props.limited) return
   dekDraft.value = props.summary
   editingDek.value = true
   await nextTick()
@@ -184,7 +187,8 @@ function handleDelete() {
       data-testid="head-dek"
       class="dek"
       :class="{ placeholder: !summary }"
-      tabindex="0"
+      :tabindex="limited ? undefined : 0"
+      :aria-disabled="limited || undefined"
       @click="startDekEdit"
       @keydown.enter="startDekEdit"
       @keydown.space.prevent="startDekEdit"
@@ -207,6 +211,7 @@ function handleDelete() {
         <button
           :data-testid="`head-chip-remove-${tag}`"
           class="chip-remove"
+          :disabled="limited"
           :aria-label="t('editor.head.removeTag', { tag })"
           @click="emit('update:tags', tags.filter(x => x !== tag))"
         >×</button>
@@ -227,6 +232,7 @@ function handleDelete() {
         v-else
         data-testid="head-chip-add"
         class="chip chip-add"
+        :disabled="limited"
         :aria-label="t('editor.head.addTag')"
         @click="startAddTag"
       >+</button>
@@ -242,7 +248,7 @@ function handleDelete() {
     <!-- ⋯ menu dropdown -->
     <div v-if="menuOpen" class="head-menu" @click.stop>
       <button data-testid="head-menu-duplicate" @click="handleDuplicate">{{ t('editor.head.menu.duplicate') }}</button>
-      <button data-testid="head-menu-delete" class="danger" @click="handleDelete">{{ t('editor.head.menu.delete') }}</button>
+      <button data-testid="head-menu-delete" class="danger" :disabled="limited" @click="handleDelete">{{ t('editor.head.menu.delete') }}</button>
     </div>
   </section>
 </template>
@@ -301,7 +307,8 @@ function handleDelete() {
   cursor: text;
   transition: background-color 0.12s;
 }
-.dek:hover, .dek:focus-visible { background: var(--admin-accent-soft); outline: none; }
+.dek:hover:not([aria-disabled]), .dek:focus-visible { background: var(--admin-accent-soft); outline: none; }
+.dek[aria-disabled] { opacity: .5; cursor: default; }
 .dek.placeholder { color: var(--admin-muted); }
 .dek-input {
   background: transparent;
@@ -346,13 +353,14 @@ function handleDelete() {
   font-size: 12px;
   padding: 0;
 }
-.chip-remove:hover { color: var(--admin-danger-text); }
+.chip-remove:hover:not(:disabled) { color: var(--admin-danger-text); }
 .chip-add {
   background: transparent;
   color: var(--admin-muted);
   cursor: pointer;
   border: 1px dashed var(--admin-border);
 }
+.chip-remove:disabled, .chip-add:disabled, .head-menu button:disabled { opacity: .5; cursor: default; }
 /* On narrow screens the chips scroll, which clips what overflows them, so the
    focus ring is drawn inside the button. */
 .chip-add:focus-visible { outline-offset: -2px; }
@@ -415,6 +423,6 @@ function handleDelete() {
   cursor: pointer;
   font-family: ui-sans-serif;
 }
-.head-menu button:hover { background: var(--admin-accent-soft); }
+.head-menu button:hover:not(:disabled) { background: var(--admin-accent-soft); }
 .head-menu .danger { color: var(--admin-danger-text); border-top: 1px solid var(--admin-border); }
 </style>

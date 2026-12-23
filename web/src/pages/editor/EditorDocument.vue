@@ -45,6 +45,7 @@ const {
   isLiveMode,
   saveState,
   endingBlock,
+  limitedEditing,
   showPreview,
   showRightRail,
   activeTab,
@@ -275,6 +276,7 @@ const { relative } = useUiDates()
       :tags="tags"
       :body="body"
       :updated-at="noteUpdatedAt"
+      :limited="limitedEditing"
       @update:title="title = $event"
       @update:tags="tags = $event"
       @navigate-to-tag="onNavigateToTag"
@@ -285,6 +287,7 @@ const { relative } = useUiDates()
       :tags="tags"
       :body="body"
       :updated-at="noteUpdatedAt"
+      :limited="limitedEditing"
       :breadcrumbs="breadcrumbsForCurrent"
       :edited-by="wikiLastEditor ? { username: wikiLastEditor.identity, displayName: wikiLastEditor.display_name } : null"
       :contributors="wikiContributors.map(c => ({ username: c.identity, displayName: c.display_name }))"
@@ -307,6 +310,7 @@ const { relative } = useUiDates()
       :word-count="wordCount"
       :status="postStatus"
       :blocked-time="scheduleBlocked ? publishAt : null"
+      :limited="limitedEditing"
       @update:title="title = $event"
       @update:summary="summary = $event"
       @update:tags="tags = $event"

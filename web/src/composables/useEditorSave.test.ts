@@ -50,6 +50,7 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     postStatus: computed(() => 'draft'),
     isLiveMode: ref(false),
     blockedTime: ref(null),
+    limitedEditing: ref(false),
     error: ref(''),
     isDirty: ref(false),
     takeSnapshot: vi.fn(),
@@ -190,6 +191,15 @@ describe('useEditorSave', () => {
       opts.publishAt.value = newTime
       await expect(editor.updatePublished()).rejects.toThrow('page not loaded')
       expect(editor.endingBlock.value).toBe(false)
+    })
+
+    it('lets the whole post be changed only once the block has ended', async () => {
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      await editor.updatePublished()
+      expect(opts.limitedEditing.value).toBe(true)
+      await editor.publish()
+      expect(opts.limitedEditing.value).toBe(false)
     })
 
     it('keeps the time of a draft whose text is saved', async () => {

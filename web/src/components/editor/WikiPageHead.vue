@@ -21,6 +21,8 @@ const props = withDefaults(defineProps<{
   body: string
   /** ISO-8601 string; null/empty when never saved. */
   updatedAt: string | null
+  /** The user may not change the tags. */
+  limited?: boolean
   /** Last editor (identity + display name); null when not yet tracked. */
   editedBy?: Contributor | null
   /** Hierarchy crumbs ordered root → current. */
@@ -229,6 +231,7 @@ function onAuthorClick() {
           <button
             :data-testid="`wikihead-tag-remove-${tag}`"
             class="tag-remove"
+            :disabled="limited"
             :aria-label="t('editor.head.removeTag', { tag })"
             @click.stop="removeTag(tag)"
           >×</button>
@@ -249,6 +252,7 @@ function onAuthorClick() {
           v-else
           data-testid="wikihead-tag-add"
           class="tag tag-add"
+          :disabled="limited"
           :aria-label="t('editor.head.addTag')"
           @click="startAddTag"
         ><span class="i-carbon-add" aria-hidden="true" />{{ t('editor.head.addTag') }}</button>
@@ -438,7 +442,7 @@ button.contrib:hover, button.contrib:focus-visible {
   line-height: 1;
   padding: 0;
 }
-.tag-remove:hover { color: var(--admin-danger-text); }
+.tag-remove:hover:not(:disabled) { color: var(--admin-danger-text); }
 .tag-add {
   display: inline-flex; align-items: center; gap: 3px;
   background: transparent;
@@ -447,7 +451,8 @@ button.contrib:hover, button.contrib:focus-visible {
   font-size: 10.5px;
   padding: 1px 8px;
 }
-.tag-add:hover { color: var(--admin-accent); border-color: var(--admin-accent); }
+.tag-add:hover:not(:disabled) { color: var(--admin-accent); border-color: var(--admin-accent); }
+.tag-remove:disabled, .tag-add:disabled { opacity: .5; cursor: default; }
 .tag-input {
   background: var(--admin-surface);
   border: 1px solid var(--admin-border);

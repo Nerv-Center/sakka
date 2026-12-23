@@ -8,6 +8,7 @@ import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
+import WikiPageHead from '@/components/editor/WikiPageHead.vue'
 import EditorDocument from './EditorDocument.vue'
 
 // usePostEditor owns the whole editor; the page template only needs the values
@@ -116,6 +117,15 @@ it('takes no input in the page, its floating rail and its dialogs while the bloc
   openDialog.value = 'cover'
   await nextTick()
   expect(wrapper.getComponent(CoverBlock).element.closest('[inert]')).not.toBeNull()
+})
+
+it('tells each head when the post is changed only in part', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const heads = [[NoteHead, { isNotesMode: ref(true) }], [WikiPageHead, { isWikiMode: ref(true), wikiContributors: ref([]) }], [ManuscriptHead, {}]] as const
+  for (const [head, mode] of heads) {
+    const limited = (value: boolean) => mountLayout('pinned', 'right', { ...mode, limitedEditing: ref(value) }).getComponent(head as typeof NoteHead).props('limited')
+    expect([limited(true), limited(false)]).toEqual([true, false])
+  }
 })
 
 it('gives the manuscript head the time of a blocked schedule only', () => {

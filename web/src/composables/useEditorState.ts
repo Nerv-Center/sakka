@@ -21,6 +21,8 @@ const versionNote = ref('')
 const publishAt = ref<string | null>(null)
 /** The stored publish time that does not publish the post, or null. */
 const blockedTime = ref<string | null>(null)
+/** Whether the user may change only the title, the text, the publish time and the draft state. */
+const limitedEditing = ref(false)
 const visibility = ref('public')
 const sticky = ref(false)
 const parentCategory = ref<string | null>(null)
@@ -91,6 +93,7 @@ export function useEditorState() {
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
     blockedTime.value = post.schedule_blocked ? publishAt.value : null
+    limitedEditing.value = post.limited_editing === true
     visibility.value = post.visibility ?? 'public'
     sticky.value = post.sticky ?? false
     parentCategory.value = post.parent_category ?? null
@@ -118,6 +121,7 @@ export function useEditorState() {
     versionNote.value = ''
     publishAt.value = null
     blockedTime.value = null
+    limitedEditing.value = false
     visibility.value = 'public'
     sticky.value = false
     parentCategory.value = null
@@ -136,7 +140,7 @@ export function useEditorState() {
     // Form state
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)

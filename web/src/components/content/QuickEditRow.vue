@@ -39,6 +39,8 @@ const editLicense = ref(props.post.license ?? '')
 
 const titleInput = ref<HTMLInputElement | null>(null)
 const id = useId()
+// The user may change only the title and the draft state.
+const limited = computed(() => props.post.limited_editing === true)
 
 const tagOptions = computed(() => props.allTags.map(tag => ({ name: tag.name, count: tag.count })))
 const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving && isPublicationDateValid(editDate.value))
@@ -116,18 +118,18 @@ onMounted(() => titleInput.value?.focus())
             <input :id="`${id}-title`" ref="titleInput" v-model="editTitle" :aria-label="t('content.quickEditRow.labelTitle')" type="text" required>
           </label>
           <label class="quick-field" :for="`${id}-summary`">{{ t('content.quickEditRow.labelSummary') }}
-            <input :id="`${id}-summary`" v-model="editSummary" type="text" :placeholder="t('content.quickEditRow.summaryPlaceholder')">
+            <input :id="`${id}-summary`" v-model="editSummary" type="text" :disabled="limited" :placeholder="t('content.quickEditRow.summaryPlaceholder')">
           </label>
           <div class="quick-field quick-tags">
             <span>{{ t('content.quickEditRow.labelTags') }}</span>
-            <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving" />
+            <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving || limited" />
           </div>
-          <PublicationDateInput v-model="editDate" />
+          <PublicationDateInput v-model="editDate" :disabled="limited" />
           <div class="quick-toggles">
             <label>{{ t('content.quickEditRow.labelDraft') }}<ToggleSwitch v-model="editDraft" :aria-label="t('content.quickEditRow.labelDraft')" color="amber" :disabled="saving" /></label>
-            <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving" /></label>
+            <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving || limited" /></label>
           </div>
-          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving" /></div>
+          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving || limited" /></div>
         </fieldset>
         <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ t('content.quickEditRow.saveFailed') }}</div>
         <div class="quick-actions">
@@ -146,6 +148,7 @@ onMounted(() => titleInput.value?.focus())
 .quick-edit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; min-width: 0; border: 0; margin: 0; padding: 0; }
 .quick-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--admin-muted); }
 .quick-field > input { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-surface); color: var(--admin-fg); font-size: 13px; }
+.quick-field > input:disabled { background: var(--admin-bg); }
 .quick-field :deep(.select-trigger) { min-height: 36px; }
 .quick-field :deep(> div), .quick-field :deep(.select-trigger) { max-width: 100%; }
 .quick-tags { grid-column: 1 / -1; }

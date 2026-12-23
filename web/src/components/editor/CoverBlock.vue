@@ -10,7 +10,7 @@ const { t } = useI18n()
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
-const { cover, selectedSpace } = useEditorState()
+const { cover, selectedSpace, limitedEditing } = useEditorState()
 const showPicker = ref(false)
 
 const coverFilename = computed(() => coverBasename(cover.value))
@@ -52,7 +52,8 @@ function clear() {
         <div class="flex items-center justify-between gap-3 min-w-0">
           <span class="text-xs text-admin-muted truncate min-w-0" :title="cover">{{ coverFilename }}</span>
           <button
-            class="text-xs text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer p-0 shrink-0"
+            class="text-xs text-admin-danger-text enabled:hover:underline bg-transparent border-none cursor-pointer p-0 shrink-0 disabled:opacity-50 disabled:cursor-default"
+            :disabled="limitedEditing"
             @click="clear"
           >
             {{ t('editor.coverBlock.remove') }}
@@ -67,7 +68,8 @@ function clear() {
       </div>
 
       <button
-        class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-muted hover:bg-admin-accent-soft cursor-pointer"
+        class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-muted enabled:hover:bg-admin-accent-soft cursor-pointer disabled:opacity-50 disabled:cursor-default"
+        :disabled="limitedEditing"
         @click="showPicker = true"
       >
         {{ cover ? t('editor.coverBlock.changeCover') : t('editor.coverBlock.chooseFromMedia') }}

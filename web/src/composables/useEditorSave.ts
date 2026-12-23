@@ -24,6 +24,8 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   isLiveMode: Ref<boolean>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
+  /** Whether the user may change only a part of the post; that ends with the block. */
+  limitedEditing: Ref<boolean>
   isDirty: Ref<boolean>
   error: Ref<string>
   takeSnapshot: (saved: EditorForm) => void
@@ -141,7 +143,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
-      if (endsBlock) opts.blockedTime.value = null
+      if (endsBlock) {
+        opts.blockedTime.value = null
+        opts.limitedEditing.value = false
+      }
       if (opts.versionNote.value === sent.versionNote) opts.versionNote.value = ''
       sent.versionNote = ''
       if (!editing || result.slug !== oldSlug) {

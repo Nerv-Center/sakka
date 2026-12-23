@@ -13,7 +13,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const {
   slug, customSlug, slugEditing, selectedSpace, selectedCategory, clientSlugify,
-  parentCategory, parentSlug,
+  parentCategory, parentSlug, limitedEditing,
 } = useEditorState()
 const { isWikiMode } = useEditorKind()
 
@@ -68,7 +68,7 @@ function cancelRename() {
         </template>
         <template v-else>
           <code class="row-value">{{ slug }}</code>
-          <button class="row-action" @click="startRename">{{ t('editor.settingsTab.identity.rename') }}</button>
+          <button class="row-action" :disabled="limitedEditing" @click="startRename">{{ t('editor.settingsTab.identity.rename') }}</button>
         </template>
       </div>
     </div>
@@ -89,6 +89,7 @@ function cancelRename() {
           :current-category="selectedCategory"
           :parent-category="parentCategory"
           :parent-slug="parentSlug"
+          :disabled="limitedEditing"
           @update:parent="handleParentUpdate"
         />
       </div>
@@ -159,7 +160,8 @@ function cancelRename() {
   flex-shrink: 0;
   transition: background-color 0.12s, border-color 0.12s;
 }
-.row-action:hover { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
+.row-action:disabled { opacity: .5; cursor: default; }
+.row-action:hover:not(:disabled) { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
 .row-action-primary {
   background: var(--admin-accent);
   color: var(--admin-accent-fg);

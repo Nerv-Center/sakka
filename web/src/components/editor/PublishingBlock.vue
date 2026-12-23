@@ -14,7 +14,7 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
-const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus, scheduleBlocked } = useEditorState()
+const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus, scheduleBlocked, limitedEditing } = useEditorState()
 const scheduleBlockedLabel = useScheduleBlockedLabel()
 const { t: tLocale } = useLocale()
 const { date: formatDate, dateTime } = useUiDates()
@@ -104,12 +104,12 @@ const localPublishAt = computed({
       </div>
 
       <!-- Publish date (editable) -->
-      <PublicationDateInput v-model="date" />
+      <PublicationDateInput v-model="date" :disabled="limitedEditing" />
 
       <div>
         <label for="post-byline" class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.byline') }}</label>
-        <input id="post-byline" v-model="byline" type="text" maxlength="200"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent" />
+        <input id="post-byline" v-model="byline" type="text" maxlength="200" :disabled="limitedEditing"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted" />
       </div>
 
       <!-- Schedule datetime -->
@@ -134,6 +134,7 @@ const localPublishAt = computed({
           label-key="label"
           value-key="value"
           :clearable="false"
+          :disabled="limitedEditing"
           :placeholder="t('editor.publishingBlock.visibilityPlaceholder')"
           @update:model-value="visibility = $event as string"
         />
@@ -142,7 +143,7 @@ const localPublishAt = computed({
       <!-- Sticky toggle -->
       <div class="flex items-center justify-between">
         <label class="text-xs font-medium text-admin-muted">{{ t('editor.publishingBlock.sticky') }}</label>
-        <ToggleSwitch v-model="sticky" />
+        <ToggleSwitch v-model="sticky" :disabled="limitedEditing" />
       </div>
 
       <!-- Version note -->
