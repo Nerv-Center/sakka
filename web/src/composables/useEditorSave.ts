@@ -50,6 +50,11 @@ function isSameMinute(a: string, b: string): boolean {
   return a === b || minute(a) === minute(b)
 }
 
+/** Whether the server refused the save because the session ended, the user lost access or the post is gone. */
+function isFinalRefusal(error: unknown): boolean {
+  return (error instanceof HttpError || error instanceof SignedOutError) && [401, 403, 404].includes(error.status)
+}
+
 /** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
 async function isGone(space: string, category: string, slug: string): Promise<boolean> {
   try {
@@ -77,7 +82,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const lastSavedAt = ref<number | null>(null)
   let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
   let leaving = false
-  let signedOut = false
+  /** The error of a save the server refused in a way that no later save can change, or null. */
+  let refusal: string | null = null
+  let refusalShown = false
   let deleted = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
@@ -128,7 +135,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saving.value = true
     endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
-    signedOut = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
@@ -184,6 +190,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           opts.draftAutosave.clearDraft(oldDraftKey)
         }
       } else opts.draftAutosave.clearDraft(oldDraftKey)
+      refusal = null
+      refusalShown = false
       saveStatus.value = 'saved'
       lastSavedAt.value = Date.now()
       if (endsBlock) {
@@ -195,7 +203,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         return `/editor/${space}/${category}/${result.slug}`
       }
     } catch (e: unknown) {
-      signedOut = e instanceof SignedOutError
+      refusal = isFinalRefusal(e) ? toErrorMessage(e, 'Save failed') : null
+      if (refusal === null) refusalShown = false
       if (stillCurrent()) {
         saveFailed.value = true
         opts.error.value = toErrorMessage(e, 'Save failed')
@@ -236,13 +245,14 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
 
   /**
    * Waits for a running save, and saves a page whose time was removed: the server would still publish it. False when
-   * that failed. After the session has ended nothing can be saved, so the sign-in page may open.
+   * that failed. When no later save can succeed, the first attempt shows the error and the next one may leave.
    */
   async function prepareToLeave(): Promise<boolean> {
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
     while (pendingSave) await pendingSave
-    if (!opts.timeRemoved.value || signedOut || deleted) return true
+    if (!opts.timeRemoved.value || deleted) return true
+    if (refusal !== null) return leaveAfterRefusal(refusal)
     if (missingReason.value) {
       leaving = false
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
@@ -252,9 +262,20 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     pendingSave = operation
     await operation
     pendingSave = null
+    if (!opts.timeRemoved.value) return true
+    if (refusal !== null) return leaveAfterRefusal(refusal)
     // The editor stays open, so a later save may change its address again.
-    if (opts.timeRemoved.value) leaving = false
-    return !opts.timeRemoved.value
+    leaving = false
+    return false
+  }
+
+  /** False on the first attempt to leave, which shows the error. */
+  function leaveAfterRefusal(message: string): boolean {
+    if (refusalShown) return true
+    refusalShown = true
+    leaving = false
+    opts.error.value = message
+    return false
   }
 
   async function duplicate() {

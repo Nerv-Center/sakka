@@ -432,6 +432,55 @@ describe('a page that loses its publication time', () => {
       expect(copies).toEqual([expect.objectContaining({ draft: true, publishAt: null })])
     })
 
+    it.each([
+      ['401', new SignedOutError()], ['403', new HttpError('Access denied', 403)], ['404', new HttpError('Post not found', 404)],
+    ])('shows the error on the first attempt and leaves on the next when the save is refused with %s', async (_, refusal) => {
+      const page = await load()
+      updatePost.mockRejectedValue(refusal)
+      await empty(page)
+      await page.router.push(elsewhere)
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', refusal.message])
+      await page.router.push(elsewhere)
+      expect([path(page), updatePost.mock.calls.length]).toEqual(['/write/notes/ideas/other', 1])
+      const copies = Object.values({ ...localStorage }).map(copy => JSON.parse(copy as string))
+      expect(copies).toEqual([expect.objectContaining({ draft: true, publishAt: null })])
+    })
+
+    it('shows the error of an automatic save again on the first attempt', async () => {
+      const page = await load()
+      updatePost.mockRejectedValue(new SignedOutError())
+      await clear(page)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updatePost).toHaveBeenCalledOnce()
+      page.editor.error.value = ''
+      await page.router.push('/login')
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', new SignedOutError().message])
+      await page.router.push('/login')
+      expect([path(page), updatePost.mock.calls.length]).toEqual(['/login', 1])
+    })
+
+    it.each([[409], [413], [422], [500], [503]])('saves again on each attempt when the save fails with %s', async (status) => {
+      const page = await load()
+      updatePost.mockRejectedValue(new HttpError('Failed', status))
+      await empty(page)
+      for (const calls of [1, 2, 3]) {
+        await page.router.push(elsewhere)
+        expect([path(page), page.editor.error.value, updatePost.mock.calls.length]).toEqual(['/write/notes/ideas/due', 'Failed', calls])
+      }
+    })
+
+    it('stays again when a later save fails for another reason', async () => {
+      const page = await load()
+      updatePost.mockRejectedValue(new HttpError('Access denied', 403))
+      await empty(page)
+      await page.router.push(elsewhere)
+      updatePost.mockRejectedValue(new HttpError('Failed', 500))
+      page.editor.saveDraft()
+      await vi.advanceTimersByTimeAsync(0)
+      await page.router.push(elsewhere)
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', 'Failed'])
+    })
+
     it('saves the draft before the user is signed out', async () => {
       const page = await load()
       const steps: string[] = []
