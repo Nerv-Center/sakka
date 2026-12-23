@@ -320,8 +320,16 @@ async fn a_post_due_before_its_author_lost_access_stays_public() {
             build(site.project(), &site.pool).await;
             let case = format!("{kind:?}, {cause:?}");
             site.assert_shown(true, &case).await;
-            if kind != Kind::BlogFile {
-                assert_eq!(site.source("refused"), source, "{case}");
+            let after = site.source("refused");
+            if kind == Kind::WikiFile && cause == Cause::AccountDeleted {
+                // The scheduler removes the passed time of a post with no author.
+                let (frontmatter, body) =
+                    sakka_content::content::frontmatter::parse_frontmatter(&after).unwrap();
+                assert_eq!(frontmatter.publish_at, None, "{case}");
+                assert!(!frontmatter.draft, "{case}");
+                assert_eq!(body.trim(), "Text refused", "{case}");
+            } else if kind != Kind::BlogFile {
+                assert_eq!(after, source, "{case}");
             }
             sakka_db::test_support::cleanup(site.pool).await;
         }
