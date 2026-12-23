@@ -201,6 +201,21 @@ pub(crate) async fn resolve_async(
         .map_err(|error| ResolveError::Io(io::Error::other(error)))?
 }
 
+/// The path of `name`, a file in a `.variants` folder that the caller chose to
+/// serve. `None` unless the file is stored under exactly that name: a link to
+/// another file and a Windows alias are refused.
+#[cfg(feature = "serve")]
+pub(crate) async fn resolve_variant(root: PathBuf, name: String) -> Option<PathBuf> {
+    tokio::task::spawn_blocking(move || {
+        let root = root.canonicalize().ok()?;
+        let path = root.join(&name).canonicalize().ok()?;
+        let stored = path.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
+        (stored == name).then_some(path)
+    })
+    .await
+    .ok()?
+}
+
 /// The space part of the decision for `name`, a spelling on disk: the
 /// space whose role a reader needs, if any.
 pub(crate) fn space_requirement(

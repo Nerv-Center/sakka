@@ -74,6 +74,7 @@ pub(crate) mod media_sources;
 mod policy;
 mod preview_slots;
 mod state;
+mod video_files;
 pub(crate) mod web_config;
 
 pub use bootstrap::run;

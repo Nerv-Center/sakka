@@ -83,6 +83,9 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// redirect to that storage: a signed address for a private file or a storage
 /// without a public address, the public address for any other.
 ///
+/// Of the files in `.variants` folders only a video's thumbnail and finished
+/// encodes have an address here. The video decides who may read them.
+///
 /// Cache-Control invariant: private files that pass the auth gate receive
 /// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
 /// cache the bytes and serve them to subsequent anonymous requesters.
@@ -97,19 +100,24 @@ pub(super) async fn serve_media(
 
     let media_dir = state.project_dir.join("media");
 
-    let resolved = crate::media_read::resolve_async(media_dir.clone(), path.clone()).await;
-    let (path, file_path) = match resolved {
-        Ok(resolved) => (resolved.name, Some(resolved.path)),
-        Err(crate::media_read::ResolveError::InvalidName) => {
-            return StatusCode::BAD_REQUEST.into_response();
+    let made_from_video = crate::serve::video_files::VideoFile::parse(&path);
+    let (path, file_path) = if let Some(file) = &made_from_video {
+        let stored = crate::media_read::resolve_variant(media_dir.clone(), file.name.clone()).await;
+        (file.original.clone(), stored)
+    } else {
+        match crate::media_read::resolve_async(media_dir.clone(), path.clone()).await {
+            Ok(resolved) => (resolved.name, Some(resolved.path)),
+            Err(crate::media_read::ResolveError::InvalidName) => {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            // A file on a remote storage has no copy here.
+            Err(crate::media_read::ResolveError::NotFound)
+                if crate::media_read::validate_name(&path).is_ok() =>
+            {
+                (path, None)
+            }
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
         }
-        // A file on a remote storage has no copy here.
-        Err(crate::media_read::ResolveError::NotFound)
-            if crate::media_read::validate_name(&path).is_ok() =>
-        {
-            (path, None)
-        }
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
 
     // Privacy gate: resolve variant paths back to their canonical original,
@@ -203,6 +211,22 @@ pub(super) async fn serve_media(
         Ok(None) => {}
     }
 
+    if let Some(file) = &made_from_video {
+        if facts.media_row(&path).is_none() {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // After the versions were read, so a video that changes from here on
+        // is refused below.
+        match file.is_current(&state.pool).await {
+            Ok(true) => {}
+            Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+            Err(error) => {
+                tracing::error!(%error, "could not look up the encodes of a video");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+    }
+
     // Deterministic request-local boundary for mutation/read regression tests.
     #[cfg(test)]
     if let Some((reached, release)) = req
@@ -219,7 +243,10 @@ pub(super) async fn serve_media(
         if row.filename != path {
             return StatusCode::NOT_FOUND.into_response();
         }
-        let redirect = storage_redirect(&state, row, is_private_response).await;
+        let name = made_from_video
+            .as_ref()
+            .map_or(&row.filename, |file| &file.name);
+        let redirect = storage_redirect(&state, &row.backend, name, is_private_response).await;
         if !media_read_unchanged(&state.pool, &versions).await {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -272,7 +299,7 @@ pub(super) async fn serve_media(
         }
     }
 
-    // Serve original file
+    // Serve the file itself
     match fs::read(&file_path).await {
         Ok(data) => {
             if !media_read_unchanged(&state.pool, &versions).await {
@@ -301,14 +328,15 @@ pub(super) async fn serve_media(
     }
 }
 
-/// The redirect to the storage that holds `row`'s file, for a reader who may
-/// see it. `None` when the storage has no running client or gives no address.
+/// The redirect to the file `name` on the storage `backend`, for a reader who
+/// may see it. `None` when the storage has no running client or gives no address.
 async fn storage_redirect(
     state: &AppState,
-    row: &sakka_db::media::MediaRow,
+    backend: &str,
+    name: &str,
     is_private: bool,
 ) -> Option<axum::response::Response> {
-    let storage = state.backend(&row.backend)?;
+    let storage = state.backend(backend)?;
     let public = if is_private {
         None
     } else {
@@ -321,7 +349,7 @@ async fn storage_redirect(
         };
         // `/media`, the base of a storage without a public address, is no
         // URL.
-        url::Url::parse(&config.media.backend_base_url(&row.backend)).ok()
+        url::Url::parse(&config.media.backend_base_url(backend)).ok()
     };
     let signed = public.is_none();
     let address = match public {
@@ -329,12 +357,12 @@ async fn storage_redirect(
             url.path_segments_mut()
                 .ok()?
                 .pop_if_empty()
-                .extend(row.filename.split('/'));
+                .extend(name.split('/'));
             url.into()
         }
         None => {
             storage
-                .presigned_url(&row.filename, api::media::PRESIGNED_URL_EXPIRY_SECS)
+                .presigned_url(name, api::media::PRESIGNED_URL_EXPIRY_SECS)
                 .await?
         }
     };

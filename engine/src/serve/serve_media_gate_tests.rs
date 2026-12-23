@@ -6,6 +6,7 @@ use tempfile::TempDir;
 mod read_boundary;
 mod remote_redirect;
 mod scoped_legacy;
+mod video_files;
 
 fn anon_request() -> axum::http::Request<axum::body::Body> {
     axum::http::Request::builder()

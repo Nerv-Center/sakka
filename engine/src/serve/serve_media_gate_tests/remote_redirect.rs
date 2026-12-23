@@ -51,18 +51,18 @@ impl MediaBackend for Signing {
     }
 }
 
-type Answer = (StatusCode, HeaderMap, Vec<u8>);
+pub(super) type Answer = (StatusCode, HeaderMap, Vec<u8>);
 
-struct Site {
+pub(super) struct Site {
     _project: TempDir,
-    state: Arc<AppState>,
-    member: i64,
-    outsider: i64,
-    uploader: i64,
+    pub(super) state: Arc<AppState>,
+    pub(super) member: i64,
+    pub(super) outsider: i64,
+    pub(super) uploader: i64,
 }
 
 impl Site {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let project = TempDir::new().unwrap();
         std::fs::write(project.path().join("sakka.toml"), CONFIG).unwrap();
         let pool = sakka_db::test_support::pool().await;
@@ -126,7 +126,12 @@ impl Site {
         }
     }
 
-    async fn request(&self, method: &str, name: &str, user: Option<i64>) -> Request<Body> {
+    pub(super) async fn request(
+        &self,
+        method: &str,
+        name: &str,
+        user: Option<i64>,
+    ) -> Request<Body> {
         let mut request = match user {
             Some(user) => authed_request(&self.state, user).await,
             None => anon_request(),
@@ -136,7 +141,7 @@ impl Site {
         request
     }
 
-    async fn send(&self, request: Request<Body>) -> Answer {
+    pub(super) async fn send(&self, request: Request<Body>) -> Answer {
         let response = axum::Router::new()
             .route("/media/{*path}", axum::routing::get(serve_media))
             .with_state(self.state.clone())
@@ -148,12 +153,16 @@ impl Site {
         (parts.status, parts.headers, body.to_vec())
     }
 
-    async fn get(&self, name: &str, user: Option<i64>) -> Answer {
+    pub(super) async fn get(&self, name: &str, user: Option<i64>) -> Answer {
         self.send(self.request("GET", name, user).await).await
     }
 }
 
-fn assert_redirect((status, headers, body): &Answer, location: &str, cache: Option<&str>) {
+pub(super) fn assert_redirect(
+    (status, headers, body): &Answer,
+    location: &str,
+    cache: Option<&str>,
+) {
     assert_eq!(*status, StatusCode::FOUND);
     assert_eq!(headers[header::LOCATION], location);
     assert_eq!(

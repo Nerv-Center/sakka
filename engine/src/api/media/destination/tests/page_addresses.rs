@@ -6,6 +6,8 @@ use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
 use sakka_db::media::MediaRow;
 use sakka_db::post_documents::{CreateDocumentRequest, PostDocumentState, SaveMode};
 
+mod encoded_videos;
+
 const CDN: &str = "https://cdn.example/files";
 const S3_DEFAULT: &str = "
 [media]

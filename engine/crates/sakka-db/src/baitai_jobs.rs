@@ -220,6 +220,11 @@ pub async fn video_variant_manifest(
     video_variants::manifest(pool).await
 }
 
+/// The entry of [`video_variant_manifest`] for the video `filename`.
+pub async fn video_variant(pool: &Pool, filename: &str) -> Result<Option<bool>> {
+    video_variants::of_video(pool, filename).await
+}
+
 /// Insert a pending job with no attribution, bypassing [`admit`]. Fixtures only.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn enqueue(
