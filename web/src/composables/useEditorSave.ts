@@ -1,6 +1,7 @@
 import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
-import { useRouter } from 'vue-router'
-import { createPost, updatePost, deletePost } from '@/api/client'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { createPost, updatePost, deletePost, getPost } from '@/api/client'
+import { HttpError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
@@ -34,6 +35,16 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   reloadHistory: () => void
 }
 
+/** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
+async function isGone(space: string, category: string, slug: string): Promise<boolean> {
+  try {
+    await getPost(space, category, slug)
+    return false
+  } catch (e: unknown) {
+    return e instanceof HttpError && e.status === 404
+  }
+}
+
 export function useEditorSave(opts: UseEditorSaveOptions) {
   const router = useRouter()
   const { isAdmin } = useAuth()
@@ -47,7 +58,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   })
   const saveStatus = ref<'idle' | 'saved'>('idle')
   const lastSavedAt = ref<number | null>(null)
-  let pendingSave: Promise<string | undefined> | null = null
+  let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
   let leaving = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
@@ -69,12 +80,16 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       category === opts.selectedCategory.value && slug === opts.slug.value
   }
 
-  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string) {
+  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string): Promise<RouteLocationRaw | undefined> {
     if (!canSave.value) return
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
     if (action) sent.draft = action === 'draft'
-    if (action === 'draft' || action === 'publish') sent.publishAt = null
+    const blockedTime = opts.blockedTime.value
+    // Saving the text of a blocked draft leaves it blocked.
+    const staysBlocked = action === 'draft' && before.draft && blockedTime !== null && before.publishAt === blockedTime
+    if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
+    const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
@@ -109,7 +124,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
-      if (sent.publishAt !== opts.blockedTime.value) opts.blockedTime.value = null
+      if (endsBlock) opts.blockedTime.value = null
       if (opts.versionNote.value === sent.versionNote) opts.versionNote.value = ''
       sent.versionNote = ''
       if (!editing || result.slug !== oldSlug) {
@@ -134,6 +149,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       } else opts.draftAutosave.clearDraft(oldDraftKey)
       saveStatus.value = 'saved'
       lastSavedAt.value = Date.now()
+      // An administrator may open the post of another author only while it is blocked or published.
+      if (endsBlock) {
+        if (await isGone(space, category, result.slug)) return { path: `/s/${space}/posts`, state: { saved: true } }
+        if (!isCurrentDocument(space, category, result.slug)) return
+      }
       opts.reloadHistory()
       if (!editing || result.slug !== oldSlug) {
         return `/editor/${space}/${category}/${result.slug}`

@@ -21,6 +21,8 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  *   - Skip when there's nothing dirty (avoids no-op API calls).
  *   - Skip when a save is already in flight (`saving === true`). The trailing
  *     edge of the next doc change will pick it up.
+ *   - Wait while the user chooses a new time for a blocked post. The first save
+ *     with another time ends the block, so it must have the complete time.
  */
 export interface UseLiveBackendAutosaveOptions {
   /** Reactive: whether the current space is live (notes/wiki). */
@@ -35,6 +37,8 @@ export interface UseLiveBackendAutosaveOptions {
   saveDraft: () => void
   /** Update an already-published post in place. */
   updatePublished: () => void
+  /** Whether the user is choosing a new time for a blocked post. */
+  isChoosingTime: () => boolean
   /** Reactive debounce delay (ms). Same source as the local-draft autosave so
    *  the two cadences stay in lock-step. */
   intervalMs: Ref<number>
@@ -64,9 +68,9 @@ export function useLiveBackendAutosave(
     timer = null
     if (!opts.isLiveMode.value) return
     if (!opts.isDirty.value) return
-    if (opts.saving.value) {
-      // A save is in flight already. Re-arm so the trailing edge fires once
-      // the in-flight save finishes — typing during a save shouldn't be lost.
+    if (opts.saving.value || opts.isChoosingTime()) {
+      // Re-arm so the trailing edge fires once the in-flight save finishes or
+      // the time is chosen — typing in between shouldn't be lost.
       schedule()
       return
     }

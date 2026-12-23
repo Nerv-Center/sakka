@@ -6,12 +6,13 @@ import { defineComponent, h } from 'vue'
 import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
 import { newNoteRoute, noteRoute } from '@/utils/note-paths'
+import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
 
-const { getPost, createCategory } = vi.hoisted(() => ({ getPost: vi.fn(), createCategory: vi.fn() }))
+const { getPost, updatePost, createCategory } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createCategory: vi.fn() }))
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
-  getPost, createCategory,
+  getPost, updatePost, createCategory,
   listSpaces: async () => [{ slug: 'notes', name: 'Notes', space_type: 'notes' }],
   listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
   getPostHistory: async () => [], getSettings: async () => null, getMySpacePermission: async () => ({ can_write: true }),
@@ -26,12 +27,12 @@ beforeEach(() => {
 async function open(target: Parameters<ReturnType<typeof createRouter>['push']>[0]) {
   const missing = vi.fn()
   let editor!: ReturnType<typeof usePostEditor>
-  const Editor = defineComponent({ setup() { editor = usePostEditor(missing); return () => h('div') } })
-  const router = createRouter({ history: createWebHistory(), routes: [{ path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Editor }] })
+  const Editor = defineComponent({ setup() { editor = usePostEditor(missing); return () => h(PublishingBlock, { zone: 'panel' }) } })
+  const router = createRouter({ history: createWebHistory(), routes: [{ path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Editor }, { path: '/s/:space/posts', component: { render: () => null } }] })
   await router.push('/'); await router.push(target)
-  mount(RouterView, { global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+  const wrapper = mount(RouterView, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   await flushPromises()
-  return { missing, editor }
+  return { missing, editor, router, wrapper }
 }
 
 it('says that a post is not found instead of starting a new note', async () => {
@@ -46,4 +47,31 @@ it('starts a new note for a missing daily note that was asked for', async () => 
   expect(missing).not.toHaveBeenCalled()
   expect([editor.title.value, editor.effectiveSlug.value]).toEqual(['May 21, 2026', '2026-05-21'])
   expect(createCategory).toHaveBeenCalledExactlyOnceWith('notes', { name: 'Daily' })
+})
+
+it('saves a complete new time for a blocked note and closes it when that hides it', async () => {
+  const post = {
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',
+    publish_at: '2099-01-01T00:00:00Z', schedule_blocked: true,
+  }
+  getPost.mockReset().mockResolvedValueOnce(post).mockRejectedValue(new HttpError('Post not found', 404))
+  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  const { missing, router, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+  expect(wrapper.text()).toContain('Schedule blocked')
+
+  vi.useFakeTimers()
+  try {
+    const input = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+    input.element.focus()
+    await input.setValue('2100-01-01T09:30')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).not.toHaveBeenCalled()
+    input.element.blur()
+    await vi.advanceTimersByTimeAsync(5000)
+  } finally { vi.useRealTimers() }
+  await flushPromises()
+  const time = new Date('2100-01-01T09:30').toISOString()
+  expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ draft: false, publish_at: time }))
+  expect([router.currentRoute.value.path, history.state.saved]).toEqual(['/s/notes/posts', true])
+  expect(missing).not.toHaveBeenCalled()
 })

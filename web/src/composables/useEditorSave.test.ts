@@ -1,18 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, effectScope } from 'vue'
 
+const replace = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace, push: vi.fn() }),
 }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 vi.mock('@/api/client', () => ({
   createPost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
   updatePost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
+  getPost: vi.fn().mockResolvedValue({}),
   deletePost: vi.fn().mockResolvedValue(undefined),
 }))
 
 import { useEditorSave } from './useEditorSave'
-import { createPost, updatePost, deletePost } from '@/api/client'
+import { createPost, updatePost, deletePost, getPost } from '@/api/client'
+import { HttpError } from '@/api/http-error'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
 
@@ -112,6 +115,69 @@ describe('useEditorSave', () => {
     expect(blockedTime.value).toBe(time)
     await editor.schedule()
     expect(blockedTime.value).toBeNull()
+  })
+
+  describe('a post with a blocked schedule', () => {
+    const time = '2026-12-26T09:00:00Z', newTime = '2027-01-01T09:00:00Z'
+    const missing = new HttpError('Post not found', 404)
+    function open(isDraft: boolean) {
+      const opts = makeOpts({
+        slug: ref('test-slug'), isEditing: computed(() => true),
+        draft: ref(isDraft), blockedTime: ref<string | null>(time), publishAt: ref<string | null>(time),
+      })
+      return { opts, editor: useEditorSave(opts) }
+    }
+
+    it('goes back to the list, which says Saved, when the new time hides the post', async () => {
+      vi.mocked(getPost).mockRejectedValueOnce(missing)
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ publish_at: newTime }))
+      expect(replace.mock.calls).toEqual([[{ path: '/s/blog/posts', state: { saved: true } }]])
+      expect(opts.reloadHistory).not.toHaveBeenCalled()
+      expect([opts.error.value, editor.saveState.value]).toEqual(['', 'saved'])
+    })
+
+    it('stays on a post that is still there, or whose state is unknown', async () => {
+      for (const answer of [async () => ({} as never), async () => { throw new HttpError('Server error', 500) }]) {
+        vi.mocked(getPost).mockImplementationOnce(answer)
+        const { opts, editor } = open(false)
+        await editor.publish()
+        expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: '' }))
+        expect(opts.reloadHistory).toHaveBeenCalledOnce()
+      }
+      expect(getPost).toHaveBeenCalledTimes(2)
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('stays where the writer went while the post was read again', async () => {
+      let answer!: (reason: Error) => void
+      vi.mocked(getPost).mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      const saving = editor.updatePublished()
+      await vi.waitFor(() => expect(getPost).toHaveBeenCalledOnce())
+      const leaving = editor.prepareToLeave()
+      answer(missing)
+      await Promise.all([saving, leaving])
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('keeps the time of a draft whose text is saved', async () => {
+      const { opts, editor } = open(true)
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+      expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
+      expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('drops the time of a post that is made a draft', async () => {
+      const { opts, editor } = open(false)
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: '' }))
+      expect(opts.blockedTime.value).toBeNull()
+    })
   })
 
   it('waits for the note autosave before sending a confirmed rename', async () => {

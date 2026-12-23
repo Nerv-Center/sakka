@@ -16,6 +16,7 @@ function makeOpts(overrides: Partial<{
     postStatus: ref(overrides.postStatus ?? 'draft'),
     saveDraft: vi.fn(),
     updatePublished: vi.fn(),
+    isChoosingTime: vi.fn(() => false),
     intervalMs: ref(overrides.intervalMs ?? 500),
   }
 }
@@ -27,6 +28,17 @@ describe('useLiveBackendAutosave', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('waits until a new time for a blocked post is complete', () => {
+    const opts = makeOpts({ postStatus: 'scheduled' })
+    opts.isChoosingTime.mockReturnValue(true)
+    useLiveBackendAutosave(opts).schedule()
+    vi.advanceTimersByTime(2000)
+    expect(opts.updatePublished).not.toHaveBeenCalled()
+    opts.isChoosingTime.mockReturnValue(false)
+    vi.advanceTimersByTime(500)
+    expect(opts.updatePublished).toHaveBeenCalledOnce()
   })
 
   // ── Happy path ────────────────────────────────────────────────────────

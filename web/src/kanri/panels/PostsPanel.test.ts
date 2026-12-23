@@ -352,3 +352,9 @@ describe('PostsPanel Schedule blocked filter', () => {
     expect(api.listReadablePosts).toHaveBeenCalledOnce()
   })
 })
+
+it('says Saved once when the editor closed a post after saving it', async () => {
+  history.replaceState({ ...history.state, saved: true }, '')
+  expect((await render([])).get('[data-testid="kanri-posts-saved"]').text()).toBe('Saved')
+  expect((await render([])).find('[data-testid="kanri-posts-saved"]').exists()).toBe(false)
+})

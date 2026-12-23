@@ -47,6 +47,9 @@ const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: bo
 })
 
 const { t } = useI18n()
+/** The editor closed the post after it was saved. A reload does not say so again. */
+const saved = history.state?.saved === true
+if (saved) history.replaceState({ ...history.state, saved: undefined }, '')
 const { isAdmin } = useAuth()
 const scheduleBlockedLabel = useScheduleBlockedLabel()
 const router = useRouter()
@@ -341,6 +344,7 @@ async function refreshStatus(key: string) {
   <div ref="postsRoot" class="posts">
     <PageHeader :title="t('kanri.shell.nav.views.posts')" :count="countLabel">
       <template #actions>
+        <span v-if="saved" role="status" class="text-xs text-admin-success-text" data-testid="kanri-posts-saved">{{ t('editor.editorStatusBar.saved') }}</span>
         <button
           v-if="canWriteHere && newTargetSpace"
           type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" data-testid="kanri-posts-new"
