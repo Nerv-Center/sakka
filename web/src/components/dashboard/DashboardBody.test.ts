@@ -24,7 +24,7 @@ function post(slug: string, fields: Partial<PostEntry> = {}): PostEntry {
   } as PostEntry
 }
 
-function render(posts: PostEntry[], blockedCount = 0) {
+function render(posts: PostEntry[], blockedCount: number | null = 0) {
   return mount(DashboardBody, {
     props: { posts, blockedCount, spaces: [], stats: null, loading: false },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -99,6 +99,11 @@ describe('DashboardBody with a blocked schedule', () => {
       ['Total posts', 2], ['Published', 1], ['Scheduled', 0], ['Drafts', 0], ['Schedule blocked', 12], ['Spaces', 0],
     ])
     expect(w.get('.grid').classes()).toContain('lg:grid-cols-6')
+  })
+  it('shows no card while the count is not known', () => {
+    const w = render([blocked('a')], null)
+    expect(w.findAllComponents(StatCard).map(card => card.props('label'))).not.toContain('Schedule blocked')
+    expect(w.get('.grid').classes()).toContain('lg:grid-cols-5')
   })
   it('gives each of the two optional cards a column', () => {
     expect(render([post('bad', { publish_at: 'soon' })], 1).get('.grid').classes()).toContain('lg:grid-cols-7')

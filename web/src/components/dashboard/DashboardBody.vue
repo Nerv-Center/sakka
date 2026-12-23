@@ -20,8 +20,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
-  /** How many posts have a blocked schedule. `posts` can hold fewer of them. */
-  blockedCount: number
+  /** How many posts have a blocked schedule, null when that is not known. `posts` can hold fewer of them. */
+  blockedCount: number | null
   spaces: SpaceInfo[]
   stats: StatsResponse | null
   loading: boolean
@@ -61,7 +61,7 @@ function statusTitle(post: PostEntry): string | undefined {
   return knownState(post) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
 }
 /** Five cards always show; an invalid publish time and a blocked schedule add one each while there are any. */
-const cardColumns = computed(() => ['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][Number(statusCounts.value.invalidPublishAt > 0) + Number(props.blockedCount > 0)])
+const cardColumns = computed(() => ['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][Number(statusCounts.value.invalidPublishAt > 0) + Number(props.blockedCount !== null && props.blockedCount > 0)])
 const spaceCount = computed(() => props.spaces.length)
 const recentPosts = computed(() => props.posts.slice(0, 5))
 </script>
@@ -76,7 +76,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
       <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-admin-warning-text" />
       <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-text" />
-      <StatCard v-if="blockedCount > 0" :label="scheduleBlockedLabel()" :value="blockedCount" value-class="text-admin-warning-text" />
+      <StatCard v-if="blockedCount !== null && blockedCount > 0" :label="scheduleBlockedLabel()" :value="blockedCount" value-class="text-admin-warning-text" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 

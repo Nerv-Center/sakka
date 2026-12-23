@@ -66,4 +66,14 @@ describe('HomePanel data source', () => {
     await flushPromises()
     expect(wrapper.getComponent(DashboardBody).props('blockedCount')).toBe(4)
   })
+
+  it('shows the posts and spaces when only the count fails', async () => {
+    vi.mocked(listReadablePosts).mockResolvedValue([{ slug: 'a', space: 'news' }] as never)
+    vi.mocked(listSpaces).mockResolvedValue([{ slug: 'news', name: 'News' }] as never)
+    vi.mocked(countBlockedPosts).mockRejectedValue(new Error('Database is unavailable.'))
+    const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })
+    await flushPromises()
+    const body = wrapper.getComponent(DashboardBody)
+    expect([body.props('posts').length, body.props('spaces').length, body.props('blockedCount')]).toEqual([1, 1, null])
+  })
 })

@@ -15,12 +15,13 @@ const { t } = useI18n()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
-const blockedCount = ref(0)
+/** Null while the count is not known, also when only the count failed. */
+const blockedCount = ref<number | null>(null)
 const spaces = ref<SpaceInfo[]>([])
 const stats = ref<StatsResponse | null>(null)
 
 const { loading } = usePageLoad(async () => {
-  const [p, blocked, s, st] = await Promise.all([listReadablePosts(), countBlockedPosts(), listSpaces(), getStats()])
+  const [p, blocked, s, st] = await Promise.all([listReadablePosts(), countBlockedPosts().catch(() => null), listSpaces(), getStats()])
   posts.value = p
   blockedCount.value = blocked
   spaces.value = s

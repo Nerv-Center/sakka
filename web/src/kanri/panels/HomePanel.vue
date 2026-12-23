@@ -23,7 +23,8 @@ const { user } = useAuth()
 const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
-const blockedCount = ref(0)
+/** Null while the count is not known, also when only the count failed. */
+const blockedCount = ref<number | null>(null)
 const spaces = ref<SpaceInfo[]>([])
 const stats = ref<StatsResponse | null>(null)
 const loading = ref(true)
@@ -31,7 +32,7 @@ const isAdmin = computed(() => user.value?.role === 'admin')
 
 onMounted(async () => {
   try {
-    const [p, blocked, s] = await Promise.all([listReadablePosts(), countBlockedPosts(), listSpaces()])
+    const [p, blocked, s] = await Promise.all([listReadablePosts(), countBlockedPosts().catch(() => null), listSpaces()])
     posts.value = p
     blockedCount.value = blocked
     spaces.value = s
