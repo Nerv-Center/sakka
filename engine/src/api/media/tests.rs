@@ -2,6 +2,7 @@ use super::*;
 
 mod listing_filters;
 mod listing_usage;
+mod refused_visibility;
 mod revocation;
 mod usage_access;
 mod usage_drafts;

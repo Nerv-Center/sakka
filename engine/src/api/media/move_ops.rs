@@ -20,7 +20,7 @@ use crate::api::media_config::MediaBackendDefinitions;
 use crate::mutation_store::recovery;
 use crate::serve::AppState;
 use sakka_db::media::MediaRow;
-use sakka_media::MediaEntry;
+use sakka_media::{MediaEntry, UploadNewError};
 
 use super::super::ApiError;
 use super::BulkDeleteFailure;
@@ -126,18 +126,18 @@ async fn move_file_owned(
     )
     .await
     {
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     if let Err(error) = require_destination_write(&state, &auth_user, &body.to).await {
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     if sakka_db::media::find(&state.pool, &body.to)
         .await?
         .is_some()
     {
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(ApiError::conflict("destination media already exists"));
     }
     // Look up which backend holds this file
@@ -153,7 +153,7 @@ async fn move_file_owned(
     let destination = match lease_named(&state, &lease, backend_name).await {
         Ok(destination) => destination,
         Err(error) => {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             return Err(error);
         }
     };
@@ -380,7 +380,7 @@ async fn bulk_move_owned(
             Err(error) => Err(error),
         };
         if let Err(error) = allowed {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             if super::operations::is_refusal(&error) {
                 put_back(renamed).await?;
                 return Err(error);
@@ -392,7 +392,7 @@ async fn bulk_move_owned(
             .await?
             .is_some()
         {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 filename.clone(),
                 StatusCode::CONFLICT,
@@ -419,7 +419,7 @@ async fn bulk_move_owned(
                     slot.insert(destination);
                 }
                 Err(error) => {
-                    claim.finish().await?;
+                    claim.finish_unchanged().await?;
                     failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
                     continue;
                 }
@@ -870,7 +870,7 @@ async fn migrate_owned(
             continue;
         };
         if current.backend != body.source {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             continue;
         }
         let row = &current;
@@ -882,7 +882,7 @@ async fn migrate_owned(
         )
         .await
         {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 error.0,
@@ -896,7 +896,7 @@ async fn migrate_owned(
             match migration_leases(&state, &gate, &body).await {
                 Ok(leases) => destinations = Some(leases),
                 Err(error) => {
-                    claim.finish().await?;
+                    claim.finish_unchanged().await?;
                     return Err(error);
                 }
             }
@@ -911,6 +911,7 @@ async fn migrate_owned(
         .await
         .is_err()
         {
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INSUFFICIENT_STORAGE,
@@ -922,6 +923,7 @@ async fn migrate_owned(
         let data = match src.get(&row.filename).await {
             Ok(d) => d,
             Err(e) => {
+                claim.finish_unchanged().await?;
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -937,6 +939,7 @@ async fn migrate_owned(
             .map(|b| format!("{b:02x}"))
             .collect();
         if hash != row.sha256 {
+            claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -949,6 +952,10 @@ async fn migrate_owned(
             .upload_new(&row.filename, &data, &row.content_type)
             .await
         {
+            // After any other failure the destination may hold a copy.
+            if matches!(e, UploadNewError::Conflict | UploadNewError::Rejected(_)) {
+                claim.finish_unchanged().await?;
+            }
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1033,7 +1040,7 @@ async fn migrate_owned(
                         error,
                     ));
                 }
-                claim.finish().await?;
+                claim.finish_unchanged().await?;
                 return Err(refused);
             }
             Err(e) => {

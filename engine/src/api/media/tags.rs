@@ -456,7 +456,7 @@ async fn set_media_tags_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;
@@ -473,7 +473,7 @@ async fn set_media_tags_owned(
         Ok(stored) => stored,
         Err(error) => {
             drop(tx);
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             return Err(error);
         }
     };

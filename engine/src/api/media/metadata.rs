@@ -238,7 +238,7 @@ async fn set_metadata_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;

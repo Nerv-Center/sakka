@@ -17,13 +17,25 @@ impl Claim {
         }
         Ok(())
     }
+
+    /// End the claim of an operation that changed no stored bytes, or put them
+    /// back, and free its names. Unlike after [`Self::finish`], the files keep
+    /// their finished encodes.
+    pub async fn finish_unchanged(mut self) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        self.keep_encodes(&mut tx).await?;
+        self.release(&mut tx, true).await?;
+        tx.commit().await?;
+        self.committed();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::baitai_jobs::video_variant;
     use crate::media::{MediaRow, uploads, versions};
-    use crate::test_support::baitai_jobs::{enqueue, mark_done, mark_failed, start};
+    use crate::test_support::baitai_jobs::{enqueue, finish_video, mark_done, mark_failed, start};
 
     async fn claim(pool: &crate::Pool, filename: &str) -> uploads::Claim {
         uploads::acquire(pool, &[filename.to_owned()], None, true, false, false)
@@ -48,6 +60,32 @@ mod tests {
             .unwrap();
         start(pool, id).await.unwrap();
         id
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_file_keeps_its_encodes_and_frees_its_name() {
+        let pool = crate::test_support::pool().await;
+        let row = MediaRow {
+            filename: "clip.mov".into(),
+            content_type: "video/quicktime".into(),
+            size: 1,
+            sha256: "sha-clip".into(),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        };
+        crate::media::upsert(&pool, &row).await.unwrap();
+        finish_video(&pool, "clip.mov", "local").await.unwrap();
+        for _ in 0..2 {
+            let claim = claim(&pool, "clip.mov").await;
+            claim.finish_unchanged().await.unwrap();
+            let encode = video_variant(&pool, "clip.mov").await.unwrap();
+            assert_eq!(encode, Some(true));
+        }
+        claim(&pool, "clip.mov").await.finish().await.unwrap();
+        assert_eq!(video_variant(&pool, "clip.mov").await.unwrap(), None);
     }
 
     #[tokio::test]

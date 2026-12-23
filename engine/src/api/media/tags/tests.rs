@@ -707,3 +707,22 @@ async fn a_video_keeps_its_encodes_when_its_tags_change() {
         assert_eq!(encode, Some(true), "{change}");
     }
 }
+
+#[tokio::test]
+async fn a_video_keeps_its_encodes_when_a_tag_change_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (uploader, token) = create_test_user(&state.pool, "tags-film", Role::User).await;
+    seed_file(&state, "clip.mov", Some(uploader), false).await;
+    sakka_db::test_support::baitai_jobs::finish_video(&state.pool, "clip.mov", "local")
+        .await
+        .unwrap();
+
+    let deleted_tag = i64::from(i32::MAX);
+    let (status, body) = put_tags(&state, "clip.mov", &token, json!({"add": [deleted_tag]})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let encode = sakka_db::baitai_jobs::video_variant(&state.pool, "clip.mov")
+        .await
+        .unwrap();
+    assert_eq!(encode, Some(true));
+}

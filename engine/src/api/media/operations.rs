@@ -155,7 +155,7 @@ pub(super) async fn rename_back(
 ) -> Result<(), ApiError> {
     match backend.rename(to, from).await {
         Ok(_) => {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             Ok(())
         }
         Err(error) => {

@@ -798,7 +798,7 @@ async fn set_visibility_owned(
     )
     .await?;
     if !payload.is_private && claim.retained() {
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(ApiError::conflict(
             "file has an uncertain storage history; use another filename to make it public",
         ));
@@ -825,7 +825,7 @@ async fn set_visibility_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;
