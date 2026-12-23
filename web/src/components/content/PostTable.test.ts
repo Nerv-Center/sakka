@@ -72,6 +72,17 @@ describe('PostTable interactions', () => {
     expect(save).toHaveBeenLastCalledWith(first, { title: 'Edited title' })
     expect(w.find('form').exists()).toBe(false)
   })
+  it('offers only the quick edit in the menu of a post that is changed in part', async () => {
+    const w = render(undefined, { posts: [{ ...first, limited_editing: true }, second] })
+    for (const [title, limited] of [['First', true], ['Second', false]] as const) {
+      await w.get(`button[aria-label="Actions for ${title}"]`).trigger('click')
+      await flushPromises()
+      const options = [...document.querySelectorAll<HTMLButtonElement>('.panel-option')]
+      expect(options.map(option => option.disabled)).toEqual([false, limited, limited])
+      options[0]!.click()
+      await flushPromises()
+    }
+  })
   it('preserves wiki hierarchy and selection when collapsed', async () => {
     const parent = { ...first, title: 'Parent' }
     const child = { ...second, title: 'Child', parent_slug: first.slug }

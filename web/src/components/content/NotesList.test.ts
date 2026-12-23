@@ -8,18 +8,18 @@ import NotesList from './NotesList.vue'
 
 enableAutoUnmount(afterEach)
 
-function badges(fields: Partial<PostEntry>) {
+function open(fields: Partial<PostEntry>) {
   const post = {
     slug: 'a', title: 'A', category: 'general', space: 'notes', date: '2026-01-01', tags: [], draft: false, summary: null,
     content_type: 'post', publish_at: null, visibility: 'public', sticky: false, parent_category: null, parent_slug: null,
     license: null, cover: null, modified: null, last_editor: null, ...fields,
   } as PostEntry
-  const wrapper = mount(NotesList, {
+  return mount(NotesList, {
     props: { posts: [post], allTags: [], quickEditSaving: false },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
   })
-  return wrapper.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])
 }
+const badges = (fields: Partial<PostEntry>) => open(fields).findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])
 
 describe('NotesList state', () => {
   const status: PostEntry['status'] = { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null }
@@ -32,4 +32,11 @@ describe('NotesList state', () => {
     expect(badges({ draft: true })).toEqual([['draft', 'Draft']])
     expect(badges({})).toEqual([])
   })
+})
+
+it('offers no move and no trash for a note that is changed in part', () => {
+  for (const limited of [true, false]) {
+    const buttons = open({ limited_editing: limited }).findAll<HTMLButtonElement>('button[title]')
+    expect(buttons.map(button => [button.attributes('title'), button.element.disabled])).toEqual([['Move', limited], ['Move to trash', limited]])
+  }
 })

@@ -362,8 +362,8 @@ onMounted(() => { if (props.tree) expandAll() })
                     <template #trigger><span class="i-carbon-overflow-menu-horizontal" aria-hidden="true" /></template>
                     <template #default="{ close }">
                       <button type="button" class="panel-option" @click="close(); startQuickEdit(post)"><span class="i-carbon-edit" aria-hidden="true" />{{ t('content.postTable.quickEditTitle') }}</button>
-                      <button type="button" class="panel-option" @click="close(); emit('move', [post])"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.moveTitle') }}</button>
-                      <button type="button" class="panel-option panel-danger" @click="close(); emit('delete', [post])"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trashTitle') }}</button>
+                      <button type="button" class="panel-option" :disabled="post.limited_editing" @click="close(); emit('move', [post])"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.moveTitle') }}</button>
+                      <button type="button" class="panel-option panel-danger" :disabled="post.limited_editing" @click="close(); emit('delete', [post])"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trashTitle') }}</button>
                     </template>
                   </AnchoredPanel>
                 </td>

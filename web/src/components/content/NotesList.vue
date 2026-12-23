@@ -56,14 +56,16 @@ const sorted = computed(() =>
         <Badge v-else-if="post.draft" dot variant="draft" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
-            class="text-admin-muted hover:text-admin-accent-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
+            class="text-admin-muted enabled:hover:text-admin-accent-text bg-transparent border-none cursor-pointer p-1 rounded enabled:hover:bg-admin-accent-soft transition-colors disabled:opacity-50 disabled:cursor-default"
+            :disabled="post.limited_editing"
             :title="t('content.notesList.moveTitle')"
             @click.stop="emit('move', [post])"
           >
             <div class="i-carbon-move block text-sm"></div>
           </button>
           <button
-            class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-danger-soft transition-colors"
+            class="text-admin-muted enabled:hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded enabled:hover:bg-admin-danger-soft transition-colors disabled:opacity-50 disabled:cursor-default"
+            :disabled="post.limited_editing"
             :title="t('content.notesList.trashTitle')"
             @click.stop="emit('delete', [post])"
           >
