@@ -195,7 +195,9 @@ async fn a_variant_whose_write_got_no_answer_leaves_the_original_in_use() {
     .unwrap()
     .expect("the owner can change the file");
     // The variant may still arrive, so a later file of this name is private.
+    // This one is in order.
     assert!(claim.retained());
+    assert!(!claim.fully_retained());
     claim.finish_unchanged().await.unwrap();
 }
 

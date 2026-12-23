@@ -376,6 +376,7 @@ async fn an_output_whose_write_got_no_answer_leaves_the_original_in_use() {
             .expect("the name is free");
         // The first output may still arrive.
         assert!(claim.retained(), "{request}");
+        assert!(!claim.fully_retained(), "{request}");
         claim.finish_unchanged().await.unwrap();
     }
 }

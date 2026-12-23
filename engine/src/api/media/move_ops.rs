@@ -1180,8 +1180,10 @@ async fn migrate_owned(
             if let Some(probe) = &row.probe_json {
                 sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
             }
-            if !body.delete_source || copy.has_unowned() || !copy.unread().is_empty() {
+            if !body.delete_source || copy.has_unowned() {
                 claim.retain_replica(&mut tx).await?;
+            } else if !copy.unread().is_empty() {
+                claim.retain_versions(&mut tx).await?;
             }
             Ok(Ok(tx))
         }

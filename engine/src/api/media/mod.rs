@@ -809,7 +809,7 @@ async fn set_visibility_owned(
         sakka_db::media::uploads::MutationPurpose::Visibility,
     )
     .await?;
-    if !payload.is_private && claim.retained() {
+    if !payload.is_private && claim.fully_retained() {
         claim.finish_unchanged().await?;
         return Err(ApiError::conflict(
             "file has an uncertain storage history; use another filename to make it public",

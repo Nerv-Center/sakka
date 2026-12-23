@@ -79,8 +79,8 @@ pub(super) async fn schedule(
         {
             tracing::error!("Media follow-up outcome uncertain for '{name}': {error}");
             // The original is not in doubt. Whoever uses its name again must
-            // expect the file that may still arrive.
-            if let Err(error) = claim.record_replica().await {
+            // expect the version that may still arrive.
+            if let Err(error) = claim.record_versions().await {
                 tracing::error!("Failed to record a possible variant of '{name}': {error}");
                 return;
             }

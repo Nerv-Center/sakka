@@ -18,6 +18,7 @@ struct Authority {
     uploaded_by: Option<i64>,
     pending: bool,
     verified: bool,
+    own_versions_only: bool,
 }
 
 /// Admission result before original bytes are written.
@@ -164,10 +165,12 @@ async fn acquire_inner(
         (actor, admin, false)
     };
     let mut retained = Vec::new();
+    let mut fully_retained = Vec::new();
     let mut open_before = Vec::new();
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
-            "SELECT token, uploaded_by, pending, verified FROM media_uploads WHERE filename = $1",
+            "SELECT token, uploaded_by, pending, verified, own_versions_only
+             FROM media_uploads WHERE filename = $1",
         ))
         .bind(name)
         .fetch_optional(&mut **tx)
@@ -187,11 +190,20 @@ async fn acquire_inner(
             if upload && !stored_files::may_upload(&mut tx, name, old.verified).await? {
                 return Ok(ClaimAdmission::Conflict);
             }
+            // Versions of the current file stay its own while it is in order
+            // and has the name. An operation that never ended, or another
+            // file, leaves more than that.
+            let own_versions_only = old.own_versions_only
+                && old.verified
+                && !old.pending
+                && crate::media::find(&mut **tx, name).await?.is_some();
             let result = sqlx::query(crate::sq(
                 "UPDATE media_uploads SET token = $1, pending = TRUE, verified = FALSE,
-                 retain_authority = TRUE WHERE filename = $2 AND token = $3",
+                 retain_authority = TRUE, own_versions_only = $2
+                 WHERE filename = $3 AND token = $4",
             ))
             .bind(&token)
+            .bind(own_versions_only)
             .bind(name)
             .bind(old.token)
             .execute(&mut **tx)
@@ -203,6 +215,9 @@ async fn acquire_inner(
             // Any retained row already represents uncertainty; keep it even
             // after a later successful retry or deletion.
             retained.push(name.clone());
+            if !own_versions_only {
+                fully_retained.push(name.clone());
+            }
         } else {
             let owner: Option<(Option<i64>,)> = sqlx::query_as(crate::sq(
                 "SELECT uploaded_by FROM media WHERE filename = $1",
@@ -272,8 +287,9 @@ async fn acquire_inner(
         names,
         ended_versions,
         retained,
+        fully_retained,
         open_before,
-        replica_on_drop: false,
+        left_on_drop: None,
         armed: true,
         unknown_on_drop: true,
     };
@@ -283,6 +299,7 @@ async fn acquire_inner(
 
 /// Find a completed upload with matching bytes and visibility in one folder.
 /// Claims exclude unfinished and uncertain ones, not those in follow-up work.
+/// A file with only its own versions left over is in order and is found.
 pub async fn find_by_checksum(
     pool: &Pool,
     sha256: &str,
@@ -292,7 +309,8 @@ pub async fn find_by_checksum(
 ) -> Result<Option<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
         "SELECT * FROM media m WHERE m.sha256=$1 AND m.is_private=$2 AND m.backend=$3
-         AND NOT EXISTS(SELECT 1 FROM media_uploads u WHERE u.filename=m.filename AND (NOT u.verified OR u.retain_authority))
+         AND NOT EXISTS(SELECT 1 FROM media_uploads u WHERE u.filename=m.filename
+             AND (NOT u.verified OR (u.retain_authority AND NOT u.own_versions_only)))
          ORDER BY m.uploaded_at, m.filename",
     ))
     .bind(sha256)
@@ -586,3 +604,5 @@ pub use stored_files::storage_of_closed_name;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod version_record_tests;

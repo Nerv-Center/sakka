@@ -20,6 +20,15 @@ pub(super) fn locally_active(token: &str) -> bool {
         .contains(token)
 }
 
+/// What an operation may leave in a storage besides the file in use.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Left {
+    /// The file itself, under its name or in another storage.
+    File,
+    /// Only versions made from the file that has the name.
+    OwnVersions,
+}
+
 /// Storage operation holding one or more canonical filename claims.
 pub struct Claim {
     pub(super) pool: Pool,
@@ -29,10 +38,13 @@ pub struct Claim {
     pub(super) ended_versions: Vec<(String, String)>,
     /// The claimed names with an earlier claim on record.
     pub(super) retained: Vec<String>,
+    /// Those of `retained` whose record is about more than versions of the
+    /// file that has the name.
+    pub(super) fully_retained: Vec<String>,
     /// The claimed names that no earlier claim had left blocked.
     pub(super) open_before: Vec<String>,
-    /// Whether a copy of the files may be left that is not on record yet.
-    pub(super) replica_on_drop: bool,
+    /// What may be left of the files that is not on record yet.
+    pub(super) left_on_drop: Option<Left>,
     pub(super) armed: bool,
     pub(super) unknown_on_drop: bool,
 }
@@ -53,6 +65,12 @@ impl Claim {
     /// Whether this operation inherited an uncertain filename authority.
     pub fn retained(&self) -> bool {
         !self.retained.is_empty()
+    }
+
+    /// Whether that is about more than versions of the file that has the name.
+    /// Such versions show nothing that the file itself does not.
+    pub fn fully_retained(&self) -> bool {
+        !self.fully_retained.is_empty()
     }
 
     /// Whether files from an earlier use of `name`, one of the claimed names,
@@ -105,16 +123,20 @@ impl Claim {
     /// Preserve authority over a source replica left by a confirmed copy.
     /// The current verified row keeps its visibility; later name reuse does not.
     pub async fn retain_replica(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
+        self.retain(tx, Left::File).await
+    }
+
+    /// The same for versions made from the current file, which may be left or
+    /// still arrive. They say nothing about the file itself, but a later file
+    /// of the name must not be public next to them.
+    pub async fn retain_versions(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
+        self.retain(tx, Left::OwnVersions).await
+    }
+
+    async fn retain(&self, tx: &mut Transaction<'_, Db>, left: Left) -> Result<()> {
         for name in &self.names {
-            let result = sqlx::query(crate::sq(
-                "UPDATE media_uploads SET retain_authority = TRUE WHERE filename = $1 AND token = $2",
-            ))
-            .bind(name)
-            .bind(&self.token)
-            .execute(&mut **tx)
-            .await?;
             ensure!(
-                result.rows_affected() == 1,
+                retain_name(tx, name, &self.token, left).await? == 1,
                 "media operation was superseded"
             );
         }
@@ -126,15 +148,29 @@ impl Claim {
     /// doubt, so when this fails, dropping the claim records the copy and
     /// leaves the file readable.
     pub async fn record_replica(&mut self) -> Result<()> {
-        self.replica_on_drop = true;
+        self.record(Left::File).await
+    }
+
+    /// [`Self::retain_versions`] in a transaction of its own, like
+    /// [`Self::record_replica`].
+    pub async fn record_versions(&mut self) -> Result<()> {
+        self.record(Left::OwnVersions).await
+    }
+
+    async fn record(&mut self, left: Left) -> Result<()> {
+        if self.left_on_drop != Some(Left::File) {
+            self.left_on_drop = Some(left);
+        }
         self.storage_confirmed();
         let mut tx = self.transaction().await?;
-        self.retain_replica(&mut tx).await?;
+        self.retain(&mut tx, left).await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Release confirmed work, preserving any previously uncertain authority.
+    /// A name whose file was deleted or moved away no longer has versions of
+    /// its own, so what is left there counts for every later file.
     pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
         for name in &self.names {
             self.release_name(tx, name, verified).await?;
@@ -153,7 +189,9 @@ impl Claim {
         )).bind(name).bind(&self.token).execute(&mut **tx).await?;
         sqlx::query(crate::sq(
             "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1,
-             backend = CASE WHEN verified OR $1 THEN NULL ELSE backend END
+             backend = CASE WHEN verified OR $1 THEN NULL ELSE backend END,
+             own_versions_only = own_versions_only
+                 AND EXISTS(SELECT 1 FROM media m WHERE m.filename = media_uploads.filename)
              WHERE filename = $2 AND token = $3",
         ))
         .bind(verified)
@@ -205,12 +243,12 @@ impl Drop for Claim {
         let token = self.token.clone();
         let unknown = self.unknown_on_drop;
         let open_before = std::mem::take(&mut self.open_before);
-        let replica = self.replica_on_drop;
+        let left = self.left_on_drop;
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if unknown {
                     let _ = mark_uncertain(&pool, &token).await;
-                } else if let Err(error) = put_back(&pool, &token, &open_before, replica).await {
+                } else if let Err(error) = put_back(&pool, &token, &open_before, left).await {
                     eprintln!("media claim cleanup failed: {error}");
                 }
             });
@@ -218,22 +256,50 @@ impl Drop for Claim {
     }
 }
 
+/// Put `left` on record for `name` while `token` claims it, and return how
+/// many claims were changed. A record about the file itself is never narrowed
+/// to its versions.
+async fn retain_name(
+    tx: &mut Transaction<'_, Db>,
+    name: &str,
+    token: &str,
+    left: Left,
+) -> Result<u64> {
+    let changed = sqlx::query(crate::sq(
+        "UPDATE media_uploads SET retain_authority = TRUE,
+         own_versions_only = $1 AND (own_versions_only OR NOT retain_authority)
+         WHERE filename = $2 AND token = $3 AND pending = TRUE",
+    ))
+    .bind(left == Left::OwnVersions)
+    .bind(name)
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    Ok(changed.rows_affected())
+}
+
 /// Leave the names of a claim that changed nothing in storage as they were
-/// before it: those in `open_before` readable, the others blocked. `replica`
-/// records that a copy of the files may be left elsewhere.
-async fn put_back(pool: &Pool, token: &str, open_before: &[String], replica: bool) -> Result<()> {
+/// before it: those in `open_before` readable, the others blocked. `left` is
+/// put on record for the readable ones.
+async fn put_back(
+    pool: &Pool,
+    token: &str,
+    open_before: &[String],
+    left: Option<Left>,
+) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     for name in open_before {
         sqlx::query(crate::sq(
-            "UPDATE media_uploads SET verified = TRUE, backend = NULL,
-             retain_authority = retain_authority OR $1
-             WHERE filename = $2 AND token = $3 AND pending = TRUE",
+            "UPDATE media_uploads SET verified = TRUE, backend = NULL
+             WHERE filename = $1 AND token = $2 AND pending = TRUE",
         ))
-        .bind(replica)
         .bind(name)
         .bind(token)
         .execute(&mut **tx)
         .await?;
+        if let Some(left) = left {
+            retain_name(&mut tx, name, token, left).await?;
+        }
     }
     sqlx::query(crate::sq(
         "DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE",
@@ -257,7 +323,8 @@ async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-         retain_authority = TRUE WHERE token = $1 AND pending = TRUE",
+         retain_authority = TRUE, own_versions_only = FALSE
+         WHERE token = $1 AND pending = TRUE",
     ))
     .bind(token)
     .execute(&mut **tx)

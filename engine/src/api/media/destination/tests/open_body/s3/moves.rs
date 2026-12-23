@@ -520,6 +520,8 @@ async fn has_record(moves: &Moves) -> bool {
         .unwrap()
         .expect("the name is free");
     let retained = claim.retained();
+    // No record of a storage move without errors is about the file itself.
+    assert!(!claim.fully_retained());
     claim.finish_unchanged().await.unwrap();
     retained
 }
