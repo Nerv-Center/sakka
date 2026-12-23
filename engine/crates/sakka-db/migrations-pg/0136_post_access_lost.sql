@@ -3,6 +3,26 @@
 -- later than this does not publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at BIGINT;
 
+-- An open investigation ends when its post changes. Recording that the author
+-- lost access changes nothing in the post.
+CREATE OR REPLACE FUNCTION investigation_revision_posts() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        INSERT INTO investigation_versions(key,revision) VALUES('post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug,1)
+        ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        INSERT INTO investigation_versions(key,revision) VALUES('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug,1)
+        ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
+    END IF;
+    RETURN NULL;
+END; $$;
+
 -- A trashed post keeps the mark for its restore, also when its author's
 -- account is deleted meanwhile.
 ALTER TABLE trashed_post_authors

@@ -3,6 +3,17 @@
 -- later than this does not publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at INTEGER;
 
+-- An open investigation ends when its post changes. Recording that the author
+-- lost access changes nothing in the post.
+DROP TRIGGER investigation_posts_update;
+CREATE TRIGGER investigation_posts_update AFTER UPDATE ON posts
+WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL) BEGIN
+    INSERT INTO investigation_versions(key,revision) SELECT 'post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug,1 WHERE ('post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug) <> ('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug)
+    ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
+    INSERT INTO investigation_versions(key,revision) VALUES('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug,1)
+    ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
+END;
+
 -- A trashed post keeps the mark for its restore, also when its author's
 -- account is deleted meanwhile.
 CREATE TABLE trashed_post_authors_new (
