@@ -160,7 +160,8 @@ async fn move_file_owned(
     let entry = match media_backend.rename(&body.from, &body.to).await {
         Ok(entry) => entry,
         Err(error) => {
-            super::operations::rename_failed(media_backend.as_ref(), claim, &body.to).await?;
+            super::operations::rename_failed(media_backend.as_ref(), claim, &body.to, &error)
+                .await?;
             return Err(error.into());
         }
     };
@@ -487,7 +488,8 @@ async fn bulk_move_owned(
                 });
             }
             Err(e) => {
-                super::operations::rename_failed(media_backend.as_ref(), claim, &new_name).await?;
+                super::operations::rename_failed(media_backend.as_ref(), claim, &new_name, &e)
+                    .await?;
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,

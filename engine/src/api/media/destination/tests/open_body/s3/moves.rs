@@ -15,6 +15,8 @@ struct Bucket {
     stuck: Option<String>,
     /// The object whose write fails.
     unwritable: Option<String>,
+    /// The object whose reading fails.
+    unreadable: Option<String>,
 }
 
 async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
@@ -27,6 +29,7 @@ async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
         let (status, body) = {
             let mut bucket = bucket.lock().unwrap();
             match method {
+                "get" if bucket.unreadable.as_ref() == Some(&path) => (500, ""),
                 "get" if bucket.objects.contains(&path) => (200, "a"),
                 "get" => (404, ""),
                 "put" if bucket.unwritable.as_ref() == Some(&path) => (500, ""),
@@ -90,7 +93,7 @@ impl Moves {
         let bucket = Arc::new(Mutex::new(Bucket {
             objects: ["/fixture/from.mov".to_owned()].into(),
             stuck: stuck.map(|name| format!("/fixture/{name}")),
-            unwritable: None,
+            ..Bucket::default()
         }));
         let server = tokio::spawn(serve_bucket(listener, bucket.clone()));
         Self {
@@ -265,6 +268,47 @@ async fn a_move_the_database_did_not_record_frees_the_original() {
                 assert_eq!(body["failed"][0]["filename"], "from.mov", "{body}");
                 assert!(body.get("db_sync_error").is_none(), "{body}");
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_move_that_wrote_nothing_can_be_tried_again() {
+    const NEW: &str = "/fixture/news/from.mov";
+    for bulk in [false, true] {
+        for taken in [false, true] {
+            let case = format!("bulk: {bulk}, new name taken: {taken}");
+            let moves = Moves::new(None).await;
+            {
+                let mut bucket = moves.bucket.lock().unwrap();
+                if taken {
+                    // A file the library does not know.
+                    bucket.objects.insert(NEW.into());
+                } else {
+                    bucket.unreadable = Some("/fixture/from.mov".into());
+                }
+            }
+            let before = moves.objects();
+            for _ in 0..2 {
+                let app = crate::api::router(moves.state.clone());
+                let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+                assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+                assert_eq!(moves.objects(), before, "{case}");
+                for name in ["from.mov", "news/from.mov"] {
+                    assert!(!moves.is_blocked(name).await, "{case}, {name}");
+                }
+                let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
+                assert_eq!(encode, Some(true), "{case}");
+            }
+            {
+                let mut bucket = moves.bucket.lock().unwrap();
+                bucket.objects.remove(NEW);
+                bucket.unreadable = None;
+            }
+            let app = crate::api::router(moves.state.clone());
+            let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::OK, "{case}");
+            assert_eq!(moves.objects(), [NEW], "{case}");
         }
     }
 }

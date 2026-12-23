@@ -193,19 +193,24 @@ pub(super) async fn rename_back(
     }
 }
 
-/// End the claim of a move whose rename to `to` failed. Where a rename copies,
-/// the original is still there and only the new name stays blocked, because it
-/// may hold a copy. Elsewhere the file can be under either name, so dropping
-/// the claim blocks both.
+/// End the claim of a move whose rename to `to` failed with `error`. Where a
+/// rename copies, the original is still there. The new name stays blocked only
+/// when the result of the write is unknown, because it may hold a copy then. A
+/// file that was there before the move is not this move's to delete. Elsewhere
+/// the file can be under either name, so dropping the claim blocks both.
 pub(super) async fn rename_failed(
     backend: &dyn sakka_media::MediaBackend,
     claim: sakka_db::media::uploads::Claim,
     to: &str,
+    error: &anyhow::Error,
 ) -> anyhow::Result<()> {
-    if backend.rename_copies() {
-        claim.finish_unchanged_except(to).await?;
+    if !backend.rename_copies() {
+        return Ok(());
     }
-    Ok(())
+    match error.downcast_ref::<sakka_media::UploadNewError>() {
+        Some(sakka_media::UploadNewError::Unknown(_)) => claim.finish_unchanged_except(to).await,
+        _ => claim.finish_unchanged().await,
+    }
 }
 
 /// End the claim of a move to `to` that the database did not record, before
