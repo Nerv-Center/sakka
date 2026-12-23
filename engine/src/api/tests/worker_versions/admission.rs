@@ -299,12 +299,13 @@ struct LostAnswer {
 }
 
 impl LostAnswer {
-    fn answer(&self, request: &str) -> anyhow::Result<()> {
+    fn loses(&self, request: &str) -> bool {
         let mut lost = self.request.lock().unwrap();
-        anyhow::ensure!(
-            lost.take_if(|lost| *lost == request).is_none(),
-            "connection closed"
-        );
+        lost.take_if(|lost| *lost == request).is_some()
+    }
+
+    fn answer(&self, request: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.loses(request), "connection closed");
         Ok(())
     }
 }
