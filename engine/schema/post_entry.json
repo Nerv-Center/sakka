@@ -45,6 +45,10 @@
         "null"
       ]
     },
+    "limited_editing": {
+      "description": "As in [`PostFull`].",
+      "type": "boolean"
+    },
     "modified": {
       "description": "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
       "type": [

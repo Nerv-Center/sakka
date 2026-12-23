@@ -84,6 +84,9 @@ export const PostEntry = /* @__PURE__ */ (() => {
       )
     ),
     license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    limited_editing: Type.Optional(
+      Type.Boolean({ description: "As in [`PostFull`]." })
+    ),
     modified: Type.Optional(
       Type.Union([
         Type.Number({

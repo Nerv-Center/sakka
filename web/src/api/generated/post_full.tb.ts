@@ -86,6 +86,12 @@ export const PostFull = /* @__PURE__ */ (() => {
       )
     ),
     license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    limited_editing: Type.Optional(
+      Type.Boolean({
+        description:
+          "The reader may change only the title, the text, the publication time and\nthe draft state. A site administrator edits a blocked post of another\nauthor this way.",
+      })
+    ),
     modified: Type.Optional(
       Type.Union([
         Type.Number({

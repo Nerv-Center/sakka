@@ -100,6 +100,9 @@ export const PortalCatalog = /* @__PURE__ */ (() => {
           )
         ),
         license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        limited_editing: Type.Optional(
+          Type.Boolean({ description: "As in [`PostFull`]." })
+        ),
         modified: Type.Optional(
           Type.Union([
             Type.Number({
@@ -490,6 +493,10 @@ export const PortalCatalog = /* @__PURE__ */ (() => {
             ],
           },
           license: { type: ["string", "null"] },
+          limited_editing: {
+            description: "As in [`PostFull`].",
+            type: "boolean",
+          },
           modified: {
             description:
               "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
