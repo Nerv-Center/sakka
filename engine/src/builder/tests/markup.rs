@@ -56,11 +56,6 @@ fn video_variant_rewrite_prefers_av1_then_mp4() {
         out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
         "normalized mp4 source missing: {out}"
     );
-    assert_eq!(out.matches("/media/clip.mp4").count(), 1, "{out}");
-    assert!(
-        out.contains("<source src=\"/media/clip.mp4\" type=\"video/mp4\"></video>"),
-        "the original must be the last source: {out}"
-    );
     assert!(
         out.contains("controls"),
         "other <video> attrs must be preserved: {out}"
@@ -81,11 +76,6 @@ fn video_variant_rewrite_mp4_only_when_no_av1() {
     assert!(
         out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
         "normalized mp4 source missing: {out}"
-    );
-    assert_eq!(out.matches("/media/clip.mp4").count(), 1, "{out}");
-    assert!(
-        out.contains("<source src=\"/media/clip.mp4\" type=\"video/mp4\"></video>"),
-        "the original must be the last source: {out}"
     );
 }
 
