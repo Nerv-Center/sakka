@@ -355,6 +355,15 @@ impl ContentGraph {
                         }
                         continue;
                     }
+                    if !include_drafts
+                        && post_entry.captured.is_none()
+                        && preloaded.is_some_and(|rows| {
+                            let address = (slug.as_str(), cat_slug.as_str(), post_slug.as_str());
+                            rows.refuses(address, frontmatter.publish_at.as_deref())
+                        })
+                    {
+                        continue;
+                    }
 
                     let content_idx = graph.add_node(NodeKind::Content(ContentData {
                         slug: post_slug.clone(),

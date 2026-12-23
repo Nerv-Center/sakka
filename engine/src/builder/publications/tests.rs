@@ -8,6 +8,7 @@ mod file_edits;
 mod owned;
 mod posts;
 mod record_moves;
+mod refused_authors;
 mod retry;
 mod unpublish;
 

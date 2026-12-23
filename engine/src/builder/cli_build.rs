@@ -117,7 +117,7 @@ fn managed(
     Ok(())
 }
 #[cfg(feature = "serve")]
-async fn preloaded(
+pub(super) async fn preloaded(
     pool: &sakka_db::Pool,
     project: &Path,
 ) -> Result<sakka_content::content::graph::PreloadedConfig> {
@@ -212,6 +212,7 @@ async fn preloaded(
         spaces,
         categories,
         structure_by_theme: Default::default(),
+        refused_authors: sakka_db::post_schedules::refused_authors(pool).await?,
     })
 }
 #[cfg(all(test, not(feature = "postgres")))]

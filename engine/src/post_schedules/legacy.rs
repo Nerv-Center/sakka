@@ -1,17 +1,19 @@
 //! Legacy scheduled source publication excludes managed identities before reads,
-//! and publishes a post only while its stored author may still write it. A
-//! refused post keeps its `publish_at`. A post whose author is disabled also
-//! becomes a draft, so it needs explicit rescheduling.
+//! and publishes a post only while its stored author may still write it. When
+//! the author's account is disabled or lost its role in the space, the post
+//! becomes a draft that keeps its `publish_at`, so it needs explicit
+//! rescheduling. Builds leave such a post out before a tick gets to it.
 
 use crate::api::ApiError;
 use sakka_content::content::frontmatter::Frontmatter;
+use sakka_db::post_schedules::{LegacyAuthority, block_file_post, legacy_authority};
 use std::path::{Path, PathBuf};
 
 /// The source files one tick rewrote.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Rewritten {
     pub published: usize,
-    /// Posts turned into drafts because their author is disabled.
+    /// Posts turned into drafts because their author may not publish.
     pub blocked: usize,
 }
 
@@ -58,22 +60,18 @@ pub(super) async fn publish_due(
                     break;
                 };
                 let mut blocked = false;
-                if let Some((space, category, slug)) = post_location(&content, &path)
-                    && !sakka_db::post_schedules::legacy_publication_allowed(
-                        &mut tx, space, category, slug,
-                    )
-                    .await?
-                {
-                    tracing::warn!(
-                        path = %path.display(),
-                        "scheduled publication refused: the post's author cannot write it"
-                    );
-                    blocked = sakka_db::post_schedules::block_for_disabled_author(
-                        &mut tx, space, category, slug,
-                    )
-                    .await?;
-                    if !blocked {
-                        continue;
+                if let Some((space, category, slug)) = post_location(&content, &path) {
+                    match legacy_authority(&mut tx, space, category, slug).await? {
+                        LegacyAuthority::Publish => {}
+                        LegacyAuthority::Keep => continue,
+                        LegacyAuthority::Refuse => {
+                            tracing::warn!(
+                                path = %path.display(),
+                                "scheduled publication refused: the post's author cannot write it"
+                            );
+                            blocked = true;
+                            block_file_post(&mut tx, space, category, slug).await?;
+                        }
                     }
                 }
                 if blocked {

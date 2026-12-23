@@ -5,6 +5,7 @@ use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostSched
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::dates;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -377,17 +378,27 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
     tx.commit().await?;
     Ok(admitted)
 }
-/// Whether the legacy scheduler may publish the file post at `space`,
-/// `category`, `slug`, inside the caller's transaction. A post with no stored
-/// author comes from a file on disk and publishes; otherwise its author must
-/// be enabled and still hold a write role in the blog space, as the managed path
-/// requires.
-pub async fn legacy_publication_allowed(
+/// What the stored author of a file post lets the legacy scheduler do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegacyAuthority {
+    /// Publish it: it has no stored author, or its author may still write it.
+    Publish,
+    /// Leave it as it is: its author may still write in the space, but the
+    /// scheduler only publishes blog posts, as the managed path does.
+    Keep,
+    /// Keep it off the site: its author's account is disabled or has no write
+    /// role in the space.
+    Refuse,
+}
+/// The [`LegacyAuthority`] over the file post at `space`, `category`, `slug`,
+/// inside the caller's transaction. A post with no stored author comes from a
+/// file on disk.
+pub async fn legacy_authority(
     tx: &mut Tx<'_>,
     space: &str,
     category: &str,
     slug: &str,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<LegacyAuthority> {
     let author: Option<Option<i64>> = sqlx::query_scalar(sq(
         "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -396,37 +407,82 @@ pub async fn legacy_publication_allowed(
     .bind(slug)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(author) = author.flatten() else {
-        return Ok(true);
-    };
+    match author.flatten() {
+        Some(author) => author_authority(tx, author, space).await,
+        None => Ok(LegacyAuthority::Publish),
+    }
+}
+/// The authority of `author` over a file post of their own in `space`.
+async fn author_authority(
+    tx: &mut Tx<'_>,
+    author: i64,
+    space: &str,
+) -> anyhow::Result<LegacyAuthority> {
     let grant = match WriteActor::enabled_requester(tx, author).await {
         Ok(actor) => crate::grant_authority::space_grant(tx, actor.user_id(), space).await,
         Err(error) => Err(error),
     };
     match grant {
-        Ok(grant) => Ok(grant.may_write_post(author, Some(author))),
-        Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => Ok(false),
+        Ok(grant) if grant.may_write_post(author, Some(author)) => Ok(LegacyAuthority::Publish),
+        Ok(grant) if grant.can_write() => Ok(LegacyAuthority::Keep),
+        Ok(_) | Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => {
+            Ok(LegacyAuthority::Refuse)
+        }
         Err(GrantError::Storage(error)) => Err(error),
     }
 }
-/// Mark the indexed file post a draft when its author's account is disabled.
-/// `true` means the caller must write its file as a draft too, so the post
-/// stays unpublished after the account is enabled again.
-pub async fn block_for_disabled_author(
+/// The address of every indexed post whose stored author is refused. It does
+/// not look at publish times: the index can lag behind the files, so the build
+/// compares these addresses with the times in the files.
+pub async fn refused_authors(pool: &Pool) -> anyhow::Result<BTreeSet<PostLocation>> {
+    let authors: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT DISTINCT author_id,space FROM posts WHERE author_id IS NOT NULL ORDER BY author_id,space",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut refused = BTreeSet::new();
+    for (author, space) in authors {
+        // One transaction per author and space, so that PostgreSQL never holds
+        // the locked rows of two accounts at once.
+        let mut tx = pool.begin().await?;
+        let authority = author_authority(&mut tx, author, &space).await?;
+        tx.commit().await?;
+        if authority != LegacyAuthority::Refuse {
+            continue;
+        }
+        let posts: Vec<(String, String)> = sqlx::query_as(sq(
+            "SELECT category,slug FROM posts WHERE author_id=$1 AND space=$2",
+        ))
+        .bind(author)
+        .bind(&space)
+        .fetch_all(pool)
+        .await?;
+        refused.extend(posts.into_iter().map(|(category, slug)| PostLocation {
+            space: space.clone(),
+            category,
+            slug,
+        }));
+    }
+    Ok(refused)
+}
+/// Mark the indexed file post a draft because its author is refused. The
+/// caller writes its file as a draft too, so the post stays unpublished after
+/// the author gets access again.
+pub async fn block_file_post(
     tx: &mut Tx<'_>,
     space: &str,
     category: &str,
     slug: &str,
-) -> anyhow::Result<bool> {
-    let blocked = sqlx::query(sq("UPDATE posts SET draft=TRUE
-         WHERE space=$1 AND category=$2 AND slug=$3
-           AND author_id IN (SELECT id FROM users WHERE disabled=TRUE)"))
+) -> anyhow::Result<()> {
+    sqlx::query(sq(
+        "UPDATE posts SET draft=TRUE WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
     .bind(space)
     .bind(category)
     .bind(slug)
     .execute(&mut **tx)
     .await?;
-    Ok(blocked.rows_affected() != 0)
+    Ok(())
 }
 /// Metadata-only route inventory for the legacy scheduler's pre-read exclusion.
 pub async fn managed_locations<'e>(

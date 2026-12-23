@@ -157,6 +157,7 @@ pub(crate) async fn load_context(
             spaces,
             categories,
             structure_by_theme,
+            refused_authors: Default::default(),
             post_inputs: Some(post_inputs),
         })
     })

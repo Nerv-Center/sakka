@@ -320,6 +320,7 @@ fn captured_case_alias_routes_fail_before_output_activation() {
         spaces: Default::default(),
         categories: Default::default(),
         structure_by_theme: Default::default(),
+        refused_authors: Default::default(),
         post_inputs: Some(std::sync::Arc::new(source)),
     };
     let output = tmp.path().join("public");
@@ -489,6 +490,7 @@ fn mirror_build_with_a_stored_rejected_location_publishes_the_other_posts() {
         spaces: Default::default(),
         categories: Default::default(),
         structure_by_theme: Default::default(),
+        refused_authors: Default::default(),
         post_inputs: Some(std::sync::Arc::new(source)),
     };
     let output = tmp.path().join("public");

@@ -11,11 +11,12 @@ struct DuePosts {
     legacy_blocked: usize,
 }
 impl DuePosts {
+    /// A blocked post counts: a build may have shown it while its author could
+    /// still publish.
     fn needs_build(&self) -> bool {
-        self.admitted > 0 || self.legacy_changed > 0
+        self.admitted > 0 || self.legacy_changed > 0 || self.legacy_blocked > 0
     }
     /// The commit for the rewritten source files; `None` when there are none.
-    /// Blocked posts were not in the site before, so they need no build.
     fn commit_message(&self) -> Option<String> {
         match (self.legacy_changed, self.legacy_blocked) {
             (0, 0) => None,
