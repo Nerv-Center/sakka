@@ -15,8 +15,9 @@ import PostStatusSegments from './PostStatusSegments.vue'
  */
 const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean }>(), { interactive: false, busy: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
-const { t, dateLocale } = usePostPageI18n()
-const scheduleBlockedLabel = useScheduleBlockedLabel()
+const i18n = usePostPageI18n()
+const { t, dateLocale } = i18n
+const scheduleBlockedLabel = useScheduleBlockedLabel(i18n)
 /** Only a popover with something in it opens: a published file post not yet saved as a record has no live version, save time or difference. */
 const opens = computed(() => props.interactive && (!!props.status.live || props.status.draftSavedAt !== null || props.status.draftDiffers))
 </script>
