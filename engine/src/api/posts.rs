@@ -136,7 +136,8 @@ pub async fn list_all(
 ///      private space the caller has no role in — no existence disclosure).
 ///   2. The SQL query applies per-post discovery before pagination, keeping
 ///      own-authored and share-granted posts without exposing hidden row
-///      positions through offsets.
+///      positions through offsets. A site administrator who may write in the
+///      space also gets its posts whose schedule is blocked.
 pub async fn list_in_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -171,7 +172,8 @@ pub async fn list_in_space(
 ///   1. Readable spaces = public spaces ∪ spaces where the caller holds a role.
 ///      Unlisted/private spaces are URL-only and only appear to a member, exactly
 ///      as in the `/spaces` directory (see [`crate::api::spaces::list`]).
-///      System-admin status alone grants no space access.
+///      System-admin status alone grants no space access. With a writing role
+///      in a space it adds the posts there whose schedule is blocked.
 ///   2. Legacy discovery and shares retain their existing policy. Managed current
 ///      metadata follows fresh document write membership and owner/admin policy.
 ///      The authorized union receives the global date order and requested page.

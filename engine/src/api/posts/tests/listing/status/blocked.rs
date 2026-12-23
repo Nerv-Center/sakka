@@ -2,6 +2,8 @@
 //! they get a new time or are published, and who sees it.
 use super::*;
 
+mod administrators;
+
 const DUE: &str = "2099-01-01T00:00:00Z";
 const NEW: &str = "2100-01-01T00:00:00Z";
 const PASSED: &str = "2020-01-01T00:00:00Z";
@@ -366,7 +368,8 @@ async fn only_the_author_is_told_that_a_schedule_is_blocked() {
     assert_eq!(post.get("schedule_blocked"), None);
 }
 
-/// Somebody a blocked draft is shared with sees a draft.
+/// Somebody a blocked draft is shared with sees a draft, unless they are a site
+/// administrator who may write in the space.
 #[tokio::test]
 async fn a_shared_draft_does_not_tell_that_its_schedule_is_blocked() {
     let desk = desk().await;
@@ -380,6 +383,18 @@ async fn a_shared_draft_does_not_tell_that_its_schedule_is_blocked() {
         assert_eq!(rows[0]["status"]["scheduledFor"], Value::Null, "{uri}");
     }
     assert_eq!(desk.blocked(&desk.stranger).await, Vec::<String>::new());
+    let filed = "/api/spaces/news/general/posts/filed";
+    let post = desk.get(Some(&desk.stranger), filed).await;
+    assert_eq!(post.get("schedule_blocked"), None);
+
+    sqlx::query("UPDATE users SET role='admin' WHERE id=$1")
+        .bind(desk.stranger_id)
+        .execute(&desk.state.pool)
+        .await
+        .unwrap();
+    grant_space_role(&desk.state.pool, desk.stranger_id, "news", "author").await;
+    let post = desk.get(Some(&desk.stranger), filed).await;
+    assert_eq!(post["schedule_blocked"], true);
 }
 
 /// The filter applies before the page is cut, so no page is short.

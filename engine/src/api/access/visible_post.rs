@@ -17,6 +17,7 @@ use axum::extract::{FromRequestParts, Query, RawPathParams};
 use axum::http::request::Parts;
 use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::post_visibility::PostVisibility;
+use sakka_db::post_documents::PostLocation;
 
 use crate::api::access::SpaceScope;
 use crate::api::auth::AuthUser;
@@ -161,7 +162,8 @@ pub(crate) async fn access_to(
 /// A post the caller may see, with its source parsed if it parses.
 struct Located {
     parsed: Result<(Frontmatter, String), ApiError>,
-    /// The caller wrote the post and its publication time does not publish it.
+    /// The publication time of the post does not publish it, and the caller is
+    /// told so: its author, or a site administrator who may write in the space.
     schedule_blocked: bool,
     author_id: Option<i64>,
     source: PostSource,
@@ -200,7 +202,7 @@ async fn locate(
             !frontmatter.draft
                 && held_back(
                     state,
-                    (space, category, slug),
+                    &post_location(space, category, slug),
                     frontmatter.publish_at.as_deref(),
                 )
                 .await?,
@@ -225,14 +227,14 @@ async fn locate(
     let access = access_to(state, user, &facts, claim.as_ref())
         .await?
         .ok_or_else(post_hidden)?;
-    let schedule_blocked = match &parsed {
-        Ok((frontmatter, _)) if access == PostAccess::Author => {
-            refuses(
-                state,
-                (space, category, slug),
-                frontmatter.publish_at.as_deref(),
-            )
-            .await?
+    let schedule_blocked = match (&parsed, user) {
+        (Ok((frontmatter, _)), Some(user))
+            if matches!(access, PostAccess::Author | PostAccess::DraftShare) =>
+        {
+            let location = post_location(space, category, slug);
+            refuses(state, &location, frontmatter.publish_at.as_deref()).await?
+                && sakka_db::post_documents::told_when_blocked(&state.pool, user.id, &location)
+                    .await?
         }
         _ => false,
     };
@@ -249,32 +251,35 @@ async fn locate(
 /// before.
 async fn held_back(
     state: &AppState,
-    address: (&str, &str, &str),
+    location: &PostLocation,
     publish_at: Option<&str>,
 ) -> Result<bool, ApiError> {
     if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
         return Ok(true);
     }
-    refuses(state, address, publish_at).await
+    refuses(state, location, publish_at).await
 }
 
 /// Whether the author of the post lost access before `publish_at`, the
 /// publication time in its source, so that the time does not publish it.
 async fn refuses(
     state: &AppState,
-    (space, category, slug): (&str, &str, &str),
+    location: &PostLocation,
     publish_at: Option<&str>,
 ) -> Result<bool, ApiError> {
     if publish_at.is_none_or(str::is_empty) {
         return Ok(false);
     }
-    let location = sakka_db::post_documents::PostLocation {
+    let refused = sakka_db::post_schedules::refused_schedule_at(&state.pool, location).await?;
+    Ok(refused.refuses(location, publish_at))
+}
+
+fn post_location(space: &str, category: &str, slug: &str) -> PostLocation {
+    PostLocation {
         space: space.to_owned(),
         category: category.to_owned(),
         slug: slug.to_owned(),
-    };
-    let refused = sakka_db::post_schedules::refused_schedule_at(&state.pool, &location).await?;
-    Ok(refused.refuses(&location, publish_at))
+    }
 }
 
 /// Check that `user` may see the post, whether or not its source parses, and
@@ -357,7 +362,7 @@ impl VisiblePost {
         &self.frontmatter
     }
 
-    /// Whether the caller wrote the post and its publication time does not
+    /// Whether to tell the caller that the post's publication time does not
     /// publish it.
     pub(crate) fn schedule_blocked(&self) -> bool {
         self.schedule_blocked
