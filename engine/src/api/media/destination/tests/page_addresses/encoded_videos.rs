@@ -61,6 +61,17 @@ impl Site {
         text
     }
 
+    /// The status and bytes of a public address for a visitor.
+    async fn visit(&self, address: &str) -> (StatusCode, Vec<u8>) {
+        let response = crate::serve::test_public_site(self.state.clone())
+            .oneshot(get_request(address, None))
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+        (status, bytes.to_vec())
+    }
+
     /// Run the queued encode as a worker does, storing `outputs`.
     async fn encode(&self, outputs: &[(&str, &[u8])]) {
         let next = self.worker("GET", "next?kinds=video", "", Vec::new()).await;
@@ -103,7 +114,8 @@ async fn a_published_video_plays_after_its_encode() {
         .await
         .unwrap();
 
-    site.upload_video("clip.mp4", &video("original")).await;
+    let original = video("original");
+    site.upload_video("clip.mp4", &original).await;
     let row = sakka_db::media::find(pool, "news/clip.mp4")
         .await
         .unwrap()
@@ -119,14 +131,20 @@ async fn a_published_video_plays_after_its_encode() {
         .skip(1)
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(sources.len(), 2, "{page}");
-    for (address, expected) in sources.into_iter().zip([av1, mp4]) {
-        let response = crate::serve::test_public_site(site.state.clone())
-            .oneshot(get_request(address, None))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{address}");
-        let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
-        assert_eq!(bytes, expected, "{address}");
+    assert_eq!(sources.len(), 3, "{page}");
+    for (address, expected) in sources.iter().zip([&av1, &mp4, &original]) {
+        let (status, bytes) = site.visit(address).await;
+        assert_eq!(status, StatusCode::OK, "{address}");
+        assert_eq!(&bytes, expected, "{address}");
     }
+
+    // The same page once the encodes are no longer those of the video.
+    sqlx::query("DELETE FROM automatic_video_variants")
+        .execute(pool)
+        .await
+        .unwrap();
+    for address in &sources[..2] {
+        assert_eq!(site.visit(address).await.0, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(site.visit(sources[2]).await, (StatusCode::OK, original));
 }
