@@ -140,9 +140,9 @@ pub(crate) async fn move_post_core(
         (parse_frontmatter(&raw)?.0, row)
     };
     let loses_public_readability = moves_to_private_space
-        && !fm.draft
-        && fm.visibility.is_readable_without_grant()
-        && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
+        && sakka_db::publications::posts::released_in(&mut tx, from, &fm)
+            .await
+            .map_err(managed::record_write_error)?;
     if let Err(error) =
         sakka_db::posts::relocate_in(&mut tx, &from.space, &from.category, &from.slug, &row).await
     {
@@ -329,9 +329,15 @@ pub async fn delete(
         // Soft delete: move to .trash/ with deleted_at timestamp
         let raw = tokio::fs::read_to_string(&path).await?;
         let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-        let was_publicly_readable = !fm.draft
-            && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
+        let location = PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
+        let was_publicly_readable =
+            sakka_db::publications::posts::released_in(&mut tx, &location, &fm)
+                .await
+                .map_err(managed::record_write_error)?;
         fm.deleted_at = Some(sakka_content::dates::utc_rfc3339(
             sakka_content::dates::now(),
         ));

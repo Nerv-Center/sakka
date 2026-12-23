@@ -418,6 +418,17 @@ async fn save_scheduled(state: &Arc<AppState>, author: &AuthUser, payload: Updat
     .unwrap();
 }
 
+async fn open_public_output_gate(state: &AppState) {
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+}
+
 /// The editor sends the publication time with every save.
 #[tokio::test]
 async fn a_blocked_schedule_stays_blocked_until_its_time_changes_or_it_is_published() {
@@ -448,14 +459,7 @@ async fn postponing_a_blocked_post_keeps_the_public_output_gate_open() {
     for blocked in [false, true] {
         let tmp = TempDir::new().unwrap();
         let (state, author) = passed_schedule(&tmp, blocked).await;
-        let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
-        let mut published = sakka_db::build_revision::guard(&state.pool, revision)
-            .await
-            .unwrap();
-        sakka_db::build_revision::mark_published_in(&mut published, revision)
-            .await
-            .unwrap();
-        published.commit().await.unwrap();
+        open_public_output_gate(&state).await;
 
         let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
         save_scheduled(
@@ -474,6 +478,67 @@ async fn postponing_a_blocked_post_keeps_the_public_output_gate_open() {
             blocked,
             "blocked: {blocked}"
         );
+    }
+}
+
+/// A blocked post is not on the site, so taking it away changes no public page.
+#[tokio::test]
+async fn trashing_or_hiding_a_blocked_post_keeps_the_public_output_gate_open() {
+    for blocked in [false, true] {
+        for trashed in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let (state, author) = passed_schedule(&tmp, blocked).await;
+            super::listing::create_space_in_db(&state.pool, "vault", "private").await;
+            sakka_db::categories::insert(
+                &state.pool,
+                &sakka_db::categories::CategoryRow {
+                    space: "vault".into(),
+                    slug: "general".into(),
+                    name: "General".into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: 0,
+                },
+            )
+            .await
+            .unwrap();
+            std::fs::create_dir_all(tmp.path().join("content/vault/general")).unwrap();
+            sakka_db::permissions::set(&state.pool, author.id, "vault", "author")
+                .await
+                .unwrap();
+            open_public_output_gate(&state).await;
+
+            let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+            let headers = current_headers(&state, &author).await;
+            let address = Path(("blog".into(), "general".into(), "scheduled".into()));
+            if trashed {
+                let _ = delete(State(state.clone()), Extension(author), address, headers)
+                    .await
+                    .unwrap();
+            } else {
+                let target = serde_json::json!({
+                    "target_space": "vault",
+                    "target_category": "general"
+                });
+                let _ = move_post(
+                    State(state.clone()),
+                    Extension(author),
+                    address,
+                    headers,
+                    Json(serde_json::from_value(target).unwrap()),
+                )
+                .await
+                .unwrap();
+            }
+            assert_eq!(
+                sakka_db::build_revision::public_pages_ready(&state.pool)
+                    .await
+                    .unwrap(),
+                blocked,
+                "blocked: {blocked}, trashed: {trashed}"
+            );
+        }
     }
 }
 
