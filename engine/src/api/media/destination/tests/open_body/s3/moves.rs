@@ -410,9 +410,8 @@ async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
     const THUMBNAIL: &str = "/fixture/.variants/from.mov.thumb.jpg";
     let mut moves = Moves::new(None).await;
     let state = Arc::get_mut(&mut moves.state).expect("state not shared yet");
-    crate::api::media::destination::record_test_local_backend(state, "other");
     let bucket = state.backend("local").unwrap().clone();
-    state.media_backends.insert("other".into(), bucket);
+    state.media_backends.insert("archive".into(), bucket);
     // The checksum of the "a" that the bucket answers with.
     let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
         .iter()
@@ -429,7 +428,7 @@ async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
         .unwrap()
         .objects
         .insert(THUMBNAIL.into());
-    for (source, destination) in [("local", "other"), ("other", "local")] {
+    for (source, destination) in [("local", "archive"), ("archive", "local")] {
         let body = serde_json::json!({
             "source": source, "destination": destination, "delete_source": true,
         });
