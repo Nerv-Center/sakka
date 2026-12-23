@@ -39,8 +39,7 @@ async fn s3_fixture() -> (tempfile::TempDir, Arc<AppState>, String, TcpListener)
     (project, state, session, listener)
 }
 
-/// A file that has 5 minutes for a read or write.
-const LARGE: usize = 5 * 1024 * 1024 + 1;
+const MB: usize = 1024 * 1024;
 
 /// The library entry of a file in the storage of [`s3_fixture`].
 async fn add_row(state: &AppState, name: &str, size: usize) {
@@ -56,6 +55,22 @@ async fn add_row(state: &AppState, name: &str, size: usize) {
         probe_json: None,
     };
     sakka_db::media::upsert(&state.pool, &row).await.unwrap();
+}
+
+/// An answer to a read: a file with the content "a".
+const FILE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
+
+/// Give every library entry the checksum of the file "a".
+async fn record_checksum(state: &AppState) {
+    let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    sqlx::query("UPDATE media SET sha256 = $1")
+        .bind(checksum)
+        .execute(&state.pool)
+        .await
+        .unwrap();
 }
 
 /// The next request, which must read `path`.
@@ -137,11 +152,11 @@ async fn a_write_whose_answer_is_lost_keeps_its_row_and_makes_no_second_file() {
 }
 
 #[tokio::test]
-async fn only_a_large_file_waits_longer_than_60_seconds() {
+async fn a_request_has_60_seconds_and_5_more_for_each_started_mb() {
     // Connections are open once the system has them, without an accept.
     let (_listener, backend) = listen().await;
     tokio::time::pause();
-    for (size, limit) in [(LARGE - 1, 60), (LARGE, 300)] {
+    for (size, limit) in [(0, 60), (1, 65), (MB, 65), (MB + 1, 70), (5 * MB, 85)] {
         let data = vec![b'a'; size];
 
         let started = Instant::now();
@@ -158,6 +173,13 @@ async fn only_a_large_file_waits_longer_than_60_seconds() {
         let read = backend.get_sized("a.pdf", Some(size as u64));
         assert!(ending(read).await.is_err());
         assert_eq!(started.elapsed().as_secs(), limit);
+    }
+    // No request has longer than one for 55 MB, whatever size is recorded.
+    let largest = 55 * MB as u64;
+    for size in [None, Some(largest), Some(largest + 1), Some(u64::MAX)] {
+        let started = Instant::now();
+        assert!(ending(backend.get_sized("a.pdf", size)).await.is_err());
+        assert_eq!(started.elapsed().as_secs(), 335, "{size:?}");
     }
 }
 
@@ -176,6 +198,41 @@ async fn a_list_and_a_delete_without_an_answer_end_after_60_seconds() {
 }
 
 #[tokio::test]
+async fn each_page_of_a_list_has_60_seconds() {
+    let (listener, backend) = listen().await;
+    tokio::time::pause();
+    let list = tokio::spawn(async move { backend.list().await });
+    for (file, next) in [
+        (
+            "a.pdf",
+            "<NextContinuationToken>more</NextContinuationToken>",
+        ),
+        ("b.pdf", ""),
+    ] {
+        let (mut stream, _) = working(listener.accept()).await.unwrap();
+        let head = working(read_request(&mut stream)).await;
+        let is_second = head.contains("continuation-token=more");
+        assert_eq!(is_second, file == "b.pdf", "{head}");
+        tokio::time::sleep(Duration::from_secs(45)).await;
+        assert!(!list.is_finished());
+        let page = format!(
+            "<ListBucketResult><Name>fixture</Name><IsTruncated>{}</IsTruncated>{next}\
+             <Contents><Key>{file}</Key><LastModified>2026-01-01T00:00:00Z</LastModified>\
+             <Size>1</Size></Contents></ListBucketResult>",
+            !next.is_empty()
+        );
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+            page.len()
+        );
+        working(stream.write_all(answer.as_bytes())).await.unwrap();
+    }
+    let files = working(list).await.unwrap().unwrap();
+    let names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["a.pdf", "b.pdf"]);
+}
+
+#[tokio::test]
 async fn a_read_of_unknown_size_may_take_4_minutes() {
     let (listener, backend) = listen().await;
     tokio::time::pause();
@@ -191,10 +248,9 @@ async fn a_read_of_unknown_size_may_take_4_minutes() {
 
 #[tokio::test]
 async fn an_archive_waits_4_minutes_for_a_large_file() {
-    const FILE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
     let (_project, state, session, listener) = s3_fixture().await;
     add_row(&state, "first.pdf", 1).await;
-    add_row(&state, "slow.pdf", LARGE).await;
+    add_row(&state, "slow.pdf", 50 * MB).await;
     let request = post_request(
         "/admin/media/download-zip",
         Some(&session),
@@ -220,21 +276,24 @@ async fn an_archive_waits_4_minutes_for_a_large_file() {
 }
 
 #[tokio::test]
-async fn an_upload_waits_5_minutes_for_the_write_of_a_large_file() {
+async fn an_upload_waits_100_seconds_for_the_write_of_a_file_of_20_mb() {
     let (_project, state, session, listener) = s3_fixture().await;
     tokio::time::pause();
     let upload = OpenUpload::receiving(&state, &session, "slow.pdf").await;
-    for _ in 0..6 {
-        upload.send(vec![b'a'; 1024 * 1024]).await;
+    for _ in 0..20 {
+        upload.send(vec![b'a'; MB]).await;
     }
     upload.send(END).await;
     let (mut stream, _) = working(listener.accept()).await.unwrap();
     assert_eq!(working(put_path(&mut stream)).await, "/fixture/slow.pdf");
     // Less than the limit: the end of the upload needs a clock without jumps.
-    tokio::time::sleep(Duration::from_secs(290)).await;
+    tokio::time::sleep(Duration::from_secs(100)).await;
     assert!(!upload.answer.is_finished());
+    working(stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+        .await
+        .unwrap();
     let (status, body) = upload.answered().await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 /// Moves a file of `size` bytes while its write gets no answer, and expects
@@ -275,11 +334,36 @@ async fn move_holds_the_project_for(size: usize, limit: u64) {
 }
 
 #[tokio::test]
-async fn a_move_on_s3_lets_the_project_go_after_60_seconds() {
-    move_holds_the_project_for(1, 60).await;
+async fn a_move_of_a_small_file_on_s3_lets_the_project_go_after_65_seconds() {
+    move_holds_the_project_for(1, 65).await;
 }
 
 #[tokio::test]
-async fn a_move_of_a_large_file_on_s3_lets_the_project_go_after_5_minutes() {
-    move_holds_the_project_for(LARGE, 300).await;
+async fn a_move_of_a_file_of_5_mb_on_s3_lets_the_project_go_after_85_seconds() {
+    move_holds_the_project_for(5 * MB, 85).await;
+}
+
+#[tokio::test]
+async fn a_storage_move_waits_65_seconds_for_a_version_of_a_small_file() {
+    let (_project, state, session, listener) = s3_fixture().await;
+    add_row(&state, "from.mov", 1).await;
+    record_checksum(&state).await;
+    let request = post_request(
+        "/admin/media/migrate",
+        Some(&session),
+        serde_json::json!({"source": "local", "destination": "archive", "delete_source": true}),
+    );
+    tokio::time::pause();
+    let answer = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
+    let mut original = next_read(&listener, "/fixture/from.mov").await;
+    working(original.write_all(FILE)).await.unwrap();
+    let _version = next_read(&listener, "/fixture/.variants/from.mov.thumb.jpg").await;
+    tokio::time::sleep(Duration::from_secs(55)).await;
+    assert!(!answer.is_finished());
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    let held = Instant::now();
+    let answer = working(answer).await.unwrap().unwrap();
+    assert!(held.elapsed() < Duration::from_secs(10));
+    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(is_stored(&state, "from.mov").await);
 }

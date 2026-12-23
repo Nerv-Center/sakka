@@ -32,7 +32,7 @@ use receive::{Form, ReceivedFile, shutting_down, stopped};
 
 /// How long checking one received file may take, and each lookup before it.
 /// Storing it has no limit here, because a write given up here would still go
-/// on. S3 storage ends a write itself after five minutes.
+/// on. S3 storage ends a write itself, after a time that grows with the file.
 const FILE_WORK_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a received file turned out to be.

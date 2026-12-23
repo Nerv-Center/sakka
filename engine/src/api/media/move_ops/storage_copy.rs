@@ -44,14 +44,16 @@ impl StorageCopy {
         }
     }
 
-    /// Copy what was made from `filename` and is kept beside it. Only a version
-    /// that the source does not have is left out: one that cannot be read may
-    /// exist, and the caller can delete the source afterwards.
+    /// Copy what was made from `filename`, a file of `size` bytes, and is kept
+    /// beside it. A read of a version has as long as one of the file. Only a
+    /// version that the source does not have is left out: one that cannot be
+    /// read may exist, and the caller can delete the source afterwards.
     pub(super) async fn put_variants(
         &mut self,
         source: &dyn MediaBackend,
         destination: &dyn MediaBackend,
         filename: &str,
+        size: u64,
     ) -> anyhow::Result<()> {
         let mut paths = Vec::new();
         if baitai_media::is_image_convertible(filename) {
@@ -62,7 +64,7 @@ impl StorageCopy {
             paths.push(sakka_media::variants::thumbnail_path(filename));
         }
         for path in paths {
-            let data = match source.get(&path).await {
+            let data = match source.get_sized(&path, Some(size)).await {
                 Ok(data) => data,
                 Err(error) if sakka_media::is_missing(&error) => continue,
                 Err(error) => return Err(error),

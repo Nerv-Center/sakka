@@ -1067,7 +1067,7 @@ async fn migrate_owned(
             .await
         {
             Ok(()) => copy
-                .put_variants(src.as_ref(), dst.as_ref(), &row.filename)
+                .put_variants(src.as_ref(), dst.as_ref(), &row.filename, file_bytes)
                 .await
                 .map_err(|error| format!("variant copy failed: {error}")),
             Err(error) => Err(format!("upload failed: {error}")),

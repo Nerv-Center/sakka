@@ -186,16 +186,7 @@ impl Moves {
 /// [`Moves`] whose file can go to the other storage, `archive`, a folder.
 async fn with_archive() -> Moves {
     let moves = Moves::new(None).await;
-    // The checksum of the "a" that the bucket answers with.
-    let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    sqlx::query("UPDATE media SET sha256 = $1")
-        .bind(checksum)
-        .execute(&moves.state.pool)
-        .await
-        .unwrap();
+    record_checksum(&moves.state).await;
     moves
 }
 
@@ -441,16 +432,7 @@ async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
     let state = Arc::get_mut(&mut moves.state).expect("state not shared yet");
     let bucket = state.backend("local").unwrap().clone();
     state.media_backends.insert("archive".into(), bucket);
-    // The checksum of the "a" that the bucket answers with.
-    let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    sqlx::query("UPDATE media SET sha256 = $1")
-        .bind(checksum)
-        .execute(&moves.state.pool)
-        .await
-        .unwrap();
+    record_checksum(&moves.state).await;
     moves
         .bucket
         .lock()

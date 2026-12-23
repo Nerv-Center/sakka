@@ -183,7 +183,7 @@ pub trait MediaBackend: Send + Sync {
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
 
     /// [`Self::get`] for a caller that knows the file's size, if any is
-    /// recorded. A remote storage gives a small file less time.
+    /// recorded. A remote storage gives a smaller file less time.
     async fn get_sized(&self, filename: &str, size: Option<u64>) -> Result<Vec<u8>> {
         let _ = size;
         self.get(filename).await
