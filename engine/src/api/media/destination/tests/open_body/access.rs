@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::media::destination::tests::private_space::{self, COLD_DEFAULT, stored};
+use crate::api::write_after_revocation::check_points::pause_at;
 use sakka_db::grant_authority::GrantActor;
 
 /// Runs `end` while two files arrive, one of which is stored already, and
@@ -95,4 +96,22 @@ async fn a_space_turned_private_while_a_file_arrives_refuses_it_without_local_st
         "{body}"
     );
     assert_eq!(row, None);
+}
+
+#[tokio::test]
+async fn an_access_check_that_hangs_ends_an_upload_after_30_seconds() {
+    let (_project, state, session) = upload_fixture().await;
+    tokio::time::pause();
+    let (_armed, pause) = pause_at("storage-admin", 0);
+    let app = crate::api::router(state.clone());
+    let body = format!("{}{END}", file_start("late.pdf"));
+    let answer = tokio::spawn(app.oneshot(request(&session, Body::from(body))));
+    let (_, label) = working(pause.started).await.unwrap();
+    assert_eq!(label, "after-gate");
+    let held = Instant::now();
+    let answer = answer.await.unwrap().unwrap();
+    assert_eq!(answer.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert!(held.elapsed() < Duration::from_secs(31));
+    assert!(!is_stored(&state, "late.pdf").await);
+    drop(pause.resume);
 }

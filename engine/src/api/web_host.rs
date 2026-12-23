@@ -1,8 +1,8 @@
 //! Sakka account, credential and space policy for the shared HTTP boundary.
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
-    ApiError, ApiState, access, auth, client_ip, csrf, errors::unauthorized_response,
-    operator_access, policy, require_admin,
+    ApiError, ApiState, ROUTE_TIMEOUT, access, auth, client_ip, csrf,
+    errors::unauthorized_response, operator_access, policy, require_admin,
 };
 use axum::response::IntoResponse;
 use kiban::{
@@ -223,6 +223,21 @@ impl SakkaWebHost {
     }
 }
 
+/// Ends an access check after [`ROUTE_TIMEOUT`]. The limit around the checks
+/// leaves room for a whole upload, and the one of a route starts after them.
+async fn within_route_timeout<T, E>(
+    check: impl Future<Output = Result<T, E>>,
+    refuse: impl FnOnce(axum::response::Response) -> E,
+) -> Result<T, E> {
+    tokio::time::timeout(ROUTE_TIMEOUT, check)
+        .await
+        .unwrap_or_else(|_| {
+            Err(refuse(
+                axum::http::StatusCode::GATEWAY_TIMEOUT.into_response(),
+            ))
+        })
+}
+
 /// The message of the 403 that refuses a session write from another origin.
 pub(crate) const CROSS_ORIGIN_REFUSAL: &str = "Cross-origin session write is forbidden";
 
@@ -241,15 +256,8 @@ impl RequestHost for SakkaWebHost {
         &self,
         input: NetworkInput<'_>,
     ) -> Result<axum::http::Extensions, AccessFailure> {
-        // Ends here because the shared limit around it leaves room for an upload.
         let check = crate::api::network_boundary::check(&self.state, input);
-        tokio::time::timeout(crate::api::ROUTE_TIMEOUT, check)
-            .await
-            .unwrap_or_else(|_| {
-                Err(AccessFailure::new(
-                    axum::http::StatusCode::GATEWAY_TIMEOUT.into_response(),
-                ))
-            })
+        within_route_timeout(check, AccessFailure::new).await
     }
     fn unclassified(&self) -> AuthFailure {
         AuthFailure::new(unauthorized_response())
@@ -259,7 +267,8 @@ impl RequestHost for SakkaWebHost {
         input: AuthenticationInput<'_>,
     ) -> Result<Authentication<Self::Principal>, AuthFailure> {
         let headers = input.headers;
-        let authentication = self.authenticate_credential(input).await?;
+        let check = self.authenticate_credential(input);
+        let authentication = within_route_timeout(check, AuthFailure::new).await?;
         expected_user::check(headers, &authentication.principal)?;
         Ok(authentication)
     }
@@ -269,10 +278,13 @@ impl RequestHost for SakkaWebHost {
         requirement: &AccessRequirement,
         target: &RequestTarget,
     ) -> Result<(), AccessFailure> {
-        self.authorize_route(user, requirement, target).await?;
-        #[cfg(test)]
-        crate::api::write_after_revocation::check_point("after-gate", &user.username).await;
-        Ok(())
+        let check = async {
+            self.authorize_route(user, requirement, target).await?;
+            #[cfg(test)]
+            crate::api::write_after_revocation::check_point("after-gate", &user.username).await;
+            Ok::<_, AccessFailure>(())
+        };
+        within_route_timeout(check, AccessFailure::new).await
     }
 }
 
