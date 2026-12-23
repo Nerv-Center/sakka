@@ -140,9 +140,10 @@ pub(super) fn is_refusal(error: &ApiError) -> bool {
 /// rename back fails, the claim keeps authority over both names as an
 /// uncertain storage outcome and the request fails. Where a rename copies, the
 /// original never left, so only the copy is deleted, and a failure blocks no
-/// more than the new name. The log names each file that stays blocked and its
-/// `storage`.
+/// more than the new name. That deletion is not tried on a storage that
+/// `stopped`. The log names each file that stays blocked and its `storage`.
 pub(super) async fn rename_back(
+    stopped: &mut Stopped,
     storage: &str,
     backend: &dyn sakka_media::MediaBackend,
     claim: sakka_db::media::uploads::Claim,
@@ -150,9 +151,15 @@ pub(super) async fn rename_back(
     to: &str,
 ) -> Result<(), ApiError> {
     if backend.rename_copies() {
-        match backend.delete(to).await {
+        let deleted = if stopped.contains(storage) {
+            Err(anyhow::anyhow!("the storage stopped answering"))
+        } else {
+            backend.delete(to).await
+        };
+        match deleted {
             Ok(()) => claim.finish_unchanged().await?,
             Err(error) => {
+                stopped.note(storage, !sakka_media::is_unanswered(&error));
                 tracing::warn!(
                     %from,
                     %to,

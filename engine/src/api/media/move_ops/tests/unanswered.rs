@@ -273,3 +273,30 @@ async fn old_names_on_another_storage_are_still_cleaned_up() {
         assert_eq!(is_blocked, blocked, "{name}");
     }
 }
+
+#[tokio::test]
+async fn a_refused_move_asks_a_storage_without_an_answer_only_once() {
+    let (setup, backend) = project("local", "delete news/a.mov").await;
+    let logs = crate::log_capture::LogCapture::start();
+    let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
+    let status = setup
+        .post_revoked_at("media-bulk-move-metadata", "/admin/media/bulk-move", body)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(backend.deletions(), ["delete news/a.mov"]);
+    let pool = &setup.state.pool;
+    for name in NAMES {
+        let row = media::find(pool, name).await.unwrap();
+        assert!(row.is_some(), "{name}");
+        assert!(!uploads::read_blocked(pool, name).await.unwrap(), "{name}");
+        let encode = sakka_db::baitai_jobs::video_variant(pool, name)
+            .await
+            .unwrap();
+        assert_eq!(encode, Some(true), "{name}");
+        // The copy is still there.
+        let copy = format!("news/{name}");
+        assert!(uploads::read_blocked(pool, &copy).await.unwrap(), "{copy}");
+        let line = format!("from={name} to={copy} storage=local");
+        assert!(logs.text().contains(&line), "{line}");
+    }
+}

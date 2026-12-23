@@ -159,7 +159,7 @@ impl Setup {
     }
 
     /// Send a request whose session ends when it reaches `pause`.
-    async fn post_revoked_at(
+    pub(super) async fn post_revoked_at(
         &self,
         pause: &'static str,
         path: &str,

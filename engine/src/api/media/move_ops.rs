@@ -190,6 +190,7 @@ async fn move_file_owned(
         Ok(Ok(tx)) => tx,
         Ok(Err(refused)) => {
             super::operations::rename_back(
+                &mut Default::default(),
                 &storage,
                 media_backend.as_ref(),
                 claim,
@@ -765,12 +766,14 @@ struct Renamed {
 }
 
 /// Put every renamed file of an aborted batch back and release its claim.
-/// Every file is tried; the first one that cannot be moved back fails the
-/// request after the rest are done.
+/// Every file is tried, except on a storage that stopped answering; the first
+/// one that cannot be moved back fails the request after the rest are done.
 async fn put_back(renamed: Vec<Renamed>) -> Result<(), ApiError> {
     let mut first_error = None;
+    let mut stopped = super::operations::Stopped::default();
     for moved in renamed {
         if let Err(error) = super::operations::rename_back(
+            &mut stopped,
             &moved.storage,
             moved.backend.as_ref(),
             moved.claim,
