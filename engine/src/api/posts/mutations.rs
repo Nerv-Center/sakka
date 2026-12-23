@@ -23,6 +23,14 @@ fn requested_publish_at(value: &str) -> Result<Option<String>, ApiError> {
     Ok(Some(value.to_owned()).filter(|value| !value.is_empty()))
 }
 
+/// Whether `publish_at` is a readable time that has not passed.
+fn still_to_come(publish_at: Option<&str>) -> bool {
+    publish_at.is_some_and(|at| {
+        !sakka_content::content::publish_at::is_invalid(at)
+            && sakka_content::content::publish_at::hidden_by_publish_at(Some(at))
+    })
+}
+
 /// The visibility a request asks for: exactly `public`, `unlisted` or `private`.
 fn parse_requested_visibility(value: &str) -> Result<PostVisibility, ApiError> {
     PostVisibility::parse(value)
@@ -773,14 +781,11 @@ pub(super) fn apply_update(
         fm.cover = new_val;
     }
 
-    // Publishing clears stale publish_at — but not if a new schedule was
-    // explicitly set in the same request (draft → scheduled transition).
-    if payload.draft == Some(false)
-        && !fm.draft
-        && fm.publish_at.is_some()
-        && changes.contains(&"publish")
-        && !changes.contains(&"schedule")
-    {
+    // Publishing clears a stale time, but not one the request schedules the
+    // draft for: a new one, or the stored one while it is still to come.
+    let schedules = changes.contains(&"schedule")
+        || payload.publish_at.is_some() && still_to_come(fm.publish_at.as_deref());
+    if changes.contains(&"publish") && !schedules {
         fm.publish_at = None;
     }
     Ok(changes)
