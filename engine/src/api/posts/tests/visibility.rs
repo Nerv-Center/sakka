@@ -453,31 +453,37 @@ async fn a_blocked_schedule_stays_blocked_until_its_time_changes_or_it_is_publis
     }
 }
 
-/// A blocked post is not on the site, so a later time takes nothing off it.
+/// A blocked post is not on the site, so an edit that hides it takes nothing
+/// off the site.
 #[tokio::test]
-async fn postponing_a_blocked_post_keeps_the_public_output_gate_open() {
+async fn hiding_a_blocked_post_by_an_edit_keeps_the_public_output_gate_open() {
     for blocked in [false, true] {
-        let tmp = TempDir::new().unwrap();
-        let (state, author) = passed_schedule(&tmp, blocked).await;
-        open_public_output_gate(&state).await;
+        for made_private in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let (state, author) = passed_schedule(&tmp, blocked).await;
+            open_public_output_gate(&state).await;
 
-        let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
-        save_scheduled(
-            &state,
-            &author,
-            UpdatePost {
-                publish_at: Some("2999-01-01T00:00:00Z".into()),
-                ..Default::default()
-            },
-        )
-        .await;
-        assert_eq!(
-            sakka_db::build_revision::public_pages_ready(&state.pool)
-                .await
-                .unwrap(),
-            blocked,
-            "blocked: {blocked}"
-        );
+            let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+            let edit = if made_private {
+                UpdatePost {
+                    visibility: Some("private".into()),
+                    ..Default::default()
+                }
+            } else {
+                UpdatePost {
+                    publish_at: Some("2999-01-01T00:00:00Z".into()),
+                    ..Default::default()
+                }
+            };
+            save_scheduled(&state, &author, edit).await;
+            assert_eq!(
+                sakka_db::build_revision::public_pages_ready(&state.pool)
+                    .await
+                    .unwrap(),
+                blocked,
+                "blocked: {blocked}, made private: {made_private}"
+            );
+        }
     }
 }
 

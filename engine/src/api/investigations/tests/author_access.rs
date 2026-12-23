@@ -1,11 +1,29 @@
-//! Taking the access of a post's author changes nothing in the post, so an open
-//! investigation of it goes on.
+//! Disabling the account of a post's author or taking its role in the space
+//! changes nothing in the post, so an open investigation of it goes on.
+//! Deleting the account ends it, because the post loses its author.
 
 use super::*;
 
+#[derive(Clone, Copy, Debug)]
+enum Loss {
+    AccountDisabled,
+    RoleRemoved,
+}
+
 #[tokio::test]
 async fn an_investigation_of_a_scheduled_post_outlives_its_authors_access() {
+    for loss in [Loss::AccountDisabled, Loss::RoleRemoved] {
+        investigate_across(loss).await;
+    }
+}
+
+async fn investigate_across(loss: Loss) {
     let f = Fixture::new().await;
+    // Only an administrator of the private space may take a role in it.
+    let (keeper, keeper_token) = create_test_user(&f.state.pool, "keeper", Role::User).await;
+    sakka_db::permissions::set(&f.state.pool, keeper, "vault", "space-admin")
+        .await
+        .unwrap();
     sqlx::query("UPDATE posts SET publish_at='2999-01-01T00:00:00Z' WHERE slug='secret'")
         .execute(&f.state.pool)
         .await
@@ -20,24 +38,35 @@ async fn an_investigation_of_a_scheduled_post_outlives_its_authors_access() {
         .await
         .unwrap();
 
-    let (status, _, body) = f
-        .send(
-            Some(&f.token),
+    let (token, method, path, body) = match loss {
+        Loss::AccountDisabled => (
+            &f.token,
             "PATCH",
-            &format!("/admin/users/{author}/access"),
+            format!("/admin/users/{author}/access"),
             serde_json::json!({"disabled": true}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        ),
+        Loss::RoleRemoved => (
+            &keeper_token,
+            "DELETE",
+            format!("/admin/spaces/vault/permissions/{author}"),
+            serde_json::Value::Null,
+        ),
+    };
+    let (status, _, body) = f.send(Some(token), method, &path, body).await;
+    assert!(
+        status.is_success(),
+        "{loss:?}: {status} {}",
+        String::from_utf8_lossy(&body)
+    );
     let blocked: bool =
         sqlx::query_scalar("SELECT access_lost_at IS NOT NULL FROM posts WHERE slug='secret'")
             .fetch_one(&f.state.pool)
             .await
             .unwrap();
-    assert!(blocked, "the post is not blocked");
+    assert!(blocked, "{loss:?}: the post is not blocked");
 
     let view = || f.send(Some(&f.token), "GET", &content, serde_json::json!({}));
-    assert_eq!(view().await.0, StatusCode::OK, "after the account change");
+    assert_eq!(view().await.0, StatusCode::OK, "{loss:?}");
 
     sqlx::query("UPDATE posts SET title='Changed' WHERE slug='secret'")
         .execute(&f.state.pool)
@@ -46,6 +75,6 @@ async fn an_investigation_of_a_scheduled_post_outlives_its_authors_access() {
     assert_eq!(
         view().await.0,
         StatusCode::GONE,
-        "after a change to the post"
+        "{loss:?}, then a change to the post"
     );
 }
