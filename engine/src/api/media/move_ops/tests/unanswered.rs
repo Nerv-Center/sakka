@@ -1,0 +1,203 @@
+//! A batch stops at the first request that its storage does not answer.
+
+use super::unchanged::{BYTES, Setup};
+use axum::http::StatusCode;
+use sakka_db::media::{self, uploads};
+use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend};
+use std::sync::{Arc, Mutex};
+
+const NAMES: [&str; 3] = ["a.mov", "b.mov", "c.mov"];
+
+/// A storage that copies on a rename, notes each request and cuts off `silent`.
+struct Silent {
+    storage: LocalBackend,
+    silent: String,
+    requests: Mutex<Vec<String>>,
+}
+
+impl Silent {
+    async fn request(&self, method: &str, name: &str) -> anyhow::Result<()> {
+        let request = format!("{method} {name}");
+        let is_silent = request == self.silent;
+        self.requests.lock().unwrap().push(request);
+        if is_silent {
+            let never = std::future::pending::<()>();
+            tokio::time::timeout(std::time::Duration::ZERO, never).await?;
+        }
+        Ok(())
+    }
+
+    fn asked_for(&self, name: &str) -> bool {
+        let requests = self.requests.lock().unwrap();
+        requests.iter().any(|request| request.contains(name))
+    }
+}
+
+#[async_trait::async_trait]
+impl MediaBackend for Silent {
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.storage.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        self.request("put", name)
+            .await
+            .map_err(UploadNewError::Unknown)?;
+        self.storage.upload_new(name, data, mime).await
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.request("get", name).await?;
+        self.storage.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.request("delete", name).await?;
+        self.storage.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.storage.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        let data = self.get(from).await?;
+        Ok(self.upload_new(to, &data, "video/quicktime").await?)
+    }
+    fn rename_copies(&self) -> bool {
+        true
+    }
+}
+
+/// A project with the videos of [`NAMES`] on `local`, where the storage
+/// `storage` does not answer the request `silent`.
+async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
+    let mut setup = Setup::new().await;
+    for name in NAMES {
+        setup.add(name).await;
+    }
+    let folder = match storage {
+        "local" => setup.tmp.path().to_owned(),
+        other => setup.tmp.path().join(other),
+    };
+    let backend = Arc::new(Silent {
+        storage: LocalBackend::new(&folder),
+        silent: silent.to_owned(),
+        requests: Mutex::default(),
+    });
+    Arc::get_mut(&mut setup.state)
+        .expect("state not shared yet")
+        .media_backends
+        .insert(storage.into(), backend.clone());
+    (setup, backend)
+}
+
+/// Check that `answer` lists the second file and, with the same error, the
+/// third, which the storage was never asked for and which can still be used.
+async fn assert_stopped(setup: &Setup, storage: &Silent, answer: &serde_json::Value, step: &str) {
+    let silent = &storage.silent;
+    let failed = answer["failed"].as_array().unwrap();
+    let names: Vec<_> = failed.iter().map(|file| &file["filename"]).collect();
+    assert_eq!(names, ["b.mov", "c.mov"], "{silent}: {answer}");
+    let error = failed[0]["error"].as_str().unwrap();
+    assert!(error.starts_with(step), "{silent}: {answer}");
+    assert_eq!(failed[1]["error"], error, "{silent}: {answer}");
+    assert_eq!(failed[1]["status"], failed[0]["status"], "{silent}");
+    assert!(!storage.asked_for("c.mov"), "{silent}");
+    let pool = &setup.state.pool;
+    let row = media::find(pool, "c.mov").await.unwrap().unwrap();
+    assert_eq!(row.backend, "local", "{silent}");
+    assert!(!uploads::read_blocked(pool, "c.mov").await.unwrap());
+}
+
+#[tokio::test]
+async fn a_storage_move_stops_at_the_first_request_without_an_answer() {
+    let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
+    for (storage, silent, step) in [
+        ("local", "get b.mov".to_owned(), "read failed: "),
+        ("other", "put b.mov".to_owned(), "upload failed: "),
+        // The other storage has this file, and does not say whether it is the same.
+        ("other", "get b.mov".to_owned(), "upload failed: "),
+        ("local", format!("get {thumbnail}"), "variant copy failed: "),
+        // The other storage has another thumbnail, and keeps the copy of the file.
+        ("other", "delete b.mov".to_owned(), "variant copy failed: "),
+        (
+            "local",
+            "delete b.mov".to_owned(),
+            "source cleanup failed: ",
+        ),
+    ] {
+        let (setup, backend) = project(storage, &silent).await;
+        let other = LocalBackend::new(&setup.tmp.path().join("other"));
+        if (storage, silent.as_str()) == ("other", "get b.mov") {
+            other
+                .upload("b.mov", BYTES, "video/quicktime")
+                .await
+                .unwrap();
+        }
+        if (storage, silent.as_str()) == ("other", "delete b.mov") {
+            let local = LocalBackend::new(setup.tmp.path());
+            for (storage, picture) in [(&local, b"picture"), (&other, b"another")] {
+                storage
+                    .upload(&thumbnail, picture, "image/jpeg")
+                    .await
+                    .unwrap();
+            }
+        }
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": NAMES, "delete_source": true,
+        });
+        let answer = setup.migrate(body).await;
+        assert_stopped(&setup, &backend, &answer, step).await;
+        let row = media::find(&setup.state.pool, "a.mov").await.unwrap();
+        assert_eq!(row.unwrap().backend, "other", "{silent}");
+    }
+}
+
+#[tokio::test]
+async fn a_move_of_many_files_stops_at_the_first_request_without_an_answer() {
+    for silent in ["get b.mov", "put news/b.mov"] {
+        let (setup, backend) = project("local", silent).await;
+        let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
+        let (status, answer) = setup.answer("/admin/media/bulk-move", body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_stopped(&setup, &backend, &answer, "").await;
+        let moved = serde_json::json!([{"from": "a.mov", "to": "news/a.mov"}]);
+        assert_eq!(answer["moved"], moved, "{silent}");
+    }
+}
+
+#[tokio::test]
+async fn a_deletion_of_many_files_stops_at_the_first_request_without_an_answer() {
+    let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
+    for (silent, step) in [
+        ("delete b.mov".to_owned(), ""),
+        (format!("delete {thumbnail}"), "variant cleanup failed: "),
+    ] {
+        let (setup, backend) = project("local", &silent).await;
+        let body = serde_json::json!({"filenames": NAMES});
+        let (_, answer) = setup.answer("/admin/media/bulk-delete", body).await;
+        assert_stopped(&setup, &backend, &answer, step).await;
+        assert_eq!(answer["deleted"], serde_json::json!(["a.mov"]), "{silent}");
+    }
+}
+
+#[tokio::test]
+async fn old_names_stay_blocked_once_the_storage_does_not_answer() {
+    let (setup, backend) = project("local", "delete a.mov").await;
+    let body = serde_json::json!({"filenames": NAMES, "target_space": "news"});
+    let (_, answer) = setup.answer("/admin/media/bulk-move", body).await;
+    assert_eq!(answer["moved"].as_array().unwrap().len(), 3, "{answer}");
+    let requests = backend.requests.lock().unwrap().clone();
+    let deleted: Vec<_> = requests
+        .iter()
+        .filter(|request| request.starts_with("delete"))
+        .collect();
+    assert_eq!(deleted, ["delete a.mov"]);
+    let pool = &setup.state.pool;
+    for name in NAMES {
+        assert!(uploads::read_blocked(pool, name).await.unwrap(), "{name}");
+        let new_name = format!("news/{name}");
+        assert!(!uploads::read_blocked(pool, &new_name).await.unwrap());
+    }
+}

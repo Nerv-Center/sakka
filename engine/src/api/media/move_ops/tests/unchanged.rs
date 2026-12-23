@@ -105,14 +105,24 @@ impl Setup {
 
     /// Move files to another storage and return the answer.
     pub(super) async fn migrate(&self, body: serde_json::Value) -> serde_json::Value {
-        let request = post_request("/admin/media/migrate", Some(&self.session), body);
+        let (status, answer) = self.answer("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::OK);
+        answer
+    }
+
+    pub(super) async fn answer(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        let request = post_request(path, Some(&self.session), body);
         let response = crate::api::router(self.state.clone())
             .oneshot(request)
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        let status = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        serde_json::from_slice(&body).unwrap()
+        (status, serde_json::from_slice(&body).unwrap())
     }
 
     pub(super) async fn delete(&self, name: &str) -> StatusCode {

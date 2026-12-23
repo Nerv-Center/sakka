@@ -28,14 +28,18 @@ impl StorageCopy {
                 self.written.push(path.to_owned());
                 Ok(())
             }
-            Err(UploadNewError::Conflict)
-                if destination
-                    .get_sized(path, Some(data.len() as u64))
-                    .await
-                    .is_ok_and(|existing| existing == data) =>
-            {
-                self.unowned = true;
-                Ok(())
+            Err(UploadNewError::Conflict) => {
+                let existing = destination.get_sized(path, Some(data.len() as u64)).await;
+                match existing {
+                    Ok(existing) if existing == data => {
+                        self.unowned = true;
+                        Ok(())
+                    }
+                    Err(error) if sakka_media::is_unanswered(&error) => {
+                        Err(UploadNewError::Rejected(error))
+                    }
+                    _ => Err(UploadNewError::Conflict),
+                }
             }
             Err(error) => {
                 self.unowned |= matches!(error, UploadNewError::Unknown(_));

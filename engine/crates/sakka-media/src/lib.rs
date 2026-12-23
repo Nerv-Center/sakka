@@ -124,6 +124,17 @@ pub fn is_missing(error: &anyhow::Error) -> bool {
         .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Whether `error`, from a [`MediaBackend`], says that a request was cut off
+/// because the storage took too long. The next one can take as long.
+pub fn is_unanswered(error: &anyhow::Error) -> bool {
+    match error.downcast_ref() {
+        Some(UploadNewError::Rejected(error) | UploadNewError::Unknown(error)) => {
+            is_unanswered(error)
+        }
+        _ => error.is::<tokio::time::error::Elapsed>(),
+    }
+}
+
 /// Outcome of a variant-cache eviction pass (see
 /// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
 /// was scanned or evicted, which is also the value returned by the default

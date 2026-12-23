@@ -503,11 +503,22 @@ async fn bulk_delete_owned(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
+    // The failure of a file whose storage request was cut off. Each file after
+    // it would wait as long, so none is tried and all fail with it.
+    let mut stopped: Option<String> = None;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
+        if let Some(message) = &stopped {
+            failed.push(BulkDeleteFailure::new(
+                filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                message.clone(),
+            ));
+            continue;
+        }
         let _lease = operations::lease(&state).await?;
         let mut claim = match operations::claim_current(
             &state,
@@ -544,10 +555,14 @@ async fn bulk_delete_owned(
                 if let Err(error) =
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
+                    let message = format!("variant cleanup failed: {error}");
+                    if sakka_media::is_unanswered(&error) {
+                        stopped = Some(message.clone());
+                    }
                     failed.push(BulkDeleteFailure::new(
                         filename.clone(),
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("variant cleanup failed: {error}"),
+                        message,
                     ));
                     diverged += 1;
                     continue;
@@ -609,6 +624,9 @@ async fn bulk_delete_owned(
                 .await;
             }
             Err(e) => {
+                if sakka_media::is_unanswered(&e) {
+                    stopped = Some(e.to_string());
+                }
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,

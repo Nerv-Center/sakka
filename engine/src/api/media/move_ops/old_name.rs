@@ -6,8 +6,13 @@ use sakka_db::media::uploads::Claim;
 /// Delete what is left under the old name `from` of a moved file, which `claim`
 /// still holds, and free the name: the files made from it and, where a rename
 /// copies, the original. Whoever used the name again could make an old file
-/// public, so when a deletion fails the name stays blocked.
-pub(super) async fn clear(backend: &dyn sakka_media::MediaBackend, claim: Claim, from: &str) {
+/// public, so when a deletion fails the name stays blocked. Returns whether the
+/// storage answered.
+pub(super) async fn clear(
+    backend: &dyn sakka_media::MediaBackend,
+    claim: Claim,
+    from: &str,
+) -> bool {
     let deleted = async {
         if backend.rename_copies() {
             backend.delete(from).await?;
@@ -15,6 +20,7 @@ pub(super) async fn clear(backend: &dyn sakka_media::MediaBackend, claim: Claim,
         super::super::operations::delete_variants(backend, from).await
     }
     .await;
+    let answered = !deleted.as_ref().is_err_and(sakka_media::is_unanswered);
     let settled = match deleted {
         Ok(()) => claim.finish().await,
         Err(error) => {
@@ -29,4 +35,5 @@ pub(super) async fn clear(backend: &dyn sakka_media::MediaBackend, claim: Claim,
     if let Err(error) = settled {
         tracing::error!(filename = %from, %error, "could not settle the old name of a moved file");
     }
+    answered
 }

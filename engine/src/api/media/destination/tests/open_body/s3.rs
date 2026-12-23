@@ -161,17 +161,21 @@ async fn a_request_has_60_seconds_and_5_more_for_each_started_mb() {
 
         let started = Instant::now();
         let written = ending(backend.upload_new("a.pdf", &data, "application/pdf")).await;
-        assert!(matches!(written, Err(UploadNewError::Unknown(_))));
+        let error = written.unwrap_err();
+        assert!(matches!(error, UploadNewError::Unknown(_)));
+        assert!(sakka_media::is_unanswered(&error.into()));
         assert_eq!(started.elapsed().as_secs(), limit);
 
         let started = Instant::now();
         let variant = backend.upload(".variants/a.webp", &data, "image/webp");
-        assert!(ending(variant).await.is_err());
+        let error = ending(variant).await.unwrap_err();
+        assert!(sakka_media::is_unanswered(&error));
         assert_eq!(started.elapsed().as_secs(), limit);
 
         let started = Instant::now();
         let read = backend.get_sized("a.pdf", Some(size as u64));
-        assert!(ending(read).await.is_err());
+        let error = ending(read).await.unwrap_err();
+        assert!(sakka_media::is_unanswered(&error));
         assert_eq!(started.elapsed().as_secs(), limit);
     }
     // No request has longer than one for 55 MB, whatever size is recorded.
@@ -193,8 +197,13 @@ async fn a_list_and_a_delete_without_an_answer_end_after_60_seconds() {
     assert_eq!(started.elapsed().as_secs(), 60);
 
     let started = Instant::now();
-    assert!(ending(backend.delete("a.pdf")).await.is_err());
+    let error = ending(backend.delete("a.pdf")).await.unwrap_err();
+    assert!(sakka_media::is_unanswered(&error));
     assert_eq!(started.elapsed().as_secs(), 60);
+
+    let renamed = backend.rename_sized("a.pdf", "b.pdf", Some(1));
+    let error = ending(renamed).await.unwrap_err();
+    assert!(sakka_media::is_unanswered(&error));
 }
 
 #[tokio::test]

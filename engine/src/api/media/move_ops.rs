@@ -354,6 +354,9 @@ async fn bulk_move_owned(
     // Each renamed file with its claim, so the batch can be put back.
     let mut renamed: Vec<Renamed> = Vec::new();
     let mut destinations = HashMap::new();
+    // The failure of a file whose storage request was cut off. Each file after
+    // it would wait as long, so none is tried and all fail with it.
+    let mut stopped: Option<String> = None;
 
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
@@ -384,6 +387,15 @@ async fn bulk_move_owned(
                 from: filename.clone(),
                 to: new_name,
             });
+            continue;
+        }
+
+        if let Some(message) = &stopped {
+            failed.push(BulkDeleteFailure::new(
+                filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                message.clone(),
+            ));
             continue;
         }
 
@@ -517,6 +529,9 @@ async fn bulk_move_owned(
                     super::operations::rename_failed(media_backend.as_ref(), claim, &new_name, &e)
                         .await;
                 or_put_back(ended, &mut renamed).await?;
+                if sakka_media::is_unanswered(&e) {
+                    stopped = Some(e.to_string());
+                }
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -648,12 +663,22 @@ async fn bulk_move_owned(
     }
     drop(lease);
     if db_sync_error.is_none() {
+        let mut answered = true;
         for moved in renamed {
+            if !answered {
+                // The dropped claim keeps the old name blocked.
+                tracing::warn!(
+                    filename = %moved.from,
+                    "Media moved but its old files were not deleted, because the storage does not answer; the old name stays blocked"
+                );
+                continue;
+            }
             // A lease for each file, as for its rename. Without one the claim
             // keeps the old name blocked when it is dropped.
             match recovery::read(&state.project_dir, &state.pool).await {
                 Ok(_lease) => {
-                    old_name::clear(moved.backend.as_ref(), moved.claim, &moved.from).await;
+                    answered =
+                        old_name::clear(moved.backend.as_ref(), moved.claim, &moved.from).await;
                 }
                 Err(error) => tracing::warn!(
                     filename = %moved.from,
@@ -941,8 +966,19 @@ async fn migrate_owned(
         .await
         .map_err(super::upload_limits_error)?;
     let mut destinations = None;
+    // The failure of a file whose storage request was cut off. Each file after
+    // it would wait as long, so none is tried and all fail with it.
+    let mut stopped: Option<String> = None;
 
     for row in &files {
+        if let Some(message) = &stopped {
+            failed.push(BulkDeleteFailure::new(
+                row.filename.clone(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                message.clone(),
+            ));
+            continue;
+        }
         let gate = recovery::read(&state.project_dir, &state.pool).await?;
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
             .await
@@ -1036,10 +1072,14 @@ async fn migrate_owned(
             Ok(d) => d,
             Err(e) => {
                 claim.finish_unchanged().await?;
+                let message = format!("read failed: {e}");
+                if sakka_media::is_unanswered(&e) {
+                    stopped = Some(message.clone());
+                }
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("read failed: {e}"),
+                    message,
                 ));
                 continue;
             }
@@ -1069,13 +1109,16 @@ async fn migrate_owned(
             Ok(()) => copy
                 .put_variants(src.as_ref(), dst.as_ref(), &row.filename, file_bytes)
                 .await
-                .map_err(|error| format!("variant copy failed: {error}")),
-            Err(error) => Err(format!("upload failed: {error}")),
+                .map_err(|error| ("variant copy failed", error)),
+            Err(error) => Err(("upload failed", error.into())),
         };
-        if let Err(message) = copied {
+        if let Err((step, error)) = copied {
+            let message = format!("{step}: {error}");
+            let mut unanswered = sakka_media::is_unanswered(&error);
             let mut copy_may_remain = copy.has_unowned();
             if let Err(error) = copy.delete_written(dst.as_ref()).await {
                 copy_may_remain = true;
+                unanswered |= sakka_media::is_unanswered(&error);
                 tracing::warn!(
                     filename = %row.filename,
                     backend = %body.destination,
@@ -1087,6 +1130,9 @@ async fn migrate_owned(
                 claim.record_replica().await?;
             }
             claim.finish_unchanged().await?;
+            if unanswered {
+                stopped = Some(message.clone());
+            }
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1223,10 +1269,14 @@ async fn migrate_owned(
             } else if let Err(error) =
                 super::operations::delete_with_variants(src.as_ref(), &row.filename).await
             {
+                let message = format!("source cleanup failed: {error}");
+                if sakka_media::is_unanswered(&error) {
+                    stopped = Some(message.clone());
+                }
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("source cleanup failed: {error}"),
+                    message,
                 ));
                 claim.record_replica().await?;
             }
