@@ -62,6 +62,9 @@ pub async fn set_disabled_authorized(
     if disabled && is_last_admin(&mut tx, id).await? {
         return Ok(AccessUpdate::LastAdmin);
     }
+    if disabled {
+        crate::post_schedules::block_scheduled_in(&mut tx, id, None).await?;
+    }
 
     let revision: i64 = sqlx::query_scalar(sq(
         "UPDATE bootstrap_claim SET access_revision = access_revision + 1
@@ -82,7 +85,6 @@ pub async fn set_disabled_authorized(
     let action = if disabled {
         revoke_credentials(&mut tx, id).await?;
         revoke_submit_keys(&mut tx, id).await?;
-        crate::post_schedules::block_scheduled_in(&mut tx, id, None).await?;
         actions::USER_DISABLE
     } else {
         actions::USER_ENABLE

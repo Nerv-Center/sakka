@@ -169,6 +169,16 @@ fn role_in(uid: &str, space: &str, roles: &str) -> String {
     )
 }
 
+/// The account `uid` is enabled and holds a role that may write in the space
+/// whose slug is `space`.
+pub(crate) fn may_write(uid: &str, space: &str) -> String {
+    format!(
+        "(EXISTS (SELECT 1 FROM users reach_user WHERE reach_user.id = {uid} \
+         AND reach_user.disabled = FALSE) AND {})",
+        role_in(uid, space, WRITE_ROLE)
+    )
+}
+
 /// `uid` may read the space whose slug is `slug`: it exists, and it is public
 /// or unlisted, or `uid` holds a role in it.
 pub fn space(uid: &str, slug: &str) -> String {

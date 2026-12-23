@@ -39,6 +39,9 @@ pub(crate) async fn set_in(
     space_slug: &str,
     role: &str,
 ) -> Result<()> {
+    if !is_write_role(role) {
+        crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
+    }
     sqlx::query(crate::sq(
         "INSERT INTO space_permissions (user_id, space_slug, role)
          VALUES ($1, $2, $3)
@@ -49,9 +52,6 @@ pub(crate) async fn set_in(
     .bind(role)
     .execute(&mut **tx)
     .await?;
-    if !is_write_role(role) {
-        crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
-    }
     Ok(())
 }
 
@@ -146,6 +146,7 @@ async fn delete_in(
     user_id: i64,
     space_slug: &str,
 ) -> Result<()> {
+    crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
     sqlx::query(crate::sq(
         "DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
     ))
@@ -153,7 +154,6 @@ async fn delete_in(
     .bind(space_slug)
     .execute(&mut **tx)
     .await?;
-    crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
     Ok(())
 }
 

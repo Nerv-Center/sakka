@@ -206,6 +206,7 @@ fn the_built_site_leaves_out_the_posts_blocked_before_they_were_due() {
         sakka_db::posts::sync_from_dir(&pool, &project.path().join("content"))
             .await
             .unwrap();
+        let mut accounts = Vec::new();
         for name in authors {
             let author = sakka_db::users::create(&pool, name, "x", sakka_db::users::Role::User)
                 .await
@@ -220,20 +221,25 @@ fn the_built_site_leaves_out_the_posts_blocked_before_they_were_due() {
                 .await
                 .unwrap();
             assert_eq!(set.rows_affected(), 1);
-            match name {
-                "disabled" => {
-                    let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
-                    sakka_db::users::set_disabled_authorized(&pool, author, true, actor)
-                        .await
-                        .unwrap();
-                }
-                "removed" => sakka_db::permissions::delete(&pool, author, "news")
-                    .await
-                    .unwrap(),
-                _ => {}
-            }
+            accounts.push((name, author));
         }
-        sakka_db::test_support::backdate_access_loss(&pool, 0).await;
+        sakka_db::test_support::lose_access_before_due(&pool, async {
+            for (name, author) in accounts {
+                match name {
+                    "disabled" => {
+                        let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+                        sakka_db::users::set_disabled_authorized(&pool, author, true, actor)
+                            .await
+                            .unwrap();
+                    }
+                    "removed" => sakka_db::permissions::delete(&pool, author, "news")
+                        .await
+                        .unwrap(),
+                    _ => {}
+                }
+            }
+        })
+        .await;
         pool.close().await;
     });
     let output = project.path().join("public");

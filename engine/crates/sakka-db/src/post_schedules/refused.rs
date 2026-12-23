@@ -8,41 +8,52 @@
 
 use crate::post_documents::PostLocation;
 use crate::post_schedules::Tx;
-use crate::{Db, Pool, content_references, sq};
+use crate::{Db, Pool, content_references, reach, sq};
 
-/// Block every scheduled post of `user`, in `space` or everywhere. A post whose
-/// time has passed stays public. The caller holds the publication queue, so no
-/// scheduler publishes one of them at the same time, and calls this before it
-/// deletes the account.
+/// Block the scheduled posts of `user`, in `space` or everywhere, before the
+/// caller takes the user's access. Only a space where the enabled account holds
+/// a write role now can lose it, so a post that got a new time after an earlier
+/// loss keeps it. A post whose time has passed stays public and is not changed.
+/// The caller holds the publication queue, so no scheduler publishes one of
+/// them at the same time.
 pub(crate) async fn block_scheduled_in(
     tx: &mut Tx<'_>,
     user: i64,
     space: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let now = sakka_content::dates::now_seconds();
-    for sql in [
+    let posts = format!(
         "UPDATE posts SET access_lost_at=$1 WHERE author_id=$2 AND access_lost_at IS NULL \
-         AND publish_at IS NOT NULL AND publish_at<>'' \
-         AND (CAST($3 AS TEXT) IS NULL OR space=$3)",
+         AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3) AND {writes}",
+        due = reach::due_by("posts.publish_at", now),
+        writes = reach::may_write("$2", "posts.space"),
+    );
+    let trashed = format!(
         "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE author_id=$2 AND access_lost_at IS NULL \
-         AND (CAST($3 AS TEXT) IS NULL OR reference_key IN (SELECT post.key FROM content_references post \
-         JOIN content_references home ON home.key=post.owner_key WHERE home.kind='space' AND home.slug=$3))",
-    ] {
-        sqlx::query(sq(sql))
+         AND reference_key IN (SELECT post.key FROM content_references post \
+         JOIN content_references home ON home.key=post.owner_key WHERE home.kind='space' \
+         AND (CAST($3 AS TEXT) IS NULL OR home.slug=$3) AND {})",
+        reach::may_write("$2", "home.slug"),
+    );
+    for sql in [posts, trashed] {
+        sqlx::query(sq(&sql))
             .bind(now)
             .bind(user)
             .bind(space)
             .execute(&mut **tx)
             .await?;
     }
-    sqlx::query(sq(
+    let schedules = format!(
         "UPDATE post_document_schedules SET state='blocked' WHERE requested_by=$1 AND state='waiting' \
-         AND (CAST($2 AS TEXT) IS NULL OR post_id IN (SELECT post_id FROM post_document_heads WHERE space=$2))",
-    ))
-    .bind(user)
-    .bind(space)
-    .execute(&mut **tx)
-    .await?;
+         AND post_id IN (SELECT h.post_id FROM post_document_heads h \
+         WHERE (CAST($2 AS TEXT) IS NULL OR h.space=$2) AND {})",
+        reach::may_write("$1", "h.space"),
+    );
+    sqlx::query(sq(&schedules))
+        .bind(user)
+        .bind(space)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -56,8 +67,8 @@ pub async fn refused_managed_posts<'e>(
         "SELECT p.space,p.category,p.slug FROM posts p WHERE p.draft=FALSE AND {} AND {} \
          AND EXISTS (SELECT 1 FROM post_route_reservations r \
          WHERE r.space=p.space AND r.category=p.category AND r.slug=p.slug)",
-        crate::reach::refused_schedule("p"),
-        crate::reach::due_by("p.publish_at", now.as_second()),
+        reach::refused_schedule("p"),
+        reach::due_by("p.publish_at", now.as_second()),
     );
     let rows: Vec<(String, String, String)> = sqlx::query_as(sq(&sql)).fetch_all(executor).await?;
     Ok(rows

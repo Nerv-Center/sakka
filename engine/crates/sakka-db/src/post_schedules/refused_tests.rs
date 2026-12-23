@@ -2,7 +2,7 @@
 //! happens to the account or the post's address meanwhile.
 
 use super::*;
-use crate::test_support::{backdate_access_loss, cleanup, pool};
+use crate::test_support::{cleanup, lose_access_before_due, pool};
 use crate::users::set_disabled_authorized;
 
 const PAST: &str = "2020-01-01T00:00:00Z";
@@ -118,8 +118,7 @@ async fn a_post_due_after_the_loss_stays_blocked_until_its_time_changes() {
     for kind in ["blog", "wiki"] {
         for loss in LOSSES {
             let (pool, author) = desk(kind, PAST).await;
-            lose(&pool, author, loss).await;
-            backdate_access_loss(&pool, 0).await;
+            lose_access_before_due(&pool, lose(&pool, author, loss)).await;
             assert!(!is_public(&pool).await, "{kind}, {loss:?}");
 
             if !matches!(loss, Loss::Deleted) {
@@ -135,6 +134,66 @@ async fn a_post_due_after_the_loss_stays_blocked_until_its_time_changes() {
             let moved = row("post", "2021-01-01T00:00:00Z", None);
             crate::posts::upsert(&pool, &moved).await.unwrap();
             assert!(is_public(&pool).await, "{kind}, {loss:?}: new time");
+            cleanup(pool).await;
+        }
+    }
+}
+
+/// Somebody else gives the post a new time while its author has no access. The
+/// author has none left to lose, so the new time publishes the post, also when
+/// it comes back from the trash.
+#[tokio::test]
+async fn a_new_time_outlives_a_later_change_to_an_author_without_access() {
+    for first in [Loss::Disabled, Loss::Removed, Loss::Demoted] {
+        for second in LOSSES {
+            for trashed in [false, true] {
+                let (pool, author) = desk("blog", LATER).await;
+                lose(&pool, author, first).await;
+                let new_time = "2998-01-01T00:00:00Z";
+                crate::posts::upsert(&pool, &row("post", new_time, None))
+                    .await
+                    .unwrap();
+                if trashed {
+                    crate::posts::trash(&pool, "desk", "general", "post")
+                        .await
+                        .unwrap();
+                }
+                lose(&pool, author, second).await;
+                if trashed {
+                    crate::posts::restore(&pool, &row("post", new_time, None))
+                        .await
+                        .unwrap();
+                }
+                assert_eq!(
+                    refused_schedules(&pool).await.unwrap(),
+                    Default::default(),
+                    "{first:?}, then {second:?}, trashed: {trashed}"
+                );
+                cleanup(pool).await;
+            }
+        }
+    }
+}
+
+/// A post that is public already keeps its row unchanged. A time that cannot
+/// be read has not passed.
+#[tokio::test]
+async fn a_loss_is_recorded_only_on_posts_not_yet_due() {
+    for (publish_at, expected) in [("", 0), (PAST, 0), (LATER, 1), ("soon", 1)] {
+        for loss in LOSSES {
+            let (pool, author) = desk("blog", LATER).await;
+            sqlx::query(sq("UPDATE posts SET publish_at=$1"))
+                .bind(publish_at)
+                .execute(&pool)
+                .await
+                .unwrap();
+            lose(&pool, author, loss).await;
+            let recorded: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE access_lost_at IS NOT NULL")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(recorded, expected, "{publish_at:?}, {loss:?}");
             cleanup(pool).await;
         }
     }

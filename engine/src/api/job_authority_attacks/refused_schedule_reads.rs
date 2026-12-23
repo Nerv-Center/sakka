@@ -98,11 +98,13 @@ async fn desk(cause: Cause) -> Desk {
         .await
         .unwrap();
     }
-    match cause {
-        Cause::AccountDisabled => h.set_disabled(&keeper.1, author.0, true).await,
-        Cause::RoleRemoved => h.remove_grant(&keeper.1, NEWS, author.0).await,
-    }
-    sakka_db::test_support::backdate_access_loss(h.pool(), 0).await;
+    sakka_db::test_support::lose_access_before_due(h.pool(), async {
+        match cause {
+            Cause::AccountDisabled => h.set_disabled(&keeper.1, author.0, true).await,
+            Cause::RoleRemoved => h.remove_grant(&keeper.1, NEWS, author.0).await,
+        }
+    })
+    .await;
     Desk {
         h,
         keeper,
@@ -296,7 +298,9 @@ async fn a_due_post_is_hidden_only_when_the_loss_came_first() {
         desk.h.set_disabled(&desk.keeper.1, author, true).await;
         for lost_first in [false, true] {
             if lost_first {
-                sakka_db::test_support::backdate_access_loss(pool, 0).await;
+                desk.h.set_disabled(&desk.keeper.1, author, false).await;
+                let disable = desk.h.set_disabled(&desk.keeper.1, author, true);
+                sakka_db::test_support::lose_access_before_due(pool, disable).await;
                 desk.h.set_disabled(&desk.keeper.1, author, false).await;
             }
             let case = format!("managed: {managed}, lost first: {lost_first}");

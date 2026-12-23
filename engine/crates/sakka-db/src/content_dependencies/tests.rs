@@ -216,10 +216,15 @@ async fn menu_link_error(publish_at: &str, refused: bool) -> anyhow::Error {
         .await
         .unwrap();
     if let Some(author) = author {
-        crate::permissions::delete(&pool, author, "game")
+        crate::permissions::set(&pool, author, "game", "author")
             .await
             .unwrap();
-        crate::test_support::backdate_access_loss(&pool, 0).await;
+        crate::test_support::lose_access_before_due(&pool, async {
+            crate::permissions::delete(&pool, author, "game")
+                .await
+                .unwrap();
+        })
+        .await;
     }
     references::backfill(&pool).await.unwrap();
     let reference = references::owned(

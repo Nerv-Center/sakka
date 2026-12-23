@@ -134,8 +134,7 @@ impl Site {
 
     /// The author of `refused` lost access before its publish time.
     async fn lose_before_due(&self, cause: Cause) {
-        self.lose(cause).await;
-        sakka_db::test_support::backdate_access_loss(&self.pool, 0).await;
+        sakka_db::test_support::lose_access_before_due(&self.pool, self.lose(cause)).await;
     }
 
     async fn status(&self, slug: &str) -> StatusCode {

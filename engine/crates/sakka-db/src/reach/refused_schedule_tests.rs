@@ -74,13 +74,15 @@ async fn desk() -> Desk {
     post(&pool, "due-removed", Some(removed), Some(PAST)).await;
     post(&pool, "plain-disabled", Some(disabled), None).await;
     let actor = crate::grant_authority::GrantActor::GlobalToken;
-    crate::users::set_disabled_authorized(&pool, disabled, true, actor)
-        .await
-        .unwrap();
-    crate::permissions::delete(&pool, removed, "desk")
-        .await
-        .unwrap();
-    crate::test_support::backdate_access_loss(&pool, 0).await;
+    crate::test_support::lose_access_before_due(&pool, async {
+        crate::users::set_disabled_authorized(&pool, disabled, true, actor)
+            .await
+            .unwrap();
+        crate::permissions::delete(&pool, removed, "desk")
+            .await
+            .unwrap();
+    })
+    .await;
     Desk {
         pool,
         removed,

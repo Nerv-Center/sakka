@@ -464,16 +464,36 @@ pub async fn post_from_file(
     .await
 }
 
-/// Move every recorded loss of access to the Unix time `at`, so that a post due
-/// since then lost its author before its time. Panics if none is recorded.
-pub async fn backdate_access_loss(pool: &crate::Pool, at: i64) {
-    let moved = sqlx::query(crate::sq(
-        "UPDATE posts SET access_lost_at=$1 WHERE access_lost_at IS NOT NULL",
-    ))
-    .bind(at)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Run `loss`, which takes an author's access, as if every publication time were
+/// still ahead, and then let the times pass: the loss lies before all of them.
+/// Panics if no post records it.
+pub async fn lose_access_before_due(pool: &crate::Pool, loss: impl Future<Output = ()>) {
+    let times: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT space,category,slug,publish_at FROM posts WHERE publish_at<>''")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE posts SET publish_at='2999-01-01T00:00:00Z' WHERE publish_at<>''")
+        .execute(pool)
+        .await
+        .unwrap();
+    loss.await;
+    for (space, category, slug, publish_at) in times {
+        sqlx::query(crate::sq(
+            "UPDATE posts SET publish_at=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+        ))
+        .bind(publish_at)
+        .bind(space)
+        .bind(category)
+        .bind(slug)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let moved = sqlx::query("UPDATE posts SET access_lost_at=0 WHERE access_lost_at IS NOT NULL")
+        .execute(pool)
+        .await
+        .unwrap();
     assert_ne!(moved.rows_affected(), 0, "no post records a loss of access");
 }
 
