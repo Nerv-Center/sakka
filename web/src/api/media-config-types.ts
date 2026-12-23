@@ -22,6 +22,8 @@ export interface MediaConfigResponse {
   upload_default: string | null
   /** The default for uploads to private spaces. Null when there is none. */
   private_upload_default: string | null
+  /** The default for uploads to private spaces while the upload default is an S3 storage. Null when there is none. */
+  private_upload_default_with_s3: string | null
   backends: BackendConfigResponse[]
   s3_available: boolean
   /** Backends saved since the server started: added or changed ones, then

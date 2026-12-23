@@ -17,6 +17,8 @@ pub(crate) struct UploadSelection {
     /// Where an upload that names no storage keeps a private file. An S3
     /// default gives way to local storage.
     pub(crate) private_effective: Option<String>,
+    /// Where such a file goes, or would go, while the default is S3.
+    pub(crate) private_with_s3: Option<String>,
     pub(crate) available: Vec<String>,
     selected_is_s3: bool,
 }
@@ -98,14 +100,15 @@ impl UploadSelection {
                 .is_some_and(|definition| definition.backend_type == backend_type)
         };
         let selected_is_s3 = has_type(&selected, "s3");
+        let is_local = |name: &&String| has_type(name, "local");
+        let private_with_s3 = available
+            .iter()
+            .filter(is_local)
+            .find(|name| *name == "local")
+            .or_else(|| available.iter().find(is_local))
+            .cloned();
         let private_effective = if selected_is_s3 {
-            let is_local = |name: &&String| has_type(name, "local");
-            available
-                .iter()
-                .filter(is_local)
-                .find(|name| *name == "local")
-                .or_else(|| available.iter().find(is_local))
-                .cloned()
+            private_with_s3.clone()
         } else {
             effective.clone()
         };
@@ -113,6 +116,7 @@ impl UploadSelection {
             selected,
             effective,
             private_effective,
+            private_with_s3,
             available,
             selected_is_s3,
         }

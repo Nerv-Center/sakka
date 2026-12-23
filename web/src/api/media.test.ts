@@ -30,6 +30,7 @@ it('setDefaultUploadBackend puts the selected name and returns the media config'
     selected_upload_backend: 'archive',
     upload_default: 'archive',
     private_upload_default: 'archive',
+    private_upload_default_with_s3: 'archive',
     backends: [{
       name: 'archive',
       type: 'local',

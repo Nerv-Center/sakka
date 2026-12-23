@@ -24,7 +24,7 @@ vi.mock('@/api/media', () => ({
   getMediaConfig: vi.fn(), getUploadUsage: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(), setDefaultUploadBackend: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
-const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false, loaded: true, upload_available: true, has_access_key: false, has_secret_key: false }], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local' as string | null, private_upload_default: 'local' as string | null, s3_available: false, restart_required: [] as string[] }
+const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false, loaded: true, upload_available: true, has_access_key: false, has_secret_key: false }], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local' as string | null, private_upload_default: 'local' as string | null, private_upload_default_with_s3: 'local' as string | null, s3_available: false, restart_required: [] as string[] }
 const GB = 1073741824
 const UPLOAD_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes']
 const USAGE = { used_bytes: 0, allowance_bytes: null, site_used_bytes: 19756849562, site_cap_bytes: null, free_space_floor_bytes: null }
@@ -472,10 +472,12 @@ describe('MediaSettings', () => {
     })
 
     it.each([
-      { privateDefault: 'local', lines: ['New uploads can be opened by anyone on the internet with the link.', 'Private spaces are not affected.'] },
+      { privateDefault: 'studio', lines: ['New uploads can be opened by anyone on the internet with the link.', 'Private spaces are not affected.'] },
       { privateDefault: null, lines: ['New uploads can be opened by anyone on the internet with the link.', "Private spaces can't upload without local storage."] },
     ])('asks before making an S3 storage the default (private uploads: $privateDefault)', async ({ privateDefault, lines }) => {
-      vi.mocked(getMediaConfig).mockResolvedValue({ ...storage, private_upload_default: privateDefault })
+      // The current default does not say where private files go after the switch.
+      const current = privateDefault ? null : 'local'
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...storage, private_upload_default: current, private_upload_default_with_s3: privateDefault })
       vi.mocked(setDefaultUploadBackend).mockResolvedValue({ ...storage, upload_default: 'archive', selected_upload_backend: 'archive' })
       const w = mount(MediaSettings); await flushPromises()
       await action(w, 'archive', 'Make default')!.trigger('click')

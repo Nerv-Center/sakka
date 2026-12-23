@@ -240,3 +240,35 @@ async fn the_config_names_the_storage_of_private_uploads() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_config_names_the_storage_of_private_uploads_under_an_s3_default() {
+    let private = |body: &Value| {
+        ["private_upload_default", "private_upload_default_with_s3"]
+            .map(|field| body.get(field).cloned())
+    };
+    let missing_default = format!("{BASE}[media]\ndefault_upload_backend = 'gone'\n{BACKENDS}");
+    let running = server(&missing_default).await;
+    assert_eq!(
+        private(&get_config(&running).await),
+        [Some(json!(null)), Some(json!("local"))]
+    );
+
+    let running = server(&format!("{BASE}{BACKENDS}")).await;
+    let changed = json!({
+        "name": "local", "type": "local", "public_url": "https://changed.example"
+    });
+    let (status, body) = send(&running, "PUT", Some(changed)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        private(&body),
+        [Some(json!(null)), Some(json!("archive"))],
+        "the default local storage waits for a restart"
+    );
+
+    let running = server(&format!("{BASE}[media.backends.cold]\ntype = 's3'\n")).await;
+    assert_eq!(
+        private(&get_config(&running).await),
+        [Some(json!(null)), Some(json!(null))]
+    );
+}

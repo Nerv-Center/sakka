@@ -641,7 +641,7 @@ async function runMigration() {
       :subject="{ name: pendingDefault.name, label: t('settings.mediaSettings.backends.s3Label') }"
       :details="[
         t('settings.mediaSettings.backends.defaultPublic'),
-        t(config.private_upload_default
+        t(config.private_upload_default_with_s3
           ? 'settings.mediaSettings.backends.defaultPrivateKept'
           : 'settings.mediaSettings.backends.defaultPrivateBlocked'),
       ]"

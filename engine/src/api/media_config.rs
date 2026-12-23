@@ -46,6 +46,10 @@ pub struct MediaConfigResponse {
     /// The usable default for uploads to private spaces, or null if there is none.
     #[schemars(schema_with = "upload_default_schema")]
     pub private_upload_default: Option<String>,
+    /// The default for uploads to private spaces while the upload default is an
+    /// S3 storage, or null if there is none. It does not depend on the current default.
+    #[schemars(schema_with = "upload_default_schema")]
+    pub private_upload_default_with_s3: Option<String>,
     /// All configured backends.
     pub backends: Vec<BackendConfigResponse>,
     /// Whether S3 support is compiled in.
@@ -161,6 +165,7 @@ fn build_response(config: &SiteConfig, state: &AppState) -> MediaConfigResponse 
         selected_upload_backend: selection.selected,
         upload_default: selection.effective,
         private_upload_default: selection.private_effective,
+        private_upload_default_with_s3: selection.private_with_s3,
         backends,
         s3_available: cfg!(feature = "s3"),
         restart_required: MediaBackendDefinitions::read(&config.media).differing_from(loaded),

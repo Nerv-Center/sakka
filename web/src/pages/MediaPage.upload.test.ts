@@ -24,7 +24,7 @@ const GB = 1024 ** 3
 const REFUSED = 'Could not upload holiday-video.mp4: your upload limit is reached, 1.9 GB of 2.0 GB used. This file is 120.0 MB.'
 const local = { name: 'local', type: 'local', path_style: false, loaded: true, upload_available: true, has_access_key: false, has_secret_key: false }
 const archive = { ...local, name: 'archive' }
-const initialConfig = { backends: [local], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', private_upload_default: 'local', restart_required: [], s3_available: false }
+const initialConfig = { backends: [local], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', private_upload_default: 'local', private_upload_default_with_s3: 'local', restart_required: [], s3_available: false }
 const existingFile: AdminMediaEntry = {
   filename: 'existing.png', content_type: 'image/png', size: 1024, sha256: 'existing', uploaded_at: 1,
   url: '/media/existing.png', backend: 'local', backend_kind: 'local', is_private: false,
@@ -275,7 +275,7 @@ describe('MediaPage upload backend', () => {
   it('requires a storage choice when a private space has no default', async () => {
     const cold = { ...local, name: 'cold', type: 's3' }
     vi.mocked(getMediaConfig).mockResolvedValue({
-      ...initialConfig, backends: [cold], upload_default: 'cold', selected_upload_backend: 'cold', private_upload_default: null,
+      ...initialConfig, backends: [cold], upload_default: 'cold', selected_upload_backend: 'cold', private_upload_default: null, private_upload_default_with_s3: null,
     })
     vi.mocked(listSpaces).mockResolvedValue([
       { slug: 'vault', name: 'Vault', space_type: 'blog', category_count: 0, visibility: 'private' },
