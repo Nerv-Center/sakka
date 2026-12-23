@@ -375,7 +375,8 @@ async fn prune(pool: &Pool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, feature = "postgres"))]
+#[cfg(test)]
+#[cfg(feature = "postgres")]
 mod lock_order_tests;
 #[cfg(test)]
 mod tests;
