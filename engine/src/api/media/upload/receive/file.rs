@@ -1,6 +1,6 @@
 //! The temporary file an upload is received into.
-//! It lives in a folder of the project, closed to other users of the machine
-//! where the disk has permissions. It holds a lock while its upload runs, and
+//! It lives in a folder of the project. Other users of the machine cannot open
+//! it where the disk has permissions. It holds a lock while its upload runs, and
 //! is removed when dropped. [`remove_leftovers`] removes the files of a server
 //! that ended without dropping them.
 
@@ -14,7 +14,7 @@ use tempfile::NamedTempFile;
 
 use crate::api::ApiError;
 use crate::api::media::upload::limits::disk_too_full;
-use crate::project_lock::{ordinary, private_directory, private_file};
+use crate::project_lock::{ordinary, private_file};
 
 const PREFIX: &str = ".tmp-";
 
@@ -31,23 +31,18 @@ fn is_folder(path: &Path) -> anyhow::Result<bool> {
     Ok(ordinary(path)?.is_some_and(|metadata| metadata.is_dir()))
 }
 
-/// A folder that exists is used whatever its permissions are, because each
-/// file in it is private itself.
-fn create_missing(directory: &Path) -> anyhow::Result<()> {
-    if is_folder(directory)? {
-        return Ok(());
-    }
-    match private_directory(directory) {
-        // Two uploads can create it at once.
-        Err(error) if !is_folder(directory)? => Err(error),
-        _ => Ok(()),
-    }
-}
-
+/// The folder needs no permissions of its own, because each file in it is
+/// private itself.
 fn open_directory(project: &Path) -> anyhow::Result<PathBuf> {
     let directory = directory(project);
-    create_missing(&directory)
-        .with_context(|| format!("cannot use the upload folder {}", directory.display()))?;
+    let opened = match std::fs::create_dir(&directory) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error.into()),
+        _ => is_folder(&directory).and_then(|found| {
+            anyhow::ensure!(found, "it is not a folder");
+            Ok(())
+        }),
+    };
+    opened.with_context(|| format!("cannot use the upload folder {}", directory.display()))?;
     Ok(directory)
 }
 

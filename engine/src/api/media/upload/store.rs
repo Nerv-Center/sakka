@@ -2,11 +2,10 @@
 //! The task that stores a file also starts its follow-up work, so a client
 //! that leaves early cannot skip it.
 
-use crate::api::media::upload::{UploadAdmission, followup, names, queue_encodes};
+use crate::api::media::upload::{NewFile, followup, names, queue_encodes};
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
-use axum::body::Bytes;
-use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
+use sakka_db::media::{MediaRow, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
 
@@ -14,13 +13,16 @@ use std::sync::Arc;
 /// The storage itself limits how long a write may take.
 pub(super) async fn store_upload(
     state: Arc<AppState>,
-    original: MediaRow,
-    data: Bytes,
-    admission: UploadAdmission,
+    file: NewFile,
     user: &AuthUser,
     presenting_hash: Option<String>,
-    limits: UploadLimits,
 ) -> Result<MediaEntry, ApiError> {
+    let NewFile {
+        row: original,
+        data,
+        admission,
+        limits,
+    } = file;
     let user_id = user.id;
     let requester = user.account_id();
     let site_totals = super::limits::sees_site_totals(user);

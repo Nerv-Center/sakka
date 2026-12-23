@@ -161,7 +161,15 @@ pub async fn upload(
         let checked = within_work_limit(uploader.check(&mut destinations, file, permit)).await?;
         uploaded.push(match checked {
             Checked::Known(entry) => entry,
-            Checked::New(file) => uploader.store(*file).await?,
+            Checked::New(file) => {
+                store::store_upload(
+                    uploader.state.clone(),
+                    *file,
+                    &uploader.user,
+                    uploader.presenting_hash.clone(),
+                )
+                .await?
+            }
         });
     }
 
@@ -242,21 +250,6 @@ impl Uploader {
             permit = slot => Ok(permit?),
             () = stopped(self.state.upload_stop.subscribe()) => Err(shutting_down()),
         }
-    }
-
-    /// Stores a checked file and starts its follow-up work. Both go on when
-    /// the client leaves.
-    async fn store(&self, file: NewFile) -> Result<MediaEntry, ApiError> {
-        store::store_upload(
-            self.state.clone(),
-            file.row,
-            file.data,
-            file.admission,
-            &self.user,
-            self.presenting_hash.clone(),
-            file.limits,
-        )
-        .await
     }
 
     /// Loads and checks a received file and locks the storage it goes to.
