@@ -503,20 +503,15 @@ async fn bulk_delete_owned(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
-    // The failure of a file whose storage request was cut off. Each file after
-    // it would wait as long, so none is tried and all fail with it.
-    let mut stopped: Option<String> = None;
+    // Whether a storage request was cut off.
+    let mut stopped = false;
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
-        if let Some(message) = &stopped {
-            failed.push(BulkDeleteFailure::new(
-                filename.clone(),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                message.clone(),
-            ));
+        if stopped {
+            failed.push(batch::not_tried(filename));
             continue;
         }
         let _lease = operations::lease(&state).await?;
@@ -556,9 +551,7 @@ async fn bulk_delete_owned(
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
                     let message = format!("variant cleanup failed: {error}");
-                    if sakka_media::is_unanswered(&error) {
-                        stopped = Some(message.clone());
-                    }
+                    stopped = sakka_media::is_unanswered(&error);
                     failed.push(BulkDeleteFailure::new(
                         filename.clone(),
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -624,9 +617,7 @@ async fn bulk_delete_owned(
                 .await;
             }
             Err(e) => {
-                if sakka_media::is_unanswered(&e) {
-                    stopped = Some(e.to_string());
-                }
+                stopped = sakka_media::is_unanswered(&e);
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,

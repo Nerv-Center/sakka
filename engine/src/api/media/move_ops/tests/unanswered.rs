@@ -6,6 +6,8 @@ use sakka_db::media::{self, uploads};
 use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend};
 use std::sync::{Arc, Mutex};
 
+const NOT_TRIED: &str = "Not tried. The storage stopped answering.";
+
 const NAMES: [&str; 3] = ["a.mov", "b.mov", "c.mov"];
 
 /// A storage that copies on a rename, notes each request and cuts off `silent`.
@@ -92,8 +94,8 @@ async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
     (setup, backend)
 }
 
-/// Check that `answer` lists the second file and, with the same error, the
-/// third, which the storage was never asked for and which can still be used.
+/// Check that `answer` lists the second file and, as not tried, the third,
+/// which the storage was never asked for and which can still be used.
 async fn assert_stopped(setup: &Setup, storage: &Silent, answer: &serde_json::Value, step: &str) {
     let silent = &storage.silent;
     let failed = answer["failed"].as_array().unwrap();
@@ -101,7 +103,7 @@ async fn assert_stopped(setup: &Setup, storage: &Silent, answer: &serde_json::Va
     assert_eq!(names, ["b.mov", "c.mov"], "{silent}: {answer}");
     let error = failed[0]["error"].as_str().unwrap();
     assert!(error.starts_with(step), "{silent}: {answer}");
-    assert_eq!(failed[1]["error"], error, "{silent}: {answer}");
+    assert_eq!(failed[1]["error"], NOT_TRIED, "{silent}: {answer}");
     assert_eq!(failed[1]["status"], failed[0]["status"], "{silent}");
     assert!(!storage.asked_for("c.mov"), "{silent}");
     let pool = &setup.state.pool;
