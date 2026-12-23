@@ -562,7 +562,31 @@ async fn rename_updates_manifest() {
 #[tokio::test]
 async fn rename_nonexistent_fails() {
     let (_tmp, backend) = setup();
-    assert!(backend.rename("nope.png", "blog/nope.png").await.is_err());
+    let error = backend
+        .rename("nope.png", "blog/nope.png")
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Source file not found: nope.png");
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Rejected(_))
+    ));
+}
+
+#[tokio::test]
+async fn rename_that_moved_the_file_and_failed_is_unknown() {
+    let (tmp, backend) = setup();
+    backend.upload("a.png", b"a", "image/png").await.unwrap();
+    // A folder in place of the manifest, which cannot be written then.
+    let manifest = tmp.path().join(".manifest.json");
+    std::fs::remove_file(&manifest).unwrap();
+    std::fs::create_dir(&manifest).unwrap();
+    let error = backend.rename("a.png", "b.png").await.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Unknown(_))
+    ));
+    assert!(tmp.path().join("b.png").exists());
 }
 
 #[tokio::test]
@@ -575,9 +599,12 @@ async fn rename_to_existing_fails() {
         .await
         .unwrap();
 
-    let result = backend.rename("a.png", "blog/b.png").await;
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("already exists"));
+    let error = backend.rename("a.png", "blog/b.png").await.unwrap_err();
+    assert!(error.to_string().contains("already exists"));
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Conflict)
+    ));
 }
 
 // --- Variant path round-trip tests ---

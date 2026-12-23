@@ -99,6 +99,18 @@ impl std::fmt::Display for UploadNewError {
 
 impl std::error::Error for UploadNewError {}
 
+impl UploadNewError {
+    /// `error` as `kind`, which a caller finds with `downcast_ref`, still
+    /// shown with its own text.
+    pub(crate) fn with_text(
+        kind: fn(anyhow::Error) -> Self,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        let text = error.to_string();
+        anyhow::Error::from(kind(error)).context(text)
+    }
+}
+
 /// Outcome of a variant-cache eviction pass (see
 /// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
 /// was scanned or evicted, which is also the value returned by the default
@@ -184,7 +196,9 @@ pub trait MediaBackend: Send + Sync {
 
     /// Rename/move a file from one path to another. Where
     /// [`Self::rename_copies`], the file under `from` stays, and the caller
-    /// deletes it once nothing refers to it.
+    /// deletes it once nothing refers to it. An error that carries
+    /// [`UploadNewError::Conflict`] or [`UploadNewError::Rejected`] moved
+    /// nothing; after any other one the file can be in either place.
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
 
     /// Whether [`Self::rename`] writes a copy and leaves the original, as an

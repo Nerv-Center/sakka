@@ -558,6 +558,47 @@ async fn a_bulk_move_that_meets_a_database_error_puts_its_files_back() {
 }
 
 #[tokio::test]
+async fn a_local_move_to_a_name_taken_on_disk_leaves_the_file_as_it_was() {
+    for (path, body) in [
+        (
+            "/admin/media/move",
+            serde_json::json!({"from": "blog/a.mov", "to": "a.mov"}),
+        ),
+        (
+            "/admin/media/bulk-move",
+            serde_json::json!({"filenames": ["blog/a.mov"], "target_space": ""}),
+        ),
+    ] {
+        let setup = Setup::new().await;
+        let pool = &setup.state.pool;
+        seed_space(pool, setup.tmp.path(), "blog", "public").await;
+        grant_space_role(pool, setup.admin, "blog", "author").await;
+        for name in ["a.mov", "blog/a.mov"] {
+            setup.add(name).await;
+        }
+        // The first file leaves its name, but its source copy stays there.
+        let copy = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+        });
+        let status = setup.post("/admin/media/migrate", copy).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        let away = serde_json::json!({"from": "a.mov", "to": "news/a.mov"});
+        let status = setup.post("/admin/media/move", away).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+
+        let status = setup.post(path, body.clone()).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        setup.assert_unchanged(&["blog/a.mov"]).await;
+
+        std::fs::remove_file(setup.tmp.path().join("media/a.mov")).unwrap();
+        let status = setup.post(path, body).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert!(media::find(pool, "a.mov").await.unwrap().is_some());
+        assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
+    }
+}
+
+#[tokio::test]
 async fn a_database_error_before_the_first_write_leaves_the_file_as_it_was() {
     let single = serde_json::json!({"from": "a.mov", "to": "news/a.mov"});
     let batch = serde_json::json!({"filenames": ["a.mov"], "target_space": "news"});

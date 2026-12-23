@@ -289,7 +289,10 @@ impl MediaBackend for S3Backend {
 
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {
         // Read the source file
-        let data = self.get(from).await?;
+        let data = self
+            .get(from)
+            .await
+            .map_err(|error| UploadNewError::with_text(UploadNewError::Rejected, error))?;
 
         // Get content type from the source object (use a reasonable default)
         let content_type = match from
