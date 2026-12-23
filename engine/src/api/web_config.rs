@@ -14,6 +14,8 @@ use kiban::{
 use std::{sync::Arc, time::Duration};
 /// How long a route may run before it answers 504 Gateway Timeout.
 pub(crate) const ROUTE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How large the whole request of a media upload may be.
+pub(crate) const UPLOAD_BODY_BYTES: usize = 55 * 1024 * 1024;
 /// How long a media upload may run. It ends earlier once the client stops
 /// sending, see `media::upload::receive::UPLOAD_IDLE_TIMEOUT`.
 pub(crate) const UPLOAD_ROUTE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -27,7 +29,7 @@ pub(crate) fn is_media_upload(method: &Method, path: &str) -> bool {
 fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
     let upload = is_media_upload(&method, path);
     let body_limit = match (method.as_str(), path) {
-        _ if upload => 55 * 1024 * 1024,
+        _ if upload => UPLOAD_BODY_BYTES,
         ("PUT", "/media-cap/{cap}") => crate::api::media_cap_handler::MAX_CAP_BODY_BYTES,
         ("PUT", "/v1/baitai/jobs/{id}/variant/{format}") => {
             crate::api::baitai_handler::MAX_VARIANT_BYTES

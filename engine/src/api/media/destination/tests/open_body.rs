@@ -12,6 +12,7 @@ use tokio::time::Instant;
 
 mod access;
 mod queue;
+mod refused_forms;
 #[cfg(feature = "s3")]
 mod s3;
 mod storage;
@@ -104,6 +105,19 @@ impl OpenUpload {
     }
 }
 
+/// The routes and limits of the running server, not the API's alone, and the
+/// head of an upload request to it.
+fn running_server(state: &Arc<AppState>, session: &str) -> (axum::Router, Request<()>) {
+    let app = crate::api::apply_global_limits(
+        axum::Router::new().nest("/api", crate::api::router(state.clone())),
+        state.clone(),
+    );
+    let mut head = request(session, Body::empty()).map(|_| ());
+    *head.uri_mut() = "/api/media".parse().unwrap();
+    head.extensions_mut().insert(crate::api::local_peer());
+    (app, head)
+}
+
 async fn read(answer: axum::response::Response) -> (StatusCode, String) {
     let status = answer.status();
     let body = to_bytes(answer.into_body(), 64 * 1024).await.unwrap();
@@ -194,14 +208,7 @@ async fn assert_nothing_locked(project: &Path, state: &AppState) {
 async fn an_upload_that_sends_a_little_every_20_seconds_succeeds_after_10_minutes() {
     let (_project, state, session) = upload_fixture().await;
     tokio::time::pause();
-    // The routes and limits of the running server, not the API's alone.
-    let app = crate::api::apply_global_limits(
-        axum::Router::new().nest("/api", crate::api::router(state.clone())),
-        state.clone(),
-    );
-    let mut head = request(&session, Body::empty()).map(|_| ());
-    *head.uri_mut() = "/api/media".parse().unwrap();
-    head.extensions_mut().insert(crate::api::local_peer());
+    let (app, head) = running_server(&state, &session);
     let started = Instant::now();
     let upload = OpenUpload::open(app, head, file_start("slow.pdf")).await;
     upload.send(" ").await;
@@ -351,7 +358,7 @@ async fn a_disconnect_half_way_leaves_nothing_behind() {
             let reset = std::io::ErrorKind::ConnectionReset.into();
             working(upload.body.send(Err(reset))).await.unwrap();
             let answer = working(upload.answer).await.unwrap();
-            assert!(!answer.status().is_success());
+            assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
         } else {
             upload.answer.abort();
             assert!(working(upload.answer).await.unwrap_err().is_cancelled());

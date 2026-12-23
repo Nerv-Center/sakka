@@ -12,12 +12,14 @@ use std::time::Duration;
 use axum::body::{Body, BodyDataStream, Bytes};
 use axum::extract::multipart::{Field, Multipart, MultipartError};
 use axum::extract::{FromRequest, Request};
+use axum::http::StatusCode;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
 use tokio_stream::Stream;
 
 use crate::api::ApiError;
 use crate::api::media::MAX_FILE_SIZE;
+use crate::api::web_config::UPLOAD_BODY_BYTES;
 
 mod file;
 #[cfg(test)]
@@ -123,7 +125,7 @@ impl Pace {
                         if lock(&self.arrivals).too_long {
                             field_too_long()
                         } else {
-                            error.into()
+                            refused_form(error)
                         }
                     });
                 }
@@ -144,6 +146,26 @@ impl Pace {
 
 fn field_too_long() -> ApiError {
     ApiError::bad_request("A form field is too long")
+}
+
+/// The answer to a form the parser gave up on. A body that could not be read
+/// for another reason than its size is a server error.
+fn refused_form(error: MultipartError) -> ApiError {
+    // The limit is set around the paced body, so its error arrives wrapped
+    // more than once and the parser's own status does not find it.
+    let too_large =
+        std::iter::successors(std::error::Error::source(&error), |&error| error.source())
+            .any(|error| error.is::<http_body_util::LengthLimitError>());
+    if too_large {
+        ApiError::payload_too_large(format!(
+            "Upload too large (max {} MB)",
+            UPLOAD_BODY_BYTES / 1024 / 1024
+        ))
+    } else if error.status() == StatusCode::BAD_REQUEST {
+        ApiError::bad_request(format!("Failed to read upload: {error}"))
+    } else {
+        error.into()
+    }
 }
 
 /// The multipart form of one upload request.
