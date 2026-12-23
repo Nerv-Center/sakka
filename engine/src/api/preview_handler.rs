@@ -160,8 +160,9 @@ pub(crate) async fn store_section_preview_render(
         .await
         .map_err(|_| ApiError::internal("Preview task failed"))??
     };
+    let capture = Arc::clone(&permit);
     let html = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _permit = capture;
         render()
     })
     .await
@@ -173,7 +174,8 @@ pub(crate) async fn store_section_preview_render(
         },
     )?;
     let owner_id = (user.role != "admin").then_some(user.id);
-    store_preview_entry(state, html, Some(script_sources), Some(assets), owner_id).await
+    let (scripts, assets) = (Some(script_sources), Some(assets));
+    store_preview_entry(state, html, scripts, assets, owner_id, Some(permit)).await
 }
 
 async fn store_preview_entry(
@@ -182,9 +184,10 @@ async fn store_preview_entry(
     script_sources: Option<Vec<String>>,
     assets: Option<assets::ThemeAssets>,
     owner_id: Option<i64>,
+    permit: Option<Arc<PreviewPermit>>,
 ) -> Result<String, ApiError> {
-    let html =
-        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, &html).await;
+    let (pool, project) = (&state.pool, &state.project_dir);
+    let html = crate::media_read::finish_rendered_html(pool, project, html, permit.clone()).await;
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry_hash = hash.clone();
@@ -271,7 +274,7 @@ pub async fn store_preview(
         None
     };
     let owner_id = (user.role != "admin").then_some(user.id);
-    let raw = store_preview_entry(&state, payload.html, None, assets, owner_id).await?;
+    let raw = store_preview_entry(&state, payload.html, None, assets, owner_id, None).await?;
     Ok(Json(StorePreviewResponse { token: raw }))
 }
 
@@ -420,7 +423,7 @@ mod tests {
             .unwrap();
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
         let admin_token =
-            store_preview_entry(&state, "CTF{admin_preview}".into(), None, None, None)
+            store_preview_entry(&state, "CTF{admin_preview}".into(), None, None, None, None)
                 .await
                 .unwrap();
         let app = crate::api::router(state.clone());
@@ -755,6 +758,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -815,6 +819,7 @@ mod tests {
                 r#"<html><body><img src="/media/a.png" alt="{}"></body></html>"#,
                 sakka_content::render::library_media::LIBRARY_ALT
             ),
+            None,
             None,
             None,
             None,
@@ -916,12 +921,12 @@ mod tests {
         tokio::time::pause();
         let directory = tempfile::tempdir().unwrap();
         let preview_path = directory.path().to_owned();
-        let assets = assets::ThemeAssets {
+        let assets = Some(assets::ThemeAssets {
             theme: "draft".into(),
             base_url: "http://localhost".into(),
             directory: Arc::new(directory),
-        };
-        let token = store_preview_entry(&state, "<html></html>".into(), None, Some(assets), None)
+        });
+        let token = store_preview_entry(&state, "<html></html>".into(), None, assets, None, None)
             .await
             .unwrap();
         assert!(preview_path.exists());

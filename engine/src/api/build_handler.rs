@@ -95,7 +95,7 @@ pub async fn preview(
     })
     .await?;
     let html =
-        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, &html).await;
+        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, html, None).await;
     Ok(Json(PreviewResult { html }))
 }
 
