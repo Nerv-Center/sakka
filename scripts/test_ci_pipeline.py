@@ -639,6 +639,19 @@ class PipelineTests(unittest.TestCase):
             self.assertNotIn('when', step)
             previous = name
 
+    def test_steps_that_share_a_command_list_get_only_their_own_marker(self):
+        workflows = deepcopy(self.workflows)
+        steps = workflows['main']['steps']
+        shared = steps['check-format']['commands'] = steps['test-web']['commands'] = ['true']
+        generated = local_pipeline(workflows)['steps']
+        for name, other in (('check-format', 'test-web'), ('test-web', 'check-format')):
+            with self.subTest(step=name):
+                commands = generated[name]['commands']
+                self.assertEqual(2, len(commands))
+                self.assertIn(f'/{name}.ok', commands[-1])
+                self.assertNotIn(f'/{other}.ok', '\n'.join(commands))
+        self.assertEqual(['true'], shared)
+
     def test_local_replay_prepares_once(self):
         generated = local_pipeline(self.workflows)['steps']
         self.assertEqual('fetch-cargo', CHECKS[0])
