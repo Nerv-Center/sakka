@@ -166,7 +166,7 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
     let admission = admit(&state, &row).await;
     let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
     assert_eq!(
-        result.err().expect("parent alias must be rejected").0,
+        result.expect_err("parent alias must be rejected").0,
         axum::http::StatusCode::BAD_REQUEST
     );
     assert!(!temporary.path().join("media/Vault/new.pdf").exists());
@@ -482,7 +482,7 @@ async fn a_space_turned_private_during_an_upload_keeps_the_file_off_remote_stora
         .await
         .unwrap();
     let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
-    let refused = result.err().expect("the upload must be sent again");
+    let refused = result.expect_err("the upload must be sent again");
     assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
     assert!(!temporary.path().join("media/vault/late.pdf").exists());
     assert!(
