@@ -26,6 +26,24 @@ pub async fn begin_operator_write(
 ) -> anyhow::Result<BeginOperatorWrite> {
     let mut tx = crate::begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
+    authorize(tx, actor).await
+}
+
+/// [`begin_operator_write`] for creating a section page or saving its draft.
+/// Neither changes a public page, so the write leaves the publication queue
+/// alone. Every other page write changes what a build shows and needs the queue.
+pub async fn begin_draft_write(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+) -> anyhow::Result<BeginOperatorWrite> {
+    let tx = crate::begin_write(pool).await?;
+    authorize(tx, actor).await
+}
+
+async fn authorize(
+    mut tx: crate::WriteTransaction,
+    actor: GrantActor<'_>,
+) -> anyhow::Result<BeginOperatorWrite> {
     match crate::grant_authority::current_operator(&mut tx, actor).await? {
         GrantStatus::Current => Ok(BeginOperatorWrite::Granted(PageWrite { tx })),
         GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),

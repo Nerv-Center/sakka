@@ -137,10 +137,18 @@ async fn validate_slug(
 
 // ── Handlers ─────────────────────────────────────────────────────────
 
+/// What a page write can change, which decides whether it takes the
+/// publication queue.
+enum PageChange {
+    Draft,
+    Public,
+}
+
 async fn begin_page_write(
     state: &AppState,
     auth_user: &AuthUser,
     headers: &HeaderMap,
+    change: PageChange,
 ) -> Result<sakka_db::pages::PageWrite, ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::pages::BeginOperatorWrite;
@@ -160,7 +168,11 @@ async fn begin_page_write(
         },
         None => GrantActor::GlobalToken,
     };
-    match sakka_db::pages::begin_operator_write(&state.pool, actor).await? {
+    let begun = match change {
+        PageChange::Draft => sakka_db::pages::begin_draft_write(&state.pool, actor).await?,
+        PageChange::Public => sakka_db::pages::begin_operator_write(&state.pool, actor).await?,
+    };
+    match begun {
         BeginOperatorWrite::Granted(writer) => Ok(writer),
         BeginOperatorWrite::CredentialRevoked => Err(ApiError(
             StatusCode::UNAUTHORIZED,
@@ -237,7 +249,7 @@ pub async fn create(
     if tmpl.mode == "sections" {
         let draft = editor::initial_draft(&body.title, &body.template);
         draft.validate(&slug).map_err(ApiError::bad_request)?;
-        let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+        let mut writer = begin_page_write(&state, &auth_user, &headers, PageChange::Draft).await?;
         let id = writer
             .create_section(&slug, &draft, &body.template)
             .await
@@ -252,7 +264,7 @@ pub async fn create(
         return Ok(Json(CreatePageResponse { id, slug }));
     }
 
-    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers, PageChange::Public).await?;
     let id = writer
         .create(
             &slug,
@@ -313,7 +325,7 @@ pub async fn update(
             .to_string()
     };
 
-    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers, PageChange::Public).await?;
     let updated = writer
         .update(
             &slug,
@@ -357,7 +369,7 @@ pub async fn delete(
             "Wait for publication to finish before deleting this page",
         ));
     }
-    let mut writer = begin_page_write(&state, &auth_user, &headers).await?;
+    let mut writer = begin_page_write(&state, &auth_user, &headers, PageChange::Public).await?;
     let deleted = writer.delete(&slug).await?;
 
     if !deleted {

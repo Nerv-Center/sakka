@@ -87,6 +87,63 @@ async fn json(response: axum::response::Response) -> serde_json::Value {
     .unwrap()
 }
 
+async fn queue_clock(state: &AppState) -> i64 {
+    sqlx::query_scalar("SELECT last_created_at FROM publication_queue_state WHERE id=1")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+}
+
+/// A write that takes the publication queue moves its clock. The next build
+/// shows a block page as it is saved, but a section page only once published.
+#[tokio::test]
+async fn only_page_writes_that_change_the_site_take_the_publication_queue() {
+    let (_tmp, state, token) = app().await;
+    let app = crate::api::router(state.clone());
+    let draft = initial_draft("Sections", "blank-sections");
+    for (method, uri, body, takes_queue) in [
+        (
+            "POST",
+            "/admin/pages",
+            serde_json::json!({"slug":"sections","title":"Sections","template":"blank-sections"}),
+            false,
+        ),
+        (
+            "PUT",
+            "/admin/pages/sections/editor",
+            serde_json::json!({"draft":draft,"expected_revision":0}),
+            false,
+        ),
+        (
+            "POST",
+            "/admin/pages",
+            serde_json::json!({"slug":"block","title":"Block","template":"blank-block"}),
+            true,
+        ),
+        (
+            "PUT",
+            "/admin/pages/block",
+            serde_json::json!({
+                "title":"Block","mode":"block","body":[],"layout":"default","in_nav":true
+            }),
+            true,
+        ),
+    ] {
+        let before = queue_clock(&state).await;
+        let response = app
+            .clone()
+            .oneshot(request(method, uri, &token, body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{method} {uri}");
+        assert_eq!(
+            queue_clock(&state).await != before,
+            takes_queue,
+            "{method} {uri}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn editor_save_is_private_and_stale_requests_fail() {
     let (_tmp, state, token) = app().await;
