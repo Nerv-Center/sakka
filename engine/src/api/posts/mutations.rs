@@ -562,9 +562,6 @@ pub async fn update(
             && !refused_schedule_at(&mut *tx, &saved_at)
                 .await?
                 .refuses(&saved_at, fm.publish_at.as_deref());
-        if !is_publishing {
-            changes.retain(|change| *change != "publish");
-        }
         if is_publishing {
             sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
                 .await?;
@@ -600,16 +597,7 @@ pub async fn update(
 
         {
             let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
-            let msg = if is_publishing {
-                append_note(format!("Publish {}", new_slug))
-            } else {
-                let subject = if changes.is_empty() {
-                    format!("Touch {}", new_slug)
-                } else {
-                    format!("Update {}: {}", new_slug, changes.join(", "))
-                };
-                append_note(subject)
-            };
+            let msg = append_note(edit_subject(&new_slug, is_publishing, &changes));
             crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
         }
 
@@ -650,6 +638,28 @@ pub async fn update(
         Ok(Json(info))
     })
     .await
+}
+
+/// The first line of the git commit of an edit. A draft turned off without
+/// publishing the post is a change of its `draft` field.
+fn edit_subject(slug: &str, publishes: bool, changes: &[&str]) -> String {
+    if publishes {
+        return format!("Publish {slug}");
+    }
+    if changes.is_empty() {
+        return format!("Touch {slug}");
+    }
+    let changes: Vec<_> = changes
+        .iter()
+        .map(|change| {
+            if *change == "publish" {
+                "draft"
+            } else {
+                *change
+            }
+        })
+        .collect();
+    format!("Update {slug}: {}", changes.join(", "))
 }
 
 pub(crate) async fn record_contributor(
@@ -859,4 +869,27 @@ fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
         ));
     }
     Ok(Some(value.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_subject;
+
+    #[test]
+    fn the_commit_of_an_edit_names_a_draft_turned_off_without_publishing() {
+        for (publishes, changes, subject) in [
+            (true, vec!["publish"], "Publish entry"),
+            (true, vec!["schedule"], "Publish entry"),
+            (false, vec!["publish"], "Update entry: draft"),
+            (
+                false,
+                vec!["title", "publish"],
+                "Update entry: title, draft",
+            ),
+            (false, vec!["unpublish"], "Update entry: unpublish"),
+            (false, vec![], "Touch entry"),
+        ] {
+            assert_eq!(edit_subject("entry", publishes, &changes), subject);
+        }
+    }
 }
