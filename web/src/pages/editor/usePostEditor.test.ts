@@ -195,7 +195,7 @@ it.each([
     expect(updatePost).toHaveBeenLastCalledWith('notes', 'ideas', 'due', expect.objectContaining({ draft, publish_at: stored }))
 
     incomplete = false
-    input.element.dispatchEvent(new Event('input'))
+    await input.setValue('')
     expect(editor.publishAt.value).toBeNull()
   } finally { vi.useRealTimers() }
 })

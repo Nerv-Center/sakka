@@ -20,6 +20,14 @@ function handleInput(event: Event) {
   if (props.time && !input.value && input.validity.badInput) return
   emit('update:modelValue', input.value)
 }
+
+/** Clearing the parts of an incomplete time sends no input event, so the field is read again when it is left. */
+function handleBlur(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (!props.time || input.value || !props.modelValue) return
+  if (input.validity.badInput) input.value = props.modelValue
+  else emit('update:modelValue', '')
+}
 </script>
 
 <template>
@@ -29,5 +37,6 @@ function handleInput(event: Event) {
     :lang="locale || undefined"
     class="text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
     @input="handleInput"
+    @blur="handleBlur"
   >
 </template>
