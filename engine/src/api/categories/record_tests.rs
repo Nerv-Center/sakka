@@ -65,7 +65,7 @@ pub(super) async fn fixture_with_slug(
     (state, owner, token, first)
 }
 
-async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState) {
+pub(super) async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState) {
     let actor = sakka_db::test_support::writer(&state.pool, owner).await;
     let op = sakka_db::publications::posts::enqueue_post(
         &state.pool,
@@ -90,7 +90,7 @@ async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState)
     .unwrap();
 }
 
-async fn finish_operation(
+pub(super) async fn finish_operation(
     state: &AppState,
     op: &sakka_db::publications::Operation,
     input: Option<&PublishedPostInput>,

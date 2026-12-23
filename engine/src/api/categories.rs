@@ -419,6 +419,9 @@ mod deletion;
 #[cfg(test)]
 mod record_tests;
 pub use deletion::delete;
+pub(crate) use deletion::drive;
+#[cfg(test)]
+pub(crate) use deletion::run_deletions_to_end;
 
 #[cfg(test)]
 mod tests {

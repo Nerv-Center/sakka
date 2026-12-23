@@ -58,6 +58,13 @@ pub(super) fn start(
         });
     }
 
+    // Continue running category deletes one bounded batch at a time.
+    tokio::spawn(crate::api::categories::drive(
+        state.clone(),
+        Duration::from_millis(500),
+        Duration::from_secs(2),
+    ));
+
     // Hourly cleanup of expired/stale data.
     {
         let cleanup_pool = pool.clone();
@@ -85,6 +92,14 @@ pub(super) fn start(
                 // Honeypot retention: drop entries not seen in 30 days.
                 if let Err(e) = db::honeypot::delete_older_than(&cleanup_pool, 30).await {
                     tracing::warn!("Honeypot cleanup error: {e}");
+                }
+                if let Err(e) = db::category_deletions::delete_ended_before(
+                    &cleanup_pool,
+                    sakka_content::dates::now_seconds() - 604_800,
+                )
+                .await
+                {
+                    tracing::warn!("Category delete cleanup error: {e}");
                 }
                 // Variant-cache retention: cap the regenerable .variants/
                 // outputs so they can't fill the disk unbounded. 0 = unlimited

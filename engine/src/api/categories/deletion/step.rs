@@ -63,10 +63,6 @@ pub(crate) enum StopReason {
     TargetMissing(String),
 }
 
-#[allow(
-    dead_code,
-    reason = "The background worker records these fields after step execution is wired"
-)]
 impl StopReason {
     pub(crate) fn code(&self) -> &'static str {
         match self {

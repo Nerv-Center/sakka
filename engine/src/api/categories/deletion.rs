@@ -12,6 +12,15 @@ use scan::*;
 pub(crate) mod step;
 use step::StepError;
 
+mod runner;
+pub(crate) use runner::drive;
+#[cfg(test)]
+pub(crate) use runner::run_deletions_to_end;
+#[cfg(test)]
+use runner::run_once;
+#[cfg(test)]
+mod runner_tests;
+
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,

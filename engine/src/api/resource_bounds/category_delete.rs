@@ -191,12 +191,12 @@ async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
 /// waits for the commit; the delete's time is judged from a release build.
 /// On a 504 the thread is measured until the answer: the delete's first 30 s,
 /// which do the same work per post as the rest.
-#[ignore = "needs the runner"]
 #[tokio::test]
 async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
     let instance = seeded_with(MANY_POSTS, 0).await;
     let started = Instant::now();
     let probed = probe_while(&instance.app, delete(&instance)).await;
+    crate::api::categories::run_deletions_to_end(&instance.state).await;
     let commit_time = committed(&instance, started).await;
     eprintln!(
         "{MANY_POSTS} posts: status {}, took {:?}, committed after {commit_time:?}, \
@@ -204,7 +204,12 @@ async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
         probed.answer.status, probed.took, probed.probe_late
     );
     assert!(
-        [StatusCode::OK, StatusCode::GATEWAY_TIMEOUT].contains(&probed.answer.status),
+        [
+            StatusCode::OK,
+            StatusCode::ACCEPTED,
+            StatusCode::GATEWAY_TIMEOUT,
+        ]
+        .contains(&probed.answer.status),
         "{}",
         probed.answer.start
     );
