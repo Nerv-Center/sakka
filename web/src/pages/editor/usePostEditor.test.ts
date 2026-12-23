@@ -275,23 +275,63 @@ describe('a page that loses its publication time', () => {
     expect(page.editor.postStatus.value).toBe('draft')
   })
 
-  it.each([
-    ['is still scheduled', {}], ['was published at its time', { publish_at: '2026-10-01T09:00:00Z' }], ['was saved as a draft already', { draft: true, publish_at: null }],
-  ])('becomes a draft when the tab was closed before the save and the page %s', async (_, now) => {
+  /** Closes the tab, which runs nothing more, and opens the page again as the server has it now. */
+  async function reopen(page: Page, now: Record<string, unknown>) {
+    window.dispatchEvent(new Event('pagehide'))
+    const copy = { ...localStorage }
+    page.wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(0)
+    localStorage.clear()
+    updatePost.mockClear()
+    for (const [key, value] of Object.entries(copy)) localStorage.setItem(key, value)
+    return load(now)
+  }
+
+  it.each([['is still scheduled', {}], ['was saved as a draft already', { draft: true, publish_at: null }]])('becomes a draft when the tab was closed before the save and the page %s', async (_, now) => {
     const page = await load()
     field(page).element.focus()
     await field(page).setValue('')
-    window.dispatchEvent(new Event('pagehide'))
-    // A closed tab runs nothing more: the copy is all that is left of the page.
-    const copy = { ...localStorage }
-    page.wrapper.unmount()
-    localStorage.clear()
-    for (const [key, value] of Object.entries(copy)) localStorage.setItem(key, value)
-    const again = await load(now)
+    const again = await reopen(page, now)
     if (again.editor.pendingDraft.value) again.editor.draftAutosave.restoreDraft()
     await vi.advanceTimersByTimeAsync(5000)
     expect(sent().map(([draft]) => draft)).toEqual(sent().map(() => true))
     expect(again.editor.postStatus.value).toBe('draft')
+  })
+
+  it.each([['at its time', later, '2099-01-02T00:00:00Z'], ['with another time', '2026-10-01T09:00:00Z', null]])('takes the text of the copy but stays public when it was published %s before the page was opened again', async (_, time, now) => {
+    const page = await load()
+    field(page).element.focus()
+    await field(page).setValue('')
+    page.editor.title.value = 'Edited'
+    if (now) vi.setSystemTime(now)
+    const again = await reopen(page, { publish_at: time })
+    if (again.editor.pendingDraft.value) again.editor.draftAutosave.restoreDraft()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: false }))
+    expect(again.editor.postStatus.value).toBe('published')
+  })
+
+  it('stays a draft when a copy from before is restored', async () => {
+    const page = await load({ publish_at: null })
+    page.editor.title.value = 'Edited'
+    const again = await reopen(page, { publish_at: null, draft: true })
+    again.editor.draftAutosave.restoreDraft()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: true }))
+  })
+
+  it('leaves no copy without the time when the time is put back before the tab is closed', async () => {
+    const time = '2099-01-01T00:00:00.000Z'
+    const page = await load({ publish_at: time })
+    const shown = field(page).element.value
+    field(page).element.focus()
+    await field(page).setValue('')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(localStorage).toHaveLength(1)
+    await field(page).setValue(shown)
+    const again = await reopen(page, { publish_at: time })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([again.editor.publishAt.value, again.editor.postStatus.value, sent()]).toEqual([time, 'scheduled', []])
   })
 
   it.each(['2000-01-01', '2026-12-01T09:00:00', 'soon'])('becomes a draft when its stored time %s cannot be read', async (text) => {

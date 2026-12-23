@@ -814,7 +814,8 @@ export function usePostEditor(onMissing: (message: string) => void) {
   })
 
   function preserveDraft() {
-    if (!formLoaded.value || !isDirty.value) return true
+    if (!formLoaded.value) return true
+    if (!isDirty.value) { draftAutosave.dropOwnCopy(); return true }
     const persisted = draftAutosave.persistDraft()
     if (!persisted) error.value = 'Local recovery failed. Save before leaving.'
     return persisted
