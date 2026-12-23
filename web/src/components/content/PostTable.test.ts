@@ -77,7 +77,7 @@ describe('PostTable interactions', () => {
     for (const [title, limited] of [['First', true], ['Second', false]] as const) {
       await w.get(`button[aria-label="Actions for ${title}"]`).trigger('click')
       await flushPromises()
-      const options = [...document.querySelectorAll<HTMLButtonElement>('.panel-option')]
+      const options = [...document.querySelectorAll<HTMLButtonElement>('[data-state="open"] .panel-option')]
       expect(options.map(option => option.disabled)).toEqual([false, limited, limited])
       options[0]!.click()
       await flushPromises()
