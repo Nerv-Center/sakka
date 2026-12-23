@@ -4,6 +4,8 @@ import BaseModal from './BaseModal.vue'
 
 withDefaults(defineProps<{
   title: string
+  /** The item the question is about, on its own line first: its name as code, then a plain label. */
+  subject?: { name: string; label?: string }
   message?: string
   /** Further sentences, each in its own paragraph after the message. */
   details?: string[]
@@ -28,6 +30,10 @@ const { t } = useI18n()
 <template>
   <BaseModal :title="title" :dismissible="dismissible" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted [overflow-wrap:anywhere]">
+      <div v-if="subject" data-testid="confirm-modal-subject" class="mb-1 flex flex-wrap items-baseline gap-2">
+        <code class="min-w-0 px-1.5 py-0.5 rounded border border-solid border-admin-border bg-admin-accent-soft font-mono text-admin-fg [overflow-wrap:anywhere]">{{ subject.name }}</code>
+        <span v-if="subject.label">{{ subject.label }}</span>
+      </div>
       <template v-if="details?.length">
         <p v-if="message" class="m-0">{{ message }}</p>
         <p v-for="(sentence, i) in details" :key="i" class="m-0 mt-2 first:mt-0">{{ sentence }}</p>

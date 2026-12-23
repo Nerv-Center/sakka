@@ -304,6 +304,22 @@ describe('UsersPage account access', () => {
     assertAccess()
   })
 
+  it.each([
+    { disabled: false, action: 'Disable', lines: ['This signs them out.', 'Their API tokens are revoked and their scheduled posts are blocked.'] },
+    { disabled: true, action: 'Enable', lines: ['They can sign in again.', 'Revoked API tokens stay revoked.'] },
+  ])('names the account as code and what $action does, one sentence per paragraph', async ({ disabled, action, lines }) => {
+    const name = 'n'.repeat(64)
+    const list = await getUserList()
+    vi.mocked(getUserList).mockResolvedValueOnce({ ...list, users: [{ ...list.users[0]!, username: name, disabled }] })
+    const wrapper = await mountOnPhone()
+    await wrapper.get(`button[aria-label="${action} account ${name}"]`).trigger('click')
+    const dialog = document.querySelector('dialog')!
+    expect(dialog.querySelector('h2')!.textContent!.trim()).toBe(`${action} account`)
+    expect(dialog.querySelector('code')!.textContent).toBe(name)
+    expect(dialog.querySelector('code')!.className).toContain('[overflow-wrap:anywhere]')
+    expect(Array.from(dialog.querySelectorAll('p')).map(p => p.textContent!.trim())).toEqual(lines)
+  })
+
   it('shows why the server refused to disable an account', async () => {
     const reason = 'Cannot disable the last admin'
     vi.mocked(setUserDisabled).mockRejectedValueOnce(new HttpError(reason, 400))

@@ -374,7 +374,10 @@ async function confirmDelete() {
   <ConfirmModal
     v-if="pendingAccess"
     :title="lt(pendingAccess.disabled ? 'access.enableTitle' : 'access.disableTitle')"
-    :message="lt(pendingAccess.disabled ? 'access.enableMessage' : 'access.disableMessage', { username: pendingAccess.username })"
+    :subject="{ name: pendingAccess.username }"
+    :details="pendingAccess.disabled
+      ? [lt('access.enableSignIn'), lt('access.enableTokens')]
+      : [lt('access.disableSignOut'), lt('access.disableRevoke')]"
     :confirm-label="lt(pendingAccess.disabled ? 'access.enable' : 'access.disable')"
     :variant="pendingAccess.disabled ? 'primary' : 'danger'"
     :loading="savingAccess"
