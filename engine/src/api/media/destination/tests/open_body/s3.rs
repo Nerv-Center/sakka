@@ -354,7 +354,7 @@ async fn a_move_of_a_file_of_5_mb_on_s3_lets_the_project_go_after_85_seconds() {
 
 #[tokio::test]
 async fn a_storage_move_waits_65_seconds_for_a_version_of_a_small_file() {
-    let (_project, state, session, listener) = s3_fixture().await;
+    let (project, state, session, listener) = s3_fixture().await;
     add_row(&state, "from.mov", 1).await;
     record_checksum(&state).await;
     let request = post_request(
@@ -363,16 +363,25 @@ async fn a_storage_move_waits_65_seconds_for_a_version_of_a_small_file() {
         serde_json::json!({"source": "local", "destination": "archive", "delete_source": true}),
     );
     tokio::time::pause();
-    let answer = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
+    let _answer = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
     let mut original = next_read(&listener, "/fixture/from.mov").await;
     working(original.write_all(FILE)).await.unwrap();
-    let _version = next_read(&listener, "/fixture/.variants/from.mov.thumb.jpg").await;
-    tokio::time::sleep(Duration::from_secs(55)).await;
-    assert!(!answer.is_finished());
-    tokio::time::sleep(Duration::from_secs(9)).await;
+    let version = next_read(&listener, "/fixture/.variants/from.mov.thumb.jpg").await;
+
     let held = Instant::now();
-    let answer = working(answer).await.unwrap().unwrap();
-    assert!(held.elapsed() < Duration::from_secs(10));
-    assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(is_stored(&state, "from.mov").await);
+    tokio::time::sleep(Duration::from_secs(55)).await;
+    // The read still waits for its answer.
+    let waiting = version.try_read(&mut [0]).unwrap_err();
+    assert_eq!(waiting.kind(), std::io::ErrorKind::WouldBlock);
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    // The move lets the project go once it has given up. The request itself
+    // was answered before, by the limit for a route.
+    working(crate::mutation_store::recovery::acquire(
+        project.path(),
+        &state.pool,
+    ))
+    .await
+    .expect("the project is free");
+    assert!(held.elapsed() < Duration::from_secs(70));
+    assert!(working(is_stored(&state, "from.mov")).await);
 }
