@@ -287,6 +287,7 @@ describe('PostsPanel Schedule blocked filter', () => {
     await choose(wrapper, 'scheduleBlocked')
     expect(postLists.listEveryBlockedPost.mock.calls).toEqual([[null]])
     expect(rowTitles(wrapper).sort()).toEqual(['A title', 'Z title'])
+    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('2 of 2 posts')
     const pill = wrapper.getComponent(FilterPill)
     expect([pill.props('color'), pill.text()]).toEqual(['draft', expect.stringContaining('Schedule blocked')])
 

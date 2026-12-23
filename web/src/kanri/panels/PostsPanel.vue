@@ -223,7 +223,7 @@ const hasActiveFilters = computed(() =>
     || filterType.value || includeTags.value.length || excludeTags.value.length))
 
 const countLabel = computed(() => hasActiveFilters.value
-  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: posts.value.length })
+  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: listedPosts.value.length })
   : t('kanri.panels.postsPanel.count', { n: posts.value.length }))
 
 // --- Write affordance ---
