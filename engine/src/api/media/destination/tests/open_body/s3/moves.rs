@@ -77,32 +77,40 @@ impl Moves {
             .unwrap();
         seed_space(pool, project.path(), "news", "public").await;
         grant_space_role(pool, admin.id, "news", "author").await;
+        let bucket = Arc::new(Mutex::new(Bucket {
+            stuck: stuck.map(|name| format!("/fixture/{name}")),
+            ..Bucket::default()
+        }));
+        let server = tokio::spawn(serve_bucket(listener, bucket.clone()));
+        let moves = Self {
+            _project: project,
+            state,
+            session,
+            bucket,
+            server,
+        };
+        moves.add("from.mov").await;
+        moves
+    }
+
+    /// Store a video with a finished encode.
+    async fn add(&self, name: &str) {
         let row = sakka_db::media::MediaRow {
-            filename: "from.mov".into(),
+            filename: name.into(),
             content_type: "video/quicktime".into(),
             size: 1,
-            sha256: "from".into(),
+            sha256: name.into(),
             uploaded_at: 1,
             uploaded_by: None,
             backend: "local".into(),
             is_private: false,
             probe_json: None,
         };
+        let pool = &self.state.pool;
         sakka_db::media::upsert(pool, &row).await.unwrap();
-        finish_video(pool, "from.mov", "local").await.unwrap();
-        let bucket = Arc::new(Mutex::new(Bucket {
-            objects: ["/fixture/from.mov".to_owned()].into(),
-            stuck: stuck.map(|name| format!("/fixture/{name}")),
-            ..Bucket::default()
-        }));
-        let server = tokio::spawn(serve_bucket(listener, bucket.clone()));
-        Self {
-            _project: project,
-            state,
-            session,
-            bucket,
-            server,
-        }
+        finish_video(pool, name, "local").await.unwrap();
+        let mut bucket = self.bucket.lock().unwrap();
+        bucket.objects.insert(format!("/fixture/{name}"));
     }
 
     /// Move `from.mov` to `news/from.mov`, by itself or in a batch.
@@ -333,5 +341,62 @@ async fn a_move_refuses_a_name_the_storage_cannot_read_back() {
         assert!(is_stored(&moves.state, "from.mov").await, "{to}");
         let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
         assert_eq!(encode, Some(true), "{to}");
+    }
+}
+
+#[tokio::test]
+async fn a_batch_with_a_file_that_fails_moves_the_other_or_neither() {
+    for database_fails in [false, true] {
+        let moves = Moves::new(None).await;
+        moves.add("second.mov").await;
+        moves.bucket.lock().unwrap().unreadable = Some("/fixture/second.mov".into());
+        let pool = &moves.state.pool;
+        if database_fails {
+            // The names of the failed file cannot be freed.
+            let condition = "OLD.filename = 'second.mov'";
+            sakka_db::test_support::reject_write_when(pool, "media_uploads", "DELETE", condition)
+                .await;
+        }
+        let body = serde_json::json!({
+            "filenames": ["from.mov", "second.mov"], "target_space": "news",
+        });
+        let request = post_request("/admin/media/bulk-move", Some(&moves.session), body);
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(request).await.unwrap();
+        if database_fails {
+            assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(
+                moves.objects(),
+                ["/fixture/from.mov", "/fixture/second.mov"]
+            );
+            assert!(is_stored(&moves.state, "from.mov").await);
+            assert!(!moves.is_blocked("from.mov").await);
+            assert!(!moves.is_blocked("news/from.mov").await);
+            let encode = video_variant(pool, "from.mov").await.unwrap();
+            assert_eq!(encode, Some(true));
+            continue;
+        }
+        assert_eq!(answer.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            body["moved"],
+            serde_json::json!([{"from": "from.mov", "to": "news/from.mov"}])
+        );
+        assert_eq!(body["failed"].as_array().unwrap().len(), 1, "{body}");
+        assert_eq!(body["failed"][0]["filename"], "second.mov", "{body}");
+        assert_eq!(
+            moves.objects(),
+            ["/fixture/news/from.mov", "/fixture/second.mov"]
+        );
+        assert!(is_stored(&moves.state, "news/from.mov").await);
+        assert!(is_stored(&moves.state, "second.mov").await);
+        for name in ["from.mov", "news/from.mov", "second.mov", "news/second.mov"] {
+            assert!(!moves.is_blocked(name).await, "{name}");
+        }
+        let encode = video_variant(pool, "second.mov").await.unwrap();
+        assert_eq!(encode, Some(true));
     }
 }

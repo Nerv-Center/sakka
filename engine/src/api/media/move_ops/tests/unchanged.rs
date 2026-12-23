@@ -10,7 +10,7 @@ use axum::http::{Request, StatusCode};
 use sakka_db::baitai_jobs::video_variant;
 use sakka_db::media::{self, uploads};
 use sakka_db::settings;
-use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video};
+use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video, reject_write_when};
 use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
@@ -396,4 +396,21 @@ async fn a_name_whose_source_copy_stays_behind_is_only_used_again_as_private() {
         .expect("the name is free");
     let published = uploads::publish(claim, &moved, None).await.unwrap();
     assert!(published.is_private);
+}
+
+#[tokio::test]
+async fn a_bulk_move_that_meets_a_database_error_puts_its_files_back() {
+    let setup = Setup::new().await;
+    for name in ["a.mov", "b.mov", "news/b.mov"] {
+        setup.add(name).await;
+    }
+    // The second file has a taken name, and freeing it again fails.
+    let pool = &setup.state.pool;
+    reject_write_when(pool, "media_uploads", "DELETE", "OLD.filename = 'b.mov'").await;
+    let body = serde_json::json!({"filenames": ["a.mov", "b.mov"], "target_space": "news"});
+    let status = setup.post("/admin/media/bulk-move", body).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    setup.assert_unchanged(&["a.mov"]).await;
+    let local = setup.state.backend("local").unwrap();
+    assert!(local.get("news/a.mov").await.is_err());
 }

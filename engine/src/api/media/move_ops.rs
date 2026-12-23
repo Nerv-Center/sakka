@@ -399,7 +399,11 @@ async fn bulk_move_owned(
             }
         };
         // Look up which backend holds this file
-        let db_row = sakka_db::media::find(&state.pool, filename).await?;
+        let db_row = or_put_back(
+            sakka_db::media::find(&state.pool, filename).await,
+            &mut renamed,
+        )
+        .await?;
         let allowed = match crate::api::access::require_media_filename_read(
             &state,
             &auth_user,
@@ -412,7 +416,7 @@ async fn bulk_move_owned(
             Err(error) => Err(error),
         };
         if let Err(error) = allowed {
-            claim.finish_unchanged().await?;
+            or_put_back(claim.finish_unchanged().await, &mut renamed).await?;
             if super::operations::is_refusal(&error) {
                 put_back(renamed).await?;
                 return Err(error);
@@ -420,11 +424,13 @@ async fn bulk_move_owned(
             failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
             continue;
         }
-        if sakka_db::media::find(&state.pool, &new_name)
-            .await?
-            .is_some()
-        {
-            claim.finish_unchanged().await?;
+        let existing = or_put_back(
+            sakka_db::media::find(&state.pool, &new_name).await,
+            &mut renamed,
+        )
+        .await?;
+        if existing.is_some() {
+            or_put_back(claim.finish_unchanged().await, &mut renamed).await?;
             failed.push(BulkDeleteFailure::new(
                 filename.clone(),
                 StatusCode::CONFLICT,
@@ -451,7 +457,7 @@ async fn bulk_move_owned(
                     slot.insert(destination);
                 }
                 Err(error) => {
-                    claim.finish_unchanged().await?;
+                    or_put_back(claim.finish_unchanged().await, &mut renamed).await?;
                     failed.push(BulkDeleteFailure::new(filename.clone(), error.0, error.1));
                     continue;
                 }
@@ -489,8 +495,10 @@ async fn bulk_move_owned(
                 });
             }
             Err(e) => {
-                super::operations::rename_failed(media_backend.as_ref(), claim, &new_name, &e)
-                    .await?;
+                let ended =
+                    super::operations::rename_failed(media_backend.as_ref(), claim, &new_name, &e)
+                        .await;
+                or_put_back(ended, &mut renamed).await?;
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -687,6 +695,26 @@ async fn lease_or_put_back(
         Err(error) => {
             put_back(std::mem::take(renamed)).await?;
             Err(error)
+        }
+    }
+}
+
+/// The value of `result`. A database error ends the bulk move, so the files
+/// already renamed are put back before it is returned.
+async fn or_put_back<T>(
+    result: anyhow::Result<T>,
+    renamed: &mut Vec<Renamed>,
+) -> Result<T, ApiError> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            if let Err(failed) = put_back(std::mem::take(renamed)).await {
+                tracing::error!(
+                    status = %failed.status(),
+                    "Bulk move failed and not every file could be put back"
+                );
+            }
+            Err(error.into())
         }
     }
 }
