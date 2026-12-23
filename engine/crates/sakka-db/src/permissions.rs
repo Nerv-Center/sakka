@@ -177,21 +177,6 @@ pub async fn delete_authorized(
     Ok(true)
 }
 
-/// Remove a user's role in every space, which blocks their scheduled posts.
-pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
-    let mut tx = crate::begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
-    sqlx::query(crate::sq(
-        "DELETE FROM space_permissions WHERE user_id = $1",
-    ))
-    .bind(user_id)
-    .execute(&mut **tx)
-    .await?;
-    crate::post_schedules::block_scheduled_in(&mut tx, user_id, None).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
 /// The per-space write threshold: `author` or above. Centralized so the
 /// per-space and any-space checks can never drift apart (reader is read-only).
 pub fn is_write_role(role: &str) -> bool {
@@ -511,13 +496,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_delete_all_for_user() {
+    async fn deleting_an_account_removes_its_roles() {
         let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         set(&pool, uid, "tech", "author").await.unwrap();
-        set(&pool, uid, "cooking", "author").await.unwrap();
+        set(&pool, uid, "cooking", "reader").await.unwrap();
 
-        delete_all_for_user(&pool, uid).await.unwrap();
+        crate::users::delete(&pool, uid).await.unwrap();
 
         assert!(list_for_user(&pool, uid).await.unwrap().is_empty());
     }

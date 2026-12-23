@@ -177,7 +177,7 @@ async fn a_role_lost_in_another_space_blocks_nothing() {
         .await
         .unwrap();
     assert_eq!(refused_schedules(&pool).await.unwrap(), Default::default());
-    crate::permissions::delete_all_for_user(&pool, author)
+    crate::permissions::delete(&pool, author, "desk")
         .await
         .unwrap();
     assert_ne!(refused_schedules(&pool).await.unwrap(), Default::default());
