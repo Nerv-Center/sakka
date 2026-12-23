@@ -36,6 +36,20 @@ async fn upload(state: &Arc<AppState>, session: &str, text: &str) {
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(entries[0]["name"], NAME, "{body}");
+    // The upload holds the name until its work after the answer is done.
+    let pending = "SELECT COUNT(*) FROM media_uploads WHERE pending = TRUE";
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        while sqlx::query_scalar::<_, i64>(pending)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
+            != 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the upload ends");
 }
 
 async fn set_private(
