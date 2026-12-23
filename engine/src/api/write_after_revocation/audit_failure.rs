@@ -183,6 +183,9 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("POST", "/media", &["media.upload"]),
     ("DELETE", "/media/{*filename}", &["media.delete"]),
     ("PATCH", "/settings/instance", &["settings.update"]),
+    ("PATCH", "/media/config", &["storage.default"]),
+    ("PUT", "/media/config", &["storage.save"]),
+    ("DELETE", "/media/config", &["storage.remove"]),
     (
         "PUT",
         "/settings/instance/secrets/{key}",

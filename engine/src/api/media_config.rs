@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::media::destination::{UploadSelection, lease::DestinationLease};
 use crate::serve::AppState;
 use sakka_content::config::{BackendConfig, MediaConfig, SiteConfig};
+use sakka_db::audit::actions;
+use sakka_db::settings::admin_write::AdminWrite;
 
 use super::ApiError;
 
@@ -189,6 +191,14 @@ fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Record a storage change by name only: a definition can hold keys.
+async fn audit_storage(writer: &mut AdminWrite, action: &str, name: &str) -> Result<(), ApiError> {
+    writer
+        .audit(action, Some("settings"), Some(name), None)
+        .await?;
+    Ok(())
+}
+
 /// `PATCH /api/media/config` — choose the default for new uploads.
 pub async fn set_default_upload_backend(
     State(state): State<Arc<AppState>>,
@@ -215,6 +225,12 @@ pub async fn set_default_upload_backend(
             return Ok(Json(response));
         }
 
+        audit_storage(
+            &mut writer,
+            actions::STORAGE_DEFAULT,
+            &response.selected_upload_backend,
+        )
+        .await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
@@ -323,6 +339,7 @@ pub async fn update_config(
             }
         }
 
+        audit_storage(&mut writer, actions::STORAGE_SAVE, &name).await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
@@ -378,6 +395,7 @@ pub async fn delete_backend(
             ));
         }
         config.media.backends.remove(&payload.name);
+        audit_storage(&mut writer, actions::STORAGE_REMOVE, &payload.name).await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
