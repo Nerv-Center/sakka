@@ -103,6 +103,7 @@ async fn move_file_owned(
         ));
     }
     super::validation::require_allowed_extension(&body.to)?;
+    super::validation::require_storable_name(&body.to)?;
 
     let mut claim = super::operations::claim_current(
         &state,

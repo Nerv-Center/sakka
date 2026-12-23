@@ -312,3 +312,26 @@ async fn a_move_that_wrote_nothing_can_be_tried_again() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_move_refuses_a_name_the_storage_cannot_read_back() {
+    let moves = Moves::new(None).await;
+    for to in [
+        "news/sub/from.mov",
+        "news/.variants/from.mov",
+        "news/.from.mov",
+        ".from.mov",
+        "/from.mov",
+        "news\\from.mov",
+    ] {
+        let body = serde_json::json!({"from": "from.mov", "to": to});
+        let request = post_request("/admin/media/move", Some(&moves.session), body);
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{to}");
+        assert_eq!(moves.objects(), ["/fixture/from.mov"], "{to}");
+        assert!(is_stored(&moves.state, "from.mov").await, "{to}");
+        let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
+        assert_eq!(encode, Some(true), "{to}");
+    }
+}
