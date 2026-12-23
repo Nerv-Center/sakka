@@ -93,7 +93,7 @@ mod tests {
             .unwrap();
         crate::media::upsert(&pool, &row(owner)).await.unwrap();
         delete(&pool, false).await;
-        for (actor, admin) in [(Some(owner), false), (None, true)] {
+        for (actor, admin) in [(Some(owner), false), (Some(owner), true)] {
             let taken = uploads::reserve(&pool, &row(owner), actor, admin)
                 .await
                 .unwrap();
@@ -110,6 +110,53 @@ mod tests {
             uploads::reject(claim, previous.as_ref(), "clip.mov")
                 .await
                 .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_takes_no_name_that_another_account_used() {
+        for (deleted, verified) in [(false, true), (false, false), (true, true), (true, false)] {
+            let pool = crate::test_support::pool().await;
+            let mut accounts = Vec::new();
+            for name in ["earlier", "uploader"] {
+                let id = crate::users::create(&pool, name, "*", crate::users::Role::Admin);
+                accounts.push(id.await.unwrap());
+            }
+            let (earlier, uploader) = (accounts[0], accounts[1]);
+            if !verified {
+                crate::media::upsert(&pool, &row(earlier)).await.unwrap();
+            }
+            sqlx::query(crate::sq(
+                "INSERT INTO media_uploads
+                 (filename, token, uploaded_by, pending, verified, retain_authority)
+                 VALUES ('clip.mov', 'earlier', $1, FALSE, $2, TRUE)",
+            ))
+            .bind(earlier)
+            .bind(verified)
+            .execute(&pool)
+            .await
+            .unwrap();
+            if deleted {
+                crate::users::delete(&pool, earlier).await.unwrap();
+            }
+            for (actor, admin) in [
+                (Some(uploader), false),
+                (Some(uploader), true),
+                (None, true),
+            ] {
+                let reserved = uploads::reserve(&pool, &row(uploader), actor, admin)
+                    .await
+                    .unwrap();
+                let case = format!("{actor:?}, admin: {admin}, deleted: {deleted}");
+                assert!(reserved.is_none(), "{case}, verified: {verified}");
+            }
+            // An administrator may still change or delete what is there.
+            let name = ["clip.mov".to_owned()];
+            let claim = uploads::acquire(&pool, &name, Some(uploader), true, true, false)
+                .await
+                .unwrap()
+                .expect("an administrator may take the name");
+            claim.finish_unchanged().await.unwrap();
         }
     }
 
