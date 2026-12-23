@@ -397,10 +397,7 @@ pub async fn update(
                 .filter(|cover| Some(*cover) != fm.cover.as_deref()),
         )
         .await?;
-        let was_publicly_readable = !fm.draft
-            && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
-
+        let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
         let new_slug = requested_slug(&payload, &slug)?;
         // The site build leaves out a post whose address breaks the identifier
@@ -441,13 +438,6 @@ pub async fn update(
             )
             .await?;
         }
-        let loses_public_readability = was_publicly_readable
-            && (fm.draft
-                || !fm.visibility.is_readable_without_grant()
-                || sakka_content::content::publish_at::hidden_by_publish_at(
-                    fm.publish_at.as_deref(),
-                ));
-
         // Use proper TOML serialization (prevents injection)
         let codename = sakka_db::spaces::get(&state.pool, &space)
             .await?
@@ -482,6 +472,16 @@ pub async fn update(
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
+        let location = sakka_db::post_documents::PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
+        let loses_public_readability = record.is_none()
+            && !sakka_db::publications::posts::publicly_readable(&fm)
+            && sakka_db::publications::posts::released_in(&mut tx, &location, &previous)
+                .await
+                .map_err(managed::record_write_error)?;
         let final_path = if new_slug != slug {
             let new_path = cat_dir.join(format!("{new_slug}.typ"));
             if new_path.exists() {
@@ -499,11 +499,6 @@ pub async fn update(
             changes.push("slug");
             new_path
         } else if record.is_some() {
-            let location = sakka_db::post_documents::PostLocation {
-                space: space.clone(),
-                category: category.clone(),
-                slug: slug.clone(),
-            };
             managed::record_request_edit_in(&mut tx, &location, &content, &auth_user).await?;
             path.clone()
         } else {
@@ -523,7 +518,7 @@ pub async fn update(
             sakka_db::posts::file_mtime_ms(&final_path)?,
         )
         .await?;
-        if record.is_none() && loses_public_readability {
+        if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
         if is_publishing {

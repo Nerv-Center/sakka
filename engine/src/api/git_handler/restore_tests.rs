@@ -281,8 +281,9 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     );
 }
 
-#[tokio::test]
-async fn restoring_a_public_post_to_private_closes_old_public_output() {
+/// Restore a private version over a public post, which `blocked` keeps off the
+/// site, and return whether the public pages are still served.
+async fn public_pages_after_restoring_a_private_version(blocked: bool) -> bool {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "blog", "public").await;
@@ -301,7 +302,10 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
     )
     .await;
     let path = tmp.path().join("content/blog/general/secret.typ");
-    let public_source = std::fs::read_to_string(&path).unwrap();
+    let public_source = std::fs::read_to_string(&path).unwrap().replace(
+        "visibility = ",
+        "publish_at = \"2020-01-01T00:00:00Z\"\nvisibility = ",
+    );
     std::fs::write(
         &path,
         public_source.replace("visibility = \"public\"", "visibility = \"private\""),
@@ -311,6 +315,13 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
         .execute(&state.pool)
         .await
         .unwrap();
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET publish_at='2020-01-01T00:00:00Z', access_lost_at=$1 WHERE slug='secret'",
+    ))
+    .bind(blocked.then_some(0_i64))
+    .execute(&state.pool)
+    .await
+    .unwrap();
     let version = sakka_git::commit_to_codename(
         tmp.path(),
         "fixture",
@@ -359,12 +370,22 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
             .unwrap()
             .contains("visibility = \"private\"")
     );
+    sakka_db::build_revision::public_pages_ready(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn restoring_a_public_post_to_private_closes_old_public_output() {
     assert!(
-        !sakka_db::build_revision::public_pages_ready(&state.pool)
-            .await
-            .unwrap(),
+        !public_pages_after_restoring_a_private_version(false).await,
         "restoring private source must close the old public generation"
     );
+}
+
+#[tokio::test]
+async fn restoring_a_blocked_post_to_private_keeps_the_public_output() {
+    assert!(public_pages_after_restoring_a_private_version(true).await);
 }
 
 #[tokio::test]

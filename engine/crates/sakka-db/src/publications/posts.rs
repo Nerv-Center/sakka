@@ -111,7 +111,8 @@ pub(crate) async fn authorize(
     }
     Ok(())
 }
-pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
+/// Whether `frontmatter` needs no grant to read, by its own fields alone.
+pub fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
         && !hidden_by_publish_at(frontmatter.publish_at.as_deref())
@@ -136,8 +137,9 @@ pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool
     released_in(tx, &location, &SourceEnvelope::parse(raw)?.frontmatter()?).await
 }
 /// Whether `frontmatter`, the source readers get for the post at `location`,
-/// needs no grant and its publication time is not refused.
-async fn released_in(
+/// needs no grant and its publication time is not refused. Call it before the
+/// post changes: a new time takes the refusal away.
+pub async fn released_in(
     tx: &mut Tx<'_>,
     location: &PostLocation,
     frontmatter: &Frontmatter,

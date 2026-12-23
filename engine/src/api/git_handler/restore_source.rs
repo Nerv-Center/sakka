@@ -55,30 +55,28 @@ pub(super) async fn restore_snapshot(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
-        let was_publicly_readable = previous
+        let location = sakka_db::post_documents::PostLocation {
+            space: request.space.clone(),
+            category: request.category.clone(),
+            slug: request.slug.clone(),
+        };
+        let previous = previous
             .as_deref()
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
-            .and_then(|source| parse_frontmatter(source).ok())
-            .is_none_or(|(previous, _)| {
-                !previous.draft
-                    && previous.visibility.is_readable_without_grant()
-                    && !sakka_content::content::publish_at::hidden_by_publish_at(
-                        previous.publish_at.as_deref(),
-                    )
-            });
-        let loses_public_readability = was_publicly_readable
-            && (fm.draft
-                || !fm.visibility.is_readable_without_grant()
-                || sakka_content::content::publish_at::hidden_by_publish_at(
-                    fm.publish_at.as_deref(),
-                ));
+            .and_then(|source| parse_frontmatter(source).ok());
+        // A source that is missing or cannot be read counts as public.
+        let was_publicly_readable = match &previous {
+            Some((previous, _)) => {
+                sakka_db::publications::posts::released_in(&mut tx, &location, previous)
+                    .await
+                    .map_err(crate::api::posts::managed::record_write_error)?
+            }
+            None => true,
+        };
+        let loses_public_readability =
+            was_publicly_readable && !sakka_db::publications::posts::publicly_readable(&fm);
         // Mutation admission and durable invalidation precede source writes.
         if managed.is_some() {
-            let location = sakka_db::post_documents::PostLocation {
-                space: request.space.clone(),
-                category: request.category.clone(),
-                slug: request.slug.clone(),
-            };
             crate::api::posts::managed::record_request_edit_in(
                 &mut tx, &location, &raw, &auth_user,
             )

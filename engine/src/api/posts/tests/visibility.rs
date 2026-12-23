@@ -382,6 +382,101 @@ async fn making_a_public_post_private_closes_the_public_output_gate() {
     }
 }
 
+const PASSED: &str = "2020-01-01T00:00:00Z";
+
+/// The author's post `scheduled` in a public blog, whose time has passed. When
+/// `blocked`, the author lost access before that time and has it back.
+async fn passed_schedule(tmp: &TempDir, blocked: bool) -> (Arc<AppState>, AuthUser) {
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "scheduled", "public");
+    let path = tmp.path().join("content/blog/general/scheduled.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let time = format!("publish_at = \"{PASSED}\"\nvisibility");
+    std::fs::write(&path, raw.replace("visibility", &time)).unwrap();
+    create_post_in_db(&state.pool, "blog", "general", "scheduled", author.id).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET publish_at=$1, access_lost_at=$2 WHERE slug='scheduled'",
+    ))
+    .bind(PASSED)
+    .bind(blocked.then_some(0_i64))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    (state, author)
+}
+
+async fn save_scheduled(state: &Arc<AppState>, author: &AuthUser, payload: UpdatePost) {
+    let _ = update(
+        State(state.clone()),
+        Extension(author.clone()),
+        Path(("blog".into(), "general".into(), "scheduled".into())),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+}
+
+/// The editor sends the publication time with every save.
+#[tokio::test]
+async fn a_blocked_schedule_stays_blocked_until_its_time_changes_or_it_is_published() {
+    for (publish_at, released) in [("2021-01-01T00:00:00Z", true), ("", true), (PASSED, false)] {
+        let tmp = TempDir::new().unwrap();
+        let (state, author) = passed_schedule(&tmp, true).await;
+        save_scheduled(
+            &state,
+            &author,
+            UpdatePost {
+                title: Some("Edited".into()),
+                draft: Some(false),
+                publish_at: Some(publish_at.into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let refused = sakka_db::post_schedules::refused_schedules(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(refused == Default::default(), released, "{publish_at:?}");
+    }
+}
+
+/// A blocked post is not on the site, so a later time takes nothing off it.
+#[tokio::test]
+async fn postponing_a_blocked_post_keeps_the_public_output_gate_open() {
+    for blocked in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let (state, author) = passed_schedule(&tmp, blocked).await;
+        let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+        let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+            .await
+            .unwrap();
+        sakka_db::build_revision::mark_published_in(&mut published, revision)
+            .await
+            .unwrap();
+        published.commit().await.unwrap();
+
+        let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+        save_scheduled(
+            &state,
+            &author,
+            UpdatePost {
+                publish_at: Some("2999-01-01T00:00:00Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(
+            sakka_db::build_revision::public_pages_ready(&state.pool)
+                .await
+                .unwrap(),
+            blocked,
+            "blocked: {blocked}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn trashing_a_public_post_closes_the_public_output_gate() {
     let tmp = TempDir::new().unwrap();
