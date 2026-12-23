@@ -71,6 +71,10 @@
         "null"
       ]
     },
+    "schedule_blocked": {
+      "description": "`publish_at` does not publish the post. Its author is told, and a site\nadministrator who may write in its space.",
+      "type": "boolean"
+    },
     "slug": {
       "type": "string"
     },

@@ -103,6 +103,12 @@ export const PostFull = /* @__PURE__ */ (() => {
     parent_category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     parent_slug: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     publish_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    schedule_blocked: Type.Optional(
+      Type.Boolean({
+        description:
+          "`publish_at` does not publish the post. Its author is told, and a site\nadministrator who may write in its space.",
+      })
+    ),
     slug: Type.String(),
     sticky: Type.Boolean(),
     summary: Type.Optional(Type.Union([Type.String(), Type.Null()])),

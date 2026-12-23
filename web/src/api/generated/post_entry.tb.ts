@@ -148,6 +148,7 @@ export const PostEntry = /* @__PURE__ */ (() => {
             Type.Literal("draft"),
             Type.Literal("scheduled"),
             Type.Literal("invalidPublishAt"),
+            Type.Literal("scheduleBlocked"),
           ]),
         },
         { additionalProperties: false }
@@ -232,7 +233,13 @@ export const PostEntry = /* @__PURE__ */ (() => {
       },
       PostState: {
         type: "string",
-        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+        enum: [
+          "published",
+          "draft",
+          "scheduled",
+          "invalidPublishAt",
+          "scheduleBlocked",
+        ],
       },
       PostStatus: {
         type: "object",
@@ -276,7 +283,13 @@ export const PostEntry = /* @__PURE__ */ (() => {
           scheduledFor: { type: ["string", "null"] },
           state: {
             type: "string",
-            enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+            enum: [
+              "published",
+              "draft",
+              "scheduled",
+              "invalidPublishAt",
+              "scheduleBlocked",
+            ],
           },
         },
         additionalProperties: false,
