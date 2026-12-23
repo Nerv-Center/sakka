@@ -13,15 +13,15 @@ use super::{
     is_variant_path,
 };
 
-/// How long one write may take. 50 MB need about 1.4 Mbit/s. Every other
-/// request has the 60 seconds of the library.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long one [`MediaBackend::upload_new_with_more_time`] may take. 50 MB
+/// need about 1.4 Mbit/s. Every other request has the library's 60 seconds.
+const SLOW_WRITE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug)]
 pub struct S3Backend {
     bucket: Box<Bucket>,
-    /// The same bucket with [`WRITE_TIMEOUT`].
-    writes: Box<Bucket>,
+    /// The same bucket with [`SLOW_WRITE_TIMEOUT`].
+    slow_writes: Box<Bucket>,
     public_url: String,
 }
 
@@ -59,13 +59,13 @@ impl S3Backend {
             bucket = bucket.with_path_style();
         }
 
-        let writes = bucket
-            .with_request_timeout(WRITE_TIMEOUT)
+        let slow_writes = bucket
+            .with_request_timeout(SLOW_WRITE_TIMEOUT)
             .context("Failed to create S3 bucket handle")?;
 
         Ok(Self {
             bucket,
-            writes,
+            slow_writes,
             public_url,
         })
     }
@@ -83,6 +83,42 @@ impl S3Backend {
             path_style: config.path_style,
         };
         Self::from_backend_config(&bc, "media")
+    }
+
+    async fn put_new(
+        &self,
+        bucket: &Bucket,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
+        // Clone the handle so the condition cannot leak into normal variant
+        // writes or any concurrently issued operation on this backend.
+        let mut bucket = bucket.clone();
+        bucket.add_header("If-None-Match", "*");
+        let response = bucket
+            .put_object_with_content_type(&safe_name, data, content_type)
+            .await;
+        let status = match response {
+            Ok(response) => response.status_code(),
+            Err(s3::error::S3Error::HttpFailWithBody(status, _)) => status,
+            Err(error) => return Err(UploadNewError::Unknown(error.into())),
+        };
+        match status {
+            200..=299 => Ok(MediaEntry {
+                url: format!("{}/{}", self.public_url, safe_name),
+                name: safe_name,
+                size: data.len() as u64,
+            }),
+            409 | 412 => Err(UploadNewError::Conflict),
+            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+        }
     }
 }
 
@@ -148,7 +184,7 @@ impl MediaBackend for S3Backend {
         let safe_name = safe_object_key(filename)?;
 
         let response = self
-            .writes
+            .bucket
             .put_object_with_content_type(&safe_name, data, content_type)
             .await
             .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
@@ -173,33 +209,18 @@ impl MediaBackend for S3Backend {
         data: &[u8],
         content_type: &str,
     ) -> std::result::Result<MediaEntry, UploadNewError> {
-        let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
-        // Clone the handle so the condition cannot leak into normal variant
-        // writes or any concurrently issued operation on this backend.
-        let mut bucket = self.writes.clone();
-        bucket.add_header("If-None-Match", "*");
-        let response = bucket
-            .put_object_with_content_type(&safe_name, data, content_type)
-            .await;
-        let status = match response {
-            Ok(response) => response.status_code(),
-            Err(s3::error::S3Error::HttpFailWithBody(status, _)) => status,
-            Err(error) => return Err(UploadNewError::Unknown(error.into())),
-        };
-        match status {
-            200..=299 => Ok(MediaEntry {
-                url: format!("{}/{}", self.public_url, safe_name),
-                name: safe_name,
-                size: data.len() as u64,
-            }),
-            409 | 412 => Err(UploadNewError::Conflict),
-            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
-            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
-        }
+        self.put_new(&self.bucket, filename, data, content_type)
+            .await
+    }
+
+    async fn upload_new_with_more_time(
+        &self,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        self.put_new(&self.slow_writes, filename, data, content_type)
+            .await
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {

@@ -153,6 +153,17 @@ pub trait MediaBackend: Send + Sync {
         )))
     }
 
+    /// [`Self::upload_new`] with more time where a storage limits its writes.
+    /// Only for a caller that keeps nobody from saving content meanwhile.
+    async fn upload_new_with_more_time(
+        &self,
+        filename: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> std::result::Result<MediaEntry, UploadNewError> {
+        self.upload_new(filename, data, content_type).await
+    }
+
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
 
