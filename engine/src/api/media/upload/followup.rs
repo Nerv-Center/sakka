@@ -144,10 +144,7 @@ async fn write_outputs(
             continue;
         };
         claim.storage_started();
-        match backend
-            .upload_new_with_more_time(&path, &data, content_type)
-            .await
-        {
+        match backend.upload_new(&path, &data, content_type).await {
             Ok(_) | Err(UploadNewError::Conflict) => {
                 claim.storage_confirmed();
             }

@@ -83,7 +83,7 @@ pub(super) async fn store_upload(
                     "The space became private during the upload. Upload the file again.",
                 ));
             }
-            match backend.upload_new_with_more_time(&row.filename, &data, &row.content_type).await {
+            match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
                     let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
                     let options =

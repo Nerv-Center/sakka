@@ -222,7 +222,7 @@ async fn read_media(
             .backend(backend_name)
             .ok_or_else(|| ApiError::service_unavailable("The original file is unavailable"))?;
         let bytes = backend
-            .get_with_more_time(&filename)
+            .get_sized(&filename, identity.size.map(|size| size as u64))
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "Investigation original could not be read");

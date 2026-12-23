@@ -14,19 +14,23 @@ use super::{
 };
 
 /// How long one request may take, with the file it sends or receives. The
-/// project can be locked meanwhile. The library has a default of 60 seconds
-/// too, but its async client ignores it and waits without end.
+/// library has a default of 60 seconds too, but its async client ignores it
+/// and waits without end.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long one request of the `_with_more_time` functions may take. The
-/// largest file, 55 MB, needs about 1.5 Mbit/s.
-const MORE_TIME_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long the request for a file over [`SMALL_FILE_BYTES`], or of unknown
+/// size, may take. The largest file, 55 MB, needs about 1.5 Mbit/s.
+const LARGE_FILE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// A line of 0.7 Mbit/s moves 5 MB within [`REQUEST_TIMEOUT`], so a storage that
+/// does not answer holds the project for one minute for an ordinary picture.
+const SMALL_FILE_BYTES: u64 = 5 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct S3Backend {
     bucket: Box<Bucket>,
-    /// The same bucket with [`MORE_TIME_TIMEOUT`].
-    with_more_time: Box<Bucket>,
+    /// The same bucket with [`LARGE_FILE_TIMEOUT`].
+    large_files: Box<Bucket>,
     public_url: String,
 }
 
@@ -72,7 +76,7 @@ impl S3Backend {
 
         Ok(Self {
             bucket: limited(REQUEST_TIMEOUT)?,
-            with_more_time: limited(MORE_TIME_TIMEOUT)?,
+            large_files: limited(LARGE_FILE_TIMEOUT)?,
             public_url,
         })
     }
@@ -92,7 +96,15 @@ impl S3Backend {
         Self::from_backend_config(&bc, "media")
     }
 
-    async fn read(&self, bucket: &Bucket, filename: &str) -> Result<Vec<u8>> {
+    /// The bucket whose limit fits a file of `size` bytes.
+    fn bucket_for(&self, size: Option<u64>) -> &Bucket {
+        match size {
+            Some(size) if size <= SMALL_FILE_BYTES => &self.bucket,
+            _ => &self.large_files,
+        }
+    }
+
+    async fn read(&self, filename: &str, size: Option<u64>) -> Result<Vec<u8>> {
         let is_structured =
             is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
@@ -106,7 +118,8 @@ impl S3Backend {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
 
-        let response = bucket
+        let response = self
+            .bucket_for(size)
             .get_object(filename)
             .await
             .with_context(|| format!("Failed to get {} from S3", filename))?;
@@ -117,70 +130,6 @@ impl S3Backend {
         );
 
         Ok(response.to_vec())
-    }
-
-    async fn put(
-        &self,
-        bucket: &Bucket,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> Result<MediaEntry> {
-        let safe_name = safe_object_key(filename)?;
-
-        let response = bucket
-            .put_object_with_content_type(&safe_name, data, content_type)
-            .await
-            .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status_code()),
-            "S3 write returned HTTP {}",
-            response.status_code()
-        );
-
-        let url = format!("{}/{}", self.public_url, safe_name);
-
-        Ok(MediaEntry {
-            url,
-            name: safe_name,
-            size: data.len() as u64,
-        })
-    }
-
-    async fn put_new(
-        &self,
-        bucket: &Bucket,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> std::result::Result<MediaEntry, UploadNewError> {
-        let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
-        // Clone the handle so the condition cannot leak into normal variant
-        // writes or any concurrently issued operation on this backend.
-        let mut bucket = bucket.clone();
-        bucket.add_header("If-None-Match", "*");
-        let response = bucket
-            .put_object_with_content_type(&safe_name, data, content_type)
-            .await;
-        let status = match response {
-            Ok(response) => response.status_code(),
-            Err(s3::error::S3Error::HttpFailWithBody(status, _)) => status,
-            Err(error) => return Err(UploadNewError::Unknown(error.into())),
-        };
-        match status {
-            200..=299 => Ok(MediaEntry {
-                url: format!("{}/{}", self.public_url, safe_name),
-                name: safe_name,
-                size: data.len() as u64,
-            }),
-            409 | 412 => Err(UploadNewError::Conflict),
-            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
-            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
-        }
     }
 }
 
@@ -206,11 +155,11 @@ fn safe_object_key(filename: &str) -> Result<String> {
 #[async_trait]
 impl MediaBackend for S3Backend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        self.read(&self.bucket, filename).await
+        self.read(filename, None).await
     }
 
-    async fn get_with_more_time(&self, filename: &str) -> Result<Vec<u8>> {
-        self.read(&self.with_more_time, filename).await
+    async fn get_sized(&self, filename: &str, size: Option<u64>) -> Result<Vec<u8>> {
+        self.read(filename, size).await
     }
 
     async fn output_access(&self, filename: &str, expiry_secs: u32) -> Result<OutputAccess> {
@@ -223,17 +172,26 @@ impl MediaBackend for S3Backend {
     }
 
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry> {
-        self.put(&self.bucket, filename, data, content_type).await
-    }
+        let safe_name = safe_object_key(filename)?;
 
-    async fn upload_with_more_time(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> Result<MediaEntry> {
-        self.put(&self.with_more_time, filename, data, content_type)
+        let response = self
+            .bucket_for(Some(data.len() as u64))
+            .put_object_with_content_type(&safe_name, data, content_type)
             .await
+            .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
+        anyhow::ensure!(
+            (200..300).contains(&response.status_code()),
+            "S3 write returned HTTP {}",
+            response.status_code()
+        );
+
+        let url = format!("{}/{}", self.public_url, safe_name);
+
+        Ok(MediaEntry {
+            url,
+            name: safe_name,
+            size: data.len() as u64,
+        })
     }
 
     async fn upload_new(
@@ -242,18 +200,33 @@ impl MediaBackend for S3Backend {
         data: &[u8],
         content_type: &str,
     ) -> std::result::Result<MediaEntry, UploadNewError> {
-        self.put_new(&self.bucket, filename, data, content_type)
-            .await
-    }
-
-    async fn upload_new_with_more_time(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> std::result::Result<MediaEntry, UploadNewError> {
-        self.put_new(&self.with_more_time, filename, data, content_type)
-            .await
+        let safe_name = safe_object_key(filename).map_err(UploadNewError::Rejected)?;
+        // Clone the handle so the condition cannot leak into normal variant
+        // writes or any concurrently issued operation on this backend.
+        let mut bucket = self.bucket_for(Some(data.len() as u64)).clone();
+        bucket.add_header("If-None-Match", "*");
+        let response = bucket
+            .put_object_with_content_type(&safe_name, data, content_type)
+            .await;
+        let status = match response {
+            Ok(response) => response.status_code(),
+            Err(s3::error::S3Error::HttpFailWithBody(status, _)) => status,
+            Err(error) => return Err(UploadNewError::Unknown(error.into())),
+        };
+        match status {
+            200..=299 => Ok(MediaEntry {
+                url: format!("{}/{}", self.public_url, safe_name),
+                name: safe_name,
+                size: data.len() as u64,
+            }),
+            409 | 412 => Err(UploadNewError::Conflict),
+            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
+                "S3 returned HTTP {status}"
+            ))),
+        }
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
@@ -321,9 +294,13 @@ impl MediaBackend for S3Backend {
     }
 
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {
+        self.rename_sized(from, to, None).await
+    }
+
+    async fn rename_sized(&self, from: &str, to: &str, size: Option<u64>) -> Result<MediaEntry> {
         // Read the source file
         let data = self
-            .get(from)
+            .read(from, size)
             .await
             .map_err(|error| UploadNewError::with_text(UploadNewError::Rejected, error))?;
 

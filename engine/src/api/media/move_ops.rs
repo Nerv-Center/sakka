@@ -163,7 +163,8 @@ async fn move_file_owned(
     };
     let storage = backend_name.to_owned();
     claim.storage_started();
-    let entry = match media_backend.rename(&body.from, &body.to).await {
+    let size = db_row.as_ref().map(|row| row.size as u64);
+    let entry = match media_backend.rename_sized(&body.from, &body.to, size).await {
         Ok(entry) => entry,
         Err(error) => {
             super::operations::rename_failed(media_backend.as_ref(), claim, &body.to, &error)
@@ -479,7 +480,8 @@ async fn bulk_move_owned(
         }
 
         claim.storage_started();
-        match media_backend.rename(filename, &new_name).await {
+        let size = db_row.as_ref().map(|row| row.size as u64);
+        match media_backend.rename_sized(filename, &new_name, size).await {
             Ok(_entry) => {
                 // Defer the DB row migration to the single post-loop transaction.
                 if let Some(old_row) = db_row {
@@ -1030,7 +1032,7 @@ async fn migrate_owned(
             continue;
         }
         // Read from source
-        let data = match src.get(&row.filename).await {
+        let data = match src.get_sized(&row.filename, Some(file_bytes)).await {
             Ok(d) => d,
             Err(e) => {
                 claim.finish_unchanged().await?;

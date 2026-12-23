@@ -39,12 +39,15 @@ async fn s3_fixture() -> (tempfile::TempDir, Arc<AppState>, String, TcpListener)
     (project, state, session, listener)
 }
 
-/// The library entry of a file of one byte in the storage of [`s3_fixture`].
-async fn add_row(state: &AppState, name: &str) {
+/// A file that has 5 minutes for a read or write.
+const LARGE: usize = 5 * 1024 * 1024 + 1;
+
+/// The library entry of a file in the storage of [`s3_fixture`].
+async fn add_row(state: &AppState, name: &str, size: usize) {
     let row = sakka_db::media::MediaRow {
         filename: name.into(),
         content_type: "application/pdf".into(),
-        size: 1,
+        size: size as i64,
         sha256: name.into(),
         uploaded_at: 1,
         uploaded_by: None,
@@ -134,35 +137,28 @@ async fn a_write_whose_answer_is_lost_keeps_its_row_and_makes_no_second_file() {
 }
 
 #[tokio::test]
-async fn only_a_write_with_more_time_waits_longer_than_60_seconds() {
+async fn only_a_large_file_waits_longer_than_60_seconds() {
     // Connections are open once the system has them, without an accept.
     let (_listener, backend) = listen().await;
     tokio::time::pause();
-    let whole_seconds = |started: Instant| started.elapsed().as_secs();
+    for (size, limit) in [(LARGE - 1, 60), (LARGE, 300)] {
+        let data = vec![b'a'; size];
 
-    let started = Instant::now();
-    let written = ending(backend.upload_new_with_more_time("a.pdf", b"a", "application/pdf")).await;
-    assert!(matches!(written, Err(UploadNewError::Unknown(_))));
-    assert_eq!(whole_seconds(started), 300);
+        let started = Instant::now();
+        let written = ending(backend.upload_new("a.pdf", &data, "application/pdf")).await;
+        assert!(matches!(written, Err(UploadNewError::Unknown(_))));
+        assert_eq!(started.elapsed().as_secs(), limit);
 
-    let started = Instant::now();
-    let encode = backend.upload_with_more_time(".variants/a.mp4", b"a", "video/mp4");
-    assert!(ending(encode).await.is_err());
-    assert_eq!(whole_seconds(started), 300);
+        let started = Instant::now();
+        let variant = backend.upload(".variants/a.webp", &data, "image/webp");
+        assert!(ending(variant).await.is_err());
+        assert_eq!(started.elapsed().as_secs(), limit);
 
-    let started = Instant::now();
-    let written = ending(backend.upload_new("a.pdf", b"a", "application/pdf")).await;
-    assert!(matches!(written, Err(UploadNewError::Unknown(_))));
-    assert_eq!(whole_seconds(started), 60);
-
-    let started = Instant::now();
-    let variant = backend.upload(".variants/a.webp", b"a", "image/webp");
-    assert!(ending(variant).await.is_err());
-    assert_eq!(whole_seconds(started), 60);
-
-    let started = Instant::now();
-    assert!(ending(backend.get("a.pdf")).await.is_err());
-    assert_eq!(whole_seconds(started), 60);
+        let started = Instant::now();
+        let read = backend.get_sized("a.pdf", Some(size as u64));
+        assert!(ending(read).await.is_err());
+        assert_eq!(started.elapsed().as_secs(), limit);
+    }
 }
 
 #[tokio::test]
@@ -180,10 +176,10 @@ async fn a_list_and_a_delete_without_an_answer_end_after_60_seconds() {
 }
 
 #[tokio::test]
-async fn a_read_with_more_time_may_take_4_minutes() {
+async fn a_read_of_unknown_size_may_take_4_minutes() {
     let (listener, backend) = listen().await;
     tokio::time::pause();
-    let read = tokio::spawn(async move { backend.get_with_more_time("slow.pdf").await });
+    let read = tokio::spawn(async move { backend.get("slow.pdf").await });
     let mut stream = next_read(&listener, "/fixture/slow.pdf").await;
     let half = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\na";
     working(stream.write_all(half)).await.unwrap();
@@ -194,12 +190,11 @@ async fn a_read_with_more_time_may_take_4_minutes() {
 }
 
 #[tokio::test]
-async fn an_archive_waits_4_minutes_for_a_file() {
+async fn an_archive_waits_4_minutes_for_a_large_file() {
     const FILE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
     let (_project, state, session, listener) = s3_fixture().await;
-    for name in ["first.pdf", "slow.pdf"] {
-        add_row(&state, name).await;
-    }
+    add_row(&state, "first.pdf", 1).await;
+    add_row(&state, "slow.pdf", LARGE).await;
     let request = post_request(
         "/admin/media/download-zip",
         Some(&session),
@@ -225,39 +220,50 @@ async fn an_archive_waits_4_minutes_for_a_file() {
 }
 
 #[tokio::test]
-async fn an_upload_waits_5_minutes_for_its_write() {
+async fn an_upload_waits_5_minutes_for_the_write_of_a_large_file() {
     let (_project, state, session, listener) = s3_fixture().await;
     tokio::time::pause();
     let upload = OpenUpload::receiving(&state, &session, "slow.pdf").await;
+    for _ in 0..6 {
+        upload.send(vec![b'a'; 1024 * 1024]).await;
+    }
     upload.send(END).await;
     let (mut stream, _) = working(listener.accept()).await.unwrap();
     assert_eq!(working(put_path(&mut stream)).await, "/fixture/slow.pdf");
     // Less than the limit: the end of the upload needs a clock without jumps.
-    tokio::time::sleep(Duration::from_secs(299)).await;
+    tokio::time::sleep(Duration::from_secs(290)).await;
     assert!(!upload.answer.is_finished());
     let (status, body) = upload.answered().await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
 }
 
-#[tokio::test]
-async fn a_move_on_s3_lets_the_project_go_after_60_seconds() {
+/// Moves a file of `size` bytes while its write gets no answer, and expects
+/// the project to be free after `limit` seconds and not before.
+async fn move_holds_the_project_for(size: usize, limit: u64) {
     let (project, state, session, listener) = s3_fixture().await;
-    add_row(&state, "from.pdf").await;
-    let request = Request::post("/admin/media/move")
-        .header("cookie", format!("sakka_session={session}"))
-        .header("content-type", "application/json")
-        .body(Body::from(r#"{"from":"from.pdf","to":"to.pdf"}"#))
-        .unwrap();
+    add_row(&state, "from.pdf", size).await;
+    let request = post_request(
+        "/admin/media/move",
+        Some(&session),
+        serde_json::json!({"from": "from.pdf", "to": "to.pdf"}),
+    );
     tokio::time::pause();
     let _answer = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
     let mut read = next_read(&listener, "/fixture/from.pdf").await;
-    let file = b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
-    working(read.write_all(file)).await.unwrap();
+    let mut file =
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n")
+            .into_bytes();
+    file.resize(file.len() + size, b'a');
+    working(read.write_all(&file)).await.unwrap();
     let (mut write, _) = working(listener.accept()).await.unwrap();
     assert_eq!(working(put_path(&mut write)).await, "/fixture/to.pdf");
 
     let held = Instant::now();
-    tokio::time::sleep(Duration::from_secs(59)).await;
+    tokio::time::sleep(Duration::from_secs(limit - 10)).await;
+    // The write still waits for its answer.
+    let waiting = write.try_read(&mut [0]).unwrap_err();
+    assert_eq!(waiting.kind(), std::io::ErrorKind::WouldBlock);
+    tokio::time::sleep(Duration::from_secs(9)).await;
     // A save takes this lock and waits while a move holds the project.
     working(crate::mutation_store::recovery::acquire(
         project.path(),
@@ -265,5 +271,15 @@ async fn a_move_on_s3_lets_the_project_go_after_60_seconds() {
     ))
     .await
     .expect("the project is free");
-    assert!(held.elapsed() < Duration::from_secs(65));
+    assert!(held.elapsed() < Duration::from_secs(limit + 5));
+}
+
+#[tokio::test]
+async fn a_move_on_s3_lets_the_project_go_after_60_seconds() {
+    move_holds_the_project_for(1, 60).await;
+}
+
+#[tokio::test]
+async fn a_move_of_a_large_file_on_s3_lets_the_project_go_after_5_minutes() {
+    move_holds_the_project_for(LARGE, 300).await;
 }

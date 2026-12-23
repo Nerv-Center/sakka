@@ -152,17 +152,6 @@ pub trait MediaBackend: Send + Sync {
     /// Upload a file, returning the created entry.
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
 
-    /// [`Self::upload`] with more time where a storage limits its requests.
-    /// Only for a caller that keeps nobody from saving content meanwhile.
-    async fn upload_with_more_time(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> Result<MediaEntry> {
-        self.upload(filename, data, content_type).await
-    }
-
     /// Publish an original only if its destination does not already exist.
     /// Backends without atomic conditional writes reject this operation.
     async fn upload_new(
@@ -176,23 +165,13 @@ pub trait MediaBackend: Send + Sync {
         )))
     }
 
-    /// [`Self::upload_new`] with more time where a storage limits its requests.
-    /// Only for a caller that keeps nobody from saving content meanwhile.
-    async fn upload_new_with_more_time(
-        &self,
-        filename: &str,
-        data: &[u8],
-        content_type: &str,
-    ) -> std::result::Result<MediaEntry, UploadNewError> {
-        self.upload_new(filename, data, content_type).await
-    }
-
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
 
-    /// [`Self::get`] with more time where a storage limits its requests. Only
-    /// for a caller that keeps nobody from saving content meanwhile.
-    async fn get_with_more_time(&self, filename: &str) -> Result<Vec<u8>> {
+    /// [`Self::get`] for a caller that knows the file's size, if any is
+    /// recorded. A remote storage gives a small file less time.
+    async fn get_sized(&self, filename: &str, size: Option<u64>) -> Result<Vec<u8>> {
+        let _ = size;
         self.get(filename).await
     }
 
@@ -217,6 +196,12 @@ pub trait MediaBackend: Send + Sync {
     /// [`UploadNewError::Conflict`] or [`UploadNewError::Rejected`] moved
     /// nothing; after any other one the file can be in either place.
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
+
+    /// [`Self::rename`] with the size of the file, see [`Self::get_sized`].
+    async fn rename_sized(&self, from: &str, to: &str, size: Option<u64>) -> Result<MediaEntry> {
+        let _ = size;
+        self.rename(from, to).await
+    }
 
     /// Whether [`Self::rename`] writes a copy and leaves the original, as an
     /// object storage without a rename does.

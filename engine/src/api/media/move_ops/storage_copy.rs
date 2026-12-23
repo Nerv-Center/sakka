@@ -30,7 +30,7 @@ impl StorageCopy {
             }
             Err(UploadNewError::Conflict)
                 if destination
-                    .get(path)
+                    .get_sized(path, Some(data.len() as u64))
                     .await
                     .is_ok_and(|existing| existing == data) =>
             {

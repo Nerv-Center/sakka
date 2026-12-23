@@ -315,7 +315,7 @@ pub(crate) async fn read_bound(
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;
-    let data = backend.get_with_more_time(&p.media_path).await?;
+    let data = backend.get(&p.media_path).await?;
     recheck(state, bound, p, ClaimMoment::Commit).await?;
     Ok(data)
 }
@@ -410,7 +410,7 @@ async fn write_bound(
     let result: anyhow::Result<()> = async {
         backend.delete(&p.media_path).await?;
         backend
-            .upload_with_more_time(&p.media_path, &body, content_type_for_path(&p.media_path))
+            .upload(&p.media_path, &body, content_type_for_path(&p.media_path))
             .await?;
         Ok(())
     }
