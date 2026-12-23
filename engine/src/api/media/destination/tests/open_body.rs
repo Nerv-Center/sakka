@@ -270,8 +270,12 @@ async fn an_upload_that_keeps_sending_ends_after_30_minutes() {
 #[tokio::test]
 async fn receiving_uploads_leave_other_work_free_to_run() {
     let (project, state, session) = upload_fixture().await;
-    let (operator, operator_session) =
-        create_test_user(&state.pool, "storage-operator", sakka_db::users::Role::Admin).await;
+    let (operator, operator_session) = create_test_user(
+        &state.pool,
+        "storage-operator",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
     sakka_db::operators::grant(&state.pool, operator)
         .await
         .unwrap();

@@ -98,8 +98,10 @@ async fn the_idle_limit_starts_again_after_the_servers_own_work() {
 
 #[tokio::test(start_paused = true)]
 async fn a_server_shutdown_ends_a_waiting_upload() {
-    let (mut form, stop) =
-        open(Body::from_stream(tokio_stream::pending::<Result<Bytes, std::io::Error>>())).await;
+    let (mut form, stop) = open(Body::from_stream(tokio_stream::pending::<
+        Result<Bytes, std::io::Error>,
+    >()))
+    .await;
     let started = Instant::now();
     let stopping = async {
         tokio::time::sleep(Duration::from_secs(1)).await;

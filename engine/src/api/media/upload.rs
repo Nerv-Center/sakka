@@ -65,7 +65,11 @@ pub async fn upload(
     // An unscoped upload is published from the shared media root. A signed-in
     // account with no editorial grant must not be able to plant public files.
     // Scoped uploads are checked again against their specific space below.
-    within_work_limit(crate::api::require_any_space_writer(&state.pool, &auth_user)).await?;
+    within_work_limit(crate::api::require_any_space_writer(
+        &state.pool,
+        &auth_user,
+    ))
+    .await?;
     // Taken before the parser reads any of the body, and held to the end.
     let _slot = state
         .upload_slots
