@@ -245,9 +245,19 @@ async fn a_file_that_turns_private_during_the_request_is_refused() {
         .insert((reached.clone(), release.clone()));
     let (answer, ()) = tokio::join!(site.send(request), async {
         reached.notified().await;
-        sakka_db::media::set_visibility(&site.state.pool, "open file.png", true)
-            .await
-            .unwrap();
+        let _ = crate::api::media::set_visibility(
+            axum::extract::State(site.state.clone()),
+            axum::Extension(crate::api::auth::AuthUser {
+                id: site.uploader,
+                username: "uploader".into(),
+                role: "user".into(),
+            }),
+            crate::api::media::test_session_headers(&site.state.pool, site.uploader).await,
+            axum::extract::Path("open file.png".to_owned()),
+            axum::Json(crate::api::media::SetVisibilityRequest { is_private: true }),
+        )
+        .await
+        .unwrap();
         release.notify_one();
     });
     assert_eq!(answer, missing);
