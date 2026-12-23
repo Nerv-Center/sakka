@@ -91,7 +91,7 @@ pub async fn list(
 
     // A file's row says which storage holds it, so its entry replaces a copy
     // of the same name on the default storage.
-    let elsewhere = on_other_storages(&state, &auth_user, &blocked).await?;
+    let elsewhere = on_other_storages(&state, &auth_user).await?;
     if !elsewhere.is_empty() {
         let names: std::collections::HashSet<&str> =
             elsewhere.iter().map(|entry| entry.name.as_str()).collect();
@@ -104,18 +104,11 @@ pub async fn list(
 
 /// The most files `GET /api/media` adds from one storage besides the default:
 /// the newest ones the caller may see.
-const OTHER_STORAGE_LIMIT: usize = 500;
-
-/// Rows read at a time while looking for files the caller may see.
-const ROW_BATCH: i64 = 500;
+const OTHER_STORAGE_LIMIT: i64 = 500;
 
 /// The files the caller may see on running storages the default one does not
 /// list. Local storages share one folder, so a local default lists them all.
-async fn on_other_storages(
-    state: &AppState,
-    user: &AuthUser,
-    blocked: &std::collections::HashSet<String>,
-) -> Result<Vec<MediaEntry>, ApiError> {
+async fn on_other_storages(state: &AppState, user: &AuthUser) -> Result<Vec<MediaEntry>, ApiError> {
     let is_local = |name: &String| state.local_media_backends.contains(name);
     let default_is_local = is_local(&state.default_backend);
     let others: Vec<&String> = state
@@ -131,46 +124,23 @@ async fn on_other_storages(
     let mut scopes = std::collections::HashMap::new();
     let mut entries = Vec::new();
     for storage in others {
-        let mut found = 0;
-        let mut offset = 0_i64;
-        'storage: loop {
-            let rows = sakka_db::media::list_filtered(
-                &state.pool,
-                None,
-                None,
-                Some(storage),
-                ROW_BATCH,
-                offset,
-            )
-            .await?;
-            let batch_len = rows.len() as i64;
-            for row in rows {
-                let row = row.row;
-                if blocked.contains(&row.filename) {
-                    continue;
-                }
-                let Some(is_private) =
-                    admin_media_visibility(state, user, &row, &mut scopes).await?
-                else {
-                    continue;
-                };
-                let url =
-                    resolve_media_url(state, &config.media, storage, &row.filename, is_private)
-                        .await;
-                entries.push(MediaEntry {
-                    url,
-                    name: row.filename,
-                    size: u64::try_from(row.size).unwrap_or_default(),
-                });
-                found += 1;
-                if found == OTHER_STORAGE_LIMIT {
-                    break 'storage;
-                }
-            }
-            if batch_len < ROW_BATCH {
-                break;
-            }
-            offset += batch_len;
+        let rows =
+            sakka_db::media::list_visible_on(&state.pool, user.id, storage, OTHER_STORAGE_LIMIT)
+                .await?;
+        for row in rows {
+            // A file without the private flag is private in a private space,
+            // which decides its address.
+            let Some(is_private) = admin_media_visibility(state, user, &row, &mut scopes).await?
+            else {
+                continue;
+            };
+            let url =
+                resolve_media_url(state, &config.media, storage, &row.filename, is_private).await;
+            entries.push(MediaEntry {
+                url,
+                name: row.filename,
+                size: u64::try_from(row.size).unwrap_or_default(),
+            });
         }
     }
     Ok(entries)

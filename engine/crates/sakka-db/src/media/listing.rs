@@ -82,6 +82,38 @@ pub async fn list_named_in_space(
     Ok(query.fetch_all(pool).await?)
 }
 
+/// The space folder of the `media` row aliased `m`, `NULL` for a file outside
+/// any space and in the `_meta/` folder.
+#[cfg(feature = "sqlite")]
+const SPACE_OF_FILE: &str = "(CASE WHEN m.filename NOT LIKE '%/%' OR substr(m.filename, 1, 1) = '_' \
+     THEN NULL ELSE substr(m.filename, 1, instr(m.filename, '/') - 1) END)";
+#[cfg(feature = "postgres")]
+const SPACE_OF_FILE: &str = "(CASE WHEN m.filename NOT LIKE '%/%' OR substr(m.filename, 1, 1) = '_' \
+     THEN NULL ELSE split_part(m.filename, '/', 1) END)";
+
+/// The newest `limit` files on the storage `backend` that `user` may see,
+/// excluding unfinished storage writes.
+pub async fn list_visible_on(
+    pool: &Pool,
+    user: i64,
+    backend: &str,
+    limit: i64,
+) -> Result<Vec<MediaRow>> {
+    let sql = format!(
+        "SELECT m.* FROM media m WHERE m.backend = $1 AND {visible}
+           AND NOT EXISTS (SELECT 1 FROM media_uploads u
+             WHERE u.filename = m.filename AND u.verified = FALSE)
+         ORDER BY m.uploaded_at DESC, m.filename ASC LIMIT $3",
+        visible = crate::reach::media("$2", "m", SPACE_OF_FILE),
+    );
+    Ok(sqlx::query_as::<_, MediaRow>(crate::sq(&sql))
+        .bind(backend)
+        .bind(user)
+        .bind(limit)
+        .fetch_all(pool)
+        .await?)
+}
+
 /// Apply all administrative filters before selecting a stable page.
 pub async fn list_filtered(
     pool: &Pool,
@@ -115,3 +147,6 @@ pub async fn list_filtered(
     .fetch_all(pool)
     .await?)
 }
+
+#[cfg(test)]
+mod tests;
