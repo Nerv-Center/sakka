@@ -388,6 +388,21 @@ it('shows the error state when the Typst editor fails to load', async () => {
   wrapper.unmount()
 })
 
+it('shows that a note is not found in place of the editor', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ slug: 'notes', name: 'Notes', space_type: 'notes' } as never)
+  const router = gatewayRouter()
+  await router.push('/write/notes/ideas/hidden'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  wrapper.getComponent(LegacyStub).vm.$emit('missing', 'Post not found'); await nextTick()
+  expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
+  expect(wrapper.get('[role="alert"]').text()).toBe('Post not found')
+  await router.push('/write/notes/ideas/first'); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
 it('shows no Typst editor without a user', async () => {
   vi.mocked(getSpace).mockResolvedValue({ slug: 'notes', name: 'Notes', space_type: 'notes' } as never)
   user.current.value = null

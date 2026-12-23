@@ -9,7 +9,7 @@ import { useWikiHierarchy, type WikiTreeNode } from '@/composables/useWikiHierar
 import { useTreeDragDrop, type DragKey } from '@/composables/useTreeDragDrop'
 import { listCategories, createCategory, updatePost } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
-import { noteRoute } from '@/utils/note-paths'
+import { newNoteRoute, noteRoute } from '@/utils/note-paths'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { todayDateSlug } from '@/utils/daily-note'
@@ -74,7 +74,7 @@ async function ensureCategoryExists(categorySlug: string, categoryName: string):
  */
 function openWithOptionalPicker(category: string, slug: string) {
   if (!templatesLoaded.value || templates.value.length === 0) {
-    router.push(noteRoute(props.spaceSlug, category, slug))
+    router.push(newNoteRoute(props.spaceSlug, category, slug))
     return
   }
   pendingPickerRoute.value = { category, slug }
@@ -92,7 +92,7 @@ function onPickerSelect(body: string) {
     const key = `sakka:template-body:${props.spaceSlug}/${route.category}/${route.slug}`
     sessionStorage.setItem(key, body)
   }
-  router.push(noteRoute(props.spaceSlug, route.category, route.slug))
+  router.push(newNoteRoute(props.spaceSlug, route.category, route.slug))
 }
 
 function onPickerClose() {

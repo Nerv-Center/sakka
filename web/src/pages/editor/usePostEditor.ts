@@ -7,6 +7,7 @@ import {
   getMySpacePermission,
 } from '@/api/client'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
+import { createsMissingNote } from '@/utils/note-paths'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import { useLocale } from '@/composables/useLocale'
@@ -41,8 +42,8 @@ import { useAuth as _useAuthForBack } from '@/composables/useAuth'
 import { useEditorCommands } from './useEditorCommands'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
-/** Owns the post editor's document state and lifecycle. */
-export function usePostEditor() {
+/** Owns the post editor's document state and lifecycle. `onMissing` gets the message when the post of the route is not found. */
+export function usePostEditor(onMissing: (message: string) => void) {
   const { t } = useI18n()
   const { setSiteConfig } = useLocale()
   const { relative } = useUiDates()
@@ -64,6 +65,7 @@ export function usePostEditor() {
   let active = true
   onBeforeUnmount(() => { active = false })
 
+  const createsMissing = createsMissingNote()
   const route = useRoute()
   const router = useRouter()
   const _auth = _useAuthForBack()
@@ -708,6 +710,10 @@ export function usePostEditor() {
         } catch (fetchErr: unknown) {
           if (!active) return
           if (isNotFoundError(fetchErr)) {
+            if (!createsMissing) {
+              onMissing(toErrorMessage(fetchErr))
+              return
+            }
             // Note doesn't exist yet — enter new-post mode with the slug pre-filled.
             // For daily notes, also ensure the 'daily' category exists.
             if (paramCategory === 'daily') {

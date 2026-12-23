@@ -189,7 +189,7 @@ onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutH
 <template>
   <SignedOutPage v-if="signedOut" :space-name="current?.name ?? ''" />
   <section v-else-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
-  <component :is="typstEditor" v-else-if="(legacy || liveSpace) && typstEditor && auth.user.value" :key="scopeKey" />
+  <component :is="typstEditor" v-else-if="(legacy || liveSpace) && typstEditor && auth.user.value" :key="scopeKey" @missing="error = $event" />
   <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :username="auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :draft-salt="draftSalt" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
 </template>
 <style scoped>

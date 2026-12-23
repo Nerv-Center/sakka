@@ -32,6 +32,8 @@ import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { usePostEditor } from './usePostEditor'
 import { useUiDates } from '@/composables/useUiDates'
 
+const emit = defineEmits<{ missing: [message: string] }>()
+
 const {
   editorRef, editorTabRef,
   selectedSpace,
@@ -156,7 +158,7 @@ const {
   saveStatus,
   cursorPos,
   lastSavedAt
-} = usePostEditor()
+} = usePostEditor(message => { emit('missing', message) })
 const { relative } = useUiDates()
 </script>
 
