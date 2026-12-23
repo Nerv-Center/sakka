@@ -254,9 +254,12 @@ def run_media_s3_tests(threads: int) -> int:
                             cwd=REPO_ROOT)
     if result.returncode != 0:
         return result.returncode
+    executable = build_probe(ENGINE_PROBE)
+    if executable is None:
+        return 1
     print("Running sakka's media tests with the s3 feature...", flush=True)
     result = subprocess.run(["cargo", "test", *ENGINE_S3, "--locked", "--", f"--test-threads={threads}",
-                             ENGINE_S3_FILTER], cwd=REPO_ROOT)
+                             ENGINE_S3_FILTER], cwd=REPO_ROOT, env=dict(os.environ, **{PROBE_VARIABLE: executable}))
     return result.returncode
 
 

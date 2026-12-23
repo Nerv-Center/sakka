@@ -12,22 +12,32 @@ ENGINE_SOURCES = _tests.REPO_ROOT / "engine" / "src"
 
 
 class TestS3Runs(unittest.TestCase):
-    def run_tests(self, *codes: int) -> tuple[int, list[list[str]]]:
+    def run_tests(self, *codes: int, probe: str | None = "built/compiler_probe") -> tuple[int, list[mock._Call]]:
         """Run the s3 tests with every command faked; they exit with `codes` in order."""
         results = [subprocess.CompletedProcess([], code) for code in codes]
         with mock.patch.object(_tests.subprocess, "run", side_effect=results) as run, \
+                mock.patch.object(_tests, "build_probe", return_value=probe), \
                 mock.patch("builtins.print"):
             code = _tests.run_media_s3_tests(3)
-        return code, [call.args[0] for call in run.call_args_list]
+        return code, run.call_args_list
 
     def test_both_packages_are_tested_with_the_feature(self):
-        code, commands = self.run_tests(0, 0)
+        code, calls = self.run_tests(0, 0)
         self.assertEqual(code, 0)
-        self.assertEqual(commands, [
+        self.assertEqual([call.args[0] for call in calls], [
             ["cargo", "test", "-p", "sakka-media", "--features", "s3", "--locked", "--", "--test-threads=3"],
             ["cargo", "test", "-p", "sakka", "--features", "s3", "--bins", "--locked", "--", "--test-threads=3",
              "api::media::"],
         ])
+
+    def test_sakkas_tests_get_the_path_of_the_probe(self):
+        # The uploads in these tests start the example the variable names.
+        _, calls = self.run_tests(0, 0)
+        self.assertEqual((calls[1].kwargs.get("env") or {}).get("SAKKA_TEST_COMPILER_PROBE"), "built/compiler_probe")
+
+    def test_a_probe_that_does_not_build_fails_the_run(self):
+        code, calls = self.run_tests(0, 0, probe=None)
+        self.assertEqual((code, len(calls)), (1, 1))
 
     def test_a_failure_in_either_package_fails_the_run(self):
         self.assertEqual(self.run_tests(101)[0], 101)
