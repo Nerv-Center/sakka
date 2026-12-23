@@ -7,7 +7,7 @@ import {
   getMySpacePermission,
 } from '@/api/client'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
-import { createsMissingNote } from '@/utils/note-paths'
+import { createsMissingNote, forgetMissingNote } from '@/utils/note-paths'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import { useLocale } from '@/composables/useLocale'
@@ -704,6 +704,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
         try {
           const post = await getPost(paramSpace, paramCategory, paramSlug)
           if (!active) return
+          if (createsMissing) forgetMissingNote()
           loadPost(post, paramSlug)
           postModified.value = post.modified ?? null
           draftAutosave.setServerHash(post.title, post.body, readEditorForm(es))

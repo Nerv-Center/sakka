@@ -6,7 +6,7 @@ import { defineComponent, h } from 'vue'
 import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
 import { useAuth } from '@/composables/useAuth'
-import { newNoteRoute, noteRoute } from '@/utils/note-paths'
+import { createsMissingNote, newNoteRoute, noteRoute } from '@/utils/note-paths'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
 
@@ -49,6 +49,14 @@ it('starts a new note for a missing daily note that was asked for', async () => 
   expect(missing).not.toHaveBeenCalled()
   expect([editor.title.value, editor.effectiveSlug.value]).toEqual(['May 21, 2026', '2026-05-21'])
   expect(createCategory).toHaveBeenCalledExactlyOnceWith('notes', { name: 'Daily' })
+})
+
+it('does not create a note again that was loaded once and is gone after a reload', async () => {
+  getPost.mockReset().mockResolvedValueOnce({ slug: 'seen', title: 'Seen', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public' })
+  const { missing, editor, router } = await open(newNoteRoute('notes', 'ideas', 'seen'))
+  expect([missing.mock.calls, editor.title.value]).toEqual([[], 'Seen'])
+  expect(createsMissingNote()).toBe(false)
+  expect(history.state.current).toBe(router.currentRoute.value.fullPath)
 })
 
 it.each([

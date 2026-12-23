@@ -14,3 +14,8 @@ export function newNoteRoute(space: string, category: string, slug: string) {
 export function createsMissingNote(): boolean {
   return (history.state as { newNote?: boolean } | null)?.newNote === true
 }
+
+/** The note exists: from now on the current page says that it was not found when it is missing. */
+export function forgetMissingNote(): void {
+  history.replaceState({ ...history.state, newNote: undefined }, '')
+}
