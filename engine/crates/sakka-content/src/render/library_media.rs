@@ -13,7 +13,7 @@ mod markup;
 
 pub use addresses::MediaAddresses;
 use addresses::{Corrector, Lookup};
-use markup::{Edit, StartTag, apply_edits, decode, parse_start_tag};
+use markup::{Edit, StartTag, apply_edits, comment_length, decode, parse_start_tag};
 
 /// Alt value of a placement with no alt text of its own, replaced after
 /// rendering by the library's alt text.
@@ -29,6 +29,11 @@ pub fn placement_alt(own: &str, decorative: bool) -> &str {
     } else {
         own
     }
+}
+
+/// An HTML attribute value with its character references decoded.
+pub fn decode_attribute(value: &str) -> std::borrow::Cow<'_, str> {
+    decode(value).text
 }
 
 /// The library values one media file contributes to a rendered page.
@@ -70,29 +75,35 @@ pub fn parse_focal_css(value: &str) -> Option<(u16, u16)> {
 }
 
 /// Applies the library to a rendered page: alt text and focal points on img
-/// tags, and the address of the storage each file is in.
+/// tags and, when a storage has a public address of its own, the address of
+/// the storage each file is in.
 pub fn apply_to_html(
     html: &str,
     addresses: &MediaAddresses,
     facts: &HashMap<String, LibraryFacts>,
 ) -> String {
-    if facts.is_empty() && !html.contains('\u{E000}') && !html.contains("&#") {
+    let no_facts = if addresses.has_remote() {
+        facts.is_empty()
+    } else {
+        facts.values().all(|file| file.focal.is_none())
+    };
+    if no_facts && !html.contains('\u{E000}') && !html.contains("&#") {
         return html.to_owned();
     }
     rewrite_html(html, addresses, &mut |name| facts.get(name))
 }
 
 /// The names under which `html` can refer to library files, so a caller can
-/// load the facts of those files only.
-pub fn media_names(html: &str, addresses: &MediaAddresses) -> Vec<String> {
+/// load the facts of those files only. `None` when there are more than `limit`.
+pub fn media_names(html: &str, addresses: &MediaAddresses, limit: usize) -> Option<Vec<String>> {
     let mut names = HashSet::new();
     rewrite_html(html, addresses, &mut |name| {
-        if !names.contains(name) {
+        if names.len() <= limit && !names.contains(name) {
             names.insert(name.to_owned());
         }
         None
     });
-    names.into_iter().collect()
+    (names.len() <= limit).then(|| names.into_iter().collect())
 }
 
 /// The address `url` should have when it is a library file's address under
@@ -116,7 +127,7 @@ pub fn media_names_in_url(url: &str, addresses: &MediaAddresses) -> Vec<String> 
 }
 
 fn rewrite_html(html: &str, addresses: &MediaAddresses, lookup: &mut Lookup<'_, '_>) -> String {
-    let media_prefixes = addresses.storage_prefixes();
+    let correct = addresses.has_remote();
     let corrector = Corrector::new(addresses);
     let mut output = String::with_capacity(html.len());
     let mut cursor = 0;
@@ -124,23 +135,17 @@ fn rewrite_html(html: &str, addresses: &MediaAddresses, lookup: &mut Lookup<'_, 
         let start = cursor + relative_start;
         output.push_str(&html[cursor..start]);
 
-        if html[start..].starts_with("<!--") {
-            let end = html[start + 4..]
-                .find("-->")
-                .map(|relative_end| start + 4 + relative_end + 3)
-                .unwrap_or(html.len());
-            output.push_str(&html[start..end]);
-            cursor = end;
+        if let Some(length) = comment_length(&html[start..]) {
+            cursor = start + length;
+            output.push_str(&html[start..cursor]);
             continue;
         }
 
         if let Some(element) = raw_element(html, start) {
-            let content = &html[element.content.clone()];
-            match element
-                .style
-                .then(|| corrector.css(content, lookup))
-                .flatten()
-            {
+            let css = (correct && element.style)
+                .then(|| corrector.css(&html[element.content.clone()], lookup))
+                .flatten();
+            match css {
                 Some(css) => {
                     output.push_str(&html[start..element.content.start]);
                     output.push_str(&css);
@@ -152,10 +157,9 @@ fn rewrite_html(html: &str, addresses: &MediaAddresses, lookup: &mut Lookup<'_, 
             continue;
         }
 
-        if !html
-            .as_bytes()
-            .get(start + 1)
-            .is_some_and(u8::is_ascii_alphabetic)
+        let name = &html[start + 1..];
+        if !name.starts_with(|first: char| first.is_ascii_alphabetic())
+            || !(correct || name.starts_with("img"))
         {
             output.push('<');
             cursor = start + 1;
@@ -165,24 +169,21 @@ fn rewrite_html(html: &str, addresses: &MediaAddresses, lookup: &mut Lookup<'_, 
             output.push_str(&html[start..]);
             return output;
         };
-        let end = start + tag.end;
-        let mut edits = corrector.tag_edits(&tag, lookup);
+        let source = &html[start..start + tag.end];
+        let mut edits = if correct {
+            corrector.tag_edits(&tag, lookup)
+        } else {
+            Vec::new()
+        };
         if tag.name == "img" {
-            add_img_edits(
-                &html[start..end],
-                &tag,
-                &media_prefixes,
-                &corrector,
-                lookup,
-                &mut edits,
-            );
+            add_img_edits(source, &tag, &corrector, lookup, &mut edits);
         }
         if edits.is_empty() {
-            output.push_str(&html[start..end]);
+            output.push_str(source);
         } else {
-            output.push_str(&apply_edits(&html[start..end], edits));
+            output.push_str(&apply_edits(source, edits));
         }
-        cursor = end;
+        cursor = start + tag.end;
     }
     output.push_str(&html[cursor..]);
     output
@@ -211,6 +212,10 @@ fn raw_element(html: &str, start: usize) -> Option<RawElement> {
         ("script", "</script"),
         ("style", "</style"),
         ("textarea", "</textarea"),
+        ("title", "</title"),
+        ("iframe", "</iframe"),
+        ("noscript", "</noscript"),
+        ("xmp", "</xmp"),
     ] {
         let name_end = start + 1 + name.len();
         if !ascii_case_eq_at(html, start + 1, name)
@@ -281,15 +286,13 @@ fn ascii_case_eq_at(html: &str, start: usize, needle: &str) -> bool {
 fn add_img_edits(
     source: &str,
     tag: &StartTag<'_>,
-    media_prefixes: &[&str],
     corrector: &Corrector<'_>,
     lookup: &mut Lookup<'_, '_>,
     edits: &mut Vec<Edit>,
 ) {
     let facts = tag
         .attribute("src")
-        .and_then(|attribute| resolve_media_file(attribute.value, media_prefixes))
-        .and_then(|file| lookup(&file));
+        .and_then(|src| corrector.facts(decode(src.value).text.trim_ascii(), lookup));
 
     if let Some(alt) = tag.attribute("alt")
         && decode(alt.value).text == LIBRARY_ALT
@@ -354,15 +357,6 @@ fn add_img_edits(
             });
         }
     }
-}
-
-fn resolve_media_file(src: &str, media_prefixes: &[&str]) -> Option<String> {
-    let src = decode(src).text;
-    let src = &src[..src.find(['?', '#']).unwrap_or(src.len())];
-    media_prefixes.iter().find_map(|prefix| {
-        let file = src.strip_prefix(prefix)?.strip_prefix('/')?;
-        (!file.is_empty()).then(|| file.to_owned())
-    })
 }
 
 #[cfg(test)]

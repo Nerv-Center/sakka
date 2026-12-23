@@ -384,7 +384,7 @@ async fn move_rows_carries_metadata() {
 }
 
 #[tokio::test]
-async fn for_render_reports_every_file_with_its_storage_and_privacy() {
+async fn for_render_reports_storage_and_privacy() {
     let (pool, owner, _) = fixture("private.png", true).await;
     add_media(&pool, owner, "public.png", false).await;
     add_media(&pool, owner, "caption-only.png", false).await;
@@ -425,8 +425,13 @@ async fn for_render_reports_every_file_with_its_storage_and_privacy() {
         .await
         .unwrap();
 
-    let facts = for_render(&pool).await.unwrap();
+    let described = for_render(&pool).await.unwrap();
+    assert_eq!(described.len(), 2);
+    let facts = for_render_all(&pool).await.unwrap();
     assert_eq!(facts.len(), 4);
+    for (filename, file) in described {
+        assert_eq!(file, facts[&filename], "{filename}");
+    }
     assert_eq!(
         facts.get("private.png").map(|facts| facts.is_private),
         Some(true)

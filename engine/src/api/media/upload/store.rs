@@ -1,23 +1,28 @@
 //! Keep filename authority and buffered-upload admission through cancellation.
+//! The task that stores a file also starts its follow-up work, so a client
+//! that leaves early cannot skip it.
 
-use crate::api::media::upload::{UploadAdmission, names};
+use crate::api::media::upload::{NewFile, followup, names, queue_encodes};
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
-use axum::body::Bytes;
-use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
+use sakka_db::media::{MediaRow, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
 
 /// Finish storage in an owned task even when its HTTP request disappears.
+/// The storage itself limits how long a write may take.
 pub(super) async fn store_upload(
     state: Arc<AppState>,
-    original: MediaRow,
-    data: Bytes,
-    admission: UploadAdmission,
+    file: NewFile,
     user: &AuthUser,
     presenting_hash: Option<String>,
-    limits: UploadLimits,
-) -> Result<(MediaEntry, MediaRow, Bytes, UploadAdmission, uploads::Claim), ApiError> {
+) -> Result<MediaEntry, ApiError> {
+    let NewFile {
+        row: original,
+        data,
+        admission,
+        limits,
+    } = file;
     let user_id = user.id;
     let requester = user.account_id();
     let site_totals = super::limits::sees_site_totals(user);
@@ -81,7 +86,19 @@ pub(super) async fn store_upload(
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
                     let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
-                    return Ok((entry, row, data, admission, claim));
+                    let options =
+                        queue_encodes(&state, user_id, presenting_hash.as_deref(), &row).await;
+                    followup::schedule(
+                        admission,
+                        data,
+                        backend,
+                        row.filename,
+                        options,
+                        claim,
+                        state.raster_uploads.clone(),
+                    )
+                    .await?;
+                    return Ok(entry);
                 }
                 Err(UploadNewError::Conflict) => {
                     uploads::reject(claim, previous.as_ref(), &row.filename).await?;

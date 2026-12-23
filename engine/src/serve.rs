@@ -66,13 +66,17 @@ const COMMIT_QUEUE_WINDOW_MS: u64 = 300;
 const IP_REP_DEFAULT_THRESHOLD: u8 = 80;
 const IP_REP_CACHE_TTL_SECS: u64 = 3600;
 
+mod account_slots;
 mod background;
 mod bootstrap;
 mod cors;
 mod handlers;
+pub(crate) mod media_sources;
 mod policy;
 mod preview_slots;
 mod state;
+mod upload_slots;
+mod video_files;
 pub(crate) mod web_config;
 
 pub use bootstrap::run;
@@ -97,6 +101,7 @@ pub use state::{
 };
 #[cfg(test)]
 pub(crate) use state::{test_app_state, test_app_state_over};
+pub(crate) use upload_slots::UploadSlots;
 #[cfg(all(test, unix))]
 mod held_bootstrap_tests;
 #[cfg(test)]

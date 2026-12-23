@@ -36,6 +36,16 @@ impl<T: Serialize> IntoResponse for BatchReply<T> {
     }
 }
 
+/// The failure of a file that comes after one whose storage request was cut
+/// off. Its own request would wait as long, so none is sent.
+pub(super) fn not_tried(filename: &str) -> BulkDeleteFailure {
+    BulkDeleteFailure::new(
+        filename.to_owned(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Not tried. The storage stopped answering.",
+    )
+}
+
 /// Status and summary of a batch that changed `changed` files, left
 /// `diverged` files changed in storage with their rows unchanged, and
 /// failed the files in `failed`.

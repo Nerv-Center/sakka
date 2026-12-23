@@ -193,8 +193,13 @@ pub struct AppState {
     /// Bounds concurrent media conversion tasks (image variant generation
     /// + video thumbnail extraction) to avoid blocking pool exhaustion.
     pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Bounds multipart requests before the parser can prefetch their bodies.
+    /// Bounds worker uploads, whose whole bodies are read into memory.
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Bounds the media uploads of people, held from the first byte of the
+    /// body to the end of the request.
+    pub(crate) upload_slots: Arc<UploadSlots>,
+    /// True once the server shuts down, which ends uploads still sending.
+    pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
     /// Retained by investigation response buffers until their bytes are released.
     pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
     /// Shared by all page renders, including the optional page for a post.
@@ -331,6 +336,8 @@ pub struct AppState {
     /// mutation; with no admin watching, sends are dropped (the queue reconciles
     /// on connect via the initial list fetch).
     pub baitai_events: tokio::sync::broadcast::Sender<baitai_types::BaitaiEvent>,
+    /// The S3 storages that content security policies name.
+    pub media_sources: crate::serve::media_sources::MediaSources,
 }
 
 impl AppState {
@@ -454,6 +461,8 @@ pub(crate) fn test_app_state_over(
         lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        upload_slots: Arc::default(),
+        upload_stop: tokio::sync::watch::Sender::new(false),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_slots: Arc::default(),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
@@ -495,5 +504,6 @@ pub(crate) fn test_app_state_over(
         commit_queue,
         build_queue,
         baitai_events: tokio::sync::broadcast::channel(256).0,
+        media_sources: Default::default(),
     }
 }

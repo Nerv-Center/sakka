@@ -27,6 +27,10 @@ mod font_metadata;
 mod http2_regression;
 #[cfg(feature = "serve")]
 mod layout_cascade;
+// Kept apart from `cfg(test)` like `test_fifo` below.
+#[cfg(test)]
+#[cfg(feature = "serve")]
+mod hang_guard;
 #[cfg(test)]
 mod log_capture;
 #[cfg(feature = "serve")]

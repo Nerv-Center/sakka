@@ -2,23 +2,28 @@
 //! the storage they are in. The site's scripts read both from a configuration
 //! file, so the pass over the built pages does not see them.
 
+use crate::media_read::{LibraryFiles, library_facts};
 use anyhow::Result;
 use sakka_content::render::library_media::{MediaAddresses, corrected_url, media_names_in_url};
 use serde_json::{Map, Value};
 
-/// Corrects the media addresses of every scope in `scopes`.
+/// Corrects the media addresses of every scope in `scopes`. Without a remote
+/// storage none can be wrong.
 pub(super) async fn correct_addresses(
     scopes: &mut Map<String, Value>,
     pool: &sakka_db::Pool,
     addresses: &MediaAddresses,
 ) -> Result<()> {
+    if !addresses.has_remote() {
+        return Ok(());
+    }
     let mut names = Vec::new();
     for value in media_values(scopes) {
         names.extend(media_names_in_url(&page_address(value), addresses));
     }
     names.sort_unstable();
     names.dedup();
-    let facts = crate::media_read::library_facts(pool, Some(&names)).await?;
+    let facts = library_facts(pool, LibraryFiles::Named(&names)).await?;
     for value in media_values(scopes) {
         if let Some(url) = corrected_url(&page_address(value), addresses, &facts) {
             *value = url;

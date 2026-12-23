@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
@@ -447,12 +447,9 @@ async fn delete_owned(
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
 
     // Determine which backend holds this file
-    let backend_name = db_row
-        .as_ref()
-        .map(|r| r.backend.as_str())
-        .unwrap_or(&state.default_backend);
+    let backend_name = operations::storage_name(&state, &filename, db_row.as_ref()).await?;
     let media_backend = state
-        .backend(backend_name)
+        .backend(&backend_name)
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     media_backend.delete(&filename).await?;
@@ -515,11 +512,16 @@ async fn bulk_delete_owned(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
+    let mut stopped = operations::Stopped::default();
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
+        if stopped.has_file(&state, filename).await? {
+            failed.push(batch::not_tried(filename));
+            continue;
+        }
         let _lease = operations::lease(&state).await?;
         let mut claim = match operations::claim_current(
             &state,
@@ -542,10 +544,7 @@ async fn bulk_delete_owned(
         };
         let current = sakka_db::media::find(&state.pool, filename).await?;
         // Look up which backend holds this file
-        let backend_name = current
-            .as_ref()
-            .map(|r| r.backend.clone())
-            .unwrap_or_else(|| state.default_backend.clone());
+        let backend_name = operations::storage_name(&state, filename, current.as_ref()).await?;
         let Some(media_backend) = state.backend(&backend_name) else {
             failed.push(BulkDeleteFailure::new(
                 filename.clone(),
@@ -559,10 +558,12 @@ async fn bulk_delete_owned(
                 if let Err(error) =
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
+                    let message = format!("variant cleanup failed: {error}");
+                    stopped.note(&backend_name, !sakka_media::is_unanswered(&error));
                     failed.push(BulkDeleteFailure::new(
                         filename.clone(),
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("variant cleanup failed: {error}"),
+                        message,
                     ));
                     diverged += 1;
                     continue;
@@ -624,6 +625,7 @@ async fn bulk_delete_owned(
                 .await;
             }
             Err(e) => {
+                stopped.note(&backend_name, !sakka_media::is_unanswered(&e));
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -806,8 +808,8 @@ async fn set_visibility_owned(
         sakka_db::media::uploads::MutationPurpose::Visibility,
     )
     .await?;
-    if !payload.is_private && claim.retained() {
-        claim.finish().await?;
+    if !payload.is_private && claim.fully_retained() {
+        claim.finish_unchanged().await?;
         return Err(ApiError::conflict(
             "file has an uncertain storage history; use another filename to make it public",
         ));
@@ -834,11 +836,12 @@ async fn set_visibility_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;
     sakka_db::media::set_visibility(&mut **tx, &path, payload.is_private).await?;
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
@@ -866,6 +869,7 @@ pub(crate) async fn test_session_headers(pool: &sakka_db::Pool, user_id: i64) ->
     headers
 }
 
+pub(crate) use listing::PRESIGNED_URL_EXPIRY_SECS;
 #[cfg(test)]
 use listing::apply_presigned_url;
 #[cfg(all(test, feature = "s3"))]
@@ -880,6 +884,7 @@ pub use metadata::{get_metadata, set_metadata};
 pub use tags::{MediaTagOptionsResponse, MediaTagsResponse};
 pub use tags::{get_media_tags, media_tag_options, set_media_tags};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
+pub(crate) use upload::remove_unfinished_uploads;
 pub use upload::upload;
 #[allow(
     unused_imports,

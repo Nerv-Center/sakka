@@ -907,3 +907,25 @@ async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
         failures.join("\n")
     );
 }
+
+#[tokio::test]
+async fn a_file_is_found_by_its_bytes_once_stored_and_while_its_follow_up_work_runs() {
+    let pool = crate::test_support::pool().await;
+    let owner = owner(&pool, "same-file-uploader").await;
+    let row = media_row(owner);
+    let find = || async {
+        find_by_checksum(&pool, &row.sha256, "", false, "local")
+            .await
+            .unwrap()
+            .map(|row| row.filename)
+    };
+    let (claim, _) = reserve(&pool, &row, Some(owner), false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(find().await, None, "the bytes are not stored yet");
+    let (_, claim) = publish_held(claim, &row, None).await.unwrap();
+    assert_eq!(find().await, Some(row.filename.clone()));
+    claim.uncertain().await.unwrap();
+    assert_eq!(find().await, None, "a later write may have replaced it");
+}

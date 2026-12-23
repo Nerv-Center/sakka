@@ -52,13 +52,37 @@ pub(super) async fn record_completed_in(tx: &mut sqlx::Transaction<'_, Db>, id: 
     Ok(())
 }
 
-pub(super) async fn manifest(pool: &Pool) -> Result<HashMap<String, bool>> {
-    let rows: Vec<(String, bool)> = sqlx::query_as(sq(
-        "SELECT a.filename,a.has_av1 FROM automatic_video_variants a
-         JOIN media m ON m.filename=a.filename AND m.backend=a.backend
-         JOIN media_versions v ON v.filename=a.filename AND v.version=a.source_version",
-    ))
-    .fetch_all(pool)
+/// Select the encodes made for `ended`, a former version of `filename`, for its
+/// current version. A job that has not finished stays with its version.
+pub(crate) async fn carry_over_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    filename: &str,
+    ended: &str,
+) -> Result<()> {
+    sqlx::query(sq("UPDATE automatic_video_variants SET source_version=
+           (SELECT version FROM media_versions WHERE filename=$1)
+         WHERE filename=$1 AND source_version=$2"))
+    .bind(filename)
+    .bind(ended)
+    .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// The selections made for the current revision of their video.
+const CURRENT: &str = "SELECT a.filename,a.has_av1 FROM automatic_video_variants a
+         JOIN media m ON m.filename=a.filename AND m.backend=a.backend
+         JOIN media_versions v ON v.filename=a.filename AND v.version=a.source_version";
+
+pub(super) async fn manifest(pool: &Pool) -> Result<HashMap<String, bool>> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(sq(CURRENT)).fetch_all(pool).await?;
     Ok(rows.into_iter().collect())
+}
+
+pub(super) async fn of_video(pool: &Pool, filename: &str) -> Result<Option<bool>> {
+    let row: Option<(String, bool)> = sqlx::query_as(sq(&format!("{CURRENT} WHERE a.filename=$1")))
+        .bind(filename)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|(_, has_av1)| has_av1))
 }

@@ -377,6 +377,39 @@ pub async fn allow_write(pool: &crate::Pool, table: &str, event: &str) {
         .unwrap();
 }
 
+/// Let a transaction that inserts into `table` run and fail when it commits.
+pub async fn reject_commit(pool: &crate::Pool, table: &str) {
+    check_rejection_target(table, "INSERT");
+    let mut statements = vec![
+        "CREATE TABLE rejected_commit_parent (id BIGINT PRIMARY KEY)".to_owned(),
+        "CREATE TABLE rejected_commit (id BIGINT REFERENCES rejected_commit_parent(id)
+         DEFERRABLE INITIALLY DEFERRED)"
+            .to_owned(),
+    ];
+    #[cfg(feature = "postgres")]
+    statements.extend([
+        "CREATE FUNCTION reject_test_commit() RETURNS trigger AS $$
+         BEGIN INSERT INTO rejected_commit VALUES (1); RETURN NEW; END;
+         $$ LANGUAGE plpgsql"
+            .to_owned(),
+        format!(
+            "CREATE TRIGGER reject_{table}_commit AFTER INSERT ON {table}
+             FOR EACH ROW EXECUTE FUNCTION reject_test_commit()"
+        ),
+    ]);
+    #[cfg(feature = "sqlite")]
+    statements.push(format!(
+        "CREATE TRIGGER reject_{table}_commit AFTER INSERT ON {table}
+         BEGIN INSERT INTO rejected_commit VALUES (1); END"
+    ));
+    for statement in statements {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
 fn check_rejection_target(table: &str, event: &str) {
     assert!(!table.is_empty() && table.bytes().all(|c| c.is_ascii_lowercase() || c == b'_'));
     assert!(matches!(event, "INSERT" | "UPDATE" | "DELETE"));

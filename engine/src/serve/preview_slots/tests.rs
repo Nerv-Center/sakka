@@ -1,7 +1,7 @@
 //! Check page preview limits under contention and cancellation.
 
 use super::*;
-use std::sync::Barrier;
+use std::sync::{Arc, Barrier};
 
 #[test]
 fn one_account_can_overlap_two_renders_and_another_can_use_the_rest() {

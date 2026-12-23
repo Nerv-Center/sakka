@@ -79,12 +79,16 @@ fn managed(
         !recovery_pending,
         "Publication recovery is pending. Start the server to reconcile it before building."
     );
+    let config = sakka_content::config::SiteConfig::load(project)?;
     let rows = crate::media_read::DbMediaRows {
         handle: runtime.handle().clone(),
         pool: pool.clone(),
-        local_backends: sakka_media::local_backend_names(
-            &sakka_content::config::SiteConfig::load(project)?.media,
-        ),
+        local_backends: sakka_media::local_backend_names(&config.media),
+        every_file: sakka_content::render::library_media::MediaAddresses::new(
+            &config.base_url,
+            &config.media,
+        )
+        .has_remote(),
     };
     let (revision,preloaded)=runtime.block_on(async {
         crate::builder::publications::file_edits::record_changed_files(&pool, project).await?;

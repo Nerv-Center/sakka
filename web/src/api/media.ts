@@ -80,8 +80,9 @@ export async function uploadMedia(
       throw new Error('Your session has ended. Sign in again.')
     }
 
+    // The server ends an upload at its total time limit without a message.
     const body: ApiError = await res.json().catch(() => ({
-      error: `HTTP ${res.status}`,
+      error: res.status === 504 ? 'The upload took too long. Try again.' : `HTTP ${res.status}`,
     }))
     throw new HttpError(body.error, res.status)
   }

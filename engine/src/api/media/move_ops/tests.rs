@@ -5,8 +5,13 @@ use super::*;
 mod audit;
 mod destination_name;
 mod migrate_access;
+mod old_name;
 mod records;
+mod reencode;
 mod reference_access;
+mod same_place;
+mod unanswered;
+mod unchanged;
 
 fn writable_test_spaces() -> std::collections::HashSet<String> {
     ["blog", "wiki"].into_iter().map(str::to_string).collect()
@@ -353,7 +358,7 @@ impl sakka_media::MediaBackend for UncertainDerivativeBackend {
         unreachable!()
     }
     async fn delete(&self, _: &str) -> anyhow::Result<()> {
-        unreachable!()
+        anyhow::bail!("storage unavailable")
     }
     async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
         unreachable!()
@@ -364,7 +369,7 @@ impl sakka_media::MediaBackend for UncertainDerivativeBackend {
 }
 
 #[tokio::test]
-async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
+async fn migration_keeps_the_source_after_an_uncertain_derivative_copy() {
     let tmp = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::pool().await;
     let admin = sakka_db::users::create(&pool, "admin", "*", sakka_db::users::Role::Admin)
@@ -438,9 +443,10 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
         "local"
     );
     assert!(
-        sakka_db::media::uploads::read_blocked(&pool, &row.filename)
+        !sakka_db::media::uploads::read_blocked(&pool, &row.filename)
             .await
-            .unwrap()
+            .unwrap(),
+        "the source still holds the file"
     );
     assert!(
         tmp.path().join("media/private.png").exists(),

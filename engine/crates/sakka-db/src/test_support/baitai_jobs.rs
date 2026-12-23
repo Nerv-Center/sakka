@@ -64,6 +64,15 @@ pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     crate::baitai_jobs::mark_done(pool, id).await
 }
 
+/// Give the stored video `filename` a finished automatic encode with AV1.
+pub async fn finish_video(pool: &Pool, filename: &str, backend: &str) -> Result<()> {
+    crate::media::versions::ensure(pool, filename).await?;
+    let params = Some(r#"{"av1":true}"#);
+    let id = enqueue(pool, filename, None, backend, "video", 80, params).await?;
+    start(pool, id).await?;
+    mark_done(pool, id).await
+}
+
 /// Record a failure of a processing job without a claim.
 pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
     crate::baitai_jobs::mark_failed(pool, id, error, max_attempts).await

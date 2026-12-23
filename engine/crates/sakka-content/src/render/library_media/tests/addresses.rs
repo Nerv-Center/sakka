@@ -130,19 +130,6 @@ fn css_addresses_are_corrected_in_attributes_and_style_elements() {
 }
 
 #[test]
-fn social_images_get_full_addresses() {
-    assert_eq!(
-        corrected(r#"<meta property="og:image" content="https://cdn.example/files/disk.png">"#),
-        r#"<meta property="og:image" content="https://site.example/media/disk.png">"#
-    );
-    assert_eq!(
-        corrected(r#"<meta content="https://site.example/media/a.png" name="twitter:image">"#),
-        r#"<meta content="https://cdn.example/files/a.png" name="twitter:image">"#
-    );
-    assert_unchanged(r#"<meta name="description" content="/media/a.png">"#);
-}
-
-#[test]
 fn queries_and_fragments_are_kept() {
     assert_eq!(
         corrected(r#"<img src="/media/a.png?v=2&amp;w=/media/a.png#x">"#),
@@ -281,13 +268,101 @@ fn an_address_that_is_right_for_one_of_two_storages_is_kept() {
 }
 
 #[test]
-fn media_names_lists_every_name_a_page_refers_to() {
-    let mut names = media_names(
-        r#"<img src="/media/a%20b.png?v=1"><a href="https://cdn.example/files/x.pdf">x</a><p>/media/no.png</p>"#,
-        &addresses(),
+fn a_private_file_wins_when_storages_overlap() {
+    let mut addresses = addresses();
+    addresses
+        .storages
+        .insert("news".into(), format!("{CDN}/news"));
+    let files = library(&[("a.png", "news", false), ("news/a.png", "cold", true)]);
+    assert_eq!(
+        apply_to_html(
+            r#"<img src="https://cdn.example/files/news/a.png">"#,
+            &addresses,
+            &files
+        ),
+        r#"<img src="/media/a.png">"#
     );
+}
+
+#[test]
+fn alt_text_and_address_come_from_the_same_file() {
+    let mut files = files();
+    files.get_mut("a b.png").unwrap().alt_text = Some("A cat".into());
+    for src in ["/media/a%20b.png", "https://site.example/media/a%20b.png"] {
+        assert_eq!(
+            apply_to_html(
+                &format!(r#"<img src="{src}" alt="{LIBRARY_ALT}">"#),
+                &addresses(),
+                &files
+            ),
+            r#"<img src="https://cdn.example/files/a%20b.png" alt="A cat">"#
+        );
+    }
+}
+
+#[test]
+fn media_names_lists_every_name_a_page_refers_to() {
+    let html = r#"<img src="/media/a%20b.png?v=1"><a href="https://cdn.example/files/x.pdf">x</a><img src="/media/a%20b.png"><p>/media/no.png</p>"#;
+    let mut names = media_names(html, &addresses(), 2).unwrap();
     names.sort();
-    assert_eq!(names, ["a b.png", "a%20b.png", "x.pdf"]);
+    assert_eq!(names, ["a b.png", "x.pdf"]);
+    assert_eq!(media_names(html, &addresses(), 1), None);
+}
+
+#[test]
+fn short_comments_end_where_a_browser_ends_them() {
+    let image = r#"<img src="/media/a.png">"#;
+    let after = r#"<img src="https://cdn.example/files/a.png">"#;
+    for comment in ["<!-->", "<!--->", "<!--x--!>", "<!---->", "<!--x--->"] {
+        assert_eq!(
+            corrected(&format!("{comment}{image}-->")),
+            format!("{comment}{after}-->")
+        );
+    }
+}
+
+#[test]
+fn elements_that_hold_text_are_unchanged() {
+    let image = r#"<img src="/media/a.png">"#;
+    for name in ["title", "textarea", "iframe", "noscript", "xmp"] {
+        assert_unchanged(&format!("<{name}>{image}</{name}>"));
+    }
+    assert_unchanged(&format!("<svg><![CDATA[{image}]]></svg>"));
+}
+
+#[test]
+fn only_images_are_read_without_a_remote_storage() {
+    let addresses = MediaAddresses {
+        storages: HashMap::from([("local".to_owned(), "/media".to_owned())]),
+        site: Some("https://site.example/media".to_owned()),
+    };
+    let html = r#"<a href="/media/x.pdf"><img src="/media/a.png" srcset="/media/b.png"></a><style>a{b:url(/media/c.png)}</style>"#;
+    assert_eq!(media_names(html, &addresses, 10).unwrap(), ["a.png"]);
+}
+
+/// The attribute names compared and the files looked up for `html`.
+fn work(html: &str) -> usize {
+    markup::COMPARISONS.set(0);
+    let mut lookups = 0;
+    rewrite_html(html, &addresses(), &mut |_| {
+        lookups += 1;
+        None
+    });
+    lookups + markup::COMPARISONS.get()
+}
+
+#[test]
+fn the_work_grows_in_line_with_the_page() {
+    let one_tag = |count| format!("<img {}>", "src=/media/a.png content alt ".repeat(count));
+    let one_meta = |count| format!("<meta {}>", "content=/media/a.png ".repeat(count));
+    let many_tags = |count| r#"<img src="/media/a.png" style="a:b">"#.repeat(count);
+    let srcset = |count| format!(r#"<img srcset="{}">"#, "/media/a.png 1x, ".repeat(count));
+    let pages: [&dyn Fn(usize) -> String; 4] = [&one_tag, &one_meta, &many_tags, &srcset];
+    for page in pages {
+        let (small, large) = (work(&page(200)), work(&page(2000)));
+        assert!(small >= 200, "{small}");
+        assert!(large <= small * 11, "{small} steps grew to {large}");
+    }
 }
 
 #[test]

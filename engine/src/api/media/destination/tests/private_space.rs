@@ -3,9 +3,9 @@
 use super::*;
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::rbac_http_test::{grant_space_role, seed_space};
-use crate::api::write_after_revocation::check_points::pause_at;
+use crate::api::write_after_revocation::check_points::{count, pause_at};
 
-const COLD_DEFAULT: &str = "
+pub(super) const COLD_DEFAULT: &str = "
 [media]
 default_upload_backend = 'cold'
 [media.backends.cold]
@@ -14,7 +14,7 @@ type = 's3'
 
 /// A running server with `media` loaded, a private space `vault` and a public
 /// space `news`, both writable by the returned session.
-async fn fixture(media: &str) -> (tempfile::TempDir, Arc<AppState>, String) {
+pub(super) async fn fixture(media: &str) -> (tempfile::TempDir, Arc<AppState>, String) {
     let project = tempfile::tempdir().unwrap();
     let mut state = make_state(project.path()).await;
     let config = save_config(project.path(), media);
@@ -46,7 +46,7 @@ async fn send(state: &Arc<AppState>, session: &str, parts: &[String]) -> (Status
     (status, String::from_utf8(body.to_vec()).unwrap())
 }
 
-async fn stored(state: &AppState, name: &str) -> Option<(String, bool)> {
+pub(super) async fn stored(state: &AppState, name: &str) -> Option<(String, bool)> {
     sakka_db::media::find(&state.pool, name)
         .await
         .unwrap()
@@ -203,7 +203,16 @@ async fn a_private_upload_locks_the_storage_it_uses() {
 async fn an_upload_fails_when_its_space_cannot_be_read() {
     let media = format!("{COLD_DEFAULT}{BOTH_BACKENDS}");
     let (_project, state, session) = fixture(&media).await;
-    let (armed, pause) = pause_at("vault-author", 2);
+    // Uploading the same file twice stores nothing the second time, so the last
+    // write check of that upload is the one after the file has arrived.
+    const CHECK: &str = "request_policy::require_space_write";
+    let known = [text_part("space", "vault"), file_part("known.pdf")];
+    assert_eq!(send(&state, &session, &known).await.0, StatusCode::OK);
+    let counted = count("vault-author");
+    assert_eq!(send(&state, &session, &known).await.0, StatusCode::OK);
+    let last = counted.hits().iter().rposition(|hit| *hit == CHECK);
+    drop(counted);
+    let (armed, pause) = pause_at("vault-author", last.expect("a write check"));
     let upload = tokio::spawn({
         let state = state.clone();
         async move {
@@ -215,7 +224,7 @@ async fn an_upload_fails_when_its_space_cannot_be_read() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(label, "request_policy::require_space_write");
+    assert_eq!(label, CHECK);
     sqlx::query("ALTER TABLE spaces RENAME COLUMN card_animation TO unreadable")
         .execute(&state.pool)
         .await

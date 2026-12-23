@@ -1,11 +1,12 @@
-//! Exclude recovery metadata and media locks before staging, including stale index entries.
+//! Exclude recovery metadata, media locks and unfinished uploads before staging, including stale
+//! index entries.
 //! Existing history is never rewritten and recovery artifacts stay on disk.
 
 use anyhow::{Context, Result, ensure};
 use git2::{Index, Repository};
 use std::{fs, io::Write, path::Path};
 
-const PRIVATE_DIRS: [&str; 2] = [".sakka-mutations", ".sakka-media-locks"];
+const PRIVATE_DIRS: [&str; 3] = [".sakka-mutations", ".sakka-media-locks", ".sakka-receiving"];
 
 pub(crate) fn protect(repo: &Repository) -> Result<()> {
     let rules = PRIVATE_DIRS.map(|dir| format!("/{dir}/"));

@@ -132,6 +132,7 @@ impl From<crate::api::ApiError> for AuthoringError {
             StatusCode::NOT_FOUND => Self::new(StatusCode::NOT_FOUND, "missing", ""),
             StatusCode::CONFLICT => Self::new(StatusCode::CONFLICT, "conflict", ""),
             StatusCode::BAD_REQUEST => Self::invalid(""),
+            StatusCode::PAYLOAD_TOO_LARGE => Self::new(StatusCode::PAYLOAD_TOO_LARGE, "limit", ""),
             _ => Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", ""),
         };
         mapped.message = error.1;
