@@ -274,7 +274,7 @@ describe('PostsPanel empty and filter states', () => {
 })
 
 describe('PostsPanel Schedule blocked filter', () => {
-  const blocked = (slug: string, title: string): PostEntry => ({ ...post(slug, title), draft: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })
+  const blocked = (slug: string, title: string): PostEntry => ({ ...post(slug, title), draft: true, limited_editing: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })
   type Panel = Awaited<ReturnType<typeof render>>
   async function choose(wrapper: Panel, status: string) {
     wrapper.getComponent(ContentFilterBar).vm.$emit('update:filterStatus', status)
@@ -345,19 +345,19 @@ describe('PostsPanel Schedule blocked filter', () => {
     const before = [blocked('a', 'A title'), blocked('b', 'B title'), post('c', 'C title')]
     const wrapper = await render([], before)
     const table = wrapper.getComponent(PostTable)
-    const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state]).sort()
+    const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state, p.limited_editing]).sort()
     api.updatePost.mockImplementation(async (_space, _category, slug: string) => post(slug, 'Edited'))
 
     api.listReadablePosts.mockRejectedValueOnce(new Error('offline'))
     await table.props('savePost')(before[0]!, { draft: false })
-    expect(states()).toEqual([['a', 'scheduleBlocked'], ['b', 'scheduleBlocked'], ['c', undefined]])
+    expect(states()).toEqual([['a', 'scheduleBlocked', true], ['b', 'scheduleBlocked', true], ['c', undefined, undefined]])
 
-    const scheduled = { ...before[1]!, status: { ...before[1]!.status!, state: 'scheduled' as const } }
+    const scheduled = { ...post('b', 'B title'), status: { ...before[1]!.status!, state: 'scheduled' as const } }
     api.listReadablePosts.mockResolvedValue([scheduled])
     await table.props('savePost')(before[1]!, { draft: false })
     await table.props('savePost')(before[0]!, { draft: false })
     await table.props('savePost')(before[2]!, { title: 'Edited' })
-    expect(states()).toEqual([['b', 'scheduled'], ['c', undefined]])
+    expect(states()).toEqual([['b', 'scheduled', undefined], ['c', undefined, undefined]])
   })
 
   it('keeps the filter bar when the posts cannot be loaded, and loads them on Retry', async () => {

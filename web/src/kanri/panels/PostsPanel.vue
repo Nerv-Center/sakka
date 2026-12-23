@@ -335,9 +335,11 @@ async function refreshStatus(key: string) {
     if (blocked && request === blockedRequest) blockedPosts.value = blocked
     const fresh = [...listed, ...(blocked ?? [])].find(p => postKey(p) === key)
     const row = posts.value.find(p => postKey(p) === key)
-    if (row && fresh) row.status = fresh.status
+    if (row && fresh) {
+      row.status = fresh.status
+      row.limited_editing = fresh.limited_editing
     // The user could see the post only while it was blocked.
-    else if (row?.status?.state === 'scheduleBlocked') posts.value = posts.value.filter(p => postKey(p) !== key)
+    } else if (row?.status?.state === 'scheduleBlocked') posts.value = posts.value.filter(p => postKey(p) !== key)
   } catch { /* The row keeps the state it had. */ }
 }
 </script>
