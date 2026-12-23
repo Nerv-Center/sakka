@@ -13,6 +13,8 @@ struct Bucket {
     objects: BTreeSet<String>,
     /// The object whose deletion fails.
     stuck: Option<String>,
+    /// The object whose write fails.
+    unwritable: Option<String>,
 }
 
 async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
@@ -27,6 +29,7 @@ async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
             match method {
                 "get" if bucket.objects.contains(&path) => (200, "a"),
                 "get" => (404, ""),
+                "put" if bucket.unwritable.as_ref() == Some(&path) => (500, ""),
                 "put" if bucket.objects.insert(path.clone()) => (200, ""),
                 "put" => (412, ""),
                 "delete" if bucket.stuck.as_ref() == Some(&path) => (500, ""),
@@ -87,6 +90,7 @@ impl Moves {
         let bucket = Arc::new(Mutex::new(Bucket {
             objects: ["/fixture/from.mov".to_owned()].into(),
             stuck: stuck.map(|name| format!("/fixture/{name}")),
+            unwritable: None,
         }));
         let server = tokio::spawn(serve_bucket(listener, bucket.clone()));
         Self {
@@ -201,5 +205,22 @@ async fn a_refused_move_deletes_only_the_copy() {
             let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
             assert_eq!(encode, Some(true));
         }
+    }
+}
+
+#[tokio::test]
+async fn a_copy_that_fails_blocks_only_the_new_name() {
+    for bulk in [false, true] {
+        let moves = Moves::new(None).await;
+        moves.bucket.lock().unwrap().unwritable = Some("/fixture/news/from.mov".into());
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(moves.request(bulk)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(moves.objects(), ["/fixture/from.mov"]);
+        assert!(is_stored(&moves.state, "from.mov").await);
+        assert!(!moves.is_blocked("from.mov").await);
+        assert!(moves.is_blocked("news/from.mov").await);
+        let encode = video_variant(&moves.state.pool, "from.mov").await.unwrap();
+        assert_eq!(encode, Some(true));
     }
 }

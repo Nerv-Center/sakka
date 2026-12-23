@@ -157,7 +157,13 @@ async fn move_file_owned(
             return Err(error);
         }
     };
-    let entry = media_backend.rename(&body.from, &body.to).await?;
+    let entry = match media_backend.rename(&body.from, &body.to).await {
+        Ok(entry) => entry,
+        Err(error) => {
+            super::operations::rename_failed(media_backend.as_ref(), claim, &body.to).await?;
+            return Err(error.into());
+        }
+    };
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("media-move-metadata", &auth_user.username)
         .await;
@@ -457,6 +463,7 @@ async fn bulk_move_owned(
                 });
             }
             Err(e) => {
+                super::operations::rename_failed(media_backend.as_ref(), claim, &new_name).await?;
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
