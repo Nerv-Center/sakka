@@ -477,6 +477,7 @@ async fn set_media_tags_owned(
             return Err(error);
         }
     };
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
