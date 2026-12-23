@@ -201,7 +201,7 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
     for filename in ["newspace/first.pdf", "newspace/second.pdf"] {
         row.filename = filename.into();
         let admission = admit(&state, &row).await;
-        let (_, actual, _, admission, claim) = store_upload(
+        let entry = store_upload(
             state.clone(),
             row.clone(),
             Bytes::from_static(b"original"),
@@ -212,9 +212,8 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
         )
         .await
         .unwrap();
-        claim.finish().await.unwrap();
-        drop(admission);
-        assert_eq!(actual.filename, filename);
+        assert_eq!(entry.name, filename);
+        assert_eq!(state.conversion_semaphore.available_permits(), 1);
         assert_eq!(
             state.default_media_backend().get(filename).await.unwrap(),
             b"original"

@@ -30,13 +30,28 @@ pub(crate) use receive::remove_leftovers as remove_unfinished_uploads;
 use placement::{Destinations, Placement};
 use receive::{Form, ReceivedFile};
 
-/// How long checking and storing one received file may take, and each lookup
-/// before it. The same time a whole upload had before receiving got its own.
+/// How long checking one received file may take, and each lookup before it.
+/// Storing it has no limit here: a storage ends its own requests, and a write
+/// given up here would still go on.
 const FILE_WORK_LIMIT: Duration = Duration::from_secs(30);
 /// How long a received file may wait for a processing slot. Enough for fifteen
 /// other uploads of 30 seconds each on four slots. When follow-up encodes make
 /// the queue longer than that, the upload is refused as busy.
 const PROCESSING_WAIT_LIMIT: Duration = Duration::from_secs(120);
+
+/// What a received file turned out to be.
+enum Checked {
+    /// The same file is stored already.
+    Known(MediaEntry),
+    New(Box<NewFile>),
+}
+
+struct NewFile {
+    row: sakka_db::media::MediaRow,
+    data: axum::body::Bytes,
+    admission: UploadAdmission,
+    limits: sakka_db::media::upload_limits::UploadLimits,
+}
 
 struct UploadAdmission {
     destination: DestinationLease,
@@ -50,7 +65,7 @@ async fn within_work_limit<T>(
         .await
         .unwrap_or_else(|_| {
             Err(ApiError::gateway_timeout(
-                "Checking and storing the file took too long. Try again.",
+                "Checking the file took too long. Try again.",
             ))
         })
 }
@@ -147,7 +162,11 @@ pub async fn upload(
         let file = within_work_limit(uploader.prepare(&mut destinations, &file_name)).await?;
         let file = part.receive(file).await?;
         let permit = uploader.processing_slot().await?;
-        uploaded.push(within_work_limit(uploader.store(&mut destinations, file, permit)).await?);
+        let checked = within_work_limit(uploader.check(&mut destinations, file, permit)).await?;
+        uploaded.push(match checked {
+            Checked::Known(entry) => entry,
+            Checked::New(file) => uploader.store(*file).await?,
+        });
     }
 
     Ok(Json(uploaded))
@@ -210,13 +229,28 @@ impl Uploader {
         }
     }
 
-    /// Checks a received file, stores it and starts its follow-up work.
-    async fn store(
+    /// Stores a checked file and starts its follow-up work. Both go on when
+    /// the client leaves.
+    async fn store(&self, file: NewFile) -> Result<MediaEntry, ApiError> {
+        store::store_upload(
+            self.state.clone(),
+            file.row,
+            file.data,
+            file.admission,
+            &self.user,
+            self.presenting_hash.clone(),
+            file.limits,
+        )
+        .await
+    }
+
+    /// Loads and checks a received file and locks the storage it goes to.
+    async fn check(
         &self,
         destinations: &mut Destinations,
         file: ReceivedFile,
         permit: OwnedSemaphorePermit,
-    ) -> Result<MediaEntry, ApiError> {
+    ) -> Result<Checked, ApiError> {
         let state = &self.state;
         let file_name = file.name().to_owned();
         let (data, permit) = cpu::run(permit, move || file.into_bytes()).await?;
@@ -270,11 +304,11 @@ impl Uploader {
                 config.media.backend_base_url(&existing.backend),
                 existing.filename
             );
-            return Ok(MediaEntry {
+            return Ok(Checked::Known(MediaEntry {
                 name: existing.filename,
                 size: existing.size as u64,
                 url,
-            });
+            }));
         }
         let limits = limits::load_limits(&state.pool)
             .await
@@ -289,8 +323,8 @@ impl Uploader {
         .await?;
         // Record in the media DB so ownership and metadata are queryable.
         // Keep the row around: it is the mint authority's source of truth for the
-        // job's backend, so the encode-job enqueues below pass it to `submit`.
-        let media_row = sakka_db::media::MediaRow {
+        // job's backend, so the encode-job enqueues pass it to `submit`.
+        let row = sakka_db::media::MediaRow {
             filename: scoped_name,
             content_type,
             size: data.len() as i64,
@@ -301,96 +335,15 @@ impl Uploader {
             is_private,
             probe_json: None,
         };
-        let (entry, media_row, data, admission, claim) = store::store_upload(
-            state.clone(),
-            media_row,
+        Ok(Checked::New(Box::new(NewFile {
+            row,
             data,
-            UploadAdmission {
+            admission: UploadAdmission {
                 permit,
                 destination,
             },
-            &self.user,
-            self.presenting_hash.clone(),
             limits,
-        )
-        .await?;
-        let followup = self.queue_encodes(&media_row).await;
-        followup::schedule(
-            admission,
-            data,
-            media_backend.clone(),
-            media_row.filename,
-            followup,
-            claim,
-            state.raster_uploads.clone(),
-        )
-        .await?;
-        Ok(entry)
-    }
-
-    /// Queues the encodes a worker makes of a stored file and answers with the
-    /// follow-up work this server does itself.
-    async fn queue_encodes(&self, media_row: &sakka_db::media::MediaRow) -> followup::Options {
-        let state = &self.state;
-        let presented = self.presenting_hash.as_deref();
-        let name = &media_row.filename;
-        // Follow-up encodes act under the uploader's authority, rechecked when
-        // they are queued and whenever they act. The global token has no
-        // account, so its uploads queue as system work.
-        let authority = match self.user.id {
-            0 => sakka_db::baitai_jobs::JobAuthority::System,
-            id => sakka_db::baitai_jobs::JobAuthority::Uploader(id),
-        };
-
-        let mut followup = followup::Options::default();
-        // WebP runs locally in admitted blocking work. AVIF/JXL go to the
-        // standalone baitai worker via the job queue — the main process
-        // never spends CPU on them. No worker connected → those jobs simply wait.
-        if baitai_media::is_image_convertible(name) {
-            let full_config = load_convert_config(&state.pool).await;
-
-            if full_config.webp_enabled {
-                followup.webp = Some(baitai_media::ConvertConfig {
-                    avif_enabled: false,
-                    jxl_enabled: false,
-                    ..full_config.clone()
-                });
-            }
-
-            for (kind, quality) in jobs_to_enqueue(&full_config) {
-                let Some(jk) = baitai_types::JobKind::parse(kind) else {
-                    continue;
-                };
-                queue_followup(state, media_row, authority, presented, jk, quality, None).await;
-            }
-        }
-
-        // Generate video thumbnail in the background (same semaphore).
-        if baitai_media::is_video_convertible(name) {
-            let config = load_convert_config(&state.pool).await;
-            followup.thumbnail = config.generate_video_thumbnails;
-            followup.probe = true;
-
-            // Enqueue a video transcode job when any transcoding flag is on.
-            // The sanitized name (same as the image enqueue uses) is
-            // the canonical filename; params are snapshotted at enqueue time so
-            // the worker has a stable spec even if settings change mid-flight.
-            let v = load_video_params(&state.pool).await;
-            if v.normalize || v.optimize || v.av1 {
-                let params = serde_json::to_string(&v).ok();
-                queue_followup(
-                    state,
-                    media_row,
-                    authority,
-                    presented,
-                    baitai_types::JobKind::Video,
-                    0,
-                    params.as_deref(),
-                )
-                .await;
-            }
-        }
-        followup
+        })))
     }
 }
 
@@ -406,6 +359,74 @@ fn refuse_explicit_backend(
     } else {
         ApiError::bad_request(format!("Unknown backend: '{name}'"))
     }
+}
+
+/// Queues the encodes a worker makes of a stored file and answers with the
+/// follow-up work this server does itself.
+async fn queue_encodes(
+    state: &Arc<AppState>,
+    user_id: i64,
+    presented: Option<&str>,
+    media_row: &sakka_db::media::MediaRow,
+) -> followup::Options {
+    let name = &media_row.filename;
+    // Follow-up encodes act under the uploader's authority, rechecked when
+    // they are queued and whenever they act. The global token has no
+    // account, so its uploads queue as system work.
+    let authority = match user_id {
+        0 => sakka_db::baitai_jobs::JobAuthority::System,
+        id => sakka_db::baitai_jobs::JobAuthority::Uploader(id),
+    };
+
+    let mut followup = followup::Options::default();
+    // WebP runs locally in admitted blocking work. AVIF/JXL go to the
+    // standalone baitai worker via the job queue — the main process
+    // never spends CPU on them. No worker connected → those jobs simply wait.
+    if baitai_media::is_image_convertible(name) {
+        let full_config = load_convert_config(&state.pool).await;
+
+        if full_config.webp_enabled {
+            followup.webp = Some(baitai_media::ConvertConfig {
+                avif_enabled: false,
+                jxl_enabled: false,
+                ..full_config.clone()
+            });
+        }
+
+        for (kind, quality) in jobs_to_enqueue(&full_config) {
+            let Some(jk) = baitai_types::JobKind::parse(kind) else {
+                continue;
+            };
+            queue_followup(state, media_row, authority, presented, jk, quality, None).await;
+        }
+    }
+
+    // Generate video thumbnail in the background (same semaphore).
+    if baitai_media::is_video_convertible(name) {
+        let config = load_convert_config(&state.pool).await;
+        followup.thumbnail = config.generate_video_thumbnails;
+        followup.probe = true;
+
+        // Enqueue a video transcode job when any transcoding flag is on.
+        // The sanitized name (same as the image enqueue uses) is
+        // the canonical filename; params are snapshotted at enqueue time so
+        // the worker has a stable spec even if settings change mid-flight.
+        let v = load_video_params(&state.pool).await;
+        if v.normalize || v.optimize || v.av1 {
+            let params = serde_json::to_string(&v).ok();
+            queue_followup(
+                state,
+                media_row,
+                authority,
+                presented,
+                baitai_types::JobKind::Video,
+                0,
+                params.as_deref(),
+            )
+            .await;
+        }
+    }
+    followup
 }
 
 /// Queue one follow-up encode of an upload. The upload already succeeded and

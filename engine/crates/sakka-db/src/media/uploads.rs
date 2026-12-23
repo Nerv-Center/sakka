@@ -705,7 +705,7 @@ async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
 }
 
 /// Find a completed upload with matching bytes and visibility in one folder.
-/// Claims exclude provisional uploads and retained uncertain outcomes.
+/// Claims exclude unfinished and uncertain ones, not those in follow-up work.
 pub async fn find_by_checksum(
     pool: &Pool,
     sha256: &str,
@@ -715,7 +715,7 @@ pub async fn find_by_checksum(
 ) -> Result<Option<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
         "SELECT * FROM media m WHERE m.sha256=$1 AND m.is_private=$2 AND m.backend=$3
-         AND NOT EXISTS(SELECT 1 FROM media_uploads u WHERE u.filename=m.filename)
+         AND NOT EXISTS(SELECT 1 FROM media_uploads u WHERE u.filename=m.filename AND (NOT u.verified OR u.retain_authority))
          ORDER BY m.uploaded_at, m.filename",
     ))
     .bind(sha256)

@@ -58,7 +58,7 @@ struct OpenUpload {
 }
 
 impl OpenUpload {
-    async fn open(app: axum::Router, request: Request<()>, first: String) -> Self {
+    async fn open(app: axum::Router, request: Request<()>, first: impl Into<Bytes>) -> Self {
         let (body, chunks) = mpsc::channel(1);
         let request = request
             .map(|()| Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(chunks)));
