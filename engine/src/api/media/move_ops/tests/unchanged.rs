@@ -143,6 +143,17 @@ impl Setup {
         path: &str,
         body: serde_json::Value,
     ) -> StatusCode {
+        self.post_revoked_after(pause, path, body, || {}).await
+    }
+
+    /// The same, with `meanwhile` run before the request goes on.
+    async fn post_revoked_after(
+        &self,
+        pause: &'static str,
+        path: &str,
+        body: serde_json::Value,
+        meanwhile: impl FnOnce(),
+    ) -> StatusCode {
         let (started, resume) =
             crate::api::auth::credential_race_tests::install(pause, "mutation-operator");
         let request = post_request(path, Some(&self.session), body);
@@ -154,6 +165,7 @@ impl Setup {
         sakka_db::users::update_password_by_id(&self.state.pool, self.admin, "new-hash")
             .await
             .unwrap();
+        meanwhile();
         resume.send(()).unwrap();
         answer.await.unwrap().unwrap().status()
     }
@@ -238,6 +250,45 @@ async fn a_move_that_is_put_back_keeps_the_encodes() {
         let status = setup.post_revoked_at(pause, path, body).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         setup.assert_unchanged(&["a.mov", "b.mov"]).await;
+    }
+}
+
+#[tokio::test]
+async fn the_log_names_each_file_that_could_not_be_put_back() {
+    for (pause, path, body, names) in [
+        (
+            "media-move-metadata",
+            "/admin/media/move",
+            serde_json::json!({"from": "a.mov", "to": "news/a.mov"}),
+            vec!["a.mov"],
+        ),
+        (
+            "media-bulk-move-metadata",
+            "/admin/media/bulk-move",
+            serde_json::json!({"filenames": ["a.mov", "b.mov"], "target_space": "news"}),
+            vec!["a.mov", "b.mov"],
+        ),
+    ] {
+        let setup = Setup::new().await;
+        for name in &names {
+            setup.add(name).await;
+        }
+        let logs = crate::log_capture::LogCapture::start();
+        // Another file appears under each old name.
+        let status = setup
+            .post_revoked_after(pause, path, body, || {
+                for name in &names {
+                    std::fs::write(setup.tmp.path().join("media").join(name), "new").unwrap();
+                }
+            })
+            .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        let text = logs.text();
+        for name in &names {
+            let file = format!("from={name} to=news/{name} storage=local");
+            let lines = text.lines().filter(|line| line.contains(&file)).count();
+            assert_eq!(lines, 1, "{file} in {text}");
+        }
     }
 }
 

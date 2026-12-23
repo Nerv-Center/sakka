@@ -161,6 +161,7 @@ async fn move_file_owned(
             return Err(error);
         }
     };
+    let storage = backend_name.to_owned();
     claim.storage_started();
     let entry = match media_backend.rename(&body.from, &body.to).await {
         Ok(entry) => entry,
@@ -187,8 +188,14 @@ async fn move_file_owned(
     let tx = match recorded {
         Ok(Ok(tx)) => tx,
         Ok(Err(refused)) => {
-            super::operations::rename_back(media_backend.as_ref(), claim, &body.from, &body.to)
-                .await?;
+            super::operations::rename_back(
+                &storage,
+                media_backend.as_ref(),
+                claim,
+                &body.from,
+                &body.to,
+            )
+            .await?;
             return Err(refused);
         }
         Err(error) => {
@@ -456,7 +463,9 @@ async fn bulk_move_owned(
             continue;
         };
 
-        if let std::collections::hash_map::Entry::Vacant(slot) = destinations.entry(backend_name) {
+        if let std::collections::hash_map::Entry::Vacant(slot) =
+            destinations.entry(backend_name.clone())
+        {
             match lease_named(&state, &gate, slot.key()).await {
                 Ok(destination) => {
                     slot.insert(destination);
@@ -494,6 +503,7 @@ async fn bulk_move_owned(
                     to: new_name.clone(),
                 });
                 renamed.push(Renamed {
+                    storage: backend_name,
                     backend: media_backend,
                     from: filename.clone(),
                     to: new_name,
@@ -727,6 +737,7 @@ async fn or_put_back<T>(
 
 /// A file a bulk move renamed, held by its claim until the batch commits.
 struct Renamed {
+    storage: String,
     backend: Arc<dyn sakka_media::MediaBackend>,
     from: String,
     to: String,
@@ -740,6 +751,7 @@ async fn put_back(renamed: Vec<Renamed>) -> Result<(), ApiError> {
     let mut first_error = None;
     for moved in renamed {
         if let Err(error) = super::operations::rename_back(
+            &moved.storage,
             moved.backend.as_ref(),
             moved.claim,
             &moved.from,

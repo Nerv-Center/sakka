@@ -130,8 +130,10 @@ pub(super) fn is_refusal(error: &ApiError) -> bool {
 /// rename back fails, the claim keeps authority over both names as an
 /// uncertain storage outcome and the request fails. Where a rename copies, the
 /// original never left, so only the copy is deleted, and a failure blocks no
-/// more than the new name.
+/// more than the new name. The log names each file that stays blocked and its
+/// `storage`.
 pub(super) async fn rename_back(
+    storage: &str,
     backend: &dyn sakka_media::MediaBackend,
     claim: sakka_db::media::uploads::Claim,
     from: &str,
@@ -142,7 +144,9 @@ pub(super) async fn rename_back(
             Ok(()) => claim.finish_unchanged().await?,
             Err(error) => {
                 tracing::warn!(
-                    filename = %to,
+                    %from,
+                    %to,
+                    %storage,
                     error = %format!("{error:#}"),
                     "Media move was refused but its copy could not be deleted; the new name stays blocked"
                 );
@@ -157,10 +161,16 @@ pub(super) async fn rename_back(
             Ok(())
         }
         Err(error) => {
+            tracing::error!(
+                %from,
+                %to,
+                %storage,
+                error = %format!("{error:#}"),
+                "Media move was refused and the file could not be moved back; both names stay blocked"
+            );
             claim.uncertain().await?;
-            Err(ApiError::internal_logged(
+            Err(ApiError::internal(
                 "Media move was refused and the file could not be moved back",
-                error,
             ))
         }
     }

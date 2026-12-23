@@ -206,7 +206,10 @@ async fn a_refused_move_deletes_only_the_copy() {
     for bulk in [false, true] {
         for stuck in [None, Some("news/from.mov")] {
             let moves = Moves::new(stuck).await;
+            let logs = crate::log_capture::LogCapture::start();
             assert_eq!(moves.refused(bulk).await, StatusCode::UNAUTHORIZED);
+            let copy = "from=from.mov to=news/from.mov storage=local";
+            assert_eq!(logs.text().contains(copy), stuck.is_some());
             let objects = moves.objects();
             assert!(objects.contains(&"/fixture/from.mov".to_owned()));
             assert_eq!(objects.len(), if stuck.is_some() { 2 } else { 1 });
