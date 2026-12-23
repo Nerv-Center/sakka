@@ -331,6 +331,15 @@ describe('UsersPage account access', () => {
     expect(wrapper.find('.badge--warning').exists()).toBe(false)
   })
 
+  it('asks to try again when the server could not be reached', async () => {
+    vi.mocked(setUserDisabled).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const wrapper = await mountOnPhone()
+    await wrapper.get(accessButton('Disable')).trigger('click')
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(document.querySelector('dialog [role="alert"]')!.textContent!.trim()).toBe('Could not disable this account. Try again.')
+  })
+
   it('changes just the confirmed row after a successful save', async () => {
     const list = await getUserList()
     const other = { ...list.users[0]!, id: 3, username: 'another-user' }

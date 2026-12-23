@@ -20,6 +20,7 @@ import { useUsersI18n } from '@/composables/useUsersI18n'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { updateUserRole, deleteUser } from '@/api/client'
+import { HttpError, SignedOutError } from '@/api/http-error'
 import { getUserList, setUserDisabled } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -165,7 +166,8 @@ async function confirmAccessChange() {
     if (row) row.disabled = updated.disabled
     pendingAccess.value = null
   } catch (e: unknown) {
-    accessError.value = toErrorMessage(e, lt(disabled ? 'access.disableError' : 'access.enableError'))
+    const refusal = e instanceof HttpError || e instanceof SignedOutError ? e : null
+    accessError.value = toErrorMessage(refusal, lt(disabled ? 'access.disableError' : 'access.enableError'))
   } finally {
     savingAccess.value = false
   }
