@@ -231,10 +231,11 @@ async fn a_file_post_is_blocked_until_it_gets_a_new_time_or_is_published() {
 }
 
 /// Turning the draft off publishes the post when its time has passed. Before
-/// that the post stays blocked, which is no publication.
+/// that the post stays blocked, which is no publication: the edit that gives it
+/// another time, or none, is.
 #[tokio::test]
 async fn turning_the_draft_off_publishes_a_blocked_post_only_after_its_time() {
-    for time in [None, Some(DUE)] {
+    for (time, next, state) in [(None, NEW, "scheduled"), (Some(DUE), "", "published")] {
         let desk = desk().await;
         desk.update_file(json!({"draft": true})).await;
         desk.share_file().await;
@@ -246,6 +247,9 @@ async fn turning_the_draft_off_publishes_a_blocked_post_only_after_its_time() {
         desk.expect("filed", "scheduleBlocked").await;
         assert_eq!(desk.time("filed").await, seconds(DUE), "{time:?}");
         assert_eq!(desk.shares_and_publications().await, (1, 0), "{time:?}");
+        desk.update_file(json!({"publish_at": next})).await;
+        desk.expect("filed", state).await;
+        assert_eq!(desk.shares_and_publications().await, (0, 1), "{state}");
     }
 
     let desk = desk().await;

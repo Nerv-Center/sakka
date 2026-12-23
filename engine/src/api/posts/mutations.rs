@@ -501,6 +501,9 @@ pub async fn update(
             && sakka_db::publications::posts::released_in(&mut tx, &location, &previous)
                 .await
                 .map_err(managed::record_write_error)?;
+        let was_refused = refused_schedule_at(&mut *tx, &location)
+            .await?
+            .refuses(&location, previous.publish_at.as_deref());
         let final_path = if new_slug != slug {
             let new_path = cat_dir.join(format!("{new_slug}.typ"));
             if new_path.exists() {
@@ -544,14 +547,16 @@ pub async fn update(
             slug: new_slug.clone(),
             ..location
         };
-        if changes.contains(&"publish")
-            && refused_schedule_at(&mut *tx, &saved_at)
+        // A blocked post is not public and never becomes so by itself, so the
+        // edit that ends the block publishes it, as turning the draft off does.
+        let is_publishing = !fm.draft
+            && (previous.draft || was_refused)
+            && !refused_schedule_at(&mut *tx, &saved_at)
                 .await?
-                .refuses(&saved_at, fm.publish_at.as_deref())
-        {
+                .refuses(&saved_at, fm.publish_at.as_deref());
+        if !is_publishing {
             changes.retain(|change| *change != "publish");
         }
-        let is_publishing = changes.contains(&"publish");
         if is_publishing {
             sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
                 .await?;
