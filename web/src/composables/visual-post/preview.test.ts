@@ -132,6 +132,22 @@ it('stops after one retry while the server stays busy', async () => {
   expect(preview.state.value.status).toBe('current'); expect(request).toHaveBeenCalledTimes(2)
   preview.dispose()
 })
+it.each([
+  ['is refused', async () => { throw new Error('Too many requests') }],
+  ['returns no output', reply(null, null)],
+])('keeps the current preview when the page retry %s', async (_name, answer) => {
+  vi.useFakeTimers()
+  const request = vi.fn().mockImplementationOnce(reply('<p>A</p>', null, true)).mockImplementation(answer), { preview } = busyPage(request)
+  preview.setEnabled(true); await preview.compile()
+  const before = preview.state.value
+  expect(before.status).toBe('current')
+  await vi.advanceTimersByTimeAsync(1000)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(preview.state.value.status).not.toBe('loading'))
+  expect(preview.state.value).toEqual(before); expect(preview.html.value).toBe('<p>A</p>')
+  await vi.advanceTimersByTimeAsync(10_000); expect(request).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
 it('does not ask again for a page that is missing for another reason', async () => {
   vi.useFakeTimers()
   const request = vi.fn().mockImplementation(reply('<p>A</p>', null)), { preview } = busyPage(request)

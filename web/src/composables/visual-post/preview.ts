@@ -13,6 +13,7 @@ const PAGE_RETRY_MS = 1000
  * While `allowed()` is false nothing is requested, and the last output stays; `invalidate()` compiles again once it is true.
  * Every request passes `gate`.
  * A page left out because the server was busy is asked for once more, unless the answer is outdated by then.
+ * When that second request fails, the preview stays as it was.
  */
 export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string; allowed?(): boolean;
   context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument; gate: Gate }) {
@@ -36,6 +37,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
     if (timer !== undefined) clearTimeout(timer)
     abort?.abort(); abort = new AbortController()
     const signal = abort.signal, generation = ++epoch, snapshot = options.session.snapshot(), target = structuredClone(options.target())
+    const before = state.value
     const lastGood = state.value.status === 'idle' ? undefined : state.value.lastGood
     const category = target.kind === 'draft' ? options.category?.() ?? '' : ''
     const page = options.page === true && (target.kind === 'post' || category !== '')
@@ -57,6 +59,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
         if (!current()) return
         if (result.localRevision !== snapshot.revision || result.dependencyKey !== key) throw new Error('Preview response did not match this article.')
         if (result.dependencyFingerprint !== fingerprint) { fingerprint = undefined; continue }
+        if (!retryPage && result.html === null) { state.value = before; return }
         const diagnostics = result.diagnostics.map(diagnostic => ({ ...diagnostic, range: { from: 0, to: 0 } }))
         // A closed preview keeps no address: it may have expired by the next open.
         if (result.html !== null) pageUrl.value = enabled ? result.pageUrl ?? '' : ''
@@ -67,7 +70,8 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
       }
       throw new Error('Preview dependencies changed. Try again.')
     } catch (error) {
-      if (current()) state.value = { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood,
+      if (!current()) return
+      state.value = !retryPage ? before : { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood,
         diagnostics: [{ range: { from: 0, to: 0 }, message: toErrorMessage(error) }] }
     }
   }
