@@ -48,7 +48,7 @@ mod admit;
 mod fence;
 mod hub;
 mod live_claim;
-mod video_variants;
+pub(crate) mod video_variants;
 
 pub use live_claim::{Failure, LiveClaim, Presented, claim_digest};
 

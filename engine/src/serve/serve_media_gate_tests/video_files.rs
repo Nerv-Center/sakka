@@ -262,18 +262,18 @@ async fn files_follow_a_video_that_is_hidden_moved_or_deleted() {
     )
     .await
     .unwrap();
-    let [mp4, av1, thumbnail] = made_from("hidden.mov");
-    for file in [&mp4, &av1, &thumbnail] {
-        assert_eq!(site.get(file, None).await.0, StatusCode::NOT_FOUND);
+    // The encodes are still those of the video, for whoever may see it.
+    for file in made_from("hidden.mov") {
+        assert_eq!(site.get(&file, Some(id)).await.0, StatusCode::OK, "{file}");
+        for user in [None, Some(site.outsider)] {
+            let status = site.get(&file, user).await.0;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{file} for {user:?}");
+        }
     }
-    // The change ended the encode, as it does for pages.
-    for file in [&mp4, &av1] {
-        assert_eq!(site.get(file, Some(id)).await.0, StatusCode::NOT_FOUND);
-    }
-    assert_eq!(site.get(&thumbnail, Some(id)).await.0, StatusCode::OK);
-    finish_encode(&site, "hidden.mov", "local", true).await;
-    assert_eq!(site.get(&mp4, Some(id)).await.0, StatusCode::OK);
-    assert_eq!(site.get(&mp4, None).await.0, StatusCode::NOT_FOUND);
+    let manifest = sakka_db::baitai_jobs::video_variant_manifest(pool)
+        .await
+        .unwrap();
+    assert_eq!(manifest.get("hidden.mov"), Some(&true));
 
     let _ = media::move_file(
         State(site.state.clone()),

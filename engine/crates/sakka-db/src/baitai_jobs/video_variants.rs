@@ -52,6 +52,23 @@ pub(super) async fn record_completed_in(tx: &mut sqlx::Transaction<'_, Db>, id: 
     Ok(())
 }
 
+/// Select the encodes made for `ended`, a former version of `filename`, for its
+/// current version. A job that has not finished stays with its version.
+pub(crate) async fn carry_over_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    filename: &str,
+    ended: &str,
+) -> Result<()> {
+    sqlx::query(sq("UPDATE automatic_video_variants SET source_version=
+           (SELECT version FROM media_versions WHERE filename=$1)
+         WHERE filename=$1 AND source_version=$2"))
+    .bind(filename)
+    .bind(ended)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// The selections made for the current revision of their video.
 const CURRENT: &str = "SELECT a.filename,a.has_av1 FROM automatic_video_variants a
          JOIN media m ON m.filename=a.filename AND m.backend=a.backend

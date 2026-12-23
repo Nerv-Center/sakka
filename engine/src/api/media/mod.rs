@@ -830,6 +830,7 @@ async fn set_visibility_owned(
     }
     claim.verify(&mut tx).await?;
     sakka_db::media::set_visibility(&mut **tx, &path, payload.is_private).await?;
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();

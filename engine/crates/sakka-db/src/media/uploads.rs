@@ -39,6 +39,8 @@ pub struct Claim {
     pool: Pool,
     token: String,
     names: Vec<String>,
+    /// The claimed names that had a version, each with the one the claim ended.
+    ended_versions: Vec<(String, String)>,
     retained: bool,
     armed: bool,
     unknown_on_drop: bool,
@@ -489,6 +491,7 @@ async fn acquire_inner(
             }
         }
     }
+    let mut ended_versions = Vec::new();
     for name in &names {
         if let Some((expected, backend)) = expected {
             if !crate::media::versions::lock_matches(&mut tx, name, expected).await? {
@@ -512,7 +515,8 @@ async fn acquire_inner(
             .execute(&mut **tx)
             .await?;
         } else {
-            crate::media::versions::replace(&mut tx, name).await?;
+            let ended = crate::media::versions::replace(&mut tx, name).await?;
+            ended_versions.extend(ended.map(|version| (name.clone(), version)));
         }
     }
     // Register before committing the row: another local request may observe
@@ -525,6 +529,7 @@ async fn acquire_inner(
         pool: pool.clone(),
         token,
         names,
+        ended_versions,
         retained,
         armed: true,
         unknown_on_drop: true,
@@ -993,6 +998,7 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
+mod encodes;
 mod mutation_authority;
 pub use mutation_authority::*;
 
