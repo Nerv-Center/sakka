@@ -4,6 +4,7 @@ import { ref, computed, effectScope } from 'vue'
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 vi.mock('@/api/client', () => ({
   createPost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
   updatePost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
@@ -14,6 +15,8 @@ import { useEditorSave } from './useEditorSave'
 import { createPost, updatePost, deletePost } from '@/api/client'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
+
+const isAdmin = ref(true)
 
 type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 
@@ -186,6 +189,17 @@ describe('useEditorSave', () => {
       await Promise.all([saved, deleting])
       expect(confirm).toHaveBeenCalledOnce()
       expect(deletePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug')
+    })
+
+    it.each([
+      { admin: true, question: "Move 'Test Post' to trash? You can restore it later." },
+      { admin: false, question: "Move 'Test Post' to trash? An admin can restore it." },
+    ])('asks in the words of the Posts page (admin: $admin)', async ({ admin, question }) => {
+      isAdmin.value = admin
+      confirm.mockReturnValue(false)
+      await useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })).handleDelete()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(question)
+      expect(deletePost).not.toHaveBeenCalled()
     })
 
     it('does not ask about another document opened during the autosave', async () => {

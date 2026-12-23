@@ -219,7 +219,7 @@ test.describe('inline Notes rail', () => {
     test(`confirms trash once from the ${side} rail`, async ({ page }) => {
       const slug = `editor-inline-${side}-trash`
       const title = `Inline ${side} note for Trash`
-      const confirmation = { type: 'confirm', message: `Move "${title}" to trash?` }
+      const confirmation = { type: 'confirm', message: `Move '${title}' to trash? You can restore it later.` }
       try {
         await seedPost(slug, title, location)
         const rail = await openInlineNote(page, side, slug)
