@@ -65,7 +65,13 @@ async fn storage_fixture(
     free: Option<u64>,
 ) -> (tempfile::TempDir, Arc<AppState>, String, Arc<TestStorage>) {
     let (project, mut state, session) = upload_fixture().await;
-    let shared = Arc::get_mut(&mut state).unwrap();
+    let storage = hold_writes(&mut state, free, &["local"]);
+    (project, state, session, storage)
+}
+
+/// Replaces the storages `names` with one [`TestStorage`].
+fn hold_writes(state: &mut Arc<AppState>, free: Option<u64>, names: &[&str]) -> Arc<TestStorage> {
+    let shared = Arc::get_mut(state).unwrap();
     let inner = shared.backend("local").unwrap().clone();
     let storage = Arc::new(TestStorage {
         inner,
@@ -74,10 +80,36 @@ async fn storage_fixture(
         writes: Semaphore::new(0),
         failure: Mutex::new(None),
     });
-    shared
-        .media_backends
-        .insert("local".into(), storage.clone());
-    (project, state, session, storage)
+    for name in names {
+        let storage = storage.clone();
+        shared.media_backends.insert((*name).into(), storage);
+    }
+    storage
+}
+
+#[tokio::test]
+async fn a_private_upload_locks_the_storage_it_uses() {
+    let media = format!("{}{BOTH_BACKENDS}", private_space::COLD_DEFAULT);
+    let (project, mut state, session) = private_space::fixture(&media).await;
+    let storage = hold_writes(&mut state, None, &["local", "cold"]);
+    tokio::time::pause();
+    let file = file_start("first.pdf");
+    let upload = OpenUpload::open(
+        crate::api::router(state.clone()),
+        request(&session, Body::empty()).map(|_| ()),
+        format!("{}{file}{END}", text_part("space", "vault")),
+    )
+    .await;
+    storage.until_begun(1).await;
+    let refused = working(DestinationLease::exclusive(project.path(), "local")).await;
+    assert_eq!(refused.unwrap_err().status(), StatusCode::CONFLICT);
+    let other = working(DestinationLease::exclusive(project.path(), "cold")).await;
+    assert!(other.is_ok());
+
+    storage.writes.add_permits(1);
+    let (status, body) = upload.answered().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_nothing_locked(project.path(), &state).await;
 }
 
 #[tokio::test]

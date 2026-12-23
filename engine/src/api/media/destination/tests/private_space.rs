@@ -1,7 +1,6 @@
 //! Private uploads that name no storage stay off S3.
 
 use super::*;
-use crate::api::media::destination::lease::DestinationLease;
 use crate::api::rbac_http_test::{grant_space_role, seed_space};
 use crate::api::write_after_revocation::check_points::{count, pause_at};
 
@@ -164,39 +163,6 @@ async fn the_expected_default_of_a_private_upload_is_its_private_storage() {
         let accepted = (status == StatusCode::OK).then(|| expected.to_owned());
         assert_eq!(backend, accepted, "{space} {expected}");
     }
-}
-
-#[tokio::test]
-async fn a_private_upload_locks_the_storage_it_uses() {
-    let media = format!("{COLD_DEFAULT}{BOTH_BACKENDS}");
-    let (project, state, session) = fixture(&media).await;
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(2);
-    let first = format!(
-        "{}{}--{BOUNDARY}\r\n",
-        text_part("space", "vault"),
-        file_part("first.pdf")
-    );
-    tx.send(Ok(Bytes::from(first))).await.unwrap();
-    let body = Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
-    let app = crate::api::router(state.clone());
-    let upload = tokio::spawn(async move { app.oneshot(request(&session, body)).await.unwrap() });
-    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
-        while stored(&state, "vault/first.pdf").await.is_none() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the first file is stored while the request is open");
-
-    let refused = DestinationLease::exclusive(project.path(), "local").await;
-    assert_eq!(refused.unwrap_err().status(), StatusCode::CONFLICT);
-    assert!(
-        DestinationLease::exclusive(project.path(), "cold")
-            .await
-            .is_ok()
-    );
-    drop(tx);
-    upload.await.unwrap();
 }
 
 #[tokio::test]
