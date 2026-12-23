@@ -1,7 +1,7 @@
 //! Names whose files may still be in a storage although the library no longer
 //! knows them: a deletion failed, or a move ended before its result was known.
 
-use crate::Db;
+use crate::{Db, Pool};
 use anyhow::Result;
 use sqlx::Transaction;
 
@@ -13,8 +13,39 @@ pub(super) async fn may_retry(tx: &mut Transaction<'_, Db>, filename: &str) -> R
     Ok(crate::media::find(&mut **tx, filename).await?.is_some())
 }
 
+/// Note for each name claimed with `token` which storage holds its files: the
+/// one in its row or, for the new name of a move, the one of the moved file. A
+/// name without either keeps what an earlier claim noted.
+pub(super) async fn record_storage(tx: &mut Transaction<'_, Db>, token: &str) -> Result<()> {
+    sqlx::query(crate::sq(
+        "UPDATE media_uploads SET backend = COALESCE(
+             (SELECT m.backend FROM media m WHERE m.filename = media_uploads.filename),
+             (SELECT MIN(m.backend) FROM media m
+              JOIN media_uploads c ON c.filename = m.filename WHERE c.token = $1),
+             backend)
+         WHERE token = $1",
+    ))
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The storage that may still hold files of `filename`, a name without a row
+/// in the library. `None` when nothing is left or the storage was not noted.
+pub async fn storage_of_closed_name(pool: &Pool, filename: &str) -> Result<Option<String>> {
+    let storage: Option<Option<String>> = sqlx::query_scalar(crate::sq(
+        "SELECT backend FROM media_uploads WHERE filename = $1",
+    ))
+    .bind(filename)
+    .fetch_optional(pool)
+    .await?;
+    Ok(storage.flatten())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::storage_of_closed_name;
     use crate::media::{MediaRow, uploads};
 
     fn row(owner: i64) -> MediaRow {
@@ -73,6 +104,37 @@ mod tests {
             uploads::reject(claim, previous.as_ref(), "clip.mov")
                 .await
                 .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_name_keeps_the_storage_of_its_files() {
+        let pool = crate::test_support::pool().await;
+        let owner = crate::users::create(&pool, "owner", "*", crate::users::Role::User)
+            .await
+            .unwrap();
+        let stored = MediaRow {
+            backend: "archive".into(),
+            ..row(owner)
+        };
+        crate::media::upsert(&pool, &stored).await.unwrap();
+        // The new name of a move sorts before or after the old one.
+        for new_name in ["a.mov", "z.mov"] {
+            let names = ["clip.mov".to_owned(), new_name.to_owned()];
+            let claim = uploads::acquire(&pool, &names, None, true, false, false)
+                .await
+                .unwrap()
+                .unwrap();
+            claim.finish_unchanged_except(new_name).await.unwrap();
+            let storage = storage_of_closed_name(&pool, new_name).await.unwrap();
+            assert_eq!(storage.as_deref(), Some("archive"), "{new_name}");
+        }
+
+        // Another failed delete does not forget it, and a completed one does.
+        for files_gone in [false, false, true] {
+            delete(&pool, files_gone).await;
+            let storage = storage_of_closed_name(&pool, "clip.mov").await.unwrap();
+            assert_eq!(storage.as_deref(), (!files_gone).then_some("archive"));
         }
     }
 }

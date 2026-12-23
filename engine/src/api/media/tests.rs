@@ -1,5 +1,6 @@
 use super::*;
 
+mod closed_names;
 mod listing_filters;
 mod listing_usage;
 mod refused_visibility;

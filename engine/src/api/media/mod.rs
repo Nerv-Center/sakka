@@ -438,12 +438,9 @@ async fn delete_owned(
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
 
     // Determine which backend holds this file
-    let backend_name = db_row
-        .as_ref()
-        .map(|r| r.backend.as_str())
-        .unwrap_or(&state.default_backend);
+    let backend_name = operations::storage_name(&state, &filename, db_row.as_ref()).await?;
     let media_backend = state
-        .backend(backend_name)
+        .backend(&backend_name)
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     media_backend.delete(&filename).await?;
@@ -533,10 +530,7 @@ async fn bulk_delete_owned(
         };
         let current = sakka_db::media::find(&state.pool, filename).await?;
         // Look up which backend holds this file
-        let backend_name = current
-            .as_ref()
-            .map(|r| r.backend.clone())
-            .unwrap_or_else(|| state.default_backend.clone());
+        let backend_name = operations::storage_name(&state, filename, current.as_ref()).await?;
         let Some(media_backend) = state.backend(&backend_name) else {
             failed.push(BulkDeleteFailure::new(
                 filename.clone(),

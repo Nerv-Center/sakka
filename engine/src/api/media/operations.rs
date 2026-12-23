@@ -184,6 +184,20 @@ pub(super) async fn rename_back(
     }
 }
 
+/// The storage a delete of `filename` works on: the one in its `row`, else the
+/// one noted for a name whose files may remain, else the default.
+pub(super) async fn storage_name(
+    state: &AppState,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> anyhow::Result<String> {
+    if let Some(row) = row {
+        return Ok(row.backend.clone());
+    }
+    let noted = sakka_db::media::uploads::storage_of_closed_name(&state.pool, filename).await?;
+    Ok(noted.unwrap_or_else(|| state.default_backend.clone()))
+}
+
 /// Reserve a filename only while the request's credential and current media
 /// policy remain valid in the same database transaction.
 pub(super) async fn claim_current(
@@ -208,13 +222,14 @@ pub(super) async fn claim_current(
             source_backend = row.backend.clone();
         }
         // A move destination without a row is written by its source backend.
-        let backend_name = row
-            .as_ref()
-            .map(|row| row.backend.as_str())
-            .unwrap_or(&source_backend);
+        let backend_name = if recovery {
+            storage_name(state, name, row.as_ref()).await?
+        } else {
+            row.map_or_else(|| source_backend.clone(), |row| row.backend)
+        };
         let backend = state
-            .backend(backend_name)
-            .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
+            .backend(&backend_name)
+            .ok_or_else(|| ApiError::internal(format!("Backend '{backend_name}' not found")))?;
         sakka_media::local_identity::validate(backend.as_ref(), name)
             .await
             .map_err(|_| ApiError::bad_request("invalid local media filename"))?;

@@ -494,6 +494,7 @@ async fn acquire_inner(
             }
         }
     }
+    stored_files::record_storage(&mut tx, &token).await?;
     let mut ended_versions = Vec::new();
     for name in &names {
         if let Some((expected, backend)) = expected {
@@ -635,7 +636,8 @@ impl Claim {
             "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
         )).bind(name).bind(&self.token).execute(&mut **tx).await?;
         sqlx::query(crate::sq(
-            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1
+            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1,
+             backend = CASE WHEN verified OR $1 THEN NULL ELSE backend END
              WHERE filename = $2 AND token = $3",
         ))
         .bind(verified)
@@ -1017,6 +1019,7 @@ mod moved_name;
 mod mutation_authority;
 mod stored_files;
 pub use mutation_authority::*;
+pub use stored_files::storage_of_closed_name;
 
 #[cfg(test)]
 mod tests;
