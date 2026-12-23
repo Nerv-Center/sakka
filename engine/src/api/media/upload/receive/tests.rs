@@ -1,17 +1,22 @@
 //! What the receiver takes from a client, and when it gives up.
 
 use super::*;
+use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio_stream::StreamExt;
 
 const FRAME: usize = 64 * 1024;
 
+/// An upload request. The server gives the upload route a body limit of its
+/// own; without one, axum ends a form after 2 MB.
 fn post(body: Body) -> Request {
-    axum::http::Request::post("/media")
+    let mut request = axum::http::Request::post("/media")
         .header("content-type", "multipart/form-data; boundary=b")
         .body(body)
-        .unwrap()
+        .unwrap();
+    DefaultBodyLimit::max(MAX_FILE_SIZE).apply(&mut request);
+    request
 }
 
 /// `head` followed by frames without an end, and the number of frames read.
