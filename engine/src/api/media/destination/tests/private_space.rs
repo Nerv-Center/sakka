@@ -106,7 +106,10 @@ async fn a_private_upload_without_local_storage_needs_an_explicit_choice() {
         parts.push(file_part("refused.pdf"));
         let (status, body) = send(&state, &session, &parts).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(body.contains("Private spaces need local storage."), "{body}");
+        assert!(
+            body.contains("Private spaces need local storage."),
+            "{body}"
+        );
         assert_eq!(stored(&state, "vault/refused.pdf").await, None);
     }
 

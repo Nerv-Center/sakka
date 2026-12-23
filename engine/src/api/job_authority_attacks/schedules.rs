@@ -126,9 +126,8 @@ async fn managed_schedule_does_not_publish_after_author_loses_space_grant() {
 impl Newsroom {
     /// Write and index a file post by the author, due tomorrow.
     async fn schedule_legacy(&self) -> std::path::PathBuf {
-        let due =
-            sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400)
-                .unwrap();
+        let due = sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400)
+            .unwrap();
         let content = self.h.state.project_dir.join("content");
         let source = content.join(NEWS).join("general").join("legacy.typ");
         let raw = format!(

@@ -94,10 +94,7 @@ async fn apply_role_update(
 }
 
 /// Revoke the locked user's sessions and its API tokens of every scope.
-pub(super) async fn revoke_credentials(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    id: i64,
-) -> Result<()> {
+pub(super) async fn revoke_credentials(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Result<()> {
     sqlx::query(sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(id)
         .execute(&mut **tx)
