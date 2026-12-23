@@ -99,7 +99,6 @@ pub struct InventoryFilter {
 #[derive(Deserialize)]
 pub struct CountQuery {
     pub status: StatusFilter,
-    pub space: Option<String>,
 }
 
 pub async fn list_all(
@@ -189,25 +188,16 @@ pub async fn list_readable(
 
 /// GET /api/posts/readable/count
 ///
-/// How many posts [`list_readable`], or [`list_in_space`] with `space`, gives
-/// the caller for the same `status`. A space the caller may not see counts none.
+/// How many posts [`list_readable`] gives the caller for the same `status`.
 pub async fn count_readable(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<CountQuery>,
 ) -> Result<Json<PostCount>, ApiError> {
-    if let Some(space) = &query.space {
-        validate_slug(space)?;
-    }
     let reader = sakka_db::post_documents::DocumentReader::new(auth_user.id);
     let count = match query.status {
         StatusFilter::ScheduleBlocked => {
-            sakka_db::post_documents::count_blocked_posts(
-                &state.pool,
-                &reader,
-                query.space.as_deref(),
-            )
-            .await?
+            sakka_db::post_documents::count_blocked_posts(&state.pool, &reader).await?
         }
     };
     Ok(Json(PostCount { count }))

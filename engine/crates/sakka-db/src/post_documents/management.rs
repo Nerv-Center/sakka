@@ -44,15 +44,15 @@ pub async fn list_blocked_posts(
     list(pool, actor, space, true, limit, offset).await
 }
 
-/// How many posts [`list_blocked_posts`] gives `actor` on all pages.
+/// How many posts [`list_blocked_posts`] gives `actor` in all spaces, on all
+/// pages.
 pub async fn count_blocked_posts(
     pool: &Pool,
     actor: &DocumentReader,
-    space: Option<&str>,
 ) -> Result<i64, DocumentError> {
     Ok(sqlx::query_scalar(sq(&sql::blocked_count()))
         .bind(actor.user_id)
-        .bind(space)
+        .bind(None::<&str>)
         .fetch_one(pool)
         .await?)
 }

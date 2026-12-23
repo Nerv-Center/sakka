@@ -153,12 +153,9 @@ impl Desk {
     /// as many as the count says.
     async fn blocked(&self, token: &str) -> Vec<String> {
         let count = "/api/posts/readable/count?status=scheduleBlocked";
-        let in_space = format!("{count}&space=news");
+        let total = self.get(Some(token), count).await;
         let mut lists = Vec::new();
-        for (list, count) in [
-            ("/api/spaces/news/posts", &*in_space),
-            ("/api/posts/readable", count),
-        ] {
+        for list in ["/api/spaces/news/posts", "/api/posts/readable"] {
             let uri = format!("{list}?status=scheduleBlocked");
             let rows = self.get(Some(token), &uri).await;
             let mut slugs: Vec<String> = rows
@@ -171,8 +168,7 @@ impl Desk {
                 })
                 .collect();
             slugs.sort_unstable();
-            let total = self.get(Some(token), count).await;
-            assert_eq!(total, json!({"count": slugs.len()}), "{count}");
+            assert_eq!(total, json!({"count": slugs.len()}), "{list}");
             lists.push(slugs);
         }
         assert_eq!(lists[0], lists[1]);
@@ -412,12 +408,10 @@ async fn no_one_else_can_filter_or_count_a_blocked_post() {
         assert_eq!(desk.blocked(token).await, Vec::<String>::new());
     }
     let count = "/api/posts/readable/count?status=scheduleBlocked";
-    for space in ["", "&space=news"] {
-        let response = axum::Router::new()
-            .nest("/api", crate::api::router(desk.state.clone()))
-            .oneshot(get_request(&format!("{count}{space}"), None))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    }
+    let response = axum::Router::new()
+        .nest("/api", crate::api::router(desk.state.clone()))
+        .oneshot(get_request(count, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
