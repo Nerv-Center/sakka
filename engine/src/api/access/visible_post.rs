@@ -1,6 +1,6 @@
 //! The caller's read of one post, resolved once per request.
 //!
-//! [`VisiblePost::resolve`] is the only constructor. It resolves the space
+//! [`VisiblePost::resolve_for`] is the only constructor. It resolves the space
 //! first ([`SpaceScope`]), then loads the post source the reader serves and
 //! decides access from it. Every hidden outcome (no source, a draft or a
 //! scheduled post the caller did not write, a post whose author lost access
@@ -392,8 +392,8 @@ pub(crate) struct VisiblePost {
 }
 
 impl VisiblePost {
-    /// Resolve the post at `space/category/slug` for `user` (`None` when
-    /// anonymous), with an optional share token from the request.
+    /// [`Self::resolve_for`] a reader.
+    #[cfg(test)]
     pub(crate) async fn resolve(
         state: &Arc<AppState>,
         user: Option<&AuthUser>,
@@ -414,6 +414,8 @@ impl VisiblePost {
         .await
     }
 
+    /// Resolve the post at `space/category/slug` for `user` (`None` when
+    /// anonymous), with an optional share token from the request.
     async fn resolve_for(
         state: &Arc<AppState>,
         user: Option<&AuthUser>,
