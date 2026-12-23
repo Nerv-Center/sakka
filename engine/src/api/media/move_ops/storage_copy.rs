@@ -8,6 +8,7 @@ use sakka_media::{MediaBackend, UploadNewError};
 pub(super) struct StorageCopy {
     /// The paths this move wrote, in order.
     written: Vec<String>,
+    unread: Vec<String>,
     unowned: bool,
 }
 
@@ -51,7 +52,8 @@ impl StorageCopy {
     /// Copy what was made from `filename`, a file of `size` bytes, and is kept
     /// beside it. A read of a version has as long as one of the file. Only a
     /// version that the source does not have is left out: one that cannot be
-    /// read may exist, and the caller can delete the source afterwards.
+    /// read may exist, and the caller can delete the source afterwards. One
+    /// that the source may not show is left out too, see [`Self::unread`].
     pub(super) async fn put_variants(
         &mut self,
         source: &dyn MediaBackend,
@@ -71,6 +73,15 @@ impl StorageCopy {
             let data = match source.get_sized(&path, Some(size)).await {
                 Ok(data) => data,
                 Err(error) if sakka_media::is_missing(&error) => continue,
+                Err(error) if sakka_media::is_denied(&error) => {
+                    tracing::warn!(
+                        path = %path,
+                        error = %error,
+                        "Media is moved without a version that could not be read"
+                    );
+                    self.unread.push(path);
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let content_type = mime_guess::from_path(&path)
@@ -79,6 +90,12 @@ impl StorageCopy {
             self.put(destination, &path, &data, &content_type).await?;
         }
         Ok(())
+    }
+
+    /// The versions that were left out although they may exist at the source.
+    /// They must not be deleted there.
+    pub(super) fn unread(&self) -> &[String] {
+        &self.unread
     }
 
     /// Delete what this move wrote, the file itself last.

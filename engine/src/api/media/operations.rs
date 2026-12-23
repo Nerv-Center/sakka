@@ -19,34 +19,43 @@ pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::Rea
         .map_err(ApiError::internal_fault)
 }
 
+/// Where the files made from `filename` can be stored.
+fn variant_paths(filename: &str) -> Vec<String> {
+    let images = sakka_media::variants::image_variant_paths(filename);
+    let mut paths: Vec<_> = images.all().into_iter().map(str::to_owned).collect();
+    paths.push(sakka_media::variants::thumbnail_path(filename));
+    if baitai_media::is_video_convertible(filename) {
+        for format in ["mp4", "av1"] {
+            paths.push(sakka_content::video_paths::video_variant_path(
+                filename, format,
+            ));
+        }
+    }
+    paths
+}
+
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,
 ) -> anyhow::Result<()> {
-    for path in sakka_media::variants::image_variant_paths(filename).all() {
-        backend.delete(path).await?;
-    }
-    backend
-        .delete(&sakka_media::variants::thumbnail_path(filename))
-        .await?;
-    if baitai_media::is_video_convertible(filename) {
-        for format in ["mp4", "av1"] {
-            backend
-                .delete(&sakka_content::video_paths::video_variant_path(
-                    filename, format,
-                ))
-                .await?;
-        }
+    for path in variant_paths(filename) {
+        backend.delete(&path).await?;
     }
     Ok(())
 }
 
-/// Delete `filename` and what was made from it, the file itself last.
+/// Delete `filename` and what was made from it except `kept`, the file itself
+/// last.
 pub(super) async fn delete_with_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,
+    kept: &[String],
 ) -> anyhow::Result<()> {
-    delete_variants(backend, filename).await?;
+    for path in variant_paths(filename) {
+        if !kept.contains(&path) {
+            backend.delete(&path).await?;
+        }
+    }
     backend.delete(filename).await
 }
 

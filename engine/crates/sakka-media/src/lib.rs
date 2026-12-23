@@ -124,6 +124,25 @@ pub fn is_missing(error: &anyhow::Error) -> bool {
         .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// The error of a read that a remote storage does not permit, with its text.
+#[derive(Debug)]
+pub struct Denied(pub(crate) String);
+
+impl std::fmt::Display for Denied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Denied {}
+
+/// Whether `error`, from [`MediaBackend::get`], is the answer 403. A remote
+/// storage also gives it for a file that does not exist, when its key may not
+/// list files, so the file may or may not be there.
+pub fn is_denied(error: &anyhow::Error) -> bool {
+    error.is::<Denied>()
+}
+
 /// Whether `error`, from a [`MediaBackend`], says that a request was cut off
 /// because the storage took too long. The next one can take as long.
 pub fn is_unanswered(error: &anyhow::Error) -> bool {

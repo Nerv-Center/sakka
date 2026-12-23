@@ -131,9 +131,10 @@ async fn a_rename_only_copies() {
 #[tokio::test]
 async fn only_a_404_says_that_a_file_does_not_exist() {
     let (backend, worker) = fixture(vec![404, 500, 403]);
-    for missing in [true, false, false] {
+    for (missing, denied) in [(true, false), (false, false), (false, true)] {
         let error = backend.get("original.pdf").await.unwrap_err();
         assert_eq!(crate::is_missing(&error), missing, "{error}");
+        assert_eq!(crate::is_denied(&error), denied, "{error}");
     }
     worker.join().unwrap();
 }

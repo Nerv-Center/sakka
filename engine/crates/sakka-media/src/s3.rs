@@ -130,6 +130,9 @@ impl S3Backend {
         if status == 404 {
             return Err(crate::missing(format!("S3 read returned HTTP {status}")));
         }
+        if status == 403 {
+            return Err(crate::Denied(format!("S3 read returned HTTP {status}")).into());
+        }
         anyhow::ensure!(
             (200..300).contains(&status),
             "S3 read returned HTTP {status}"

@@ -17,6 +17,8 @@ struct Bucket {
     unwritable: Option<String>,
     /// The object whose reading fails.
     unreadable: Option<String>,
+    /// The object whose reading is not permitted, whether it exists or not.
+    denied: Option<String>,
 }
 
 async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
@@ -30,6 +32,7 @@ async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
             let mut bucket = bucket.lock().unwrap();
             match method {
                 "get" if bucket.unreadable.as_ref() == Some(&path) => (500, ""),
+                "get" if bucket.denied.as_ref() == Some(&path) => (403, ""),
                 "get" if bucket.objects.contains(&path) => (200, "a"),
                 "get" => (404, ""),
                 "put" if bucket.unwritable.as_ref() == Some(&path) => (500, ""),
@@ -506,4 +509,62 @@ async fn a_version_that_does_not_exist_is_left_out_of_a_storage_move() {
     assert_eq!(body["migrated"], 1, "{body}");
     assert_eq!(body["failed"], serde_json::json!([]), "{body}");
     assert!(moves.objects().is_empty());
+}
+
+/// Whether a later file named `from.mov` has to be private, because older
+/// files of that name may remain.
+async fn has_record(moves: &Moves) -> bool {
+    let names = ["from.mov".to_owned()];
+    let claim = uploads::acquire(&moves.state.pool, &names, None, true, false, false)
+        .await
+        .unwrap()
+        .expect("the name is free");
+    let retained = claim.retained();
+    claim.finish_unchanged().await.unwrap();
+    retained
+}
+
+#[tokio::test]
+async fn a_storage_move_goes_on_without_a_version_answered_with_403_or_404() {
+    for denied in [false, true] {
+        let moves = with_archive().await;
+        moves.bucket.lock().unwrap().denied =
+            denied.then(|| "/fixture/.variants/from.mov.thumb.jpg".to_owned());
+        let (status, body) = moves.archive().await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["migrated"], 1, "{body}");
+        assert_eq!(body["failed"], serde_json::json!([]), "{body}");
+        assert!(moves.objects().is_empty(), "denied: {denied}");
+        let archive = moves.state.backend("archive").unwrap();
+        assert_eq!(archive.get("from.mov").await.unwrap(), b"a");
+        assert!(!moves.is_blocked("from.mov").await);
+        assert_eq!(has_record(&moves).await, denied);
+    }
+}
+
+#[tokio::test]
+async fn a_version_that_may_not_be_read_stays_at_the_source() {
+    const THUMBNAIL: &str = "/fixture/.variants/from.mov.thumb.jpg";
+    let moves = with_archive().await;
+    {
+        let mut bucket = moves.bucket.lock().unwrap();
+        bucket.objects.insert(THUMBNAIL.into());
+        bucket.denied = Some(THUMBNAIL.into());
+    }
+    let (status, body) = moves.archive().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["failed"], serde_json::json!([]), "{body}");
+    assert_eq!(moves.objects(), [THUMBNAIL]);
+    assert!(!moves.is_blocked("from.mov").await);
+    assert!(has_record(&moves).await);
+}
+
+#[tokio::test]
+async fn a_file_that_may_not_be_read_is_not_moved_to_another_storage() {
+    let moves = with_archive().await;
+    moves.bucket.lock().unwrap().denied = Some("/fixture/from.mov".into());
+    let (status, body) = moves.archive().await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["failed"][0]["filename"], "from.mov", "{body}");
+    assert_eq!(moves.objects(), ["/fixture/from.mov"]);
 }

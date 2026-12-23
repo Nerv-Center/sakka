@@ -1180,7 +1180,7 @@ async fn migrate_owned(
             if let Some(probe) = &row.probe_json {
                 sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
             }
-            if !body.delete_source || copy.has_unowned() {
+            if !body.delete_source || copy.has_unowned() || !copy.unread().is_empty() {
                 claim.retain_replica(&mut tx).await?;
             }
             Ok(Ok(tx))
@@ -1267,7 +1267,8 @@ async fn migrate_owned(
                     "source cleanup failed: the destination already had this file",
                 ));
             } else if let Err(error) =
-                super::operations::delete_with_variants(src.as_ref(), &row.filename).await
+                super::operations::delete_with_variants(src.as_ref(), &row.filename, copy.unread())
+                    .await
             {
                 let message = format!("source cleanup failed: {error}");
                 if sakka_media::is_unanswered(&error) {
