@@ -1,0 +1,91 @@
+//! The files a move to another storage has at its destination before the
+//! library knows them. Files that were there already are read, never changed
+//! or deleted.
+
+use sakka_media::{MediaBackend, UploadNewError};
+
+#[derive(Default)]
+pub(super) struct StorageCopy {
+    /// The paths this move wrote, in order.
+    written: Vec<String>,
+    unowned: bool,
+}
+
+impl StorageCopy {
+    /// Store `data` at `path`. A file that is there already with the same
+    /// bytes counts as copied, so that a move whose answer was lost can be
+    /// repeated.
+    pub(super) async fn put(
+        &mut self,
+        destination: &dyn MediaBackend,
+        path: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> Result<(), UploadNewError> {
+        match destination.upload_new(path, data, content_type).await {
+            Ok(_) => {
+                self.written.push(path.to_owned());
+                Ok(())
+            }
+            Err(UploadNewError::Conflict)
+                if destination
+                    .get(path)
+                    .await
+                    .is_ok_and(|existing| existing == data) =>
+            {
+                self.unowned = true;
+                Ok(())
+            }
+            Err(error) => {
+                self.unowned |= matches!(error, UploadNewError::Unknown(_));
+                Err(error)
+            }
+        }
+    }
+
+    /// Copy what was made from `filename` and is kept beside it.
+    pub(super) async fn put_variants(
+        &mut self,
+        source: &dyn MediaBackend,
+        destination: &dyn MediaBackend,
+        filename: &str,
+    ) -> Result<(), UploadNewError> {
+        let mut paths = Vec::new();
+        if baitai_media::is_image_convertible(filename) {
+            let variants = sakka_media::variants::image_variant_paths(filename);
+            paths.extend(variants.all().into_iter().map(str::to_owned));
+        }
+        if baitai_media::is_video_convertible(filename) {
+            paths.push(sakka_media::variants::thumbnail_path(filename));
+        }
+        for path in paths {
+            // Derivatives are optional and regenerable; missing source outputs do
+            // not block migration. A destination write must have a known outcome.
+            let Ok(data) = source.get(&path).await else {
+                continue;
+            };
+            let content_type = mime_guess::from_path(&path)
+                .first_or_octet_stream()
+                .to_string();
+            self.put(destination, &path, &data, &content_type).await?;
+        }
+        Ok(())
+    }
+
+    /// Delete what this move wrote, the file itself last.
+    pub(super) async fn delete_written(
+        &self,
+        destination: &dyn MediaBackend,
+    ) -> anyhow::Result<()> {
+        for path in self.written.iter().rev() {
+            destination.delete(path).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether the destination may hold a copy that [`Self::delete_written`]
+    /// leaves: one that was there before, or one whose result is unknown.
+    pub(super) fn has_unowned(&self) -> bool {
+        self.unowned
+    }
+}

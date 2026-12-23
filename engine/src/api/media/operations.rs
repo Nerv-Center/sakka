@@ -50,33 +50,6 @@ pub(super) async fn delete_with_variants(
     backend.delete(filename).await
 }
 
-pub(super) async fn copy_variants(
-    source: &dyn sakka_media::MediaBackend,
-    destination: &dyn sakka_media::MediaBackend,
-    filename: &str,
-) -> anyhow::Result<()> {
-    let mut paths = Vec::new();
-    if baitai_media::is_image_convertible(filename) {
-        let variants = sakka_media::variants::image_variant_paths(filename);
-        paths.extend(variants.all().into_iter().map(str::to_owned));
-    }
-    if baitai_media::is_video_convertible(filename) {
-        paths.push(sakka_media::variants::thumbnail_path(filename));
-    }
-    for path in paths {
-        // Derivatives are optional and regenerable; missing source outputs do
-        // not block migration. A destination write must have a known outcome.
-        let Ok(data) = source.get(&path).await else {
-            continue;
-        };
-        let content_type = mime_guess::from_path(&path)
-            .first_or_octet_stream()
-            .to_string();
-        destination.upload_new(&path, &data, &content_type).await?;
-    }
-    Ok(())
-}
-
 /// The credential hash a media mutation rechecks: `None` for the global
 /// token, 401 when a personal request presents none.
 pub(super) fn presenting_hash(

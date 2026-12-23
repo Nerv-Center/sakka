@@ -2,6 +2,7 @@
 mod old_name;
 mod reencode;
 mod references;
+mod storage_copy;
 #[cfg(test)]
 use references::{bulk_update_media_references, update_media_references};
 use std::collections::HashMap;
@@ -20,11 +21,12 @@ use crate::api::media_config::MediaBackendDefinitions;
 use crate::mutation_store::recovery;
 use crate::serve::AppState;
 use sakka_db::media::MediaRow;
-use sakka_media::{MediaEntry, UploadNewError};
+use sakka_media::MediaEntry;
 
 use super::super::ApiError;
 use super::BulkDeleteFailure;
 use super::destination::{lease::DestinationLease, lease_named, require_available};
+use storage_copy::StorageCopy;
 
 #[derive(Deserialize)]
 pub struct MoveMediaRequest {
@@ -1045,33 +1047,20 @@ async fn migrate_owned(
         }
 
         claim.storage_started();
-        if let Err(e) = dst
-            .upload_new(&row.filename, &data, &row.content_type)
+        let mut copy = StorageCopy::default();
+        let copied = match copy
+            .put(dst.as_ref(), &row.filename, &data, &row.content_type)
             .await
         {
-            if matches!(e, UploadNewError::Unknown(_)) {
-                // The destination may hold a copy, now or later.
-                claim.record_replica().await?;
-            }
-            claim.finish_unchanged().await?;
-            failed.push(BulkDeleteFailure::new(
-                row.filename.clone(),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("upload failed: {e}"),
-            ));
-            continue;
-        }
-
-        if let Err(error) =
-            super::operations::copy_variants(src.as_ref(), dst.as_ref(), &row.filename).await
-        {
-            let mut copy_may_remain = !matches!(
-                error.downcast_ref::<UploadNewError>(),
-                Some(UploadNewError::Conflict | UploadNewError::Rejected(_))
-            );
-            if let Err(error) =
-                super::operations::delete_with_variants(dst.as_ref(), &row.filename).await
-            {
+            Ok(()) => copy
+                .put_variants(src.as_ref(), dst.as_ref(), &row.filename)
+                .await
+                .map_err(|error| format!("variant copy failed: {error}")),
+            Err(error) => Err(format!("upload failed: {error}")),
+        };
+        if let Err(message) = copied {
+            let mut copy_may_remain = copy.has_unowned();
+            if let Err(error) = copy.delete_written(dst.as_ref()).await {
                 copy_may_remain = true;
                 tracing::warn!(
                     filename = %row.filename,
@@ -1087,7 +1076,7 @@ async fn migrate_owned(
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("variant copy failed: {error}"),
+                message,
             ));
             continue;
         }
@@ -1140,15 +1129,16 @@ async fn migrate_owned(
         let mut tx = match metadata_result {
             Ok(Ok(tx)) => tx,
             Ok(Err(refused)) => {
-                // The source still holds the file; remove the copy.
-                if let Err(error) =
-                    super::operations::delete_with_variants(dst.as_ref(), &row.filename).await
-                {
+                // The source still holds the file; remove what was copied.
+                if let Err(error) = copy.delete_written(dst.as_ref()).await {
                     claim.uncertain().await?;
                     return Err(ApiError::internal_logged(
                         "Media migration was refused and the destination copy could not be removed",
                         error,
                     ));
+                }
+                if copy.has_unowned() {
+                    claim.record_replica().await?;
                 }
                 claim.finish_unchanged().await?;
                 return Err(refused);

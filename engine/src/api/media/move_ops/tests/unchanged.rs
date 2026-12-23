@@ -50,11 +50,16 @@ impl Setup {
 
     /// The same, with `other` being [`Interrupted`].
     async fn interrupted(failing: &str, stored: bool) -> Self {
+        Self::with_other(Some(failing), stored, false).await
+    }
+
+    async fn with_other(failing: Option<&str>, stored: bool, undeletable: bool) -> Self {
         let mut setup = Self::new().await;
         let other = Interrupted {
             storage: LocalBackend::new(&setup.tmp.path().join("other")),
-            failing: Mutex::new(Some(failing.to_owned())),
+            failing: Mutex::new(failing.map(str::to_owned)),
             stored,
+            undeletable,
         };
         Arc::get_mut(&mut setup.state)
             .expect("state not shared yet")
@@ -326,11 +331,12 @@ async fn an_upload_leaves_a_file_with_its_name_as_it_was() {
 }
 
 /// A storage where the next write of `failing` ends without a known result,
-/// after storing the file when `stored`.
+/// after storing the file when `stored`. No deletion works when `undeletable`.
 struct Interrupted {
     storage: LocalBackend,
     failing: Mutex<Option<String>>,
     stored: bool,
+    undeletable: bool,
 }
 
 #[async_trait::async_trait]
@@ -362,6 +368,7 @@ impl MediaBackend for Interrupted {
         self.storage.get(name).await
     }
     async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.undeletable, "the storage does not answer");
         self.storage.delete(name).await
     }
     async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
@@ -392,18 +399,13 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             let status = setup.post("/admin/media/migrate", body.clone()).await;
             assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{case}");
             setup.assert_unchanged(&["a.mov"]).await;
-            // The copy is deleted when it is known to be there.
+            // Only a copy with a known result is deleted.
             let copy_remains = failing == "a.mov" && stored;
             assert!(setup.has_record("a.mov").await, "{case}");
             let other = setup.state.backend("other").unwrap();
             assert_eq!(other.get("a.mov").await.is_ok(), copy_remains, "{case}");
 
             let status = setup.post("/admin/media/migrate", body).await;
-            if copy_remains {
-                assert_ne!(status, StatusCode::OK, "{case}");
-                setup.assert_unchanged(&["a.mov"]).await;
-                continue;
-            }
             assert_eq!(status, StatusCode::OK, "{case}");
             let pool = &setup.state.pool;
             let row = media::find(pool, "a.mov").await.unwrap().unwrap();
@@ -419,21 +421,15 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
 async fn a_refused_thumbnail_copy_leaves_a_record_only_when_a_copy_remains() {
     let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
     for deletable in [true, false] {
-        let setup = Setup::new().await;
+        let setup = Setup::with_other(None, false, !deletable).await;
         setup.add("a.mov").await;
-        // The other storage already has a thumbnail, so it refuses the copy.
-        for storage in ["local", "other"] {
+        // The other storage has another thumbnail, so it refuses the copy.
+        for (storage, picture) in [("local", b"picture"), ("other", b"another")] {
             let storage = setup.state.backend(storage).unwrap();
             storage
-                .upload(&thumbnail, b"picture", "image/jpeg")
+                .upload(&thumbnail, picture, "image/jpeg")
                 .await
                 .unwrap();
-        }
-        if !deletable {
-            // A folder in place of a picture made from the file, which no
-            // deletion removes.
-            let folder = setup.tmp.path().join("other/.variants/a.mov.webp/inside");
-            std::fs::create_dir_all(folder).unwrap();
         }
         let body = serde_json::json!({
             "source": "local", "destination": "other", "filenames": ["a.mov"],
@@ -444,6 +440,7 @@ async fn a_refused_thumbnail_copy_leaves_a_record_only_when_a_copy_remains() {
         setup.assert_unchanged(&["a.mov"]).await;
         let other = setup.state.backend("other").unwrap();
         assert_eq!(other.get("a.mov").await.is_err(), deletable);
+        assert_eq!(other.get(&thumbnail).await.unwrap(), b"another");
         assert_eq!(setup.has_record("a.mov").await, !deletable);
     }
 }
@@ -652,18 +649,73 @@ async fn a_storage_move_the_database_did_not_record_keeps_the_original_in_use() 
         let setup = Setup::new().await;
         let pool = &setup.state.pool;
         setup.add("a.mov").await;
+        let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+        let local = setup.state.backend("local").unwrap();
+        local
+            .upload(&thumbnail, b"picture", "image/jpeg")
+            .await
+            .unwrap();
         reject_write(pool, table, event).await;
         let body = serde_json::json!({
             "source": "local", "destination": "other", "filenames": ["a.mov"],
             "delete_source": true,
         });
-        let status = setup.post("/admin/media/migrate", body).await;
+        let status = setup.post("/admin/media/migrate", body.clone()).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{table}");
         allow_write(pool, table, event).await;
         setup.assert_unchanged(&["a.mov"]).await;
         let other = setup.state.backend("other").unwrap();
         assert_eq!(other.get("a.mov").await.unwrap(), BYTES, "{table}");
         assert!(setup.has_record("a.mov").await, "{table}");
+
+        // The next try finds its own copy, the thumbnail included.
+        let status = setup.post("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::OK, "{table}");
+        let row = media::find(pool, "a.mov").await.unwrap().unwrap();
+        assert_eq!(row.backend, "other", "{table}");
+        assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_storage_move_that_ends_early_keeps_a_copy_it_did_not_write() {
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    for refused in [false, true] {
+        let setup = Setup::new().await;
+        setup.add("a.mov").await;
+        let other = setup.state.backend("other").unwrap();
+        other
+            .upload("a.mov", BYTES, "video/quicktime")
+            .await
+            .unwrap();
+        let local = setup.state.backend("local").unwrap();
+        local
+            .upload(&thumbnail, b"picture", "image/jpeg")
+            .await
+            .unwrap();
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+            "delete_source": true,
+        });
+        if refused {
+            let status = setup
+                .post_revoked_at("media-migrate-metadata", "/admin/media/migrate", body)
+                .await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            // The thumbnail is from this move.
+            assert!(other.get(&thumbnail).await.is_err());
+        } else {
+            other
+                .upload(&thumbnail, b"another", "image/jpeg")
+                .await
+                .unwrap();
+            let status = setup.post("/admin/media/migrate", body).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(other.get(&thumbnail).await.unwrap(), b"another");
+        }
+        assert_eq!(other.get("a.mov").await.unwrap(), BYTES);
+        setup.assert_unchanged(&["a.mov"]).await;
+        assert!(setup.has_record("a.mov").await);
     }
 }
 
