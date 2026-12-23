@@ -276,7 +276,7 @@ describe('a page that loses its publication time', () => {
   })
 
   /** Closes the tab, which runs nothing more, and opens the page again as the server has it now. */
-  async function reopen(page: Page, now: Record<string, unknown>) {
+  async function reopen(page: Page, now: Record<string, unknown>, space?: string) {
     window.dispatchEvent(new Event('pagehide'))
     const copy = { ...localStorage }
     page.wrapper.unmount()
@@ -284,7 +284,7 @@ describe('a page that loses its publication time', () => {
     localStorage.clear()
     updatePost.mockClear()
     for (const [key, value] of Object.entries(copy)) localStorage.setItem(key, value)
-    return load(now)
+    return load(now, space)
   }
 
   it.each([['is still scheduled', {}], ['was saved as a draft already', { draft: true, publish_at: null }]])('becomes a draft when the tab was closed before the save and the page %s', async (_, now) => {
@@ -309,6 +309,17 @@ describe('a page that loses its publication time', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(updatePost).toHaveBeenCalledExactlyOnceWith('notes', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: false }))
     expect(again.editor.postStatus.value).toBe('published')
+  })
+
+  it.each([
+    ['notes', later, null, null], ['notes', 'soon', null, null], ['wiki', later, '2026-10-01T09:00:00Z', '2026-10-01T09:00:00Z'],
+    ['notes', '2026-10-01T09:00:00Z', null, '2026-10-01T09:00:00Z'], ['notes', later, '2099-06-01T00:00:00Z', later], ['blog', later, null, later],
+  ])('takes a copy in %s with the time %s for a page with the time %s', async (space, copied, time, taken) => {
+    const page = await load({ publish_at: copied }, space)
+    page.editor.title.value = 'Edited'
+    const again = await reopen(page, { publish_at: time }, space)
+    if (again.editor.pendingDraft.value) again.editor.draftAutosave.restoreDraft()
+    expect([again.editor.title.value, again.editor.publishAt.value]).toEqual(['Edited', taken])
   })
 
   it('stays a draft when a copy from before is restored', async () => {

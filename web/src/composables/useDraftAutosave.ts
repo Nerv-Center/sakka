@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { applyEditorForm, readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
+import { postStatus } from '@/utils/post-status'
 
 type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags' | 'summary' | 'draft'> & {
   space?: string
@@ -18,6 +19,8 @@ interface DraftFields extends EditorFormRefs {
   timeRemoved: Ref<boolean>
   /** Whether readers see the post now, as the server has it. */
   isPublic: () => boolean
+  /** Whether posts in the space save without a button. */
+  savesItself: () => boolean
   editorView: Ref<import('@codemirror/view').EditorView | null>
 }
 interface UseDraftAutosaveOptions {
@@ -81,17 +84,21 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     draftTimer = setTimeout(persistDraft, opts.intervalMs?.value ?? 2000)
   }
   /**
-   * The draft state after taking the copy. A copy does not take a public post away from its readers, and does not
-   * publish a draft: the server may have it as one because a save got no answer.
+   * The copy as the form takes it. A copy does not take a public post away from its readers, and does not publish a
+   * draft: the server may have it as one because a save got no answer. Where posts save by themselves, a public post
+   * also keeps its time when the time of the copy would hide it.
    */
-  function draftAfter(data: DraftData): boolean {
-    if (fields.isNew.value) return data.draft
-    return !fields.isPublic() && (fields.draft.value || data.draft)
+  function takenFrom(data: DraftData): DraftData {
+    if (fields.isNew.value) return data
+    const isPublic = fields.isPublic()
+    const hides = isPublic && fields.savesItself() && postStatus({ draft: false, publish_at: data.publishAt }) !== 'published'
+    const draft = !isPublic && (fields.draft.value || data.draft)
+    return { ...data, draft, ...(hides ? { publishAt: fields.publishAt.value } : {}) }
   }
   /** Puts the copy into the form, without the fields that the user may no longer change. */
   function applyCopy(data: DraftData) {
-    const { title, body, publishAt, versionNote } = data, draft = draftAfter(data)
-    applyEditorForm(fields, fields.limitedEditing.value ? { title, body, publishAt, draft, versionNote } : { ...data, draft })
+    const taken = takenFrom(data), { title, body, publishAt, draft, versionNote } = taken
+    applyEditorForm(fields, fields.limitedEditing.value ? { title, body, publishAt, draft, versionNote } : taken)
   }
   function loadDraft() {
     pendingDraft.value = null
@@ -102,7 +109,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
       if (!raw) return
       const data: unknown = JSON.parse(raw)
       if (!validDraft(data, fields)) return
-      const taken = { ...data, draft: draftAfter(data) }
+      const taken = takenFrom(data)
       if (fields.isNew.value || data.serverHash === currentServerHash) {
         const same = Object.entries(readEditorForm(fields)).every(([k, v]) =>
           !(k in taken) || JSON.stringify(taken[k as keyof DraftData]) === JSON.stringify(v))

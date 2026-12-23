@@ -176,6 +176,6 @@ export function useEditorState() {
     // Computed
     isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, timeRemoved,
     // Methods
-    clientSlugify, init, loadPost, reset, isPublic,
+    clientSlugify, init, loadPost, reset, isPublic, savesItself,
   }
 }
