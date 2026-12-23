@@ -6,6 +6,8 @@ use crate::api::mutation::endpoint_tests::operator;
 use crate::api::rbac_http_test::{create_test_user, grant_space_role, post_request, seed_space};
 use axum::http::StatusCode;
 use sakka_db::settings;
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 /// File, kind, status and parameters.
@@ -84,5 +86,92 @@ async fn a_moved_video_is_encoded_like_an_uploaded_one() {
 #[tokio::test]
 async fn a_moved_video_is_not_encoded_when_encoding_is_off() {
     let (jobs, _) = jobs_after_moves("false").await;
+    assert_eq!(jobs, []);
+}
+
+/// Move two videos and a picture to another storage, where the bytes of one
+/// video do not match its checksum, and return the queued jobs and the
+/// parameters an upload would use.
+async fn jobs_after_migration(
+    delete_source: bool,
+    dry_run: bool,
+) -> (Vec<(String, String, String, String)>, String) {
+    let (tmp, mut state, _, session) = operator().await;
+    let state_mut = Arc::get_mut(&mut state).expect("state not shared yet");
+    crate::api::media::destination::record_test_local_backend(state_mut, "other");
+    state_mut.media_backends.insert(
+        "other".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("other"),
+        )),
+    );
+    let pool = &state.pool;
+    settings::set(pool, settings::MEDIA_CONVERT_VIDEO_NORMALIZE, "true")
+        .await
+        .unwrap();
+    let bytes = b"media bytes";
+    let sha256: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    for (file, sha256) in [
+        ("a.mov", sha256.as_str()),
+        ("broken.mov", "deadbeef"),
+        ("d.png", sha256.as_str()),
+    ] {
+        let local = state.backend("local").unwrap();
+        local.upload(file, bytes, "video/quicktime").await.unwrap();
+        let row = sakka_db::media::MediaRow {
+            size: bytes.len() as i64,
+            sha256: sha256.to_owned(),
+            ..base_row(file)
+        };
+        sakka_db::media::upsert(pool, &row).await.unwrap();
+    }
+    sakka_db::test_support::baitai_jobs::finish_video(pool, "a.mov", "local")
+        .await
+        .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(post_request(
+            "/admin/media/migrate",
+            Some(&session),
+            serde_json::json!({
+                "source": "local",
+                "destination": "other",
+                "filenames": ["a.mov", "broken.mov", "d.png"],
+                "delete_source": delete_source,
+                "dry_run": dry_run,
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let jobs = sqlx::query_as(
+        "SELECT media_filename, backend, kind, params_json FROM baitai_jobs
+         WHERE status = 'pending' ORDER BY media_filename",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let params = serde_json::to_string(&load_video_params(pool).await).unwrap();
+    (jobs, params)
+}
+
+#[tokio::test]
+async fn a_video_moved_to_another_storage_is_encoded_again() {
+    for delete_source in [true, false] {
+        let (jobs, params) = jobs_after_migration(delete_source, false).await;
+        let expected = ["a.mov", "other", "video", &params].map(str::to_owned);
+        let jobs: Vec<_> = jobs
+            .into_iter()
+            .map(|(file, backend, kind, params)| [file, backend, kind, params])
+            .collect();
+        assert_eq!(jobs, [expected], "delete_source {delete_source}");
+    }
+}
+
+#[tokio::test]
+async fn a_preview_of_a_storage_move_queues_no_encode() {
+    let (jobs, _) = jobs_after_migration(true, true).await;
     assert_eq!(jobs, []);
 }

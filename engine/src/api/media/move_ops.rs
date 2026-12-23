@@ -1103,6 +1103,14 @@ async fn migrate_owned(
             }
         }
         claim.finish().await?;
+        drop(gate);
+        reencode::queue(
+            &state,
+            &auth_user,
+            presenting_hash.as_deref(),
+            &row.filename,
+        )
+        .await;
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause(
             "media-migrate-file-committed",

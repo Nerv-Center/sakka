@@ -1,5 +1,5 @@
-//! Encodes of a moved video. The ones made before the move are deleted with
-//! its old name.
+//! Encodes of a video moved to another name or storage. The ones made before
+//! the move belong to the old place and are not taken along.
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
