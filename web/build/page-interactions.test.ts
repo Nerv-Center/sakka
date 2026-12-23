@@ -90,6 +90,18 @@ describe('authored page interactions', () => {
     } finally { await c.window.happyDOM.close() }
   })
 
+  it.each([
+    ['/media/clip.mp4', true],
+    ['https://cdn.example/files/clip.mp4', true],
+    ['http://cdn.example/files/clip.mp4', false],
+  ])('plays a video file at %s only when it is local or sent over https', async (url, plays) => {
+    const c = setup(`<div class="page-video" data-video-url="${url}" data-video-presentation="overlay"><button class="page-video-open">Play video</button></div>`)
+    try {
+      c.document.querySelector('button')!.click()
+      expect(c.document.querySelector('video') !== null).toBe(plays)
+    } finally { await c.window.happyDOM.close() }
+  })
+
   const videoMarkup = (object: string, open: string) =>
     `<div class="${object}" data-video-url="https://www.youtube-nocookie.com/embed/abcdefghijk" data-video-remote="true" data-video-presentation="overlay"><button class="${open}">Play video</button></div>`
   it.each([
