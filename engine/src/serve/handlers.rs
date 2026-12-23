@@ -77,7 +77,8 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// When the browser sends `Accept: image/jxl`, serve the JPEG XL variant if
 /// it exists.  Fall back to WebP if `Accept: image/webp`, then to the original.
 /// Non-image files are served directly.  All image responses include
-/// `Vary: Accept` so caches store each variant separately.
+/// `Vary: Accept` so caches store each variant separately. A `Range` header
+/// gets that part of the file, which players ask for to seek in a video.
 ///
 /// A file on a remote storage passes the same checks and is answered with a
 /// redirect to that storage: a signed address for a private file or a storage
@@ -96,8 +97,6 @@ pub(super) async fn serve_media(
     axum::extract::Path(path): axum::extract::Path<String>,
     req: Request,
 ) -> impl IntoResponse {
-    use tokio::fs;
-
     let media_dir = state.project_dir.join("media");
 
     let made_from_video = crate::serve::video_files::VideoFile::parse(&path);
@@ -266,66 +265,95 @@ pub(super) async fn serve_media(
     // Content negotiation: serve the best format the browser accepts.
     // Priority: AVIF > WebP > JXL > original (AVIF has best compression
     // with broadest modern browser support; JXL has none).
-    if baitai_media::is_image_convertible(&path) {
+    let is_convertible = baitai_media::is_image_convertible(&path);
+    let mut found = None;
+    if is_convertible {
         let variants = media::variants::image_variant_paths(&path);
-
-        let candidates: &[(&str, &str, &str)] = &[
-            ("image/avif", &variants.avif, "image/avif"),
-            ("image/webp", &variants.webp, "image/webp"),
-            ("image/jxl", &variants.jxl, "image/jxl"),
-        ];
-
-        for (accept_mime, variant_path, content_type) in candidates {
-            if accept.contains(accept_mime) {
-                let full_path = media_dir.join(variant_path);
-                if let Ok(data) = fs::read(&full_path).await {
-                    if !media_read_unchanged(&state.pool, &versions).await {
-                        return StatusCode::NOT_FOUND.into_response();
-                    }
-                    let mut res = data.into_response();
-                    res.headers_mut()
-                        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-                    res.headers_mut()
-                        .insert(header::VARY, HeaderValue::from_static("Accept"));
-                    if is_private_response {
-                        res.headers_mut().insert(
-                            header::CACHE_CONTROL,
-                            HeaderValue::from_static("private, no-store"),
-                        );
-                    }
-                    return res;
-                }
+        for (content_type, variant_path) in [
+            ("image/avif", &variants.avif),
+            ("image/webp", &variants.webp),
+            ("image/jxl", &variants.jxl),
+        ] {
+            if accept.contains(content_type)
+                && let Some(response) =
+                    stored_file(&media_dir.join(variant_path), req.method(), req.headers()).await
+            {
+                found = Some((response, HeaderValue::from_static(content_type)));
+                break;
             }
         }
     }
-
-    // Serve the file itself
-    match fs::read(&file_path).await {
-        Ok(data) => {
-            if !media_read_unchanged(&state.pool, &versions).await {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            let content_type = mime_guess::from_path(&file_path)
-                .first_or_octet_stream()
-                .to_string();
-            let ct = HeaderValue::from_str(&content_type)
-                .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-            let mut res = (StatusCode::OK, data).into_response();
-            res.headers_mut().insert(header::CONTENT_TYPE, ct);
-            if baitai_media::is_image_convertible(&path) {
-                res.headers_mut()
-                    .insert(header::VARY, HeaderValue::from_static("Accept"));
-            }
-            if is_private_response {
-                res.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("private, no-store"),
-                );
-            }
-            res
-        }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    if found.is_none() {
+        let content_type = mime_guess::from_path(&file_path)
+            .first_or_octet_stream()
+            .to_string();
+        let content_type = HeaderValue::from_str(&content_type)
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+        found = stored_file(&file_path, req.method(), req.headers())
+            .await
+            .map(|response| (response, content_type));
     }
+    let Some((mut response, content_type)) = found else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // After the file was opened: a stored file is replaced, never written
+    // over, so what is sent stays the version that was checked.
+    if !media_read_unchanged(&state.pool, &versions).await {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, content_type);
+    if is_convertible {
+        headers.insert(header::VARY, HeaderValue::from_static("Accept"));
+    }
+    if is_private_response {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    response
+}
+
+/// The file at `path`, or the part of it that a `Range` header asks for.
+/// `None` when there is no such file.
+///
+/// The answer names no time and no tag of the file, and conditions in the
+/// request are not looked at. A moved file keeps its time, so a browser could
+/// be told that its copy of the file that had this address before is current.
+async fn stored_file(
+    path: &std::path::Path,
+    method: &axum::http::Method,
+    headers: &axum::http::HeaderMap,
+) -> Option<axum::response::Response> {
+    use tower::ServiceExt;
+    use tower_http::services::ServeFile;
+
+    if !tokio::fs::metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+    let mut request = Request::new(axum::body::Body::empty());
+    *request.method_mut() = method.clone();
+    // The whole file answers a request for several parts, and one for a part
+    // of a copy with a tag or time that this never gave out.
+    if let Some(range) = headers.get(header::RANGE)
+        && !headers.contains_key(header::IF_RANGE)
+        && range
+            .to_str()
+            .is_ok_and(|range| range.starts_with("bytes=") && !range.contains(','))
+    {
+        request.headers_mut().insert(header::RANGE, range.clone());
+    }
+    let mut response = ServeFile::new(path).oneshot(request).await.ok()?;
+    if !matches!(
+        response.status(),
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::RANGE_NOT_SATISFIABLE
+    ) {
+        return None;
+    }
+    response.headers_mut().remove(header::LAST_MODIFIED);
+    response.headers_mut().remove(header::ETAG);
+    Some(response.into_response())
 }
 
 /// The redirect to the file `name` on the storage `backend`, for a reader who

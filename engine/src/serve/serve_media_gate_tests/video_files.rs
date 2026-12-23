@@ -27,7 +27,7 @@ async fn add_row(site: &Site, name: &str, backend: &str, owner: i64, is_private:
 }
 
 /// Store a file in `media/` whose bytes are its own name.
-async fn store(site: &Site, name: &str) {
+pub(super) async fn store(site: &Site, name: &str) {
     let path = site.state.project_dir.join("media").join(name);
     tokio::fs::create_dir_all(path.parent().unwrap())
         .await
@@ -36,7 +36,7 @@ async fn store(site: &Site, name: &str) {
 }
 
 /// The three files made from the video `name`: MP4, AV1 and thumbnail.
-fn made_from(name: &str) -> [String; 3] {
+pub(super) fn made_from(name: &str) -> [String; 3] {
     [
         video_variant_path(name, "mp4"),
         video_variant_path(name, "av1"),
@@ -61,7 +61,7 @@ async fn finish_encode(site: &Site, name: &str, backend: &str, av1: bool) {
 }
 
 /// A local video with a finished encode and a thumbnail.
-async fn encoded_video(site: &Site, name: &str, owner: i64, is_private: bool) {
+pub(super) async fn encoded_video(site: &Site, name: &str, owner: i64, is_private: bool) {
     add_row(site, name, "local", owner, is_private).await;
     store(site, name).await;
     for file in made_from(name) {
@@ -84,16 +84,6 @@ async fn files_of_a_public_video_are_public() {
         assert_eq!(body, file.as_bytes());
         assert_eq!(headers[header::CONTENT_TYPE], content_type);
         assert!(!headers.contains_key(header::CACHE_CONTROL));
-
-        let mut answers = Vec::new();
-        for name in ["clip.mov", &file] {
-            let mut request = site.request("GET", name, None).await;
-            request
-                .headers_mut()
-                .insert(header::RANGE, HeaderValue::from_static("bytes=0-3"));
-            answers.push(site.send(request).await.0);
-        }
-        assert_eq!(answers[0], answers[1], "a range of {file}");
     }
 }
 
@@ -166,7 +156,10 @@ async fn other_files_of_a_hidden_folder_stay_refused() {
         store(&site, name).await;
         assert_eq!(site.get(name, None).await, missing, "{name}");
     }
-    // Windows finds the file of `clip.mov` by this name.
+    // Another video with its own encode, whose file is missing. Windows
+    // finds the file of `clip.mov` by the same name.
+    add_row(&site, "CLIP.mov", "local", site.uploader, false).await;
+    finish_encode(&site, "CLIP.mov", "local", true).await;
     let alias = ".variants/CLIP.mov.mp4";
     assert_eq!(site.get(alias, None).await, missing);
 }
