@@ -578,7 +578,8 @@ async fn rename_that_moved_the_file_and_failed_is_unknown() {
     let (tmp, backend) = setup();
     backend.upload("a.png", b"a", "image/png").await.unwrap();
     // A folder in place of the manifest, which cannot be written then.
-    let manifest = tmp.path().join(".manifest.json");
+    let media = tmp.path().join("media");
+    let manifest = media.join(".manifest.json");
     std::fs::remove_file(&manifest).unwrap();
     std::fs::create_dir(&manifest).unwrap();
     let error = backend.rename("a.png", "b.png").await.unwrap_err();
@@ -586,7 +587,7 @@ async fn rename_that_moved_the_file_and_failed_is_unknown() {
         error.downcast_ref(),
         Some(UploadNewError::Unknown(_))
     ));
-    assert!(tmp.path().join("b.png").exists());
+    assert!(media.join("b.png").exists());
 }
 
 #[tokio::test]
