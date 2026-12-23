@@ -6,5 +6,5 @@ defineProps<{ src: string }>()
 </script>
 
 <template>
-  <img :src="mediaDisplayUrl(src)" @error="reloadMediaUrls">
+  <img :src="mediaDisplayUrl(src)" @error="reloadMediaUrls(src)">
 </template>

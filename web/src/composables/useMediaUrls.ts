@@ -13,6 +13,9 @@ const RELOAD_AFTER_MS = 30_000
 const listed = shallowRef<ReadonlyMap<string, string>>(new Map())
 let loading = false
 let loadedAt = -Infinity
+/** Pictures that failed soon after a reading and already had, or are waiting for, one more. */
+const waited = new Set<string>()
+let timer: ReturnType<typeof setTimeout> | undefined
 
 export function rememberMediaUrls(files: readonly ListedFile[]) {
   const next = new Map(listed.value)
@@ -20,9 +23,9 @@ export function rememberMediaUrls(files: readonly ListedFile[]) {
   listed.value = next
 }
 
-/** Reads the media list again after a picture did not load: its file is on S3, or its signed address has expired. */
-export async function reloadMediaUrls(): Promise<void> {
-  if (loading || Date.now() - loadedAt < RELOAD_AFTER_MS) return
+async function readMediaList() {
+  clearTimeout(timer)
+  timer = undefined
   loading = true
   try {
     rememberMediaUrls(await listMedia())
@@ -31,6 +34,23 @@ export async function reloadMediaUrls(): Promise<void> {
   } finally {
     loading = false
     loadedAt = Date.now()
+  }
+}
+
+/**
+ * Reads the media list again after the picture `src` did not load: its file is on S3, or its signed address has
+ * expired. Within the shortest time between two readings it waits for the end of that time, once for each picture, so a
+ * file that never loads does not keep reading the list.
+ */
+export async function reloadMediaUrls(src: string): Promise<void> {
+  if (loading) return
+  const wait = loadedAt + RELOAD_AFTER_MS - Date.now()
+  if (wait <= 0) {
+    waited.clear()
+    await readMediaList()
+  } else if (!waited.has(src)) {
+    waited.add(src)
+    timer ??= setTimeout(() => void readMediaList(), wait)
   }
 }
 

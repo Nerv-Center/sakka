@@ -59,11 +59,36 @@ describe('reloadMediaUrls', () => {
   it('reads the list once for many pictures, and again only after a while', async () => {
     vi.useFakeTimers()
     listMedia.mockResolvedValue([])
-    await Promise.all([media.reloadMediaUrls(), media.reloadMediaUrls()])
-    await media.reloadMediaUrls()
+    await Promise.all([media.reloadMediaUrls('a.png'), media.reloadMediaUrls('b.png')])
     expect(listMedia).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(60_000)
-    await media.reloadMediaUrls()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(listMedia).toHaveBeenCalledTimes(1)
+    await media.reloadMediaUrls('a.png')
+    expect(listMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads once more for pictures that fail soon after a reading', async () => {
+    vi.useFakeTimers()
+    listMedia.mockResolvedValue([])
+    await media.reloadMediaUrls('a.png')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await Promise.all([media.reloadMediaUrls('b.png'), media.reloadMediaUrls('c.png')])
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(listMedia).toHaveBeenCalledTimes(1)
+    listMedia.mockResolvedValue([file('b.png', SIGNED)])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(listMedia).toHaveBeenCalledTimes(2)
+    expect(media.mediaDisplayUrl('b.png')).toBe(SIGNED)
+  })
+
+  it('stops reading for a picture that never loads', async () => {
+    vi.useFakeTimers()
+    listMedia.mockImplementation(async () => {
+      setTimeout(() => void media.reloadMediaUrls('gone.png'), 1_000)
+      return []
+    })
+    await media.reloadMediaUrls('gone.png')
+    await vi.advanceTimersByTimeAsync(300_000)
     expect(listMedia).toHaveBeenCalledTimes(2)
   })
 
@@ -71,7 +96,7 @@ describe('reloadMediaUrls', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     media.rememberMediaUrls([file('vault/a.png', SIGNED)])
     listMedia.mockRejectedValue(new Error('offline'))
-    await media.reloadMediaUrls()
+    await media.reloadMediaUrls('vault/a.png')
     expect(media.mediaDisplayUrl('vault/a.png')).toBe(SIGNED)
   })
 })
