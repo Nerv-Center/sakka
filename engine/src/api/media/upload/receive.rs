@@ -87,6 +87,17 @@ impl Stream for PacedBody {
     }
 }
 
+/// Ends when `stopping` turns true, which it does when the server shuts down.
+pub(super) async fn stopped(mut stopping: watch::Receiver<bool>) {
+    if stopping.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+pub(super) fn shutting_down() -> ApiError {
+    ApiError::service_unavailable("The server is shutting down. Try again.")
+}
+
 struct Pace {
     arrivals: Arc<Mutex<Arrivals>>,
     stopping: watch::Receiver<bool>,
@@ -101,12 +112,7 @@ impl Pace {
     ) -> Result<T, ApiError> {
         let started = Instant::now();
         lock(&self.arrivals).unparsed = 0;
-        let mut stopping = self.stopping.clone();
-        let mut stopped = pin!(async move {
-            if stopping.wait_for(|stop| *stop).await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        });
+        let mut stopped = pin!(stopped(self.stopping.clone()));
         let mut parse = pin!(parse);
         let mut deadline = started + UPLOAD_IDLE_TIMEOUT;
         loop {
@@ -121,11 +127,7 @@ impl Pace {
                         }
                     });
                 }
-                () = &mut stopped => {
-                    return Err(ApiError::service_unavailable(
-                        "The server is shutting down. Try again.",
-                    ));
-                }
+                () = &mut stopped => return Err(shutting_down()),
                 () = sleep_until(deadline) => {
                     deadline = lock(&self.arrivals).last.max(started) + UPLOAD_IDLE_TIMEOUT;
                     if deadline <= Instant::now() {

@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+mod queue;
 mod storage;
 
 const END: &str = "\r\n--sakka-destination--\r\n";

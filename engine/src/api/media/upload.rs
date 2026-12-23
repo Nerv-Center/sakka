@@ -28,16 +28,12 @@ mod security_tests;
 pub(crate) use receive::remove_leftovers as remove_unfinished_uploads;
 
 use placement::{Destinations, Placement};
-use receive::{Form, ReceivedFile};
+use receive::{Form, ReceivedFile, shutting_down, stopped};
 
 /// How long checking one received file may take, and each lookup before it.
 /// Storing it has no limit here: a storage ends its own requests, and a write
 /// given up here would still go on.
 const FILE_WORK_LIMIT: Duration = Duration::from_secs(30);
-/// How long a received file may wait for a processing slot. Enough for fifteen
-/// other uploads of 30 seconds each on four slots. When follow-up encodes make
-/// the queue longer than that, the upload is refused as busy.
-const PROCESSING_WAIT_LIMIT: Duration = Duration::from_secs(120);
 
 /// What a received file turned out to be.
 enum Checked {
@@ -219,13 +215,14 @@ impl Uploader {
         ReceivedFile::create(&self.state.project_dir, file_name, floor).await
     }
 
+    /// Waits for a processing slot. The file is here already, so only a server
+    /// shutdown, a client that leaves or the route's total limit end the wait.
     async fn processing_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
         let slot = self.state.conversion_semaphore.clone().acquire_owned();
-        match tokio::time::timeout(PROCESSING_WAIT_LIMIT, slot).await {
-            Ok(Ok(permit)) => Ok(permit),
-            _ => Err(ApiError::service_unavailable(
-                "Media processing is busy; retry the upload",
-            )),
+        tokio::select! {
+            biased;
+            permit = slot => Ok(permit?),
+            () = stopped(self.state.upload_stop.subscribe()) => Err(shutting_down()),
         }
     }
 
