@@ -153,3 +153,50 @@ async fn a_range_of_a_picture_is_of_the_format_the_browser_takes() {
         assert_eq!(headers[header::VARY], "Accept");
     }
 }
+
+#[tokio::test]
+async fn a_range_is_not_compressed_by_the_full_server() {
+    let site = Site::new().await;
+    encoded_video(&site, "clip.mov", site.uploader, false).await;
+    let bytes = b"0123456789".repeat(100);
+    let path = site.state.project_dir.join("media/clip.mov");
+    tokio::fs::write(path, &bytes).await.unwrap();
+    for (range, status, encoding) in [
+        (None, StatusCode::OK, Some("gzip")),
+        (Some("bytes=105-604"), StatusCode::PARTIAL_CONTENT, None),
+    ] {
+        let mut request = site.request("GET", "clip.mov", None).await;
+        let peer: std::net::SocketAddr = "192.0.2.7:4311".parse().unwrap();
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+        let headers = request.headers_mut();
+        headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+        if let Some(range) = range {
+            headers.insert(header::RANGE, HeaderValue::from_static(range));
+        }
+        let server = crate::serve::web_config::outer(
+            crate::serve::test_public_site(site.state.clone()),
+            site.state.clone(),
+            axum::http::HeaderMap::new(),
+            Vec::new(),
+            &Default::default(),
+        )
+        .into_router();
+        let response = tower::ServiceExt::oneshot(server, request).await.unwrap();
+        assert_eq!(response.status(), status, "{range:?}");
+        let answered = response.headers();
+        let encoded = answered
+            .get(header::CONTENT_ENCODING)
+            .map(|value| value.to_str().unwrap());
+        assert_eq!(encoded, encoding, "{range:?}");
+        if range.is_some() {
+            assert_eq!(answered[header::CONTENT_RANGE], "bytes 105-604/1000");
+            assert_eq!(answered[header::CONTENT_LENGTH], "500");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(body, &bytes[105..605]);
+        }
+    }
+}

@@ -43,6 +43,27 @@ fn an_encoded_video_keeps_its_original_as_the_last_source() {
 }
 
 #[test]
+fn an_encoded_video_whose_name_needs_escaping_still_plays() {
+    let encoded = |file: &str| {
+        let manifest = std::collections::HashMap::from([(file.to_owned(), true)]);
+        let html = media_html(file);
+        let out = rewrite_video_variants(&html, "/media", &manifest);
+        (html, out)
+    };
+    let (_, out) = encoded("my clip.mov");
+    assert_eq!(out.matches("<source ").count(), 3, "{out}");
+    assert!(
+        out.contains("<source src=\"/media/my clip.mov\"></video>"),
+        "{out}"
+    );
+
+    // The page writes this name escaped, which is not how the encode is listed.
+    let (html, out) = encoded("R&D.mov");
+    assert!(html.contains("src=\"/media/R&amp;D.mov\""), "{html}");
+    assert_eq!(out, html);
+}
+
+#[test]
 fn video_variant_rewrite_prefers_av1_then_mp4() {
     let html = media_html("clip.mp4");
     let mut manifest = std::collections::HashMap::new();
