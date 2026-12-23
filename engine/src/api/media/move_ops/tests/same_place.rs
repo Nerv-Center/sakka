@@ -11,7 +11,8 @@ use std::sync::Arc;
 /// folder.
 async fn one_folder() -> Setup {
     let mut setup = Setup::new().await;
-    let folder = LocalBackend::new(&setup.tmp.path().join("media"));
+    // The backend adds the `media` folder itself.
+    let folder = LocalBackend::new(setup.tmp.path());
     Arc::get_mut(&mut setup.state)
         .expect("state not shared yet")
         .media_backends
