@@ -179,13 +179,14 @@ impl<'a> Corrector<'a> {
             };
             let value = decode(attribute.value);
             for range in kind.ranges(&value.text) {
-                let Some((length, prefix)) =
-                    self.correction(&value.text[range.clone()], kind == AddressKind::Meta, lookup)
-                else {
+                let Some((length, prefix)) = self.correction(
+                    &value.text[range.clone()],
+                    kind == AddressKind::Meta,
+                    lookup,
+                ) else {
                     continue;
                 };
-                let position =
-                    |index: usize| attribute.value_start + value.source_position(index);
+                let position = |index: usize| attribute.value_start + value.source_position(index);
                 edits.push(Edit {
                     start: position(range.start),
                     end: position(range.start + length),
@@ -332,9 +333,8 @@ fn css_urls(css: &str) -> Vec<Range<usize>> {
                 }
             }
             byte => {
-                in_name = byte.is_ascii_alphanumeric()
-                    || matches!(byte, b'-' | b'_')
-                    || !byte.is_ascii();
+                in_name =
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') || !byte.is_ascii();
                 index += 1;
             }
         }

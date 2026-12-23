@@ -123,7 +123,9 @@ fn css_addresses_are_corrected_in_attributes_and_style_elements() {
     ] {
         assert_eq!(corrected(before), after);
     }
-    assert_unchanged(r#"<style>/* url(/media/a.png) */ a::after{content:"url(/media/a.png)"}</style>"#);
+    assert_unchanged(
+        r#"<style>/* url(/media/a.png) */ a::after{content:"url(/media/a.png)"}</style>"#,
+    );
     assert_unchanged(r#"<style>a{b:my-url(/media/a.png)}</style>"#);
 }
 

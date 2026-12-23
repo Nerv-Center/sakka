@@ -328,7 +328,9 @@ fn add_img_edits(
         }),
         Some(style) => {
             let css = decode(style.value).text;
-            let css = corrector.css(&css, lookup).unwrap_or_else(|| css.into_owned());
+            let css = corrector
+                .css(&css, lookup)
+                .unwrap_or_else(|| css.into_owned());
             // This edit writes the whole attribute, corrected addresses included.
             edits.retain(|edit| edit.start < style.token_start || edit.start >= style.token_end);
             edits.push(Edit {
