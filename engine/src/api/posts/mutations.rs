@@ -25,7 +25,7 @@ fn requested_publish_at(value: &str) -> Result<Option<String>, ApiError> {
 }
 
 /// Whether `publish_at` is a readable time that has not passed.
-fn still_to_come(publish_at: Option<&str>) -> bool {
+pub(super) fn still_to_come(publish_at: Option<&str>) -> bool {
     publish_at.is_some_and(|at| {
         !sakka_content::content::publish_at::is_invalid(at)
             && sakka_content::content::publish_at::hidden_by_publish_at(Some(at))
@@ -406,6 +406,11 @@ pub async fn update(
                 .filter(|cover| Some(*cover) != fm.cover.as_deref()),
         )
         .await?;
+        if fm.draft
+            && let Some(document) = &record
+        {
+            super::record_edits::refuse_early_publication(document, &payload)?;
+        }
         let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
         let location = sakka_db::post_documents::PostLocation {

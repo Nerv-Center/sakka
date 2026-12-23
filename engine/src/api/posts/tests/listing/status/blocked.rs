@@ -295,6 +295,101 @@ async fn publishing_an_editor_post_ends_its_blocked_schedule() {
     assert_eq!(state, "cancelled");
 }
 
+/// Turning off the draft of `edited` with each of `changes` is refused and
+/// changes nothing.
+async fn refuses_to_publish_early(desk: &Desk, changes: &[Value]) {
+    let document = format!("/api/post-documents/{}", desk.record.post_id);
+    let before = desk.get(Some(&desk.token), &document).await;
+    for change in changes {
+        let edit = put_request(
+            "/api/spaces/news/general/posts/edited",
+            Some(&desk.token),
+            change.clone(),
+        );
+        assert_eq!(
+            request(&desk.state, edit, StatusCode::CONFLICT).await["error"],
+            "Open this post in the editor to publish or schedule it.",
+            "{change}"
+        );
+        let after = desk.get(Some(&desk.token), &document).await;
+        assert_eq!(after, before, "{change}");
+    }
+    assert_eq!(publications(desk).await, 0);
+}
+
+async fn publications(desk: &Desk) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&desk.state.pool)
+    .await
+    .unwrap()
+}
+
+/// The post list publishes an editor post at once, so it refuses to turn the
+/// draft off while the post has a time to come.
+#[tokio::test]
+async fn turning_the_draft_off_publishes_an_editor_post_only_after_its_time() {
+    let early = [
+        json!({"draft": false}),
+        json!({"draft": false, "title": "Renamed"}),
+        json!({"draft": false, "publish_at": NEW}),
+    ];
+    for state in ["scheduleBlocked", "scheduled"] {
+        for change in [
+            json!({"draft": false}),
+            json!({"draft": false, "publish_at": ""}),
+        ] {
+            let desk = desk().await;
+            if state == "scheduled" {
+                let uri = format!("/api/post-documents/{}", desk.record.post_id);
+                let document = desk.get(Some(&desk.token), &uri).await;
+                let version = document["schedule"]["version"].as_str().unwrap();
+                desk.schedule(Some(version), NEW).await;
+            }
+            desk.expect("edited", state).await;
+            refuses_to_publish_early(&desk, &early).await;
+            if change.get("publish_at").is_none() {
+                sqlx::query("UPDATE post_document_schedules SET due_at=$1 WHERE post_id=$2")
+                    .bind(PASSED)
+                    .bind(&desk.record.post_id)
+                    .execute(&desk.state.pool)
+                    .await
+                    .unwrap();
+            }
+            let uri = "/api/spaces/news/general/posts/edited";
+            let edit = put_request(uri, Some(&desk.token), change.clone());
+            request(&desk.state, edit, StatusCode::OK).await;
+            assert_eq!(publications(&desk).await, 1, "{state} {change}");
+        }
+    }
+}
+
+/// The same holds for a post that is a draft again in its file and waits for a
+/// new time.
+#[tokio::test]
+async fn turning_the_draft_off_keeps_the_new_time_of_an_unpublished_editor_post() {
+    let mut desk = desk().await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    let raw = "---\ntitle='Live title'\ndate='2026-11-13'\ndraft=true\n---\nBody";
+    let file = desk
+        .state
+        .project_dir
+        .join("content/news/general/edited.typ");
+    std::fs::write(file, raw).unwrap();
+    documents::record_file_edit(&desk.state.pool, &desk.record.location, raw, None)
+        .await
+        .unwrap();
+    let uri = format!("/api/post-documents/{}", desk.record.post_id);
+    let document = desk.get(Some(&desk.token), &uri).await;
+    assert_eq!(document["status"]["state"], "draft");
+    desk.record.draft_revision = document["draftRevision"].as_str().unwrap().to_owned();
+    desk.schedule(document["schedule"]["version"].as_str(), NEW)
+        .await;
+    desk.expect("edited", "scheduled").await;
+    refuses_to_publish_early(&desk, &[json!({"draft": false})]).await;
+}
+
 /// A post readers have a version of stays published when a later schedule of
 /// it is blocked.
 #[tokio::test]

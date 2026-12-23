@@ -3,7 +3,7 @@ use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::posts::{
     PostInfo, UpdatePost, managed,
-    mutations::{apply_update, requested_slug, validate_parent_assignment},
+    mutations::{apply_update, requested_slug, still_to_come, validate_parent_assignment},
     post_info, read_post_mtime,
 };
 use crate::serve::AppState;
@@ -12,7 +12,9 @@ use sakka_content::content::{
     frontmatter::Frontmatter,
     source_envelope::{PostEditableMetadata, SourceEnvelope},
 };
-use sakka_db::post_documents::{self, DocumentError, PostDocumentState, SaveKind, SaveMode};
+use sakka_db::post_documents::{
+    self, DocumentError, PostDocumentState, PostState, SaveKind, SaveMode,
+};
 use std::sync::Arc;
 
 pub(super) fn record_source(
@@ -29,6 +31,28 @@ pub(super) fn record_source(
         .map_err(managed::record_write_error)
 }
 
+/// Refuse to turn off the draft of a post while a time to come holds it: the
+/// one the request names, or the one of its waiting or blocked schedule. These
+/// edits publish at once and cannot keep that time.
+pub(super) fn refuse_early_publication(
+    document: &PostDocumentState,
+    payload: &UpdatePost,
+) -> Result<(), ApiError> {
+    let status = &document.status;
+    let requested = payload.publish_at.as_deref();
+    let holds = matches!(
+        status.state,
+        PostState::Scheduled | PostState::ScheduleBlocked
+    ) && still_to_come(status.scheduled_for.as_deref())
+        && requested != Some("");
+    if payload.draft == Some(false) && (holds || still_to_come(requested)) {
+        return Err(ApiError::conflict(
+            "Open this post in the editor to publish or schedule it.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn save_draft(
     state: &Arc<AppState>,
     user: &AuthUser,
@@ -36,6 +60,7 @@ pub(super) async fn save_draft(
     document: PostDocumentState,
     payload: &UpdatePost,
 ) -> Result<Json<PostInfo>, ApiError> {
+    refuse_early_publication(&document, payload)?;
     let location = &document.location;
     let slug = requested_slug(payload, &location.slug)?;
     if slug != location.slug {
