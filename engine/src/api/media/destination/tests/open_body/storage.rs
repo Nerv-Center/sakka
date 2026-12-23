@@ -1,7 +1,8 @@
-//! Uploads to a storage that is full or slow.
+//! Uploads to a storage that is full, slow or failing.
 
 use super::*;
 use sakka_media::{MediaBackend, MediaEntry, UploadNewError};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 
@@ -12,11 +13,13 @@ struct TestStorage {
     begun: AtomicUsize,
     /// How many more writes may finish.
     writes: Semaphore,
+    /// What the next write ends with instead of storing the file.
+    failure: Mutex<Option<UploadNewError>>,
 }
 
 impl TestStorage {
-    async fn until_writing(&self) {
-        until(|| self.begun.load(Ordering::SeqCst) > 0).await;
+    async fn until_begun(&self, writes: usize) {
+        until(|| self.begun.load(Ordering::SeqCst) == writes).await;
     }
 }
 
@@ -36,6 +39,10 @@ impl MediaBackend for TestStorage {
     ) -> Result<MediaEntry, UploadNewError> {
         self.begun.fetch_add(1, Ordering::SeqCst);
         self.writes.acquire().await.unwrap().forget();
+        let failure = self.failure.lock().unwrap().take();
+        if let Some(error) = failure {
+            return Err(error);
+        }
         self.inner.upload_new(name, data, mime).await
     }
     async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
@@ -65,6 +72,7 @@ async fn storage_fixture(
         free,
         begun: AtomicUsize::new(0),
         writes: Semaphore::new(0),
+        failure: Mutex::new(None),
     });
     shared
         .media_backends
@@ -98,7 +106,7 @@ async fn a_store_that_takes_100_seconds_answers_with_the_file_and_a_retry_finds_
     let upload = OpenUpload::receiving(&state, &session, "slow.pdf").await;
     upload.send(END).await;
     drop(upload.body);
-    storage.until_writing().await;
+    storage.until_begun(1).await;
     tokio::time::sleep(Duration::from_secs(100)).await;
     storage.writes.add_permits(1);
     let (status, first) = read(working(upload.answer).await.unwrap()).await;
@@ -135,7 +143,7 @@ async fn a_client_that_leaves_during_the_store_still_gets_its_encodes_queued() {
         body,
     )
     .await;
-    storage.until_writing().await;
+    storage.until_begun(1).await;
     upload.answer.abort();
     assert!(working(upload.answer).await.unwrap_err().is_cancelled());
     storage.writes.add_permits(1);
@@ -155,4 +163,67 @@ async fn a_client_that_leaves_during_the_store_still_gets_its_encodes_queued() {
         ("photo.png", "avif")
     );
     assert!(is_stored(&state, "photo.png").await);
+}
+
+/// Uploads `failed.pdf` to a storage that ends the write with `failure` after
+/// 100 seconds, and expects nothing to stay locked.
+async fn after_a_failed_store(
+    failure: UploadNewError,
+) -> (tempfile::TempDir, Arc<AppState>, String, Arc<TestStorage>) {
+    let (project, state, session, storage) = storage_fixture(None).await;
+    *storage.failure.lock().unwrap() = Some(failure);
+    tokio::time::pause();
+    let upload = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    upload.send(END).await;
+    storage.until_begun(1).await;
+    tokio::time::sleep(Duration::from_secs(100)).await;
+    storage.writes.add_permits(1);
+    let (status, body) = upload.answered().await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_nothing_locked(project.path(), &state).await;
+    (project, state, session, storage)
+}
+
+#[tokio::test]
+async fn a_refused_store_leaves_no_file_and_its_name_free() {
+    let refused = UploadNewError::Rejected(anyhow::anyhow!("no such bucket"));
+    let (_project, state, session, storage) = after_a_failed_store(refused).await;
+    assert!(!is_stored(&state, "failed.pdf").await);
+    assert_eq!(claims(&state).await, 0);
+
+    storage.writes.add_permits(1);
+    let retry = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    let (status, body) = retry.finish().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains(r#""name":"failed.pdf""#), "{body}");
+}
+
+#[tokio::test]
+async fn a_store_with_an_unknown_end_keeps_its_row_and_claim() {
+    let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
+    let (_project, state, _session, _storage) = after_a_failed_store(unknown).await;
+    assert!(is_stored(&state, "failed.pdf").await);
+    assert_eq!(claims(&state).await, 1);
+}
+
+#[tokio::test]
+async fn a_file_sent_again_during_its_write_is_stored_under_a_second_name() {
+    let (project, state, session, storage) = storage_fixture(None).await;
+    tokio::time::pause();
+    let mut uploads = Vec::new();
+    for writes in [1, 2] {
+        let upload = OpenUpload::receiving(&state, &session, "twice.pdf").await;
+        upload.send(END).await;
+        storage.until_begun(writes).await;
+        uploads.push(upload);
+    }
+    storage.writes.add_permits(2);
+    for (upload, name) in uploads.into_iter().zip(["twice.pdf", "twice-2.pdf"]) {
+        let (status, body) = upload.answered().await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains(&format!(r#""name":"{name}""#)), "{body}");
+        assert!(is_stored(&state, name).await);
+    }
+    assert_eq!(claims(&state).await, 0);
+    assert_nothing_locked(project.path(), &state).await;
 }

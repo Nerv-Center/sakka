@@ -74,12 +74,13 @@ impl OpenUpload {
 
     /// Opens an upload and returns once it waits for more of its file.
     async fn receiving(state: &Arc<AppState>, session: &str, name: &str) -> Self {
-        let upload = Self::open(
-            crate::api::router(state.clone()),
-            request(session, Body::empty()).map(|_| ()),
-            file_start(name),
-        )
-        .await;
+        Self::receiving_with(state, request(session, Body::empty()), name).await
+    }
+
+    /// [`Self::receiving`] with the headers of `head`.
+    async fn receiving_with(state: &Arc<AppState>, head: Request<Body>, name: &str) -> Self {
+        let app = crate::api::router(state.clone());
+        let upload = Self::open(app, head.map(|_| ()), file_start(name)).await;
         // The first chunk is read before the file's checks, this one after.
         upload.send(" ").await;
         upload
@@ -93,6 +94,11 @@ impl OpenUpload {
 
     async fn finish(self) -> (StatusCode, String) {
         self.send(END).await;
+        self.answered().await
+    }
+
+    /// The answer to a request that has sent everything.
+    async fn answered(self) -> (StatusCode, String) {
         drop(self.body);
         read(working(self.answer).await.unwrap()).await
     }
