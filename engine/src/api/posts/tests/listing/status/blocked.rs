@@ -13,6 +13,7 @@ struct Desk {
     /// Another author of the space, who may not see the posts of `owner`.
     colleague: String,
     stranger: String,
+    stranger_id: i64,
     /// The post scheduled in the editor and never published.
     record: PostDocumentState,
 }
@@ -24,7 +25,7 @@ async fn desk() -> Desk {
     let (state, owner, token) = fixture(&tmp).await;
     let user = sakka_db::users::Role::User;
     let (colleague_id, colleague) = create_test_user(&state.pool, "colleague", user).await;
-    let (_, stranger) = create_test_user(&state.pool, "stranger", user).await;
+    let (stranger_id, stranger) = create_test_user(&state.pool, "stranger", user).await;
     grant_space_role(&state.pool, colleague_id, "news", "author").await;
     let content = tmp.path().join("content");
     std::fs::write(
@@ -50,6 +51,7 @@ async fn desk() -> Desk {
         token,
         colleague,
         stranger,
+        stranger_id,
         record,
     };
     desk.schedule(None, DUE).await;
@@ -100,6 +102,14 @@ impl Desk {
             StatusCode::OK,
         )
         .await;
+    }
+
+    /// Share the draft of the file post with the stranger.
+    async fn share_file(&self) {
+        let pool = &self.state.pool;
+        sakka_db::post_shares::add(pool, "news", "general", "filed", self.stranger_id)
+            .await
+            .unwrap();
     }
 
     async fn get(&self, token: Option<&str>, uri: &str) -> Value {
@@ -297,6 +307,22 @@ async fn only_the_author_is_told_that_a_schedule_is_blocked() {
     desk.update_file(json!({"publish_at": NEW})).await;
     let post = desk.get(Some(&desk.token), filed).await;
     assert_eq!(post.get("schedule_blocked"), None);
+}
+
+/// Somebody a blocked draft is shared with sees a draft.
+#[tokio::test]
+async fn a_shared_draft_does_not_tell_that_its_schedule_is_blocked() {
+    let desk = desk().await;
+    desk.update_file(json!({"draft": true})).await;
+    desk.share_file().await;
+    desk.expect("filed", "scheduleBlocked").await;
+    for uri in ["/api/spaces/news/posts", "/api/posts/readable"] {
+        let rows = desk.get(Some(&desk.stranger), uri).await;
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{uri}");
+        assert_eq!(rows[0]["status"]["state"], "draft", "{uri}");
+        assert_eq!(rows[0]["status"]["scheduledFor"], Value::Null, "{uri}");
+    }
+    assert_eq!(desk.blocked(&desk.stranger).await, Vec::<String>::new());
 }
 
 /// The filter applies before the page is cut, so no page is short.

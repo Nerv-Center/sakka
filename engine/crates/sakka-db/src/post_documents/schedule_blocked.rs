@@ -21,10 +21,11 @@ pub(super) fn managed_time() -> String {
     )
 }
 
-/// The blocked time of the file post in the `posts` row `p`, or NULL.
+/// The blocked time of the file post in the `posts` row `p` for its author, or
+/// NULL. The user `q.user_id` who only has the draft shared is not told.
 pub(super) fn file_time() -> String {
     format!(
-        "CASE WHEN {} THEN p.publish_at ELSE NULL END",
+        "CASE WHEN p.author_id=q.user_id AND {} THEN p.publish_at ELSE NULL END",
         crate::reach::refused_schedule("p")
     )
 }
