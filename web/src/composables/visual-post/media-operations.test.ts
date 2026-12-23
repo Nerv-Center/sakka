@@ -287,6 +287,7 @@ it('maps the other failures to codes', async () => {
     [new HttpError('Name taken', 409), 'name_taken', undefined],
     [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
     [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],
+    [new HttpError('The upload stopped sending data. Try again.', 408), 'server', 'The upload stopped sending data. Try again.'],
     [new HttpError('HTTP 504', 504), 'timed_out', undefined],
     [new HttpError("Could not upload a.png: the site's upload limit is reached.", 507), 'over_limit', "Could not upload a.png: the site's upload limit is reached."],
     [new NetworkError(), 'no_response', undefined],
