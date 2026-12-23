@@ -29,8 +29,8 @@ pub(super) fn managed_time() -> String {
 pub(super) fn file_time() -> String {
     format!(
         "CASE WHEN {} AND {} THEN p.publish_at ELSE NULL END",
-        told(),
-        crate::reach::refused_schedule("p")
+        crate::reach::refused_schedule("p"),
+        told()
     )
 }
 
