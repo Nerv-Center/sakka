@@ -97,6 +97,7 @@ impl Site {
             ("mine.png", "cold", true),
             ("vault/plan.png", "cold", false),
             ("vault/secret.png", "cold", true),
+            ("vault/clip.mp4", "cold", false),
             ("stopped.png", "stopped", false),
             ("photo.jpg", "cold", false),
         ] {
@@ -250,4 +251,55 @@ async fn a_file_that_turns_private_during_the_request_is_refused() {
         release.notify_one();
     });
     assert_eq!(answer, missing);
+}
+
+/// The media sources of `response`'s content security policy.
+fn media_sources_of(response: &axum::response::Response) -> &str {
+    response.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .split("; ")
+        .find_map(|directive| directive.strip_prefix("media-src "))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_private_video_plays_for_a_member() {
+    let site = Site::new().await;
+    let (status, headers, _) = site.get("vault/clip.mp4", Some(site.member)).await;
+    assert_eq!(status, StatusCode::FOUND);
+    let location = headers[header::LOCATION].to_str().unwrap();
+
+    let storages = media_sources::for_members(&site.state).await;
+    let mut admin = axum::response::Html("<main>Admin</main>").into_response();
+    crate::serve::policy::apply_cms_headers(&mut admin, &storages);
+
+    let pages = axum::Router::new()
+        .route(
+            "/",
+            axum::routing::get(|| async { axum::response::Html("page") }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            (
+                site.state.clone(),
+                Some(HeaderValue::from_static("default-src 'self'")),
+            ),
+            media_sources::page_policy,
+        ));
+    let mut request = authed_request(&site.state, site.member).await;
+    *request.uri_mut() = "/".parse().unwrap();
+    let member = pages.clone().oneshot(request).await.unwrap();
+    let visitor = pages.oneshot(anon_request()).await.unwrap();
+
+    let all = "https://cdn.example/files/ https://signed.example/ https://stopped.example/";
+    assert_eq!(media_sources_of(&admin), format!("'self' blob: {all}"));
+    assert_eq!(media_sources_of(&member), format!("'self' {all}"));
+    assert!(all.split(' ').any(|source| location.starts_with(source)));
+
+    let (status, ..) = site.get("vault/clip.mp4", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        media_sources_of(&visitor),
+        "'self' https://cdn.example/files/ https://stopped.example/"
+    );
 }

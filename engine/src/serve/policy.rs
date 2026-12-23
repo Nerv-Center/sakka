@@ -4,15 +4,34 @@ use crate::serve::*;
 
 /// The compiled admin document previews inert original files through local blobs.
 /// Script and frame sources remain independent of those image/media permissions.
-pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
-    let html = res
-        .headers()
+/// `storages` holds the media sources from [`media_sources::for_members`].
+pub(super) fn apply_cms_headers(res: &mut axum::response::Response, storages: &str) {
+    if is_html(res) {
+        let policy = format!(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:{storages}; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+        );
+        res.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_str(&policy).expect("sources hold only visible ASCII"),
+        );
+    }
+}
+
+pub(super) fn is_html(res: &axum::response::Response) -> bool {
+    res.headers()
         .get(header::CONTENT_TYPE)
-        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"));
-    if html {
-        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
-        ));
+        .is_some_and(|value| value.as_bytes().starts_with(b"text/html"))
+}
+
+/// The content security policy in `resolved` when it is the default, `None`
+/// when the operator configured one.
+pub(super) fn default_page_policy(
+    config: &sakka_content::config::HeadersConfig,
+    resolved: &axum::http::HeaderMap,
+) -> Option<HeaderValue> {
+    match config.content_security_policy {
+        Some(_) => None,
+        None => resolved.get(header::CONTENT_SECURITY_POLICY).cloned(),
     }
 }
 

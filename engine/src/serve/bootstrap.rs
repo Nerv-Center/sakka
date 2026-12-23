@@ -639,6 +639,7 @@ pub fn run(
             commit_queue,
             build_queue,
             baitai_events: tokio::sync::broadcast::channel(256).0,
+            media_sources: Default::default(),
         });
 
         // When a standalone hub is configured for the admin queue, relay its live
@@ -702,6 +703,8 @@ pub fn run(
         let robots_state = state.clone();
         let media_state = state.clone();
         let crawler_state = state.clone();
+        let cms_state = state.clone();
+        let policy_state = state.clone();
         // The firewall + general rate limit wrap the whole app (see
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
@@ -718,6 +721,9 @@ pub fn run(
         // CMS SPA: serve embedded web assets at /_kanri/
 
         let security_headers = Arc::new(security_header_map(&config.headers, &config.base_url)?);
+        let page_policy = policy::default_page_policy(&config.headers, &security_headers);
+        // Reports a storage that a configured policy leaves out.
+        media_sources::for_pages(&policy_state).await;
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
@@ -727,11 +733,11 @@ pub fn run(
         let application = Router::new()
             .nest("/api", api_routes)
             .merge(crawler_routes)
-            .route("/_kanri", axum::routing::get(serve_cms))
-            .route("/_kanri/", axum::routing::get(serve_cms))
-            .route("/_kanri/{*path}", axum::routing::get(serve_cms))
+            .route("/_kanri", axum::routing::get(serve_cms).with_state(cms_state.clone()))
+            .route("/_kanri/", axum::routing::get(serve_cms).with_state(cms_state.clone()))
+            .route("/_kanri/{*path}", axum::routing::get(serve_cms).with_state(cms_state.clone()))
             // Public invite landing page — served as SPA with URL rewrite
-            .route("/invite/{token}", axum::routing::get(serve_cms))
+            .route("/invite/{token}", axum::routing::get(serve_cms).with_state(cms_state))
             .merge(reader_routes(media_state));
         let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
@@ -742,6 +748,10 @@ pub fn run(
                     res
                 }
             }))
+            .layer(axum::middleware::from_fn_with_state(
+                (policy_state, page_policy),
+                media_sources::page_policy,
+            ))
             .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware));
 
         // Wrap the whole app (public reader + /media + /api) with the IP firewall

@@ -101,7 +101,7 @@ fn successful_previews_authorize_readiness_without_widening_script_sources() {
             assets: None,
             owner_id: None,
         };
-        let (body, csp) = render_preview_response(entry, "ready-nonce", "test-token");
+        let (body, csp) = render_preview_response(entry, "ready-nonce", "test-token", "");
         assert!(body.contains("sakka:preview-ready"));
         assert!(body.contains("sakka-preview-channel"));
         assert!(body.contains("<script nonce=\"ready-nonce\">"));
@@ -126,7 +126,7 @@ fn scoped_editor_bridge_receives_nonce_without_authorizing_custom_code() {
         assets: None,
         owner_id: None,
     };
-    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
+    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token", "");
     assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
     assert!(body.contains("<script>custom()</script>"));
     assert_eq!(body.matches("nonce=").count(), 2);
@@ -156,7 +156,7 @@ fn section_video_provider_does_not_widen_script_or_sandbox_permissions() {
         assets: None,
         owner_id: None,
     };
-    let (_, csp) = render_preview_response(entry, "nonce", "test-token");
+    let (_, csp) = render_preview_response(entry, "nonce", "test-token", "");
     assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
     assert!(csp.contains("sandbox allow-scripts;"));
     assert!(!csp.contains("allow-same-origin"));
@@ -172,7 +172,7 @@ fn section_preview_blocks_legacy_custom_scripts_and_allows_only_marked_inline_co
             html: "<script src=\"https://example.com/static/custom.js\" defer></script><script>staleInline()</script><script data-sakka-preview-script>bridge()</script>".into(),
             created_at: Instant::now(), script_sources: Some(sources), assets: None, owner_id: None,
         };
-    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
+    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token", "");
     let scripts = csp
         .split(';')
         .find(|directive| directive.trim_start().starts_with("script-src "))
@@ -227,7 +227,7 @@ fn generic_preview_scripts_run_in_sandboxed_opaque_origin() {
         assets: None,
         owner_id: None,
     };
-    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token");
+    let (body, csp) = render_preview_response(entry, "test-nonce", "test-token", "");
 
     // The script is still executed (nonce is intact) ...
     assert!(body.contains("<script nonce=\"test-nonce\">themePreview()</script>"));
@@ -258,9 +258,42 @@ fn restricted_previews_are_sandboxed_too() {
         assets: None,
         owner_id: None,
     };
-    let (_body, csp) = render_preview_response(entry, "test-nonce", "test-token");
+    let (_body, csp) = render_preview_response(entry, "test-nonce", "test-token", "");
     assert!(csp.contains("sandbox allow-scripts"), "got: {csp}");
     assert!(!csp.contains("allow-same-origin"), "got: {csp}");
+}
+
+#[tokio::test]
+async fn previews_play_media_from_the_configured_storages_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+    let site = "title = 'Site'\nbase_url = 'https://example.com'\n";
+    let storage =
+        "[media.backends.cold]\ntype = 's3'\npublic_url = 'https://s3.example.com/bucket'\n";
+    for (config, sources) in [
+        (site.to_owned(), None),
+        (
+            format!("{site}{storage}"),
+            Some("media-src 'self' https://s3.example.com/bucket/"),
+        ),
+    ] {
+        std::fs::write(tmp.path().join("sakka.toml"), config).unwrap();
+        let token = store_preview_entry(&state, "<p>Preview</p>".into(), None, None, None, None)
+            .await
+            .unwrap();
+        let response = get_preview(State(state.clone()), Path(token))
+            .await
+            .into_response();
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let directive = csp
+            .split("; ")
+            .find(|directive| directive.starts_with("media-src"));
+        assert_eq!(directive, sources, "{csp}");
+        assert!(csp.contains("sandbox allow-scripts;"), "{csp}");
+    }
 }
 
 #[test]

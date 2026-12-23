@@ -431,7 +431,10 @@ pub(super) async fn tarpit_response(path: &str) -> axum::response::Response {
         .into_response()
 }
 
-pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
+pub(super) async fn serve_cms(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    uri: Uri,
+) -> impl IntoResponse {
     let raw = uri
         .path()
         .strip_prefix("/_kanri")
@@ -476,7 +479,12 @@ pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
             }
         }
     };
-    crate::serve::policy::apply_cms_headers(&mut response);
+    let storages = if crate::serve::policy::is_html(&response) {
+        media_sources::for_members(&state).await
+    } else {
+        String::new()
+    };
+    crate::serve::policy::apply_cms_headers(&mut response, &storages);
     crate::serve::policy::apply_parser_worker_headers(path, &mut response);
     response
 }

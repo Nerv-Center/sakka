@@ -331,6 +331,8 @@ pub struct AppState {
     /// mutation; with no admin watching, sends are dropped (the queue reconciles
     /// on connect via the initial list fetch).
     pub baitai_events: tokio::sync::broadcast::Sender<baitai_types::BaitaiEvent>,
+    /// The S3 storages that content security policies name.
+    pub media_sources: crate::serve::media_sources::MediaSources,
 }
 
 impl AppState {
@@ -495,5 +497,6 @@ pub(crate) fn test_app_state_over(
         commit_queue,
         build_queue,
         baitai_events: tokio::sync::broadcast::channel(256).0,
+        media_sources: Default::default(),
     }
 }

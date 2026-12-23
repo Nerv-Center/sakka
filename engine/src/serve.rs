@@ -70,6 +70,7 @@ mod background;
 mod bootstrap;
 mod cors;
 mod handlers;
+pub(crate) mod media_sources;
 mod policy;
 mod preview_slots;
 mod state;

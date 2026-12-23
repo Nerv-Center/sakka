@@ -293,7 +293,8 @@ pub async fn get_preview(
             // Generate a per-request nonce for inline scripts instead of
             // blanket 'unsafe-inline'. Inject it into existing <script> tags.
             let nonce = generate_token();
-            let (body, csp) = render_preview_response(entry, &nonce, &token);
+            let storages = crate::serve::media_sources::for_pages(&state).await;
+            let (body, csp) = render_preview_response(entry, &nonce, &token, &storages);
             (
                 StatusCode::OK,
                 [
@@ -328,7 +329,14 @@ async fn lookup_preview(state: &AppState, token: &str) -> Option<PreviewEntry> {
     }
 }
 
-fn render_preview_response(entry: PreviewEntry, nonce: &str, token: &str) -> (String, String) {
+/// The preview document and its content security policy. `storages` holds the
+/// media sources from [`crate::serve::media_sources::for_pages`].
+fn render_preview_response(
+    entry: PreviewEntry,
+    nonce: &str,
+    token: &str,
+    storages: &str,
+) -> (String, String) {
     let theme_assets = entry.assets.clone();
     let (mut body, sources) = match entry.script_sources {
         Some(sources) => (
@@ -379,6 +387,11 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
          frame-src 'self' https://www.youtube-nocookie.com; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
     );
+    let csp = if storages.is_empty() {
+        csp
+    } else {
+        format!("{csp}; media-src 'self'{storages}")
+    };
     // Origin isolation for EVERY preview, generic included. A nonce authorizes
     // script execution but does not isolate origin: without sandbox, a stored
     // preview script runs same-origin with the visitor's authority.
