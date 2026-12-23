@@ -76,6 +76,15 @@ describe('space overview invalid publish time', () => {
   })
 })
 
+describe('space overview blocked schedule', () => {
+  it('labels the draft Schedule blocked and still counts it as a draft', async () => {
+    const wrapper = await render([post('blocked', { draft: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })])
+    const badge = wrapper.getComponent(Badge)
+    expect([badge.props('variant'), badge.text(), badge.attributes('title')]).toEqual(['warning', 'Schedule blocked', undefined])
+    expect(wrapper.findAllComponents(StatCard).map(card => card.props('value')).slice(0, 2)).toEqual([1, 1])
+  })
+})
+
 describe('space overview counts', () => {
   it('does not count a live post with a saved draft as a draft', async () => {
     const wrapper = await render([

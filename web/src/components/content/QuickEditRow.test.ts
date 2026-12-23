@@ -7,7 +7,7 @@ import QuickEditRow from './QuickEditRow.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 
 enableAutoUnmount(afterEach)
-const status = (state: 'published' | 'draft' | 'scheduled') => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
+const status = (state: 'published' | 'draft' | 'scheduled' | 'scheduleBlocked') => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
 const post = (fields: Partial<PostEntry>): PostEntry => ({ slug: 'story', title: 'Story', summary: null, space: 'example', category: 'general', date: '2026-01-01',
   modified: null, tags: [], draft: false, sticky: false, content_type: 'post', publish_at: null, visibility: 'public', parent_category: null, parent_slug: null,
   license: null, cover: null, last_editor: null, ...fields })
@@ -27,6 +27,10 @@ it('shows a published post with a saved change as not a draft, and turning Draft
 
 it('shows a post never published as a draft', () => {
   expect(draftSwitch(render(post({ draft: true, status: status('draft') }))).attributes('aria-checked')).toBe('true')
+})
+
+it('shows a draft with a blocked schedule as a draft', () => {
+  expect(draftSwitch(render(post({ draft: true, status: status('scheduleBlocked') }))).attributes('aria-checked')).toBe('true')
 })
 
 it('names the effective license in the license field placeholder', () => {

@@ -144,6 +144,14 @@ describe('PostTable interactions', () => {
     expect(badge?.props('variant')).toBe('draft')
     expect(status.text()).not.toContain('Changes not published')
   })
+  it('shows Schedule blocked instead of Draft, with no title and no date', () => {
+    const blocked: PostEntry = { ...first, draft: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } }
+    const w = render(undefined, { posts: [blocked], columns: [...DEFAULT_POST_COLUMNS, 'date'] })
+    const status = w.get('tbody .status-cell')
+    const badges = w.findAllComponents(Badge).filter(b => status.element.contains(b.element))
+    expect(badges.map(b => [b.props('variant'), b.text(), b.attributes('title')])).toEqual([['warning', 'Schedule blocked', undefined]])
+    expect(w.get('tbody td.date-cell').text()).toBe('—')
+  })
   it('shows an invalid publish time as a warning badge with the stored value in its title', () => {
     const fromServer: PostEntry = { ...first, publish_at: '2099-06-01 09:00', status: {
       state: 'invalidPublishAt', draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: '2099-06-01 09:00', draftSavedAt: 2000, live: null,

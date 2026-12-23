@@ -7,7 +7,7 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { isPublicationDateValid } from '@/utils/publication-date'
-import { postStatus } from '@/utils/post-status'
+import { isDraft } from '@/utils/post-status'
 
 const { t } = useI18n()
 
@@ -31,8 +31,8 @@ const editTitle = ref(props.post.title)
 const editSummary = ref(props.post.summary ?? '')
 const editTags = ref<string[]>([...props.post.tags])
 // A published post with a saved change is not a draft, though its `draft` flag says so.
-const isDraft = postStatus(props.post) === 'draft'
-const editDraft = ref(isDraft)
+const wasDraft = isDraft(props.post)
+const editDraft = ref(wasDraft)
 const editSticky = ref(props.post.sticky)
 const editDate = ref(props.post.date)
 const editLicense = ref(props.post.license ?? '')
@@ -61,7 +61,7 @@ function buildPayload(): UpdatePost | null {
     data.tags = editTags.value
     changed = true
   }
-  if (editDraft.value !== isDraft) {
+  if (editDraft.value !== wasDraft) {
     data.draft = editDraft.value
     changed = true
   }

@@ -21,12 +21,15 @@ vi.mock('@/api/client', () => ({
   listSpaces: vi.fn(),
   getStats: vi.fn(),
 }))
+vi.mock('@/api/post-lists', () => ({ countBlockedPosts: vi.fn() }))
 vi.mock('@/composables/useAuth', () => ({
   useAuth: () => ({ user: ref({ username: 'tester', display_name: 'Tester', role: 'user' }) }),
 }))
 
 import HomePanel from './HomePanel.vue'
 import { listAllPosts, listReadablePosts, listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts } from '@/api/post-lists'
+import DashboardBody from '@/components/dashboard/DashboardBody.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -45,6 +48,7 @@ beforeEach(() => {
   vi.mocked(listReadablePosts).mockResolvedValue([] as never)
   vi.mocked(listAllPosts).mockResolvedValue([] as never)
   vi.mocked(listSpaces).mockResolvedValue([] as never)
+  vi.mocked(countBlockedPosts).mockResolvedValue(0)
   vi.mocked(getStats).mockResolvedValue(null as never)
 })
 
@@ -54,5 +58,12 @@ describe('HomePanel data source', () => {
     await flushPromises()
     expect(listReadablePosts).toHaveBeenCalled()
     expect(listAllPosts).not.toHaveBeenCalled()
+  })
+
+  it('hands the count of posts with a blocked schedule to the dashboard', async () => {
+    vi.mocked(countBlockedPosts).mockResolvedValue(4)
+    const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })
+    await flushPromises()
+    expect(wrapper.getComponent(DashboardBody).props('blockedCount')).toBe(4)
   })
 })

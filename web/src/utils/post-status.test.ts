@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PostStatus } from '@/api/generated'
-import { postStatus, statusVariant, storedPublishAt } from './post-status'
+import { isDraft, postStatus, statusVariant, storedPublishAt } from './post-status'
 
 const now = Date.parse('2026-11-19T12:00:00Z')
 const serverStatus = (state: PostStatus['state']): PostStatus => ({
@@ -26,8 +26,9 @@ describe('postStatus', () => {
 })
 
 describe('statusVariant', () => {
-  it('shows an invalid publish time as a warning and every other state as itself', () => {
+  it('shows an invalid publish time and a blocked schedule as a warning and every other state as itself', () => {
     expect(statusVariant('invalidPublishAt')).toBe('warning')
+    expect(statusVariant('scheduleBlocked')).toBe('warning')
     for (const state of ['published', 'draft', 'scheduled'] as const) expect(statusVariant(state)).toBe(state)
   })
 })
@@ -37,5 +38,15 @@ describe('storedPublishAt', () => {
     const status = { ...serverStatus('invalidPublishAt'), invalidPublishAt: 'soon' }
     expect(storedPublishAt({ publish_at: 'later', status })).toBe('soon')
     expect(storedPublishAt({ publish_at: 'soon' })).toBe('soon')
+  })
+})
+
+describe('isDraft', () => {
+  it('counts a draft with a blocked schedule as a draft, but no post with a public version', () => {
+    const post = (draft: boolean, state: PostStatus['state']) => ({ draft, publish_at: null, status: serverStatus(state) })
+    expect(isDraft(post(true, 'scheduleBlocked'), now)).toBe(true)
+    expect(isDraft(post(true, 'draft'), now)).toBe(true)
+    expect(isDraft(post(false, 'scheduleBlocked'), now)).toBe(false)
+    expect(isDraft(post(true, 'published'), now)).toBe(false)
   })
 })

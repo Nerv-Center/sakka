@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listReadablePosts, listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts } from '@/api/post-lists'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -14,12 +15,14 @@ const { t } = useI18n()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
+const blockedCount = ref(0)
 const spaces = ref<SpaceInfo[]>([])
 const stats = ref<StatsResponse | null>(null)
 
 const { loading } = usePageLoad(async () => {
-  const [p, s, st] = await Promise.all([listReadablePosts(), listSpaces(), getStats()])
+  const [p, blocked, s, st] = await Promise.all([listReadablePosts(), countBlockedPosts(), listSpaces(), getStats()])
   posts.value = p
+  blockedCount.value = blocked
   spaces.value = s
   stats.value = st
 })
@@ -52,6 +55,7 @@ function handleNewPostConfirm(space: string, category: string) {
   <div class="flex-1 overflow-y-auto p-4 sm:p-8">
     <DashboardBody
       :posts="posts"
+      :blocked-count="blockedCount"
       :spaces="spaces"
       :stats="stats"
       :loading="loading"

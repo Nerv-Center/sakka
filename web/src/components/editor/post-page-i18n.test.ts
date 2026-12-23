@@ -144,6 +144,7 @@ const components: [string, () => Promise<Element>][] = [
   ['PostStatusPill with its popover open and no publisher', pill(postStatus({ live: { version: 3, publishedAt: 100, publishedBy: null } }), true)],
   ['PostStatusPill for a draft', pill(postStatus({ state: 'draft', live: null }))],
   ['PostStatusPill for a scheduled post', pill(postStatus({ state: 'scheduled', live: null, scheduledFor: '2026-11-14T09:00:00Z', invalidPublishAt: null }))],
+  ['PostStatusPill for a blocked schedule', pill(postStatus({ state: 'scheduleBlocked', live: null, scheduledFor: '2026-11-14T09:00:00Z' }))],
   ['LiveComparisonDialog comparing the draft', comparison('draft')],
   ['LiveComparisonDialog for changes made outside the editor', comparison('outside')],
   ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', status: postStatus() }, global })).element],

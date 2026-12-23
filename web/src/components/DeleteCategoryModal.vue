@@ -7,7 +7,7 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './ui/BaseModal.vue'
 import Badge from '@/components/ui/Badge.vue'
-import { postStatus } from '@/utils/post-status'
+import { isDraft } from '@/utils/post-status'
 
 const props = defineProps<{
   category: CategoryInfo
@@ -129,7 +129,7 @@ function handleConfirm() {
           >
           <span class="text-sm text-admin-fg truncate flex-1">{{ post.title }}</span>
           <span class="text-[10px] text-admin-muted whitespace-nowrap">{{ post.date }}</span>
-          <Badge v-if="postStatus(post) === 'draft'" variant="draft" size="xs">{{ t('components.deleteCategoryModal.draft') }}</Badge>
+          <Badge v-if="isDraft(post)" variant="draft" size="xs">{{ t('components.deleteCategoryModal.draft') }}</Badge>
         </label>
       </div>
 

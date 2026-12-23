@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { PostStatus } from '../../api/generated'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
+import { useScheduleBlockedLabel } from '../../composables/useScheduleBlockedLabel'
 import { formatDateTime, formatRelative } from '../../utils/time-format'
 import AnchoredPanel from '../ui/AnchoredPanel.vue'
 import Badge from '../ui/Badge.vue'
@@ -15,6 +16,7 @@ import PostStatusSegments from './PostStatusSegments.vue'
 const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean }>(), { interactive: false, busy: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
 const { t, dateLocale } = usePostPageI18n()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 /** Only a popover with something in it opens: a published file post not yet saved as a record has no live version, save time or difference. */
 const opens = computed(() => props.interactive && (!!props.status.live || props.status.draftSavedAt !== null || props.status.draftDiffers))
 </script>
@@ -48,6 +50,7 @@ const opens = computed(() => props.interactive && (!!props.status.live || props.
     </template>
   </template>
   <Badge v-else-if="status.state === 'invalidPublishAt'" variant="warning" dot :title="t('postStatus.storedValue', { value: status.invalidPublishAt ?? '' })">{{ t('postStatus.invalidPublishAt') }}</Badge>
+  <Badge v-else-if="status.state === 'scheduleBlocked'" variant="warning" dot>{{ scheduleBlockedLabel(status.scheduledFor) }}</Badge>
   <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
   <!-- A state this page does not know shows no pill rather than a wrong one. -->
   <Badge v-else-if="status.state === 'draft' || status.state === 'scheduled'" variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
