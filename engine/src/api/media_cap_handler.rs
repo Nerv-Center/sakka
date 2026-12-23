@@ -345,10 +345,6 @@ pub(crate) async fn store_output(
                 "media upload capacity is busy".into(),
             )
         })?;
-    let destination = {
-        let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        super::media::destination::lease_named(&state, &gate, &capability.backend).await?
-    };
     let body = axum::body::to_bytes(request.into_body(), MAX_CAP_BODY_BYTES)
         .await
         .map_err(|error| {
@@ -363,6 +359,10 @@ pub(crate) async fn store_output(
                 ApiError::bad_request("failed to read worker output")
             }
         })?;
+    let destination = {
+        let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        super::media::destination::lease_named(&state, &gate, &capability.backend).await?
+    };
     tokio::spawn(async move {
         let _permit = permit;
         let _destination = destination;
@@ -447,6 +447,7 @@ mod tests {
     use tower::ServiceExt;
 
     mod canceled_job;
+    mod output_lock;
 
     fn now() -> u64 {
         std::time::SystemTime::now()
