@@ -20,9 +20,14 @@ pub(crate) const UPLOAD_ROUTE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// The limit around every route and its access checks. Above the longest route
 /// limit, so that limit is the one that ends a request.
 pub(crate) const REQUEST_TIMEOUT: Duration = UPLOAD_ROUTE_TIMEOUT.saturating_add(ROUTE_TIMEOUT);
+/// Whether a request is a media upload. `path` has no `/api` in front.
+pub(crate) fn is_media_upload(method: &Method, path: &str) -> bool {
+    method == Method::POST && path == "/media"
+}
 fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
+    let upload = is_media_upload(&method, path);
     let body_limit = match (method.as_str(), path) {
-        ("POST", "/media") => 55 * 1024 * 1024,
+        _ if upload => 55 * 1024 * 1024,
         ("PUT", "/media-cap/{cap}") => crate::api::media_cap_handler::MAX_CAP_BODY_BYTES,
         ("PUT", "/v1/baitai/jobs/{id}/variant/{format}") => {
             crate::api::baitai_handler::MAX_VARIANT_BYTES
@@ -37,9 +42,10 @@ fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
         ("POST", "/spaces/{space}/table-sources/{id}/snapshot") => 64 * 1024,
         _ => 2 * 1024 * 1024,
     };
-    let timeout = match (method.as_str(), path) {
-        ("POST", "/media") => UPLOAD_ROUTE_TIMEOUT,
-        _ => ROUTE_TIMEOUT,
+    let timeout = if upload {
+        UPLOAD_ROUTE_TIMEOUT
+    } else {
+        ROUTE_TIMEOUT
     };
     RouteSpec {
         method,

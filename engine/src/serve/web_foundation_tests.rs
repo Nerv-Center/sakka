@@ -328,22 +328,41 @@ async fn shared_outer_runtime_headers_cover_a_sakka_firewall_rejection() {
 async fn a_request_that_is_no_upload_still_ends_after_30_seconds() {
     let (state, _, _, _tmp) = fixture().await;
     let app = crate::api::apply_global_limits(
-        axum::Router::new().route(
-            "/reader",
-            axum::routing::get(|| async { std::future::pending::<StatusCode>().await }),
-        ),
+        axum::Router::new().fallback(|| async { std::future::pending::<StatusCode>().await }),
         state,
     );
-    let request = Request::builder()
-        .uri("/reader")
-        .extension(crate::api::local_peer())
-        .body(Body::empty())
-        .unwrap();
     tokio::time::pause();
-    let started = tokio::time::Instant::now();
-    let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
-    assert!(started.elapsed() < std::time::Duration::from_secs(31));
+    for (method, path) in [
+        (Method::GET, "/reader"),
+        (Method::GET, "/api/media"),
+        (Method::HEAD, "/api/media"),
+        (Method::PUT, "/api/media"),
+        (Method::POST, "/media"),
+        (Method::POST, "/api/media/"),
+        (Method::POST, "/api/media/x"),
+        (Method::POST, "/api//media"),
+        (Method::POST, "/api/medi%61"),
+        (Method::POST, "/api/Media"),
+        (Method::POST, "/api/api/media"),
+    ] {
+        let request = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .extension(crate::api::local_peer())
+            .body(Body::empty())
+            .unwrap();
+        let started = tokio::time::Instant::now();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::GATEWAY_TIMEOUT,
+            "{method} {path}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(31),
+            "{method} {path}"
+        );
+    }
 }
 
 #[tokio::test]

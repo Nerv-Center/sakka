@@ -2,14 +2,14 @@
 //! API routes carry their shared classification; public and self-gating reader
 //! routes remain pinned by the top-level route inventory tests.
 use crate::{
-    api::{REQUEST_TIMEOUT, ROUTE_TIMEOUT, web_host::SakkaWebHost},
+    api::{REQUEST_TIMEOUT, ROUTE_TIMEOUT, is_media_upload, web_host::SakkaWebHost},
     serve::AppState,
 };
 use kiban::{
     axum::{
         Router,
         extract::Request,
-        http::{HeaderMap, Method, StatusCode},
+        http::{HeaderMap, StatusCode},
         middleware::{Next, from_fn},
         response::{IntoResponse, Response},
     },
@@ -20,7 +20,8 @@ use std::sync::Arc;
 /// The shared limit leaves room for a media upload, which its own route ends.
 /// Every other request, public pages included, ends after [`ROUTE_TIMEOUT`].
 async fn end_slow_requests(request: Request, next: Next) -> Response {
-    if request.method() == Method::POST && request.uri().path() == "/api/media" {
+    let api_path = request.uri().path().strip_prefix("/api");
+    if api_path.is_some_and(|path| is_media_upload(request.method(), path)) {
         return next.run(request).await;
     }
     tokio::time::timeout(ROUTE_TIMEOUT, next.run(request))
