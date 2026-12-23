@@ -596,8 +596,39 @@ async fn a_busy_page_renderer_still_returns_the_body_preview() {
                 .contains("Busy lantern text")
         );
         assert_eq!(preview["pageUrl"], serde_json::Value::Null);
+        assert_eq!(preview["pageBusy"], true);
         assert!(fixture.state.preview_store.lock().await.is_empty());
     }
+}
+
+#[tokio::test]
+async fn only_a_full_renderer_reports_the_page_as_busy() {
+    let fixture = Fixture::new("public").await;
+    let draft = document("Lantern", "Lantern text");
+    let post = fixture.save("entry", draft.clone()).await;
+    let target = format!("/post-documents/{}/preview", post.post_id);
+
+    let rendered = fixture
+        .preview(&target, saved_body(draft.clone(), true))
+        .await;
+    assert!(rendered["pageUrl"].is_string());
+    assert_eq!(rendered["pageBusy"], false);
+
+    fixture.use_theme("{{ no_such_variable }}").await;
+    let failed = fixture
+        .preview(&target, saved_body(draft.clone(), true))
+        .await;
+    assert!(failed["pageUrl"].is_null());
+    assert_eq!(failed["pageBusy"], false);
+
+    let _permits = [fixture.uid; 2].map(|id| fixture.state.preview_slots.try_acquire(id).unwrap());
+    let body_only = fixture.preview(&target, saved_body(draft, false)).await;
+    assert_eq!(body_only["pageBusy"], false);
+    let invalid = fixture
+        .preview(&target, saved_body(document("Lantern", "#let = ("), true))
+        .await;
+    assert!(invalid["html"].is_null());
+    assert_eq!(invalid["pageBusy"], false);
 }
 
 #[tokio::test]
