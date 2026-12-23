@@ -16,8 +16,8 @@ struct Site {
 }
 
 impl Site {
-    /// A site where an earlier file called `name` was deleted and may have
-    /// left versions.
+    /// A site where the owner deleted an earlier file called `name`, which may
+    /// have left versions.
     async fn new(name: &str) -> Self {
         let project = TempDir::new().unwrap();
         std::fs::write(
@@ -33,10 +33,12 @@ impl Site {
         let floor = sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES;
         sakka_db::settings::set(&pool, floor, "0").await.unwrap();
         sqlx::query(
-            "INSERT INTO media_uploads (filename, token, pending, verified, retain_authority)
-             VALUES ($1, 'earlier', FALSE, TRUE, TRUE)",
+            "INSERT INTO media_uploads
+             (filename, token, uploaded_by, pending, verified, retain_authority)
+             VALUES ($1, 'earlier', $2, FALSE, TRUE, TRUE)",
         )
         .bind(name)
+        .bind(owner)
         .execute(&pool)
         .await
         .unwrap();
