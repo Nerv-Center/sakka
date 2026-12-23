@@ -8,7 +8,11 @@ impl From<ManagementPost> for PostEntry {
             ManagementPost::Legacy {
                 row,
                 schedule_blocked,
-            } => Self::from_row(row, schedule_blocked),
+                limited_editing,
+            } => Self {
+                limited_editing,
+                ..Self::from_row(row, schedule_blocked)
+            },
             ManagementPost::Managed(row) => {
                 let m = row.metadata;
                 let visibility = PostVisibility::from_stored(
@@ -18,6 +22,7 @@ impl From<ManagementPost> for PostEntry {
                     space: row.location.space,
                     category: row.location.category,
                     status: Some(row.status),
+                    limited_editing: false,
                     info: PostInfo {
                         slug: row.location.slug,
                         title: row.live_title.unwrap_or(m.title),

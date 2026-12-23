@@ -205,6 +205,7 @@ impl Site {
                 ManagementPost::Legacy {
                     row,
                     schedule_blocked,
+                    ..
                 } if row.slug == "refused" => {
                     let now = sakka_content::dates::now_seconds();
                     let at = row.publish_at.as_deref();

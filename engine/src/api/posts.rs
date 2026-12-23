@@ -357,12 +357,14 @@ pub async fn get_one(
         PostSource::Published => None,
         PostSource::File(path) => read_post_mtime(path),
     };
-    if post.access() != PostAccess::Blocked {
+    let limited_editing = post.access() == PostAccess::Blocked;
+    if !limited_editing {
         populate_last_editor(&state, &space, &category, &slug, &mut info).await;
     }
     Ok(Json(PostFull {
         info,
         schedule_blocked: post.schedule_blocked(),
+        limited_editing,
         body: post.into_body(),
     }))
 }

@@ -75,6 +75,11 @@ pub struct PostFull {
     /// administrator who may write in its space.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) schedule_blocked: bool,
+    /// The reader may change only the title, the text, the publication time and
+    /// the draft state. A site administrator edits a blocked post of another
+    /// author this way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) limited_editing: bool,
 }
 
 /// How many posts a filtered list holds on all its pages.
@@ -92,6 +97,9 @@ pub struct PostEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "sakka_db::post_documents::PostStatus")]
     pub status: Option<sakka_db::post_documents::PostStatus>,
+    /// As in [`PostFull`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limited_editing: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -198,6 +206,7 @@ impl PostEntry {
             },
             space: row.space,
             category: row.category,
+            limited_editing: false,
         }
     }
 }

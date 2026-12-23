@@ -230,6 +230,7 @@ pub(crate) async fn move_post_core(
         info: post_info(to.slug.clone(), &fm),
         space: to.space.clone(),
         category: to.category.clone(),
+        limited_editing: false,
     }))
 }
 

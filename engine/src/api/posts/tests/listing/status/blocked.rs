@@ -479,6 +479,7 @@ async fn only_the_author_is_told_that_a_schedule_is_blocked() {
     let filed = "/api/spaces/news/general/posts/filed";
     let post = desk.get(Some(&desk.token), filed).await;
     assert_eq!(post["schedule_blocked"], true);
+    assert_eq!(post.get("limited_editing"), None);
     for token in [None, Some(&*desk.colleague), Some(&*desk.stranger)] {
         request(
             &desk.state,

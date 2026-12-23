@@ -95,6 +95,7 @@ async fn only_an_administrator_who_may_write_opens_and_saves_a_blocked_post() {
                     assert_eq!(post["body"].as_str().unwrap().trim(), body);
                     assert_eq!(post["publish_at"], DUE);
                     assert_eq!(post["schedule_blocked"], true);
+                    assert_eq!(post["limited_editing"], true);
                     assert_eq!(post.get("last_editor"), None);
                 }
             }
@@ -278,6 +279,47 @@ async fn an_administrator_changes_only_the_text_and_the_schedule_of_a_blocked_po
     }
 }
 
+/// The list and the post both say when an administrator may change only the text
+/// and the schedule. Their own posts and drafts shared with them have no such
+/// limit.
+#[tokio::test]
+async fn an_administrator_is_told_which_posts_they_may_change_only_in_part() {
+    let house = house().await;
+    let pool = &house.state.pool;
+    let (admin, token) = create_test_user(pool, "admin", Role::Admin).await;
+    for space in SPACES {
+        grant_space_role(pool, admin, space, "editor").await;
+    }
+    sqlx::query("UPDATE posts SET author_id=$1 WHERE slug='orphan'")
+        .bind(admin)
+        .execute(pool)
+        .await
+        .unwrap();
+    for space in ["wiki", "notes"] {
+        house.make_draft(space, "blocked").await;
+    }
+    sakka_db::post_shares::add(pool, "wiki", "general", "blocked", admin)
+        .await
+        .unwrap();
+    let mut limited = Vec::new();
+    for space in SPACES {
+        let rows = house
+            .get(&token, &format!("/api/spaces/{space}/posts"))
+            .await;
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{space}");
+        for row in rows {
+            let slug = row["slug"].as_str().unwrap();
+            let post = house.get(&token, &uri(space, slug)).await;
+            assert_eq!(row.get("limited_editing"), post.get("limited_editing"));
+            if row["limited_editing"] == true {
+                limited.push(format!("{space}/{slug}"));
+            }
+        }
+    }
+    assert_eq!(limited, ["blog/blocked", "notes/blocked"]);
+}
+
 #[tokio::test]
 async fn a_new_time_gives_the_post_back_to_its_author() {
     let house = house().await;
@@ -348,6 +390,7 @@ async fn an_administrator_publishes_a_blocked_post_and_keeps_it_open() {
             assert_eq!(post["draft"], false);
             assert_eq!(post["title"], "Edited");
             assert_eq!(post.get("schedule_blocked"), None);
+            assert_eq!(post.get("limited_editing"), None);
             let edit = json!({"title": "Edited again"});
             house.put(&token, &uri, edit, StatusCode::OK).await;
         }

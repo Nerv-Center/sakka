@@ -19,6 +19,8 @@ pub enum ManagementPost {
         row: crate::posts::PostRow,
         /// The publication time of the row does not publish it.
         schedule_blocked: bool,
+        /// The user edits it as an administrator, so only its text and schedule.
+        limited_editing: bool,
     },
     Managed(ManagedPostSummary),
 }
@@ -84,6 +86,7 @@ async fn list(
                 Ok(ManagementPost::Legacy {
                     row: crate::posts::PostRow::from_row(&row)?,
                     schedule_blocked: blocked_at.is_some(),
+                    limited_editing: row.try_get("limited_editing")?,
                 })
             } else {
                 let post: String = row.try_get("managed_post_id")?;
