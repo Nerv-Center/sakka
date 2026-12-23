@@ -44,13 +44,15 @@ impl StorageCopy {
         }
     }
 
-    /// Copy what was made from `filename` and is kept beside it.
+    /// Copy what was made from `filename` and is kept beside it. Only a version
+    /// that the source does not have is left out: one that cannot be read may
+    /// exist, and the caller can delete the source afterwards.
     pub(super) async fn put_variants(
         &mut self,
         source: &dyn MediaBackend,
         destination: &dyn MediaBackend,
         filename: &str,
-    ) -> Result<(), UploadNewError> {
+    ) -> anyhow::Result<()> {
         let mut paths = Vec::new();
         if baitai_media::is_image_convertible(filename) {
             let variants = sakka_media::variants::image_variant_paths(filename);
@@ -60,10 +62,10 @@ impl StorageCopy {
             paths.push(sakka_media::variants::thumbnail_path(filename));
         }
         for path in paths {
-            // Derivatives are optional and regenerable; missing source outputs do
-            // not block migration. A destination write must have a known outcome.
-            let Ok(data) = source.get(&path).await else {
-                continue;
+            let data = match source.get(&path).await {
+                Ok(data) => data,
+                Err(error) if sakka_media::is_missing(&error) => continue,
+                Err(error) => return Err(error),
             };
             let content_type = mime_guess::from_path(&path)
                 .first_or_octet_stream()

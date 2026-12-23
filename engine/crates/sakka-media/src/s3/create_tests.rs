@@ -127,3 +127,13 @@ async fn a_rename_only_copies() {
     assert!(requests[0].starts_with("get /fixture/from.mp4 "));
     assert!(requests[1].starts_with("put /fixture/to.mp4 "));
 }
+
+#[tokio::test]
+async fn only_a_404_says_that_a_file_does_not_exist() {
+    let (backend, worker) = fixture(vec![404, 500, 403]);
+    for missing in [true, false, false] {
+        let error = backend.get("original.pdf").await.unwrap_err();
+        assert_eq!(crate::is_missing(&error), missing, "{error}");
+    }
+    worker.join().unwrap();
+}

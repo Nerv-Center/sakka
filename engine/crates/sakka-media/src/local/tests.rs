@@ -371,8 +371,16 @@ async fn get_meta_path() {
 
 #[tokio::test]
 async fn get_nonexistent_returns_error() {
-    let (_tmp, backend) = setup();
-    assert!(backend.get("nope.txt").await.is_err());
+    let (tmp, backend) = setup();
+    let folder = crate::variants::thumbnail_path("clip.mov");
+    std::fs::create_dir_all(tmp.path().join("media").join(&folder)).unwrap();
+    for name in ["nope.txt", "news/nope.txt", folder.as_str()] {
+        let error = backend.get(name).await.unwrap_err();
+        assert!(crate::is_missing(&error), "{name}");
+        assert_eq!(error.to_string(), format!("File not found: {name}"));
+    }
+    let error = backend.get("..").await.unwrap_err();
+    assert!(!crate::is_missing(&error));
 }
 
 #[tokio::test]

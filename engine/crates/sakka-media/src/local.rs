@@ -521,11 +521,15 @@ impl MediaBackend for LocalBackend {
         }
 
         let path = self.media_dir.join(filename);
-        let is_file = tokio::fs::metadata(&path)
-            .await
-            .is_ok_and(|meta| meta.is_file());
+        let is_file = match tokio::fs::metadata(&path).await {
+            Ok(meta) => meta.is_file(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to read {}", path.display()));
+            }
+        };
         if !is_file {
-            anyhow::bail!("File not found: {}", filename);
+            return Err(crate::missing(format!("File not found: {filename}")));
         }
 
         tokio::fs::read(&path)

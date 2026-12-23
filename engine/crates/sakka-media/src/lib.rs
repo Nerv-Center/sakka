@@ -111,6 +111,19 @@ impl UploadNewError {
     }
 }
 
+/// The error of a read of a file that the storage does not have, shown as `text`.
+fn missing(text: String) -> anyhow::Error {
+    std::io::Error::new(std::io::ErrorKind::NotFound, text).into()
+}
+
+/// Whether `error`, from [`MediaBackend::get`], says that the storage does not
+/// have the file. After any other error it may have it.
+pub fn is_missing(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Outcome of a variant-cache eviction pass (see
 /// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
 /// was scanned or evicted, which is also the value returned by the default
@@ -165,7 +178,8 @@ pub trait MediaBackend: Send + Sync {
         )))
     }
 
-    /// Read a file's raw bytes by filename.
+    /// Read a file's raw bytes by filename. For a file that is not there the
+    /// error is one that [`is_missing`] recognises.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
 
     /// [`Self::get`] for a caller that knows the file's size, if any is

@@ -123,10 +123,13 @@ impl S3Backend {
             .get_object(filename)
             .await
             .with_context(|| format!("Failed to get {} from S3", filename))?;
+        let status = response.status_code();
+        if status == 404 {
+            return Err(crate::missing(format!("S3 read returned HTTP {status}")));
+        }
         anyhow::ensure!(
-            (200..300).contains(&response.status_code()),
-            "S3 read returned HTTP {}",
-            response.status_code()
+            (200..300).contains(&status),
+            "S3 read returned HTTP {status}"
         );
 
         Ok(response.to_vec())

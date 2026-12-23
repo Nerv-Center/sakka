@@ -160,6 +160,19 @@ impl Moves {
         answer.await.unwrap().unwrap().status()
     }
 
+    /// Move every file from S3 to the storage of [`with_archive`].
+    async fn archive(&self) -> (StatusCode, serde_json::Value) {
+        let body = serde_json::json!({
+            "source": "local", "destination": "archive", "delete_source": true,
+        });
+        let request = post_request("/admin/media/migrate", Some(&self.session), body);
+        let app = crate::api::router(self.state.clone());
+        let answer = app.oneshot(request).await.unwrap();
+        let status = answer.status();
+        let body = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
     fn objects(&self) -> Vec<String> {
         let bucket = self.bucket.lock().unwrap();
         bucket.objects.iter().cloned().collect()
@@ -168,6 +181,22 @@ impl Moves {
     async fn is_blocked(&self, name: &str) -> bool {
         uploads::read_blocked(&self.state.pool, name).await.unwrap()
     }
+}
+
+/// [`Moves`] whose file can go to the other storage, `archive`, a folder.
+async fn with_archive() -> Moves {
+    let moves = Moves::new(None).await;
+    // The checksum of the "a" that the bucket answers with.
+    let checksum: String = <sha2::Sha256 as sha2::Digest>::digest(b"a")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    sqlx::query("UPDATE media SET sha256 = $1")
+        .bind(checksum)
+        .execute(&moves.state.pool)
+        .await
+        .unwrap();
+    moves
 }
 
 #[tokio::test]
@@ -454,4 +483,45 @@ async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
         assert_eq!(row.backend, destination);
         assert!(!moves.is_blocked("from.mov").await);
     }
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_read_keeps_the_source() {
+    const FILE: &str = "/fixture/from.mov";
+    const THUMBNAIL: &str = "/fixture/.variants/from.mov.thumb.jpg";
+    let moves = with_archive().await;
+    {
+        let mut bucket = moves.bucket.lock().unwrap();
+        bucket.objects.insert(THUMBNAIL.into());
+        bucket.unreadable = Some(THUMBNAIL.into());
+    }
+    let archive = moves.state.backend("archive").unwrap();
+
+    let (status, body) = moves.archive().await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["migrated"], 0, "{body}");
+    assert_eq!(body["failed"][0]["filename"], "from.mov", "{body}");
+    assert_eq!(moves.objects(), [THUMBNAIL, FILE]);
+    assert!(archive.get("from.mov").await.is_err());
+    assert!(!moves.is_blocked("from.mov").await);
+
+    moves.bucket.lock().unwrap().unreadable = None;
+    let (status, body) = moves.archive().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["failed"], serde_json::json!([]), "{body}");
+    assert!(moves.objects().is_empty());
+    let thumbnail = THUMBNAIL.strip_prefix("/fixture/").unwrap();
+    for name in ["from.mov", thumbnail] {
+        assert_eq!(archive.get(name).await.unwrap(), b"a", "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_version_that_does_not_exist_is_left_out_of_a_storage_move() {
+    let moves = with_archive().await;
+    let (status, body) = moves.archive().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["migrated"], 1, "{body}");
+    assert_eq!(body["failed"], serde_json::json!([]), "{body}");
+    assert!(moves.objects().is_empty());
 }
