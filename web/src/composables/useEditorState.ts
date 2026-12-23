@@ -19,6 +19,8 @@ const draft = ref(true)
 const body = ref('')
 const versionNote = ref('')
 const publishAt = ref<string | null>(null)
+/** The stored publish time that does not publish the post, or null. */
+const blockedTime = ref<string | null>(null)
 const visibility = ref('public')
 const sticky = ref(false)
 const parentCategory = ref<string | null>(null)
@@ -47,6 +49,9 @@ const postStatus = computed<'draft' | 'scheduled' | 'published'>(() => {
   }
   return 'published'
 })
+
+/** Whether the schedule is blocked: true until the form has another time, or none. */
+const scheduleBlocked = computed(() => blockedTime.value !== null && publishAt.value === blockedTime.value)
 
 // Slug helpers
 function clientSlugify(s: string): string {
@@ -85,6 +90,7 @@ export function useEditorState() {
     body.value = post.body
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
+    blockedTime.value = post.schedule_blocked ? publishAt.value : null
     visibility.value = post.visibility ?? 'public'
     sticky.value = post.sticky ?? false
     parentCategory.value = post.parent_category ?? null
@@ -111,6 +117,7 @@ export function useEditorState() {
     body.value = ''
     versionNote.value = ''
     publishAt.value = null
+    blockedTime.value = null
     visibility.value = 'public'
     sticky.value = false
     parentCategory.value = null
@@ -129,13 +136,13 @@ export function useEditorState() {
     // Form state
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed
-    isNew, isEditing, effectiveSlug, postStatus,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked,
     // Methods
     clientSlugify, init, loadPost, reset,
   }

@@ -3,6 +3,7 @@ import { shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { defineComponent, h, ref, type Ref } from 'vue'
 import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
+import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import EditorDocument from './EditorDocument.vue'
 
 // usePostEditor owns the whole editor; the page template only needs the values
@@ -27,7 +28,7 @@ let openDialog: Ref<string | null>
 let handleRenameSlugFromRail: ReturnType<typeof vi.fn>
 let handleDelete: ReturnType<typeof vi.fn>
 
-function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' | 'right') {
+function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' | 'right', extra: Record<string, unknown> = {}) {
   state.overrides = {
     isLiveMode: ref(true),
     showRightRail: ref(true),
@@ -49,6 +50,7 @@ function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' |
     handleDelete,
     historyEntries: ref([]),
     t: (k: string) => k,
+    ...extra,
   }
   return shallowMount(EditorDocument, {
     global: {
@@ -90,4 +92,14 @@ describe('EditorDocument meta rail actions', () => {
     rail.vm.$emit('delete')
     expect(handleDelete).toHaveBeenCalledTimes(1)
   })
+})
+
+it('gives the manuscript head the time of a blocked schedule only', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const publishAt = '2026-12-26T09:00:00Z'
+  const blockedTime = (blocked: boolean) => {
+    const wrapper = mountLayout('pinned', 'right', { publishAt: ref(publishAt), scheduleBlocked: ref(blocked) })
+    return wrapper.getComponent(ManuscriptHead).props('blockedTime')
+  }
+  expect([blockedTime(true), blockedTime(false)]).toEqual([publishAt, null])
 })

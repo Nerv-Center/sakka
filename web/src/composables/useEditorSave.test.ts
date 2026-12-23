@@ -45,6 +45,7 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     effectiveSlug: computed(() => 'test-slug'),
     isEditing: computed(() => false),
     postStatus: computed(() => 'draft'),
+    blockedTime: ref(null),
     error: ref(''),
     isDirty: ref(false),
     takeSnapshot: vi.fn(),
@@ -97,6 +98,20 @@ describe('useEditorSave', () => {
       expect(complete.missingReason.value).toBeNull()
       expect(complete.canSave.value).toBe(false)
     })
+  })
+
+  it('ends the blocked schedule only with a save that sends another time', async () => {
+    const time = '2026-12-26T09:00:00Z'
+    const blockedTime = ref<string | null>(time), publishAt = ref<string | null>(time)
+    const editor = useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), blockedTime, publishAt }))
+    await editor.updatePublished()
+    expect(blockedTime.value).toBe(time)
+    publishAt.value = '2027-01-01T09:00:00Z'
+    vi.mocked(updatePost).mockRejectedValueOnce(new Error('offline'))
+    await editor.schedule()
+    expect(blockedTime.value).toBe(time)
+    await editor.schedule()
+    expect(blockedTime.value).toBeNull()
   })
 
   it('waits for the note autosave before sending a confirmed rename', async () => {

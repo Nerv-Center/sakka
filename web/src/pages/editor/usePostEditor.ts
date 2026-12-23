@@ -53,9 +53,9 @@ export function usePostEditor() {
     postId,
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
-    isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, init: initState, loadPost, reset: resetState,
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
@@ -377,7 +377,7 @@ export function usePostEditor() {
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, isDirty, error,
+    isEditing, postStatus, blockedTime, isDirty, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {
@@ -881,7 +881,7 @@ export function usePostEditor() {
     tags, noteUpdatedAt, onNavigateToTag, breadcrumbsForCurrent,
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
     postId, summary, publishAt, date,
-    wordCount, postStatus, handleDuplicate, attachmentsCount,
+    wordCount, postStatus, scheduleBlocked, handleDuplicate, attachmentsCount,
     historyEntries, canSave, missingReason, isDirty, saving,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,

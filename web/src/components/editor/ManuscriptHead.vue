@@ -2,6 +2,7 @@
 import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 
 const props = defineProps<{
   postId: number | null
@@ -14,6 +15,8 @@ const props = defineProps<{
   publishedAt: string
   wordCount: number
   status: 'draft' | 'scheduled' | 'published'
+  /** The publish time of a blocked schedule; it takes the place of the status. */
+  blockedTime: string | null
 }>()
 
 const emit = defineEmits<{
@@ -26,6 +29,7 @@ const emit = defineEmits<{
 
 const { t, n } = useI18n()
 const { formatDate } = useLocale()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 
 // Kicker shows the post's #N identifier when available. The space/category
 // breadcrumb that used to live here moved to the TopBar (single source of truth).
@@ -41,8 +45,8 @@ const formattedWordCount = computed(() => {
   try { return n(props.wordCount) } catch { return String(props.wordCount) }
 })
 
-const statusLabel = computed(() => t(`editor.head.status.${props.status}`).toUpperCase())
-const statusColor = computed(() => ({
+const statusLabel = computed(() => (props.blockedTime ? scheduleBlockedLabel(props.blockedTime) : t(`editor.head.status.${props.status}`)).toUpperCase())
+const statusColor = computed(() => props.blockedTime ? 'var(--admin-warning-text)' : ({
   draft: 'var(--admin-muted)',
   scheduled: 'var(--admin-warning)',
   published: 'var(--admin-success-text)',

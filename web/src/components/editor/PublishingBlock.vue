@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import { useUiDates } from '@/composables/useUiDates'
 import Badge from '@/components/ui/Badge.vue'
 import { statusVariant } from '@/utils/post-status'
@@ -13,7 +14,8 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
-const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
+const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus, scheduleBlocked } = useEditorState()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 const { t: tLocale } = useLocale()
 const { date: formatDate, dateTime } = useUiDates()
 const { t } = useI18n()
@@ -25,6 +27,7 @@ const visibilityOptions = computed(() => [
 ])
 
 const statusLabel = computed(() => {
+  if (scheduleBlocked.value) return scheduleBlockedLabel(publishAt.value)
   switch (postStatus.value) {
     case 'draft': return t('editor.publishingBlock.statusDraft')
     case 'scheduled': return t('editor.publishingBlock.statusScheduled')
@@ -35,9 +38,10 @@ const statusLabel = computed(() => {
 })
 
 // Unknown status (future variant) reads as draft, like the label above.
-const statusBadgeVariant = computed(() =>
-  statusVariant(postStatus.value === 'scheduled' || postStatus.value === 'published' ? postStatus.value : 'draft'),
-)
+const statusBadgeVariant = computed(() => {
+  if (scheduleBlocked.value) return statusVariant('scheduleBlocked')
+  return statusVariant(postStatus.value === 'scheduled' || postStatus.value === 'published' ? postStatus.value : 'draft')
+})
 
 // Convert UTC RFC3339 to local datetime-local input value
 const localPublishAt = computed({
@@ -81,7 +85,7 @@ const localPublishAt = computed({
       <span v-if="date" class="text-xs text-admin-muted">{{ tLocale('created') }} {{ formatDate(date) }}</span>
 
       <span
-        v-if="postStatus === 'scheduled' && publishAt"
+        v-if="postStatus === 'scheduled' && publishAt && !scheduleBlocked"
         class="text-xs text-admin-warning-text flex items-center gap-1"
       >
         <div class="i-carbon-time text-sm"></div>

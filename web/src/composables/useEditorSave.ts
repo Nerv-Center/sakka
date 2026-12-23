@@ -19,6 +19,8 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   effectiveSlug: ComputedRef<string>
   isEditing: ComputedRef<boolean>
   postStatus: ComputedRef<string>
+  /** The stored publish time that does not publish the post; a save with another time ends that. */
+  blockedTime: Ref<string | null>
   isDirty: Ref<boolean>
   error: Ref<string>
   takeSnapshot: (saved: EditorForm) => void
@@ -107,6 +109,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
+      if (sent.publishAt !== opts.blockedTime.value) opts.blockedTime.value = null
       if (opts.versionNote.value === sent.versionNote) opts.versionNote.value = ''
       sent.versionNote = ''
       if (!editing || result.slug !== oldSlug) {

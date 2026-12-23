@@ -11,7 +11,7 @@ vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ t: (key: string)
 
 describe('publication time', () => {
   beforeEach(() => {
-    state.value = { date: ref('2026-10-09T07:00:53+09:00'), byline: ref('ZUN'), versionNote: ref(''), isEditing: ref(true), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref('published') }
+    state.value = { date: ref('2026-10-09T07:00:53+09:00'), byline: ref('ZUN'), versionNote: ref(''), isEditing: ref(true), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref('published'), scheduleBlocked: ref(false) }
   })
   it('displays imported seconds without rewriting the stored timestamp', () => {
     const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
@@ -41,7 +41,7 @@ describe('publication time', () => {
 describe('status badge', () => {
   const badgeFor = (status: string, zone: 'header' | 'panel') => {
     // The panel's date field needs a date; the header shows none without one.
-    state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status) }
+    state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status), scheduleBlocked: ref(false) }
     const wrapper = mount(PublishingBlock, { props: { zone } })
     const badge = wrapper.getComponent(Badge)
     return { wrapper, variant: badge.props('variant'), dot: badge.props('dot'), text: badge.text() }
