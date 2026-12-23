@@ -718,7 +718,7 @@ pub fn run(
         let media_dir = project_dir.join("media");
         let _ = std::fs::create_dir_all(&media_dir);
         if let Err(error) = api::media::remove_unfinished_uploads(&project_dir) {
-            tracing::warn!(%error, "could not remove unfinished uploads");
+            tracing::warn!("could not remove unfinished uploads: {error:#}");
         }
 
         // CMS SPA: serve embedded web assets at /_kanri/

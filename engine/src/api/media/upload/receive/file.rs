@@ -1,7 +1,8 @@
 //! The temporary file an upload is received into.
-//! It lives in a private folder of the media folder, holds a lock while its
-//! upload runs, and is removed when dropped. [`remove_leftovers`] removes the
-//! files of a server that ended without dropping them.
+//! It lives in a folder of the project, closed to other users of the machine
+//! where the disk has permissions. It holds a lock while its upload runs, and
+//! is removed when dropped. [`remove_leftovers`] removes the files of a server
+//! that ended without dropping them.
 
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, Write};
@@ -13,16 +14,41 @@ use tempfile::NamedTempFile;
 
 use crate::api::ApiError;
 use crate::api::media::upload::limits::disk_too_full;
-use crate::project_lock::{ordinary, private_directory};
+use crate::project_lock::{ordinary, private_directory, private_file};
 
 const PREFIX: &str = ".tmp-";
 
 #[cfg(test)]
 mod tests;
 
-/// The dot keeps the folder out of media listings, public reads and eviction.
+/// Outside the media folder, which is served, counted and shared with other
+/// programs. `sakka_git` keeps the name out of commits.
 fn directory(project: &Path) -> PathBuf {
-    project.join("media").join(".receiving")
+    project.join(".sakka-receiving")
+}
+
+fn is_folder(path: &Path) -> anyhow::Result<bool> {
+    Ok(ordinary(path)?.is_some_and(|metadata| metadata.is_dir()))
+}
+
+/// A folder that exists is used whatever its permissions are, because each
+/// file in it is private itself.
+fn create_missing(directory: &Path) -> anyhow::Result<()> {
+    if is_folder(directory)? {
+        return Ok(());
+    }
+    match private_directory(directory) {
+        // Two uploads can create it at once.
+        Err(error) if !is_folder(directory)? => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn open_directory(project: &Path) -> anyhow::Result<PathBuf> {
+    let directory = directory(project);
+    create_missing(&directory)
+        .with_context(|| format!("cannot use the upload folder {}", directory.display()))?;
+    Ok(directory)
 }
 
 pub(in crate::api::media::upload) struct ReceivedFile {
@@ -39,15 +65,19 @@ impl ReceivedFile {
         name: &str,
         floor: u64,
     ) -> Result<Self, ApiError> {
-        let directory = directory(project);
+        let project = project.to_owned();
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || {
-            std::fs::create_dir_all(directory.parent().context("media folder has no parent")?)?;
-            private_directory(&directory)?;
-            check_space(&directory, &name, 0, floor)?;
+            let directory = open_directory(&project)?;
             let temporary = tempfile::Builder::new()
                 .prefix(PREFIX)
-                .make_in(&directory, create_locked)?;
+                .make_in(&directory, create_locked)
+                .with_context(|| {
+                    format!(
+                        "cannot create a file in the upload folder {}",
+                        directory.display()
+                    )
+                })?;
             Ok(Self {
                 temporary,
                 name,
@@ -98,11 +128,7 @@ impl ReceivedFile {
 /// Locks the file it creates. A starting server that opened it between the
 /// two steps holds the lock and removes it, so another name is tried.
 fn create_locked(path: &Path) -> std::io::Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(path)?;
+    let file = private_file(path)?;
     let Err(error) = fs2::FileExt::try_lock_exclusive(&file) else {
         return Ok(file);
     };
@@ -139,10 +165,12 @@ fn check_space(directory: &Path, name: &str, incoming: u64, floor: u64) -> Resul
 /// upload still runs in another server on this project is locked and stays.
 pub(crate) fn remove_leftovers(project: &Path) -> anyhow::Result<()> {
     let directory = directory(project);
-    if !ordinary(&directory)?.is_some_and(|metadata| metadata.is_dir()) {
+    if !is_folder(&directory)? {
         return Ok(());
     }
-    for entry in std::fs::read_dir(&directory)? {
+    let entries = std::fs::read_dir(&directory)
+        .with_context(|| format!("cannot read the upload folder {}", directory.display()))?;
+    for entry in entries {
         let entry = entry?;
         let path = entry.path();
         let named = entry

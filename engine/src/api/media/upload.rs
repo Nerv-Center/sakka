@@ -176,23 +176,28 @@ impl Uploader {
             .map_err(limits::upload_limits_error)
     }
 
+    fn backend(&self, name: &str) -> Result<&Arc<dyn sakka_media::MediaBackend>, ApiError> {
+        self.state
+            .backend(name)
+            .ok_or_else(|| ApiError::internal(format!("Backend '{name}' not found")))
+    }
+
     /// Checks where the file would go and creates the temporary file for it.
+    /// The media folder can be on another disk than the temporary file, and a
+    /// file that disk has no room for need not be received.
     async fn prepare(
         &self,
         destinations: &mut Destinations,
         file_name: &str,
     ) -> Result<ReceivedFile, ApiError> {
-        drop(
-            destinations
-                .place(&self.state, &self.user, file_name)
-                .await?,
-        );
-        ReceivedFile::create(
-            &self.state.project_dir,
-            file_name,
-            self.free_space_floor().await?,
-        )
-        .await
+        let placement = destinations
+            .place(&self.state, &self.user, file_name)
+            .await?;
+        drop(placement.gate);
+        let floor = self.free_space_floor().await?;
+        let backend = self.backend(&placement.backend)?;
+        limits::check_floor(backend.as_ref(), file_name, 0, floor, "upload").await?;
+        ReceivedFile::create(&self.state.project_dir, file_name, floor).await
     }
 
     async fn processing_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
@@ -246,9 +251,7 @@ impl Uploader {
         )
         .await?;
 
-        let media_backend = state
-            .backend(&target_backend)
-            .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
+        let media_backend = self.backend(&target_backend)?;
 
         let folder = scoped_name
             .rsplit_once('/')

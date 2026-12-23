@@ -146,7 +146,7 @@ fn take_upload_slots(state: &crate::serve::AppState) -> Vec<impl Sized + use<>> 
 /// Polls `request` until the server has received a file of it completely.
 async fn until_received(project: &std::path::Path, request: impl Future) {
     let received = || {
-        std::fs::read_dir(project.join("media").join(".receiving"))
+        std::fs::read_dir(project.join(".sakka-receiving"))
             .into_iter()
             .flatten()
             .flatten()

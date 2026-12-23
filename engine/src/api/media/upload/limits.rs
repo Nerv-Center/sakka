@@ -131,7 +131,7 @@ pub(crate) async fn check_floor(
     Err(disk_too_full(file))
 }
 
-pub(crate) fn disk_too_full(file: &str) -> ApiError {
+pub(super) fn disk_too_full(file: &str) -> ApiError {
     ApiError::insufficient_storage(format!(
         "Could not upload {file}: the server's disk is too full."
     ))

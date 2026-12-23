@@ -10,6 +10,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+mod storage;
+
 const END: &str = "\r\n--sakka-destination--\r\n";
 const STALLED: &str = "The upload stopped sending data. Try again.";
 const BUSY: &str = "Media uploads are busy; retry the upload";
@@ -143,9 +145,9 @@ async fn claims(state: &AppState) -> i64 {
         .unwrap()
 }
 
-/// Every temporary file under the media folder with its size.
+/// Every temporary file of the project with its size.
 fn temporary_files(project: &Path) -> Vec<(std::path::PathBuf, u64)> {
-    let mut folders = vec![project.join("media")];
+    let mut folders = vec![project.to_owned()];
     let mut files = Vec::new();
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -222,7 +224,7 @@ async fn an_upload_that_stops_sending_ends_after_30_seconds_and_holds_nothing() 
     assert!(waited > Duration::from_secs(25), "{waited:?}");
     assert!(waited < Duration::from_secs(31), "{waited:?}");
 
-    assert!(temporary_files(project.path()).is_empty());
+    until(|| temporary_files(project.path()).is_empty()).await;
     assert_nothing_locked(project.path(), &state).await;
     // All four places of the account are free again.
     let mut next = Vec::new();
@@ -262,7 +264,7 @@ async fn an_upload_that_keeps_sending_ends_after_30_minutes() {
     assert!(started.elapsed() >= Duration::from_secs(1800));
     let answer = upload.answer.await.unwrap();
     assert_eq!(answer.status(), StatusCode::GATEWAY_TIMEOUT);
-    assert!(temporary_files(project.path()).is_empty());
+    until(|| temporary_files(project.path()).is_empty()).await;
     assert!(!is_stored(&state, "endless.pdf").await);
     assert_nothing_locked(project.path(), &state).await;
 }
@@ -378,7 +380,7 @@ async fn a_storage_removed_between_two_files_refuses_the_second() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(body.contains("'local' is unavailable"), "{body}");
     assert!(!is_stored(&state, "second.pdf").await);
-    assert!(temporary_files(project.path()).is_empty());
+    until(|| temporary_files(project.path()).is_empty()).await;
 }
 
 #[tokio::test]

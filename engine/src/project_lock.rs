@@ -21,19 +21,22 @@ pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     };
     ensure!(
         !metadata.file_type().is_symlink(),
-        "Journal path is a symbolic link"
+        "{} is a symbolic link",
+        path.display()
     );
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         ensure!(
             metadata.file_attributes() & 0x400 == 0,
-            "Journal path is a reparse point"
+            "{} is a reparse point",
+            path.display()
         );
     }
     ensure!(
         metadata.is_file() || metadata.is_dir(),
-        "Journal path is not an ordinary file or directory"
+        "{} is not an ordinary file or directory",
+        path.display()
     );
     Ok(Some(metadata))
 }
@@ -52,11 +55,7 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
         builder
     };
     #[cfg(windows)]
-    let created = windows::private_directory(path).map_err(|error| {
-        error
-            .downcast::<std::io::Error>()
-            .unwrap_or_else(std::io::Error::other)
-    });
+    let created = windows::private_directory(path).map_err(io_error);
     #[cfg(not(windows))]
     let created = builder.create(path);
     match created {
@@ -72,17 +71,41 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn io_error(error: anyhow::Error) -> std::io::Error {
+    error
+        .downcast::<std::io::Error>()
+        .unwrap_or_else(std::io::Error::other)
+}
+
+/// Creates a new file that other users of the machine cannot open, also in a
+/// folder they can. A file system without permissions ignores that.
+#[cfg(feature = "serve")]
+pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
+    #[cfg(windows)]
+    {
+        windows::private_file(path).map_err(io_error)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)
+    }
+}
+
 pub(crate) fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
-    ensure!(
-        metadata.is_dir(),
-        "Journal metadata path is not a directory"
-    );
+    ensure!(metadata.is_dir(), "{} is not a directory", path.display());
     #[cfg(windows)]
     windows::check_private_directory(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = path;
         ensure!(
             metadata.permissions().mode() & 0o077 == 0,
             "Journal directory permissions changed; refusing to expose recovery data"
