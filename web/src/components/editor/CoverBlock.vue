@@ -9,7 +9,7 @@ const { t } = useI18n()
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
-const { cover } = useEditorState()
+const { cover, selectedSpace } = useEditorState()
 const showPicker = ref(false)
 
 const coverUrl = computed(() => reconstructCoverUrl(cover.value))
@@ -77,6 +77,7 @@ function clear() {
 
     <MediaPickerModal
       v-if="showPicker"
+      :upload-space="selectedSpace"
       @select="handleSelect"
       @close="showPicker = false"
     />

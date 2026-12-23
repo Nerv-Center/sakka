@@ -21,8 +21,8 @@ const entry = (name: string): MediaEntry => ({ name, url: `/media/${name}`, size
 
 const mounted: VueWrapper[] = []
 afterEach(() => { for (const w of mounted.splice(0)) w.unmount() })
-async function render() {
-  const w = mount(MediaBrowser, { props: { mediaItems: [entry('blog/cat.png')], loading: false, space: 'blog' }, attachTo: document.body })
+async function render(space: { space?: string; uploadSpace?: string } = { space: 'blog' }) {
+  const w = mount(MediaBrowser, { props: { mediaItems: [entry('blog/cat.png')], loading: false, ...space }, attachTo: document.body })
   mounted.push(w)
   await flushPromises()
   return w
@@ -95,6 +95,18 @@ describe('MediaBrowser upload usage and refusals', () => {
     expect(banner(w).exists()).toBe(true)
     await choose(w)
     expect(banner(w).exists()).toBe(false)
+  })
+
+  it.each([
+    [{ space: 'vault' }, 'vault'],
+    [{ uploadSpace: 'vault' }, 'vault'],
+    [{ space: '' }, undefined],
+    [{}, undefined],
+  ])('stores an upload in the given space (%o)', async (space, target) => {
+    vi.mocked(uploadMedia).mockResolvedValueOnce([])
+    const w = await render(space)
+    await choose(w)
+    expect(uploadMedia).toHaveBeenCalledExactlyOnceWith(expect.anything(), target)
   })
 
   it('reloads the list and the usage after a stored upload too', async () => {

@@ -24,6 +24,8 @@ const props = defineProps<{
   title?: string
   /** Current space slug — filters to show space media first */
   space?: string
+  /** Space an upload is stored in when `space` is not set. With neither, the file is shared. */
+  uploadSpace?: string
   /** Snippet type — enables extra options (e.g. fit selector for carousel) */
   snippetType?: 'carousel' | 'compare'
 }>()
@@ -133,7 +135,7 @@ async function handleUpload(event: Event) {
   if (!input.files?.length) return
   uploadError.value = ''
   try {
-    const entries = await uploadMedia(input.files)
+    const entries = await uploadMedia(input.files, props.space || props.uploadSpace || undefined)
     if (entries.length > 0 && !props.multiSelect) {
       void select(entries[0]!)
     }
