@@ -1,0 +1,215 @@
+//! The claim on one or more filenames held by a storage operation, and how it
+//! ends. A claim dropped before it ended records its outcome as unknown unless
+//! the operation confirmed that no storage request is open.
+
+use crate::{Db, Pool, WriteTransaction};
+use anyhow::{Context, Result, ensure};
+use sqlx::Transaction;
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+
+pub(super) fn active_tokens() -> &'static Mutex<HashSet<String>> {
+    static ACTIVE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub(super) fn locally_active(token: &str) -> bool {
+    active_tokens()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .contains(token)
+}
+
+/// Storage operation holding one or more canonical filename claims.
+pub struct Claim {
+    pub(super) pool: Pool,
+    pub(super) token: String,
+    pub(super) names: Vec<String>,
+    /// The claimed names that had a version, each with the one the claim ended.
+    pub(super) ended_versions: Vec<(String, String)>,
+    pub(super) retained: bool,
+    pub(super) armed: bool,
+    pub(super) unknown_on_drop: bool,
+}
+
+impl Claim {
+    /// A storage request may commit remotely even if its future disappears.
+    pub fn storage_started(&mut self) {
+        self.unknown_on_drop = true;
+    }
+
+    /// No storage request remains in flight or has an ambiguous outcome.
+    pub fn storage_confirmed(&mut self) {
+        self.unknown_on_drop = false;
+    }
+
+    /// Whether this operation inherited an uncertain filename authority.
+    pub fn retained(&self) -> bool {
+        self.retained
+    }
+
+    /// Lock and verify every claim before changing application metadata.
+    /// Waits in the write queue with other claim operations; see `begin_write`.
+    pub async fn transaction(&self) -> Result<WriteTransaction> {
+        let mut tx = crate::begin_write(&self.pool).await?;
+        self.verify(&mut tx).await?;
+        Ok(tx)
+    }
+
+    /// Like [`Self::transaction`], for metadata changes that write an audit
+    /// row naming `actor`. Returns the id the row names, `None` when that
+    /// account was deleted after the claim was taken: the claim still
+    /// finishes the work it authorized. See [`crate::audit::lock_actor`].
+    pub async fn transaction_naming(
+        &self,
+        actor: Option<i64>,
+    ) -> Result<(WriteTransaction, Option<i64>)> {
+        let mut tx = crate::begin_write(&self.pool).await?;
+        let actor = crate::audit::lock_actor(&mut tx, actor).await?;
+        self.verify(&mut tx).await?;
+        Ok((tx, actor))
+    }
+
+    /// Verify this claim in a caller's batch metadata transaction.
+    pub async fn verify(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
+        for name in &self.names {
+            let result = sqlx::query(crate::sq(
+                "UPDATE media_uploads SET token = token WHERE filename = $1 AND token = $2",
+            ))
+            .bind(name)
+            .bind(&self.token)
+            .execute(&mut **tx)
+            .await
+            .context("verifying media operation token")?;
+            ensure!(
+                result.rows_affected() == 1,
+                "media operation was superseded"
+            );
+        }
+        Ok(())
+    }
+
+    /// Preserve authority over a source replica left by a confirmed copy.
+    /// The current verified row keeps its visibility; later name reuse does not.
+    pub async fn retain_replica(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
+        for name in &self.names {
+            let result = sqlx::query(crate::sq(
+                "UPDATE media_uploads SET retain_authority = TRUE WHERE filename = $1 AND token = $2",
+            ))
+            .bind(name)
+            .bind(&self.token)
+            .execute(&mut **tx)
+            .await?;
+            ensure!(
+                result.rows_affected() == 1,
+                "media operation was superseded"
+            );
+        }
+        Ok(())
+    }
+
+    /// Release confirmed work, preserving any previously uncertain authority.
+    pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
+        for name in &self.names {
+            self.release_name(tx, name, verified).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn release_name(
+        &self,
+        tx: &mut Transaction<'_, Db>,
+        name: &str,
+        verified: bool,
+    ) -> Result<()> {
+        sqlx::query(crate::sq(
+            "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
+        )).bind(name).bind(&self.token).execute(&mut **tx).await?;
+        sqlx::query(crate::sq(
+            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1,
+             backend = CASE WHEN verified OR $1 THEN NULL ELSE backend END
+             WHERE filename = $2 AND token = $3",
+        ))
+        .bind(verified)
+        .bind(name)
+        .bind(&self.token)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Mark a committed metadata transaction complete so Drop cannot undo it.
+    pub fn committed(&mut self) {
+        self.armed = false;
+        active_tokens()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.token);
+    }
+
+    /// Complete a confirmed operation that needs no further metadata changes.
+    pub async fn finish(mut self) -> Result<()> {
+        let mut tx = self.transaction().await?;
+        self.release(&mut tx, true).await?;
+        tx.commit().await?;
+        self.committed();
+        Ok(())
+    }
+
+    /// Record an uncertain storage outcome before returning a retryable error.
+    pub async fn uncertain(mut self) -> Result<()> {
+        mark_uncertain(&self.pool, &self.token).await?;
+        self.committed();
+        Ok(())
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        active_tokens()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.token);
+        if !self.armed {
+            return;
+        }
+        // Cancellation may happen after a remote write committed. Never drop
+        // its read/ownership authority just because the request disappeared.
+        let pool = self.pool.clone();
+        let token = self.token.clone();
+        let unknown = self.unknown_on_drop;
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                if unknown {
+                    let _ = mark_uncertain(&pool, &token).await;
+                } else {
+                    let result: Result<()> = async {
+                        let mut tx = crate::begin_write(&pool).await?;
+                        sqlx::query(crate::sq("DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE"))
+                            .bind(&token).execute(&mut **tx).await?;
+                        sqlx::query(crate::sq("UPDATE media_uploads SET pending = FALSE WHERE token = $1"))
+                            .bind(&token).execute(&mut **tx).await?;
+                        tx.commit().await?;
+                        Ok(())
+                    }.await;
+                    if let Err(error) = result { eprintln!("media claim cleanup failed: {error}"); }
+                }
+            });
+        }
+    }
+}
+
+/// Keep read and ownership authority for an operation whose storage outcome
+/// is unknown, over the names it has not released.
+async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq(
+        "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
+         retain_authority = TRUE WHERE token = $1 AND pending = TRUE",
+    ))
+    .bind(token)
+    .execute(&mut **tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}

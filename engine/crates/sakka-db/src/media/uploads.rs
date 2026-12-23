@@ -3,28 +3,14 @@
 //! object storage transactional. Uncertain filenames retain ownership authority.
 
 use crate::{
-    Db, Pool, WriteTransaction,
+    Pool,
     media::{
         MediaRow,
         upload_limits::{self, LimitRefusal, UploadLimits},
     },
 };
 use anyhow::{Context, Result, bail, ensure};
-use sqlx::Transaction;
 use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
-
-fn active_tokens() -> &'static Mutex<HashSet<String>> {
-    static ACTIVE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-fn locally_active(token: &str) -> bool {
-    active_tokens()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .contains(token)
-}
 
 #[derive(sqlx::FromRow)]
 struct Authority {
@@ -32,28 +18,6 @@ struct Authority {
     uploaded_by: Option<i64>,
     pending: bool,
     verified: bool,
-}
-
-/// Storage operation holding one or more canonical filename claims.
-pub struct Claim {
-    pool: Pool,
-    token: String,
-    names: Vec<String>,
-    /// The claimed names that had a version, each with the one the claim ended.
-    ended_versions: Vec<(String, String)>,
-    retained: bool,
-    armed: bool,
-    unknown_on_drop: bool,
-}
-
-/// Credential presented by a new upload request.
-#[derive(Clone, Copy)]
-pub enum UploadActor<'a> {
-    GlobalToken,
-    Personal {
-        user_id: i64,
-        presenting_hash: &'a str,
-    },
 }
 
 /// Admission result before original bytes are written.
@@ -64,24 +28,6 @@ pub enum AuthorizedReserve {
     CredentialRevoked,
     ScopeDenied,
     ScopeHidden,
-}
-
-/// Route policy applied when a user reserves filenames for a media mutation.
-#[derive(Clone, Copy)]
-pub enum MutationPurpose<'a> {
-    /// Delete one file as its uploader or as a current administrator.
-    Delete,
-    /// An administrator-only batch delete.
-    BulkDelete,
-    /// Change one file's public/private flag.
-    Visibility,
-    /// Change one file's alt text, caption, focal point or tags; allowed to
-    /// the same callers as `Visibility`.
-    Metadata,
-    /// Move one file; the destination always needs an explicit space writer.
-    Move { destination: &'a str },
-    /// An administrator-only move of one file to another storage backend.
-    Migrate,
 }
 
 /// Result of reserving media filenames under current request authority.
@@ -99,219 +45,6 @@ enum ClaimAdmission {
     CredentialRevoked,
     ScopeDenied,
     ScopeHidden,
-}
-
-struct CurrentUploader {
-    actor: Option<i64>,
-    admin: bool,
-    scoped_private: bool,
-}
-
-/// Verify the upload credential and current writer grant while the claim's
-/// transaction holds the user and space locks. A scoped upload cannot use the
-/// global machine token in place of a space member.
-async fn current_uploader(
-    tx: &mut Transaction<'_, Db>,
-    actor: UploadActor<'_>,
-    filename: &str,
-) -> Result<std::result::Result<CurrentUploader, ClaimAdmission>> {
-    let scope = filename.split_once('/').map(|(space, _)| space);
-    let UploadActor::Personal {
-        user_id,
-        presenting_hash,
-    } = actor
-    else {
-        return Ok(match scope {
-            None => Ok(CurrentUploader {
-                actor: None,
-                admin: true,
-                scoped_private: false,
-            }),
-            Some(_) => Err(ClaimAdmission::ScopeDenied),
-        });
-    };
-    if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
-        return Ok(Err(ClaimAdmission::CredentialRevoked));
-    }
-    let role: String = sqlx::query_scalar(crate::sq("SELECT role FROM users WHERE id=$1"))
-        .bind(user_id)
-        .fetch_one(&mut **tx)
-        .await?;
-    let admin = role == "admin";
-    if let Some(space) = scope {
-        let Some(visibility) = crate::grant_authority::lock_space(tx, space).await? else {
-            return Ok(Err(ClaimAdmission::ScopeHidden));
-        };
-        let permission: Option<String> = sqlx::query_scalar(crate::sq(
-            "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
-        ))
-        .bind(user_id)
-        .bind(space)
-        .fetch_optional(&mut **tx)
-        .await?;
-        let private = !matches!(visibility.as_str(), "public" | "unlisted");
-        if private
-            && !permission.as_deref().is_some_and(|role| {
-                matches!(
-                    role,
-                    "reader" | "author" | "editor" | "space-admin" | "admin"
-                )
-            })
-        {
-            return Ok(Err(ClaimAdmission::ScopeHidden));
-        }
-        if !permission
-            .as_deref()
-            .is_some_and(crate::permissions::is_write_role)
-        {
-            return Ok(Err(ClaimAdmission::ScopeDenied));
-        }
-        return Ok(Ok(CurrentUploader {
-            actor: Some(user_id),
-            admin,
-            scoped_private: private,
-        }));
-    }
-    if !admin {
-        let writer: Option<i64> = sqlx::query_scalar(crate::sq(
-            "SELECT CAST(1 AS BIGINT) FROM space_permissions
-             WHERE user_id=$1 AND role IN ('author','editor','space-admin') LIMIT 1",
-        ))
-        .bind(user_id)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if writer.is_none() {
-            return Ok(Err(ClaimAdmission::ScopeDenied));
-        }
-    }
-    Ok(Ok(CurrentUploader {
-        actor: Some(user_id),
-        admin,
-        scoped_private: false,
-    }))
-}
-
-/// Recheck the actor and every affected scope before a durable media claim is
-/// reserved. The caller has already performed friendly handler-level checks;
-/// this check decides whether the mutation may cross the persistence boundary.
-async fn current_mutator(
-    tx: &mut Transaction<'_, Db>,
-    actor: crate::grant_authority::GrantActor<'_>,
-    purpose: MutationPurpose<'_>,
-    names: &[String],
-) -> Result<std::result::Result<(Option<i64>, bool), ClaimAdmission>> {
-    let actor_id = match actor {
-        crate::grant_authority::GrantActor::GlobalToken => None,
-        crate::grant_authority::GrantActor::Personal {
-            user_id,
-            presenting_hash,
-        } => {
-            if !crate::users::lock_active_credential(tx, user_id, presenting_hash).await? {
-                return Ok(Err(ClaimAdmission::CredentialRevoked));
-            }
-            Some(user_id)
-        }
-    };
-    let is_admin = if let Some(user_id) = actor_id {
-        let role: String = sqlx::query_scalar(crate::sq("SELECT role FROM users WHERE id=$1"))
-            .bind(user_id)
-            .fetch_one(&mut **tx)
-            .await?;
-        role == "admin"
-    } else {
-        true
-    };
-    if matches!(
-        purpose,
-        MutationPurpose::BulkDelete | MutationPurpose::Move { .. } | MutationPurpose::Migrate
-    ) && !is_admin
-    {
-        return Ok(Err(ClaimAdmission::ScopeDenied));
-    }
-    if matches!(
-        purpose,
-        MutationPurpose::Visibility | MutationPurpose::Metadata
-    ) && actor_id.is_none()
-    {
-        return Ok(Err(ClaimAdmission::CredentialRevoked));
-    }
-
-    let mut bypass_owner = is_admin;
-    for name in names {
-        if let Some((space, _)) = name.split_once('/') {
-            let Some(visibility) = crate::grant_authority::lock_space(tx, space).await? else {
-                return Ok(Err(ClaimAdmission::ScopeHidden));
-            };
-            let private_space = !matches!(visibility.as_str(), "public" | "unlisted");
-            let private_media: Option<bool> =
-                sqlx::query_scalar(crate::sq("SELECT is_private FROM media WHERE filename=$1"))
-                    .bind(name)
-                    .fetch_optional(&mut **tx)
-                    .await?;
-            let destination =
-                matches!(purpose, MutationPurpose::Move { destination } if name == destination);
-            let needs_writer = matches!(
-                purpose,
-                MutationPurpose::Visibility | MutationPurpose::Metadata
-            ) || destination
-                || !is_admin
-                || private_space
-                || private_media.unwrap_or(false);
-            if needs_writer {
-                let Some(user_id) = actor_id else {
-                    return Ok(Err(if private_space {
-                        ClaimAdmission::ScopeHidden
-                    } else {
-                        ClaimAdmission::ScopeDenied
-                    }));
-                };
-                let permission: Option<String> = sqlx::query_scalar(crate::sq(
-                    "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
-                ))
-                .bind(user_id)
-                .bind(space)
-                .fetch_optional(&mut **tx)
-                .await?;
-                if private_space
-                    && !permission.as_deref().is_some_and(|role| {
-                        matches!(
-                            role,
-                            "reader" | "author" | "editor" | "space-admin" | "admin"
-                        )
-                    })
-                {
-                    return Ok(Err(ClaimAdmission::ScopeHidden));
-                }
-                if !permission
-                    .as_deref()
-                    .is_some_and(crate::permissions::is_write_role)
-                {
-                    return Ok(Err(ClaimAdmission::ScopeDenied));
-                }
-            }
-            if matches!(
-                purpose,
-                MutationPurpose::Visibility | MutationPurpose::Metadata
-            ) {
-                bypass_owner = true;
-            }
-        } else if matches!(
-            purpose,
-            MutationPurpose::Visibility | MutationPurpose::Metadata
-        ) {
-            let owner: Option<i64> =
-                sqlx::query_scalar(crate::sq("SELECT uploaded_by FROM media WHERE filename=$1"))
-                    .bind(name)
-                    .fetch_optional(&mut **tx)
-                    .await?
-                    .flatten();
-            if owner != actor_id {
-                return Ok(Err(ClaimAdmission::ScopeDenied));
-            }
-            bypass_owner = false;
-        }
-    }
-    Ok(Ok((actor_id, bypass_owner)))
 }
 
 /// Claim all names atomically. Recovery may supersede a pending operation;
@@ -540,188 +273,6 @@ async fn acquire_inner(
     };
     tx.commit().await?;
     Ok(ClaimAdmission::Claimed(claim, scoped_private))
-}
-
-impl Claim {
-    /// A storage request may commit remotely even if its future disappears.
-    pub fn storage_started(&mut self) {
-        self.unknown_on_drop = true;
-    }
-
-    /// No storage request remains in flight or has an ambiguous outcome.
-    pub fn storage_confirmed(&mut self) {
-        self.unknown_on_drop = false;
-    }
-
-    /// Whether this operation inherited an uncertain filename authority.
-    pub fn retained(&self) -> bool {
-        self.retained
-    }
-
-    /// Lock and verify every claim before changing application metadata.
-    /// Waits in the write queue with other claim operations; see `begin_write`.
-    pub async fn transaction(&self) -> Result<WriteTransaction> {
-        let mut tx = crate::begin_write(&self.pool).await?;
-        self.verify(&mut tx).await?;
-        Ok(tx)
-    }
-
-    /// Like [`Self::transaction`], for metadata changes that write an audit
-    /// row naming `actor`. Returns the id the row names, `None` when that
-    /// account was deleted after the claim was taken: the claim still
-    /// finishes the work it authorized. See [`crate::audit::lock_actor`].
-    pub async fn transaction_naming(
-        &self,
-        actor: Option<i64>,
-    ) -> Result<(WriteTransaction, Option<i64>)> {
-        let mut tx = crate::begin_write(&self.pool).await?;
-        let actor = crate::audit::lock_actor(&mut tx, actor).await?;
-        self.verify(&mut tx).await?;
-        Ok((tx, actor))
-    }
-
-    /// Verify this claim in a caller's batch metadata transaction.
-    pub async fn verify(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
-        for name in &self.names {
-            let result = sqlx::query(crate::sq(
-                "UPDATE media_uploads SET token = token WHERE filename = $1 AND token = $2",
-            ))
-            .bind(name)
-            .bind(&self.token)
-            .execute(&mut **tx)
-            .await
-            .context("verifying media operation token")?;
-            ensure!(
-                result.rows_affected() == 1,
-                "media operation was superseded"
-            );
-        }
-        Ok(())
-    }
-
-    /// Preserve authority over a source replica left by a confirmed copy.
-    /// The current verified row keeps its visibility; later name reuse does not.
-    pub async fn retain_replica(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
-        for name in &self.names {
-            let result = sqlx::query(crate::sq(
-                "UPDATE media_uploads SET retain_authority = TRUE WHERE filename = $1 AND token = $2",
-            ))
-            .bind(name)
-            .bind(&self.token)
-            .execute(&mut **tx)
-            .await?;
-            ensure!(
-                result.rows_affected() == 1,
-                "media operation was superseded"
-            );
-        }
-        Ok(())
-    }
-
-    /// Release confirmed work, preserving any previously uncertain authority.
-    pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
-        for name in &self.names {
-            self.release_name(tx, name, verified).await?;
-        }
-        Ok(())
-    }
-
-    async fn release_name(
-        &self,
-        tx: &mut Transaction<'_, Db>,
-        name: &str,
-        verified: bool,
-    ) -> Result<()> {
-        sqlx::query(crate::sq(
-            "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
-        )).bind(name).bind(&self.token).execute(&mut **tx).await?;
-        sqlx::query(crate::sq(
-            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1,
-             backend = CASE WHEN verified OR $1 THEN NULL ELSE backend END
-             WHERE filename = $2 AND token = $3",
-        ))
-        .bind(verified)
-        .bind(name)
-        .bind(&self.token)
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
-    }
-
-    /// Mark a committed metadata transaction complete so Drop cannot undo it.
-    pub fn committed(&mut self) {
-        self.armed = false;
-        active_tokens()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(&self.token);
-    }
-
-    /// Complete a confirmed operation that needs no further metadata changes.
-    pub async fn finish(mut self) -> Result<()> {
-        let mut tx = self.transaction().await?;
-        self.release(&mut tx, true).await?;
-        tx.commit().await?;
-        self.committed();
-        Ok(())
-    }
-
-    /// Record an uncertain storage outcome before returning a retryable error.
-    pub async fn uncertain(mut self) -> Result<()> {
-        mark_uncertain(&self.pool, &self.token).await?;
-        self.committed();
-        Ok(())
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        active_tokens()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(&self.token);
-        if !self.armed {
-            return;
-        }
-        // Cancellation may happen after a remote write committed. Never drop
-        // its read/ownership authority just because the request disappeared.
-        let pool = self.pool.clone();
-        let token = self.token.clone();
-        let unknown = self.unknown_on_drop;
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                if unknown {
-                    let _ = mark_uncertain(&pool, &token).await;
-                } else {
-                    let result: Result<()> = async {
-                        let mut tx = crate::begin_write(&pool).await?;
-                        sqlx::query(crate::sq("DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE"))
-                            .bind(&token).execute(&mut **tx).await?;
-                        sqlx::query(crate::sq("UPDATE media_uploads SET pending = FALSE WHERE token = $1"))
-                            .bind(&token).execute(&mut **tx).await?;
-                        tx.commit().await?;
-                        Ok(())
-                    }.await;
-                    if let Err(error) = result { eprintln!("media claim cleanup failed: {error}"); }
-                }
-            });
-        }
-    }
-}
-
-/// Keep read and ownership authority for an operation whose storage outcome
-/// is unknown, over the names it has not released.
-async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
-    let mut tx = crate::begin_write(pool).await?;
-    sqlx::query(crate::sq(
-        "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-         retain_authority = TRUE WHERE token = $1 AND pending = TRUE",
-    ))
-    .bind(token)
-    .execute(&mut **tx)
-    .await?;
-    tx.commit().await?;
-    Ok(())
 }
 
 /// Find a completed upload with matching bytes and visibility in one folder.
@@ -1014,10 +565,16 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
+mod actors;
+mod claim;
 mod encodes;
 mod moved_name;
 mod mutation_authority;
 mod stored_files;
+pub use actors::{MutationPurpose, UploadActor};
+use actors::{current_mutator, current_uploader};
+pub use claim::Claim;
+use claim::{active_tokens, locally_active};
 pub use mutation_authority::*;
 pub use stored_files::storage_of_closed_name;
 
