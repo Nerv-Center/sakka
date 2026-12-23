@@ -221,7 +221,8 @@ impl AddressKind {
         match self {
             Self::Url => {
                 let start = value.len() - value.trim_ascii_start().len();
-                vec![start..start + value.trim_ascii().len()]
+                let end = start + value.trim_ascii().len();
+                std::iter::once(start..end).collect()
             }
             Self::Srcset => srcset_urls(value),
             Self::Css => css_urls(value),
