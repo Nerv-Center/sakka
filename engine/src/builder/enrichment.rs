@@ -1,6 +1,7 @@
 //! Loads database build settings and enriches rendered output asynchronously.
 
 mod components;
+mod media;
 pub(super) use components::append_component_vars;
 
 use crate::builder::BuildReport;
@@ -13,6 +14,7 @@ use crate::builder::render::render_with_portals;
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
+use sakka_content::render::library_media::MediaAddresses;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -497,8 +499,9 @@ pub(super) async fn build_in_generation(
 
     // Inject per-scope background effect and decoration layer config into
     // all HTML pages. The homepage scope follows the homepage theme setting.
-    inject_bg_effect(&output_dir, &pool, &themes_dir, &site).await?;
-    inject_deco_layers(&output_dir, &pool, &themes_dir, &site).await?;
+    let addresses = MediaAddresses::new(&config.base_url, &config.media);
+    inject_bg_effect(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
+    inject_deco_layers(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
 
     // Inject analytics script into all HTML pages (only if feature enabled).
     // It reads sakka.toml and rewrites every page, so it runs off the runtime.
@@ -656,14 +659,16 @@ pub(super) async fn inject_bg_effect(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
     site: &crate::site_themes::SiteThemes,
+    addresses: &MediaAddresses,
 ) -> Result<()> {
     use crate::api::themes::appearance::{BACKGROUND_KEY, resolve_scope_map};
 
-    let map: serde_json::Map<String, serde_json::Value> =
+    let mut map: serde_json::Map<String, serde_json::Value> =
         resolve_scope_map(pool, themes_dir, site, BACKGROUND_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }
+    media::correct_addresses(&mut map, pool, addresses).await?;
 
     let js_content = format!(
         "window.__sakka_bg_scopes={};",
@@ -747,14 +752,16 @@ pub(super) async fn inject_deco_layers(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
     site: &crate::site_themes::SiteThemes,
+    addresses: &MediaAddresses,
 ) -> Result<()> {
     use crate::api::themes::appearance::{DECORATION_KEY, resolve_scope_map};
 
-    let map: serde_json::Map<String, serde_json::Value> =
+    let mut map: serde_json::Map<String, serde_json::Value> =
         resolve_scope_map(pool, themes_dir, site, DECORATION_KEY).await?;
     if map.is_empty() {
         return Ok(());
     }
+    media::correct_addresses(&mut map, pool, addresses).await?;
 
     let js_content = format!(
         "window.__sakka_deco_layers={};",

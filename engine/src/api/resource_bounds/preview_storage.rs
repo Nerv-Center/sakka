@@ -133,7 +133,11 @@ async fn finishing_a_large_preview_leaves_the_runtime_thread_free() {
     html.push_str(&"<a>".repeat(64 * 1024));
     let cost = loop {
         let started = Instant::now();
-        std::hint::black_box(library_media::apply_to_html(&html, &[], &HashMap::new()));
+        std::hint::black_box(library_media::apply_to_html(
+            &html,
+            &library_media::MediaAddresses::default(),
+            &HashMap::new(),
+        ));
         let cost = started.elapsed();
         if cost >= Duration::from_secs(1) {
             break cost;

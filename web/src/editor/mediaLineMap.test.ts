@@ -84,6 +84,15 @@ describe('injectMediaLineAttrs', () => {
     expect(result).toBe(html)
   })
 
+  it('matches media in the storages of the site only', () => {
+    const map = new Map([['blog/photo.jpg', 3]])
+    const bases = ['https://cdn.example/files', '/media']
+    const stored = '<img src="https://cdn.example/files/blog/photo.jpg" alt="">'
+    expect(injectMediaLineAttrs(stored, map, bases)).toContain('data-media-line="3"')
+    const other = '<img src="https://other.example/files/blog/photo.jpg" alt="">'
+    expect(injectMediaLineAttrs(other, map, bases)).toBe(other)
+  })
+
   it('handles empty map', () => {
     const html = '<img src="/media/hero.jpg">'
     const result = injectMediaLineAttrs(html, new Map())
