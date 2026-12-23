@@ -4,6 +4,7 @@ use axum::response::IntoResponse;
 use tempfile::TempDir;
 
 mod read_boundary;
+mod remote_redirect;
 mod scoped_legacy;
 
 fn anon_request() -> axum::http::Request<axum::body::Body> {

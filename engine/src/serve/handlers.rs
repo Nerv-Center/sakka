@@ -79,6 +79,10 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// Non-image files are served directly.  All image responses include
 /// `Vary: Accept` so caches store each variant separately.
 ///
+/// A file on a remote storage passes the same checks and is answered with a
+/// redirect to that storage: a signed address for a private file, the public
+/// address for any other.
+///
 /// Cache-Control invariant: private files that pass the auth gate receive
 /// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
 /// cache the bytes and serve them to subsequent anonymous requesters.
@@ -93,13 +97,17 @@ pub(super) async fn serve_media(
 
     let media_dir = state.project_dir.join("media");
 
-    let crate::media_read::ResolvedMedia {
-        name: path,
-        path: file_path,
-    } = match crate::media_read::resolve_async(media_dir.clone(), path).await {
-        Ok(resolved) => resolved,
+    let resolved = crate::media_read::resolve_async(media_dir.clone(), path.clone()).await;
+    let (path, file_path) = match resolved {
+        Ok(resolved) => (resolved.name, Some(resolved.path)),
         Err(crate::media_read::ResolveError::InvalidName) => {
             return StatusCode::BAD_REQUEST.into_response();
+        }
+        // A file on a remote storage has no copy here.
+        Err(crate::media_read::ResolveError::NotFound)
+            if crate::media_read::validate_name(&path).is_ok() =>
+        {
+            (path, None)
         }
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
@@ -157,7 +165,15 @@ pub(super) async fn serve_media(
         tracing::error!(%error, "could not verify media privacy");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    match crate::media_read::row_requirement(&path, &facts) {
+    let remote = facts
+        .selected_row()
+        .filter(|row| !state.local_media_backends.contains(&row.backend));
+    let requirement = if remote.is_some() {
+        crate::media_read::remote_row_requirement(&path, &facts)
+    } else {
+        crate::media_read::row_requirement(&path, &facts)
+    };
+    match requirement {
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
         Ok(Some(candidate)) => {
             let Some(row) = facts.media_row(&candidate) else {
@@ -196,6 +212,22 @@ pub(super) async fn serve_media(
         reached.notify_one();
         release.notified().await;
     }
+
+    if let Some(row) = remote {
+        // The row of another file, which `path` may be a variant of, says
+        // nothing about an object called `path`.
+        if row.filename != path {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let redirect = storage_redirect(&state, row, is_private_response).await;
+        if !media_read_unchanged(&state.pool, &versions).await {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return redirect.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
+    }
+    let Some(file_path) = file_path else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
 
     // Parse Accept header for content negotiation
     let accept = req
@@ -267,6 +299,48 @@ pub(super) async fn serve_media(
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// The redirect to the storage that holds `row`'s file, for a reader who may
+/// see it. `None` when the storage has no running client or gives no address.
+async fn storage_redirect(
+    state: &AppState,
+    row: &sakka_db::media::MediaRow,
+    is_private: bool,
+) -> Option<axum::response::Response> {
+    let storage = state.backend(&row.backend)?;
+    let address = if is_private {
+        storage
+            .presigned_url(&row.filename, api::media::PRESIGNED_URL_EXPIRY_SECS)
+            .await?
+    } else {
+        let config = match crate::site_config::load(&state.project_dir).await {
+            Ok(config) => config,
+            Err(error) => {
+                tracing::error!(%error, "could not read the media storage address");
+                return None;
+            }
+        };
+        // `/media`, the base of a storage without a public address, is no
+        // URL, so it cannot redirect to itself.
+        let mut url = url::Url::parse(&config.media.backend_base_url(&row.backend)).ok()?;
+        url.path_segments_mut()
+            .ok()?
+            .pop_if_empty()
+            .extend(row.filename.split('/'));
+        url.into()
+    };
+    let mut response = StatusCode::FOUND.into_response();
+    response
+        .headers_mut()
+        .insert(header::LOCATION, HeaderValue::from_str(&address).ok()?);
+    if is_private {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    Some(response)
 }
 
 async fn media_read_unchanged(

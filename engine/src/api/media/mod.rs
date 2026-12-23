@@ -857,6 +857,7 @@ pub(crate) async fn test_session_headers(pool: &sakka_db::Pool, user_id: i64) ->
     headers
 }
 
+pub(crate) use listing::PRESIGNED_URL_EXPIRY_SECS;
 #[cfg(test)]
 use listing::apply_presigned_url;
 #[cfg(all(test, feature = "s3"))]
