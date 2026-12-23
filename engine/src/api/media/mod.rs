@@ -49,6 +49,8 @@ pub struct MediaBackendsResponse {
     pub default_backend: String,
     /// The names of all configured backends, sorted.
     pub backends: Vec<String>,
+    /// Which of `backends` are S3 storages.
+    pub s3_backends: Vec<String>,
 }
 
 /// `GET /api/media/backends` — list available named media backends.
@@ -60,11 +62,18 @@ pub async fn list_backends(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<MediaBackendsResponse>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
-    let mut names: Vec<String> = config.media.resolved_backends().keys().cloned().collect();
+    let backends = config.media.resolved_backends();
+    let mut names: Vec<String> = backends.keys().cloned().collect();
     names.sort();
+    let s3_backends = names
+        .iter()
+        .filter(|name| backends[name.as_str()].backend_type == "s3")
+        .cloned()
+        .collect();
     Ok(Json(MediaBackendsResponse {
         default_backend: config.media.default_backend_name().to_string(),
         backends: names,
+        s3_backends,
     }))
 }
 

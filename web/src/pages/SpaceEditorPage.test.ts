@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import {
-  getSpace, getSettings, listSpaces, listCategories,
+  getSpace, updateSpace, getSettings, listSpaces, listCategories,
   listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes,
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.mocked(listUsers).mockResolvedValue([])
   vi.mocked(getThemeAssignments).mockResolvedValue([])
   vi.mocked(listGitRemotes).mockResolvedValue([])
-  vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['bunny', 'local'] })
+  vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
 })
 
 function storageSelect(wrapper: ReturnType<typeof mount>) {
@@ -57,8 +57,30 @@ describe('space editor instance defaults', () => {
     expect((select.props('options') as { name: string, slug: string }[])[0]).toEqual({ name: 'Instance default (local)', slug: '' })
   })
 
+  it('marks S3 storages by name and saves the bare name', async () => {
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, backend_name: 'bunny' } as never)
+    const wrapper = await render()
+    const select = storageSelect(wrapper)!
+    expect(select.props('options')).toEqual([
+      { name: 'Instance default (local)', slug: '' },
+      { name: 'bunny (S3)', slug: 'bunny' },
+      { name: 'local', slug: 'local' },
+    ])
+    select.vm.$emit('update:modelValue', 'bunny')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === en.pages.spaceEditorPage.save)!.trigger('click')
+    await flushPromises()
+    expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ backend_name: 'bunny' }))
+  })
+
+  it('marks an S3 instance default', async () => {
+    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'bunny', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
+    const select = storageSelect(await render())!
+    expect(select.props('placeholder')).toBe('Instance default (bunny (S3))')
+  })
+
   it('hides the media section when there is a single backend', async () => {
-    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['local'] })
+    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['local'], s3_backends: [] })
     const wrapper = await render()
     expect(wrapper.text()).not.toContain(en.pages.spaceEditorPage.labelStorageBackend)
   })

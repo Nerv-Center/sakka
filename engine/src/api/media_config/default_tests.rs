@@ -272,3 +272,12 @@ async fn the_config_names_the_storage_of_private_uploads_under_an_s3_default() {
         [Some(json!(null)), Some(json!(null))]
     );
 }
+
+#[tokio::test]
+async fn the_backend_names_say_which_storages_are_s3() {
+    let running = server(&format!("{BASE}{BACKENDS}")).await;
+    let (status, list) = send_to(&running, "GET", "/media/backends", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["backends"], json!(["archive", "cold", "local"]));
+    assert_eq!(list["s3_backends"], json!(["cold"]));
+}

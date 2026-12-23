@@ -14,7 +14,7 @@ it('listAdminMedia sends the post filter', async () => {
 })
 
 it('listMediaBackends returns the default backend with the names', async () => {
-  const body = { default_backend: 'local', backends: ['bunny', 'local'] }
+  const body = { default_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body))))
   await expect(listMediaBackends()).resolves.toEqual(body)
 })
