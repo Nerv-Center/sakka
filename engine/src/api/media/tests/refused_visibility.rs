@@ -1,13 +1,21 @@
-//! A refused change of who may see a video leaves its encodes in place.
+//! A refused change of who may see a video, or of its details, leaves its
+//! encodes in place.
 
 use crate::api::rbac_http_test::{create_test_user, make_state, put_request};
 use axum::http::StatusCode;
 use sakka_db::test_support::{HANG_LIMIT, baitai_jobs::finish_video};
 use tower::ServiceExt;
 
-/// Ask to make a private video public, with a storage history that is not
-/// clear or with a session that ends before the change is stored.
-async fn assert_refused(unclear_history: bool, expected: StatusCode) {
+/// Ask to change a private video at `path`, with a storage history that is
+/// not clear or with a session that ends at `pause`, before the change is
+/// stored.
+async fn assert_refused(
+    pause: &'static str,
+    path: &str,
+    change: serde_json::Value,
+    unclear_history: bool,
+    expected: StatusCode,
+) {
     const USER: &str = "film-maker";
     let tmp = tempfile::tempdir().unwrap();
     let state = make_state(tmp.path()).await;
@@ -37,13 +45,8 @@ async fn assert_refused(unclear_history: bool, expected: StatusCode) {
         .await
         .unwrap();
     }
-    let (mut started, resume) =
-        crate::api::auth::credential_race_tests::install("media-visibility-final", USER);
-    let request = put_request(
-        "/media-visibility/clip.mov",
-        Some(&session),
-        serde_json::json!({"is_private": false}),
-    );
+    let (mut started, resume) = crate::api::auth::credential_race_tests::install(pause, USER);
+    let request = put_request(path, Some(&session), change);
     let mut answer = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
     let status = tokio::time::timeout(HANG_LIMIT, async {
         tokio::select! {
@@ -65,6 +68,10 @@ async fn assert_refused(unclear_history: bool, expected: StatusCode) {
         .unwrap()
         .unwrap();
     assert!(stored.is_private);
+    let blocked = sakka_db::media::uploads::read_blocked(pool, "clip.mov")
+        .await
+        .unwrap();
+    assert!(!blocked);
     let encode = sakka_db::baitai_jobs::video_variant(pool, "clip.mov")
         .await
         .unwrap();
@@ -73,6 +80,30 @@ async fn assert_refused(unclear_history: bool, expected: StatusCode) {
 
 #[tokio::test]
 async fn a_refused_publication_keeps_the_encodes() {
-    assert_refused(true, StatusCode::CONFLICT).await;
-    assert_refused(false, StatusCode::UNAUTHORIZED).await;
+    for (unclear_history, expected) in [
+        (true, StatusCode::CONFLICT),
+        (false, StatusCode::UNAUTHORIZED),
+    ] {
+        let change = serde_json::json!({"is_private": false});
+        assert_refused(
+            "media-visibility-final",
+            "/media-visibility/clip.mov",
+            change,
+            unclear_history,
+            expected,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn a_refused_change_of_the_details_keeps_the_encodes() {
+    assert_refused(
+        "media-metadata-final",
+        "/media-metadata/clip.mov",
+        serde_json::json!({"alt_text": "A street at night"}),
+        false,
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
 }

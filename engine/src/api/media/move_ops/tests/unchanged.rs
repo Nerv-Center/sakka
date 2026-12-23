@@ -414,3 +414,35 @@ async fn a_bulk_move_that_meets_a_database_error_puts_its_files_back() {
     let local = setup.state.backend("local").unwrap();
     assert!(local.get("news/a.mov").await.is_err());
 }
+
+#[tokio::test]
+async fn a_name_closed_by_a_move_can_be_used_again_after_a_delete() {
+    let setup = Setup::new().await;
+    let pool = &setup.state.pool;
+    settings::set(pool, settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES, "0")
+        .await
+        .unwrap();
+    setup.add("a.mov").await;
+    // A folder in place of the thumbnail, which no deletion removes.
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    let folder = setup.tmp.path().join("media").join(thumbnail);
+    std::fs::create_dir_all(folder.join("inside")).unwrap();
+    let body = serde_json::json!({"from": "a.mov", "to": "news/a.mov"});
+    assert_eq!(setup.post("/admin/media/move", body).await, StatusCode::OK);
+
+    let while_closed = b"\0\0\0\x14ftypqt  while closed";
+    let (status, answer) = setup.upload(while_closed).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer[0]["name"], "a-2.mov");
+    assert_ne!(setup.delete("a.mov").await, StatusCode::OK);
+
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(setup.delete("a.mov").await, StatusCode::OK);
+    let after = b"\0\0\0\x14ftypqt  after the delete";
+    let (status, answer) = setup.upload(after).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer[0]["name"], "a.mov");
+    let local = setup.state.backend("local").unwrap();
+    assert_eq!(local.get("a.mov").await.unwrap(), after);
+    assert_eq!(local.get("news/a.mov").await.unwrap(), BYTES);
+}
