@@ -29,6 +29,15 @@ describe('publication time', () => {
     expect((state.value.publishAt as { value: unknown }).value).toBeNull()
     wrapper.unmount()
   })
+  it('keeps the parts of a schedule time while its year is typed', async () => {
+    const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
+    const field = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+    for (const year of ['0002', '0020', '0202', '2028']) {
+      await field.setValue(`${year}-01-01T09:30`)
+      expect(field.element.value).toBe(`${year}-01-01T09:30`)
+    }
+    wrapper.unmount()
+  })
   it('keeps an incomplete date in the form instead of silently retaining the old timestamp', async () => {
     const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
     await wrapper.get('input[type="date"]').setValue('')

@@ -50,8 +50,8 @@ const localPublishAt = computed({
     const d = new Date(publishAt.value)
     if (isNaN(d.getTime())) return ''
     // Format as YYYY-MM-DDTHH:MM for datetime-local input
-    const pad = (n: number) => n.toString().padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+    const pad = (n: number, digits = 2) => n.toString().padStart(digits, '0')
+    return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
   },
   set(val: string) {
     if (!val) {
