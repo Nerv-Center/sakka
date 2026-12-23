@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::{UploadAdmission, cpu};
 use crate::api::ApiError;
+use crate::api::media::operations::delete_variants;
 use crate::compiler_process::CompileError;
 use crate::compiler_process::raster::WebpOutcome;
 use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
@@ -27,11 +28,12 @@ pub(super) async fn schedule(
     source: Bytes,
     backend: Arc<dyn MediaBackend>,
     name: String,
-    options: Options,
+    mut options: Options,
     mut claim: Claim,
     raster: CompilerService,
 ) -> Result<(), ApiError> {
-    if options.webp.is_none() && !options.thumbnail && !options.probe {
+    let has_work = options.webp.is_some() || options.thumbnail || options.probe;
+    if !has_work && !claim.retained() {
         claim.finish().await?;
         return Ok(());
     }
@@ -40,6 +42,17 @@ pub(super) async fn schedule(
             permit,
             destination: _destination,
         } = admission;
+        // An earlier file of the name may have left versions, which would be
+        // served for this one. The claim keeps every other writer away. When
+        // they cannot be deleted, no more is asked of the storage: the
+        // original can be read, and the name keeps its record.
+        if claim.retained()
+            && let Err(error) = delete_variants(backend.as_ref(), &name).await
+        {
+            tracing::error!("Failed to delete old variants of '{name}': {error}");
+            options.webp = None;
+            options.thumbnail = false;
+        }
         let source_name = name.clone();
         let result = cpu::run(permit, move || {
             let webp = options.webp.as_ref().and_then(|config| {
@@ -122,19 +135,6 @@ fn webp_variant(result: Result<WebpOutcome, CompileError>, name: &str) -> Option
     }
 }
 
-/// Store a version in place of one that an earlier file of the name may have
-/// left. The claim on the name keeps every other writer away. A storage in a
-/// folder does not overwrite a file, so the old one is deleted first.
-async fn replace(
-    backend: &dyn MediaBackend,
-    path: &str,
-    data: &[u8],
-    content_type: &str,
-) -> anyhow::Result<sakka_media::MediaEntry> {
-    backend.delete(path).await?;
-    backend.upload(path, data, content_type).await
-}
-
 async fn write_outputs(
     claim: &mut Claim,
     backend: &dyn MediaBackend,
@@ -159,14 +159,7 @@ async fn write_outputs(
             continue;
         };
         claim.storage_started();
-        let written = if claim.retained() {
-            replace(backend, &path, &data, content_type)
-                .await
-                .map_err(UploadNewError::Unknown)
-        } else {
-            backend.upload_new(&path, &data, content_type).await
-        };
-        match written {
+        match backend.upload_new(&path, &data, content_type).await {
             Ok(_) | Err(UploadNewError::Conflict) => {
                 claim.storage_confirmed();
             }
