@@ -409,3 +409,71 @@ describe('MediaPage upload backend', () => {
     }
   })
 })
+
+describe('MediaPage storage choice', () => {
+  const cold = { ...local, name: 'cold', type: 's3' }
+  const space = (slug: string, name: string, visibility: 'public' | 'private') =>
+    ({ slug, name, space_type: 'blog', category_count: 0, visibility })
+
+  beforeEach(() => {
+    vi.mocked(getMediaConfig).mockResolvedValue({ ...initialConfig, backends: [cold, local] })
+    vi.mocked(listSpaces).mockResolvedValue([space('news', 'News', 'public'), space('vault', 'Vault', 'private')])
+    vi.mocked(listAdminMedia).mockResolvedValue(
+      ['news/a.png', 'vault/b.png'].map(filename => ({ ...existingFile, filename })))
+    vi.mocked(uploadMedia).mockResolvedValue([])
+  })
+
+  const openTab = (wrapper: VueWrapper, name: string) =>
+    wrapper.findAll('button').find(b => b.text().startsWith(name))!.trigger('click')
+  const selects = (wrapper: VueWrapper) => panel(wrapper)!.findAll('select')
+  async function pickS3(wrapper: VueWrapper, target: string) {
+    await selects(wrapper)[0]!.setValue(target)
+    await selects(wrapper)[1]!.setValue('cold')
+  }
+
+  it('does not use the S3 storage of a public upload for files dropped on a private space', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await chooseFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', 'cold', undefined)
+    expect(panel(wrapper)).toBeUndefined()
+
+    await openTab(wrapper, 'Vault')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenCalledTimes(2)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', undefined, 'local')
+  })
+
+  it('clears the choice when the space changes in the open panel', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await selects(wrapper)[0]!.setValue('vault')
+    expect(selects(wrapper)[1]!.element.value).toBe('local')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', undefined, 'local')
+  })
+
+  it('clears the choice after files dropped on the open panel are stored', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', 'cold', undefined)
+    expect(selects(wrapper)[1]!.element.value).toBe('local')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', undefined, 'local')
+  })
+
+  it.each(['Cancel', 'Upload'])('clears the choice when %s closes the panel', async button => {
+    const wrapper = await render()
+    await openTab(wrapper, 'News')
+    await openPanel(wrapper)
+    await selects(wrapper)[1]!.setValue('cold')
+    await wrapper.findAll('button').find(b => b.text() === button)!.trigger('click')
+    expect(panel(wrapper)).toBeUndefined()
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', undefined, 'local')
+  })
+})

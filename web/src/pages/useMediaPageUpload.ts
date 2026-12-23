@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { HttpError } from '@/api/http-error'
 import { getMediaConfig, uploadMedia } from '@/api/media'
 import type { MediaConfigResponse } from '@/api/types'
@@ -32,6 +32,10 @@ export function useMediaPageUpload(
 
   // Null follows the default. An empty string requires a fresh selection.
   const backendChoice = ref<string | null>(null)
+  // A choice counts for one upload to the space it was made for, while the person can see it.
+  function clearBackendChoice() { backendChoice.value = null }
+  watch(targetSpace, clearBackendChoice, { flush: 'sync' })
+  watch(showUpload, open => { if (!open) clearBackendChoice() }, { flush: 'sync' })
   const effectiveDefault = computed(() => {
     if (refreshFailed.value) return null
     const name = targetIsPrivate() ? config.value?.private_upload_default : config.value?.upload_default
@@ -94,6 +98,7 @@ export function useMediaPageUpload(
     const expectedDefault = backend ? undefined : effectiveDefault.value ?? undefined
     try {
       await uploadMedia(files, space, backend, expectedDefault)
+      clearBackendChoice()
       if (closeOnSuccess) showUpload.value = false
     } catch (e: unknown) {
       error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
