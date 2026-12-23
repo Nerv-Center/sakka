@@ -7,6 +7,7 @@ import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/e
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
+import type { StoredState } from './useEditorState'
 
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
 /** What the form lacks before it can be saved. */
@@ -24,8 +25,8 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   isLiveMode: Ref<boolean>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
-  /** The stored publish time of a post that is not a draft. */
-  storedTime: Ref<string | null>
+  /** The draft state and publish time the server has. */
+  stored: Ref<StoredState | null>
   /** Whether the form takes the time from a page that is not public yet, which makes it a draft. */
   timeRemoved: ComputedRef<boolean>
   /** Whether the user may change only a part of the post; that ends with the block. */
@@ -153,7 +154,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
-      opts.storedTime.value = sent.draft ? null : sent.publishAt
+      opts.stored.value = { draft: sent.draft, publishAt: sent.publishAt }
       if (endsBlock) {
         opts.blockedTime.value = null
         opts.limitedEditing.value = false

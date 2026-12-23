@@ -54,7 +54,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postId,
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, storedTime, timeRemoved, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, timeRemoved, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
     isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, init: initState, loadPost, reset: resetState,
   } = es
@@ -379,7 +379,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, isLiveMode, blockedTime, storedTime, timeRemoved, limitedEditing, isDirty, error,
+    isEditing, postStatus, isLiveMode, blockedTime, stored, timeRemoved, limitedEditing, isDirty, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {

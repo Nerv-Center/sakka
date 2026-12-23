@@ -43,7 +43,7 @@ function openPrivatePost() {
     slugManuallyEdited: state.slugManuallyEdited,
     selectedSpace: state.selectedSpace, selectedCategory: state.selectedCategory,
     effectiveSlug: state.effectiveSlug, isEditing: state.isEditing, postStatus: state.postStatus, isLiveMode: ref(false),
-    blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, storedTime: state.storedTime, timeRemoved: state.timeRemoved,
+    blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, stored: state.stored, timeRemoved: state.timeRemoved,
     isDirty: ref(false), error: ref(''),
     takeSnapshot: vi.fn(), resetBaseline: vi.fn(),
     draftAutosave: {

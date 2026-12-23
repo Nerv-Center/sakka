@@ -51,7 +51,7 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     isLiveMode: ref(false),
     blockedTime: ref(null),
     limitedEditing: ref(false),
-    storedTime: ref(null),
+    stored: ref(null),
     timeRemoved: computed(() => false),
     error: ref(''),
     isDirty: ref(false),

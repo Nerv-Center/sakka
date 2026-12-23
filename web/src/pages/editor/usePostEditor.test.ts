@@ -293,6 +293,16 @@ describe('a page that loses its publication time', () => {
     expect(again.editor.postStatus.value).toBe('draft')
   })
 
+  it.each(['2000-01-01', '2026-12-01T09:00:00', 'soon'])('becomes a draft when its stored time %s cannot be read', async (text) => {
+    const page = await load({ publish_at: text })
+    expect(page.wrapper.text()).toContain('Invalid publish time')
+    expect(page.wrapper.text()).not.toContain('Published')
+    await clear(page)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[true, '']])
+    expect(page.editor.postStatus.value).toBe('draft')
+  })
+
   it('sends nothing for an article', async () => {
     const page = await load({}, 'blog')
     await clear(page)

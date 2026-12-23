@@ -3,6 +3,7 @@ import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useLocale } from '@/composables/useLocale'
 import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
+import type { EditorPostStatus } from '@/composables/useEditorState'
 
 const props = defineProps<{
   postId: number | null
@@ -14,7 +15,7 @@ const props = defineProps<{
   tags: string[]
   publishedAt: string
   wordCount: number
-  status: 'draft' | 'scheduled' | 'published'
+  status: EditorPostStatus
   /** The publish time of a blocked schedule; it takes the place of the status. */
   blockedTime: string | null
   /** The user may change only the title here. */
@@ -47,11 +48,15 @@ const formattedWordCount = computed(() => {
   try { return n(props.wordCount) } catch { return String(props.wordCount) }
 })
 
-const statusLabel = computed(() => (props.blockedTime ? scheduleBlockedLabel(props.blockedTime) : t(`editor.head.status.${props.status}`)).toUpperCase())
+const statusLabel = computed(() => {
+  if (props.blockedTime) return scheduleBlockedLabel(props.blockedTime).toUpperCase()
+  return t(props.status === 'invalidPublishAt' ? 'content.postTable.statusInvalidPublishAt' : `editor.head.status.${props.status}`).toUpperCase()
+})
 const statusColor = computed(() => props.blockedTime ? 'var(--admin-warning-text)' : ({
   draft: 'var(--admin-muted)',
   scheduled: 'var(--admin-warning)',
   published: 'var(--admin-success-text)',
+  invalidPublishAt: 'var(--admin-warning-text)',
 }[props.status]))
 
 // ── Title editing ─────────────────────────────────────────────────────────────

@@ -93,6 +93,8 @@ describe('ManuscriptHead — shell', () => {
   })
 
   it('shows Schedule blocked with the time in place of the status', () => {
+    const unreadable = mount(ManuscriptHead, { props: makeProps({ status: 'invalidPublishAt' }), global: { plugins: [i18n] } })
+    expect(unreadable.get('.status').text()).toBe('INVALID PUBLISH TIME')
     const blockedTime = '2026-12-26T09:00:00Z'
     const w = mount(ManuscriptHead, { props: makeProps({ blockedTime }), global: { plugins: [i18n] } })
     const status = w.get('[data-testid="head-dateline"] .status')

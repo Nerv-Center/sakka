@@ -32,6 +32,7 @@ const statusLabel = computed(() => {
     case 'draft': return t('editor.publishingBlock.statusDraft')
     case 'scheduled': return t('editor.publishingBlock.statusScheduled')
     case 'published': return t('editor.publishingBlock.statusPublished')
+    case 'invalidPublishAt': return t('content.postTable.statusInvalidPublishAt')
     // Unknown status (future variant): read as draft rather than crash.
     default: return t('editor.publishingBlock.statusDraft')
   }
@@ -40,7 +41,7 @@ const statusLabel = computed(() => {
 // Unknown status (future variant) reads as draft, like the label above.
 const statusBadgeVariant = computed(() => {
   if (scheduleBlocked.value) return statusVariant('scheduleBlocked')
-  return statusVariant(postStatus.value === 'scheduled' || postStatus.value === 'published' ? postStatus.value : 'draft')
+  return statusVariant(['scheduled', 'published', 'invalidPublishAt'].includes(postStatus.value) ? postStatus.value : 'draft')
 })
 
 // Convert UTC RFC3339 to local datetime-local input value

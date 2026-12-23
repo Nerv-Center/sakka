@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { EditorTab } from '@/composables/useEditorTabs'
 import type { EditorSaveState, MissingReason } from '@/composables/useEditorSave'
 import ReasonButton from './ReasonButton.vue'
+import type { EditorPostStatus } from '@/composables/useEditorState'
 
 const props = withDefaults(defineProps<{
   activeTab: EditorTab
@@ -14,7 +15,7 @@ const props = withDefaults(defineProps<{
   missingReason?: MissingReason | null
   isDirty: boolean
   saveState: EditorSaveState
-  postStatus: 'draft' | 'scheduled' | 'published'
+  postStatus: EditorPostStatus
   hasScheduledDate: boolean
   /** Autosave mode hides manual save/publish actions, except retry after a failure. */
   showSaveActions?: boolean
