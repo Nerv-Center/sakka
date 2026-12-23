@@ -617,19 +617,29 @@ impl Claim {
     /// Release confirmed work, preserving any previously uncertain authority.
     pub async fn release(&self, tx: &mut Transaction<'_, Db>, verified: bool) -> Result<()> {
         for name in &self.names {
-            sqlx::query(crate::sq(
-                "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
-            )).bind(name).bind(&self.token).execute(&mut **tx).await?;
-            sqlx::query(crate::sq(
-                "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1
-                 WHERE filename = $2 AND token = $3",
-            ))
-            .bind(verified)
-            .bind(name)
-            .bind(&self.token)
-            .execute(&mut **tx)
-            .await?;
+            self.release_name(tx, name, verified).await?;
         }
+        Ok(())
+    }
+
+    async fn release_name(
+        &self,
+        tx: &mut Transaction<'_, Db>,
+        name: &str,
+        verified: bool,
+    ) -> Result<()> {
+        sqlx::query(crate::sq(
+            "DELETE FROM media_uploads WHERE filename = $1 AND token = $2 AND retain_authority = FALSE",
+        )).bind(name).bind(&self.token).execute(&mut **tx).await?;
+        sqlx::query(crate::sq(
+            "UPDATE media_uploads SET pending = FALSE, verified = verified OR $1
+             WHERE filename = $2 AND token = $3",
+        ))
+        .bind(verified)
+        .bind(name)
+        .bind(&self.token)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 
@@ -695,12 +705,12 @@ impl Drop for Claim {
 }
 
 /// Keep read and ownership authority for an operation whose storage outcome
-/// is unknown.
+/// is unknown, over the names it has not released.
 async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
-         retain_authority = TRUE WHERE token = $1",
+         retain_authority = TRUE WHERE token = $1 AND pending = TRUE",
     ))
     .bind(token)
     .execute(&mut **tx)
@@ -999,6 +1009,7 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
 }
 
 mod encodes;
+mod moved_name;
 mod mutation_authority;
 pub use mutation_authority::*;
 

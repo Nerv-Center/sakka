@@ -173,7 +173,7 @@ async fn a_bulk_move_whose_rows_fail_answers_500() {
 }
 
 #[tokio::test]
-async fn a_bulk_move_whose_variant_cleanup_fails_answers_500() {
+async fn a_bulk_move_whose_variant_cleanup_fails_answers_ok() {
     let (tmp, state, _owner, session) = setup().await;
     upload(&state, "a.png", b"a").await;
     let variant_dir = tmp
@@ -191,11 +191,9 @@ async fn a_bulk_move_whose_variant_cleanup_fails_answers_500() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(
-        body["error"],
-        "1 file(s) were moved in storage but the media database could not be updated. Run a media resync to reconcile."
-    );
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["moved"], json!([{"from":"a.png","to":"news/a.png"}]));
+    assert_eq!(body["failed"], json!([]));
 }
 
 #[tokio::test]

@@ -5,6 +5,7 @@ use super::*;
 mod audit;
 mod destination_name;
 mod migrate_access;
+mod old_name;
 mod records;
 mod reference_access;
 
