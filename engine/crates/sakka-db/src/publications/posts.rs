@@ -206,8 +206,8 @@ pub async fn enqueue_post_with(
 }
 /// Admit a schedule inside the caller's write transaction, for the requester it
 /// stored. Dispatch presents no credential: the requester's session may be long
-/// gone, and the current grant and owner checks still apply. `true` means a new
-/// queue row.
+/// gone. The account must not be disabled, and the current grant and owner checks
+/// still apply. `true` means a new queue row.
 pub(crate) async fn enqueue_scheduled_in(
     tx: &mut Tx<'_>,
     requested_by: i64,
@@ -217,7 +217,7 @@ pub(crate) async fn enqueue_scheduled_in(
 ) -> Result<(Operation, bool), DocumentError> {
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(tx).await?;
-    let actor = WriteActor::stored_requester(requested_by);
+    let actor = WriteActor::enabled_requester(tx, requested_by).await?;
     admit_in(
         tx,
         &actor,

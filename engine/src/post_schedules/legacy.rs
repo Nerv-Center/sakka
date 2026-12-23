@@ -1,15 +1,25 @@
 //! Legacy scheduled source publication excludes managed identities before reads,
 //! and publishes a post only while its stored author may still write it. A
-//! refused post keeps its `publish_at`.
+//! refused post keeps its `publish_at`. A post whose author is disabled also
+//! becomes a draft, so it needs explicit rescheduling.
 
 use crate::api::ApiError;
+use sakka_content::content::frontmatter::Frontmatter;
 use std::path::{Path, PathBuf};
+
+/// The source files one tick rewrote.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Rewritten {
+    pub published: usize,
+    /// Posts turned into drafts because their author is disabled.
+    pub blocked: usize,
+}
 
 pub(super) async fn publish_due(
     project: &Path,
     pool: &sakka_db::Pool,
     now: jiff::Timestamp,
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<Rewritten> {
     let project = project.to_owned();
     let pool = pool.clone();
     crate::mutation_store::operation::run(
@@ -31,7 +41,7 @@ pub(super) async fn publish_due(
                 }
             })
             .await?;
-            let mut changed = 0;
+            let mut rewritten = Rewritten::default();
             loop {
                 let (remaining, next) = tokio::task::spawn_blocking(move || {
                     let next = cursor.next();
@@ -39,7 +49,15 @@ pub(super) async fn publish_due(
                 })
                 .await?;
                 cursor = remaining;
-                let Some((path, raw)) = next else { break };
+                let Some(DuePost {
+                    path,
+                    mut frontmatter,
+                    body,
+                }) = next
+                else {
+                    break;
+                };
+                let mut blocked = false;
                 if let Some((space, category, slug)) = post_location(&content, &path)
                     && !sakka_db::post_schedules::legacy_publication_allowed(
                         &mut tx, space, category, slug,
@@ -50,22 +68,40 @@ pub(super) async fn publish_due(
                         path = %path.display(),
                         "scheduled publication refused: the post's author cannot write it"
                     );
-                    continue;
+                    blocked = sakka_db::post_schedules::block_for_disabled_author(
+                        &mut tx, space, category, slug,
+                    )
+                    .await?;
+                    if !blocked {
+                        continue;
+                    }
                 }
-                if changed == 0 {
+                if blocked {
+                    frontmatter.draft = true;
+                } else {
+                    frontmatter.publish_at = None;
+                }
+                let Ok(raw) = frontmatter.serialize_with_body(&body) else {
+                    continue;
+                };
+                if rewritten == Rewritten::default() {
                     let receipt =
                         sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?;
                     operation.enlist(receipt).await?;
                 }
                 operation.write(&path, raw.as_bytes()).await?;
-                changed += 1;
+                if blocked {
+                    rewritten.blocked += 1;
+                } else {
+                    rewritten.published += 1;
+                }
             }
-            if changed != 0 {
+            if rewritten != Rewritten::default() {
                 operation.finish(tx.commit().await).await?;
             } else {
                 tx.rollback().await?;
             }
-            Ok::<_, ApiError>(changed)
+            Ok::<_, ApiError>(rewritten)
         },
     )
     .await
@@ -85,6 +121,13 @@ fn post_location<'a>(content: &Path, path: &'a Path) -> Option<(&'a str, &'a str
     Some((space, category, relative.file_stem()?.to_str()?))
 }
 
+/// A file post whose publish time has passed.
+struct DuePost {
+    path: PathBuf,
+    frontmatter: Frontmatter,
+    body: String,
+}
+
 struct Cursor {
     entries: walkdir::IntoIter,
     managed: super::ManagedPostPaths,
@@ -92,7 +135,7 @@ struct Cursor {
 }
 
 impl Iterator for Cursor {
-    type Item = (PathBuf, String);
+    type Item = DuePost;
 
     fn next(&mut self) -> Option<Self::Item> {
         use std::io::Read;
@@ -129,7 +172,7 @@ impl Iterator for Cursor {
             {
                 continue;
             }
-            let Ok((mut frontmatter, body)) =
+            let Ok((frontmatter, body)) =
                 sakka_content::content::frontmatter::parse_frontmatter(&raw)
             else {
                 continue;
@@ -147,10 +190,11 @@ impl Iterator for Cursor {
             if due.is_after(self.now) {
                 continue;
             }
-            frontmatter.publish_at = None;
-            if let Ok(raw) = frontmatter.serialize_with_body(&body) {
-                return Some((path.to_owned(), raw));
-            }
+            return Some(DuePost {
+                path: path.to_owned(),
+                frontmatter,
+                body,
+            });
         }
         None
     }

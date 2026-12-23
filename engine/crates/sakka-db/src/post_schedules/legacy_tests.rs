@@ -68,3 +68,23 @@ async fn a_post_publishes_only_while_its_author_may_write_it() {
         .unwrap();
     assert!(!allowed(&pool, "owned").await, "grant removed");
 }
+
+#[tokio::test]
+async fn a_post_does_not_publish_while_its_author_is_disabled() {
+    let pool = pool().await;
+    blog(&pool).await;
+    let author = crate::users::create(&pool, "desk-author", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, author, "desk", "author")
+        .await
+        .unwrap();
+    post(&pool, "owned", Some(author)).await;
+    assert!(allowed(&pool, "owned").await);
+
+    sqlx::query("UPDATE users SET disabled = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!allowed(&pool, "owned").await);
+}

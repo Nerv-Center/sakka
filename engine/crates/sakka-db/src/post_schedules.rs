@@ -380,7 +380,8 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
 /// Whether the legacy scheduler may publish the file post at `space`,
 /// `category`, `slug`, inside the caller's transaction. A post with no stored
 /// author comes from a file on disk and publishes; otherwise its author must
-/// still hold a write role in the blog space, as the managed path requires.
+/// be enabled and still hold a write role in the blog space, as the managed path
+/// requires.
 pub async fn legacy_publication_allowed(
     tx: &mut Tx<'_>,
     space: &str,
@@ -398,12 +399,34 @@ pub async fn legacy_publication_allowed(
     let Some(author) = author.flatten() else {
         return Ok(true);
     };
-    let actor = WriteActor::stored_requester(author);
-    match crate::grant_authority::space_grant(tx, actor.user_id(), space).await {
-        Ok(grant) => Ok(grant.may_write_post(actor.user_id(), Some(actor.user_id()))),
+    let grant = match WriteActor::enabled_requester(tx, author).await {
+        Ok(actor) => crate::grant_authority::space_grant(tx, actor.user_id(), space).await,
+        Err(error) => Err(error),
+    };
+    match grant {
+        Ok(grant) => Ok(grant.may_write_post(author, Some(author))),
         Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => Ok(false),
         Err(GrantError::Storage(error)) => Err(error),
     }
+}
+/// Mark the indexed file post a draft when its author's account is disabled.
+/// `true` means the caller must write its file as a draft too, so the post
+/// stays unpublished after the account is enabled again.
+pub async fn block_for_disabled_author(
+    tx: &mut Tx<'_>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<bool> {
+    let blocked = sqlx::query(sq("UPDATE posts SET draft=TRUE
+         WHERE space=$1 AND category=$2 AND slug=$3
+           AND author_id IN (SELECT id FROM users WHERE disabled=TRUE)"))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut **tx)
+    .await?;
+    Ok(blocked.rows_affected() != 0)
 }
 /// Metadata-only route inventory for the legacy scheduler's pre-read exclusion.
 pub async fn managed_locations<'e>(

@@ -818,6 +818,82 @@ async fn dispatch_admits_after_requester_session_is_gone() {
     assert_eq!(operations(&p).await, 1);
     cleanup(p).await;
 }
+async fn disable(p: &Pool, user: i64, disabled: bool) {
+    use crate::users::{AccessUpdate, set_disabled_authorized};
+    assert_eq!(
+        set_disabled_authorized(p, user, disabled, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+}
+async fn schedule_state(p: &Pool, post: &str) -> String {
+    sqlx::query_scalar(crate::sq(
+        "SELECT state FROM post_document_schedules WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(p)
+    .await
+    .unwrap()
+}
+#[tokio::test]
+async fn a_schedule_due_while_its_author_is_disabled_needs_rescheduling() {
+    let (p, a, s) = fixture().await;
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    disable(&p, a.user_id, true).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+
+    disable(&p, a.user_id, false).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(operations(&p).await, 0);
+
+    let writer = crate::test_support::writer(&p, a.user_id).await;
+    let mut again = req("2026-10-27T12:00:00Z");
+    again.expected_schedule_version = Some("1".into());
+    schedule_post(&p, writer.grant(), &s.post_id, again)
+        .await
+        .unwrap();
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
+    cleanup(p).await;
+}
+/// A site administrator may schedule a post it does not own.
+#[tokio::test]
+async fn a_schedule_by_a_disabled_admin_is_blocked_on_another_authors_post() {
+    let (p, _, s) = fixture().await;
+    let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::permissions::set(&p, admin, "news", "author")
+        .await
+        .unwrap();
+    crate::users::create(&p, "other-admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    let writer = crate::test_support::writer(&p, admin).await;
+    schedule_post(&p, writer.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    disable(&p, admin, true).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+    cleanup(p).await;
+}
+#[tokio::test]
+async fn a_schedule_due_after_its_author_is_enabled_again_publishes() {
+    let (p, a, s) = fixture().await;
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    disable(&p, a.user_id, true).await;
+    let early = "2026-10-27T11:00:00Z".parse().unwrap();
+    assert_eq!(dispatch_due_posts(&p, early).await.unwrap(), 0);
+    disable(&p, a.user_id, false).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
+    cleanup(p).await;
+}
 #[test]
 fn canonical_due_at_matches_chrono() {
     fn due(input: &str) -> Result<String, String> {

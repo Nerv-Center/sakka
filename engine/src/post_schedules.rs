@@ -8,10 +8,23 @@ use crate::source_paths::ManagedPostPaths;
 struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
+    legacy_blocked: usize,
 }
 impl DuePosts {
     fn needs_build(&self) -> bool {
         self.admitted > 0 || self.legacy_changed > 0
+    }
+    /// The commit for the rewritten source files; `None` when there are none.
+    /// Blocked posts were not in the site before, so they need no build.
+    fn commit_message(&self) -> Option<String> {
+        match (self.legacy_changed, self.legacy_blocked) {
+            (0, 0) => None,
+            (published, 0) => Some(format!("Publish {published} scheduled post(s)")),
+            (0, blocked) => Some(format!("Block {blocked} scheduled post(s)")),
+            (published, blocked) => Some(format!(
+                "Publish {published} and block {blocked} scheduled post(s)"
+            )),
+        }
     }
 }
 async fn collect_due(
@@ -20,10 +33,11 @@ async fn collect_due(
     now: jiff::Timestamp,
 ) -> anyhow::Result<DuePosts> {
     let admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
-    let legacy_changed = legacy::publish_due(project, pool, now).await?;
+    let legacy = legacy::publish_due(project, pool, now).await?;
     Ok(DuePosts {
         admitted,
-        legacy_changed,
+        legacy_changed: legacy.published,
+        legacy_blocked: legacy.blocked,
     })
 }
 /// One background tick; private saves and empty ticks never request a build.
@@ -34,24 +48,21 @@ pub(crate) async fn run_tick(
     now: jiff::Timestamp,
 ) -> anyhow::Result<()> {
     let due = collect_due(project, pool, now).await?;
-    if due.legacy_changed > 0 {
-        crate::source_git::commit(
-            project,
-            pool,
-            format!("Publish {} scheduled post(s)", due.legacy_changed),
-        )
-        .await?;
+    let message = due.commit_message();
+    let rewrote_sources = message.is_some();
+    if let Some(message) = message {
+        crate::source_git::commit(project, pool, message).await?;
     }
     if due.needs_build() {
         queue.build().await?;
-        if due.legacy_changed > 0 {
-            let _sources = crate::mutation_store::recovery::read(project, pool)
-                .await
-                .map_err(|error| {
-                    anyhow::anyhow!("Cannot index scheduled sources ({})", error.status())
-                })?;
-            db::posts::sync_from_dir(pool, &project.join("content")).await?;
-        }
+    }
+    if rewrote_sources {
+        let _sources = crate::mutation_store::recovery::read(project, pool)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!("Cannot index scheduled sources ({})", error.status())
+            })?;
+        db::posts::sync_from_dir(pool, &project.join("content")).await?;
     }
     Ok(())
 }
@@ -136,7 +147,8 @@ mod tests {
             due,
             DuePosts {
                 admitted: 0,
-                legacy_changed: 1
+                legacy_changed: 1,
+                legacy_blocked: 0,
             }
         );
         assert!(
@@ -203,7 +215,8 @@ mod tests {
             due,
             DuePosts {
                 admitted: 0,
-                legacy_changed: 1
+                legacy_changed: 1,
+                legacy_blocked: 0,
             }
         );
         let raw = std::fs::read_to_string(&legacy).unwrap();
