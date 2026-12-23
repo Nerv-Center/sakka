@@ -5,7 +5,7 @@ use crate::api::media::destination::lease::DestinationLease;
 use crate::api::rbac_http_test::{grant_space_role, seed_space};
 use crate::api::write_after_revocation::check_points::pause_at;
 
-const COLD_DEFAULT: &str = "
+pub(super) const COLD_DEFAULT: &str = "
 [media]
 default_upload_backend = 'cold'
 [media.backends.cold]
@@ -14,7 +14,7 @@ type = 's3'
 
 /// A running server with `media` loaded, a private space `vault` and a public
 /// space `news`, both writable by the returned session.
-async fn fixture(media: &str) -> (tempfile::TempDir, Arc<AppState>, String) {
+pub(super) async fn fixture(media: &str) -> (tempfile::TempDir, Arc<AppState>, String) {
     let project = tempfile::tempdir().unwrap();
     let mut state = make_state(project.path()).await;
     let config = save_config(project.path(), media);
@@ -46,7 +46,7 @@ async fn send(state: &Arc<AppState>, session: &str, parts: &[String]) -> (Status
     (status, String::from_utf8(body.to_vec()).unwrap())
 }
 
-async fn stored(state: &AppState, name: &str) -> Option<(String, bool)> {
+pub(super) async fn stored(state: &AppState, name: &str) -> Option<(String, bool)> {
     sakka_db::media::find(&state.pool, name)
         .await
         .unwrap()

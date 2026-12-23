@@ -191,6 +191,23 @@ impl Uploader {
             .map_err(limits::upload_limits_error)
     }
 
+    /// Refuses a caller whose session ended or whose account was disabled while
+    /// the file arrived. Storing a new file checks the same when it reserves
+    /// the name.
+    async fn require_credential(&self) -> Result<(), ApiError> {
+        if self.user.id == 0 {
+            return Ok(());
+        }
+        if let Some(hash) = &self.presenting_hash
+            && sakka_db::users::credential_active(&self.state.pool, self.user.id, hash).await?
+        {
+            return Ok(());
+        }
+        Err(ApiError::from_auth(
+            crate::api::auth_core::AuthError::InvalidCredentials,
+        ))
+    }
+
     fn backend(&self, name: &str) -> Result<&Arc<dyn sakka_media::MediaBackend>, ApiError> {
         self.state
             .backend(name)
@@ -296,6 +313,7 @@ impl Uploader {
         )
         .await?
         {
+            self.require_credential().await?;
             let url = format!(
                 "{}/{}",
                 config.media.backend_base_url(&existing.backend),
