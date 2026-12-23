@@ -163,7 +163,7 @@ async fn acquire_inner(
     } else {
         (actor, admin, false)
     };
-    let mut retained = false;
+    let mut retained = Vec::new();
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
             "SELECT token, uploaded_by, pending, verified FROM media_uploads WHERE filename = $1",
@@ -198,7 +198,7 @@ async fn acquire_inner(
             }
             // Any retained row already represents uncertainty; keep it even
             // after a later successful retry or deletion.
-            retained = true;
+            retained.push(name.clone());
         } else {
             let owner: Option<(Option<i64>,)> = sqlx::query_as(crate::sq(
                 "SELECT uploaded_by FROM media WHERE filename = $1",

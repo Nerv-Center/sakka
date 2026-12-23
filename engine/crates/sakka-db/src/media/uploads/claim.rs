@@ -27,7 +27,8 @@ pub struct Claim {
     pub(super) names: Vec<String>,
     /// The claimed names that had a version, each with the one the claim ended.
     pub(super) ended_versions: Vec<(String, String)>,
-    pub(super) retained: bool,
+    /// The claimed names with an earlier claim on record.
+    pub(super) retained: Vec<String>,
     pub(super) armed: bool,
     pub(super) unknown_on_drop: bool,
 }
@@ -45,7 +46,13 @@ impl Claim {
 
     /// Whether this operation inherited an uncertain filename authority.
     pub fn retained(&self) -> bool {
-        self.retained
+        !self.retained.is_empty()
+    }
+
+    /// Whether files from an earlier use of `name`, one of the claimed names,
+    /// may still be stored or arrive under it.
+    pub fn name_retained(&self, name: &str) -> bool {
+        self.retained.iter().any(|retained| retained == name)
     }
 
     /// Lock and verify every claim before changing application metadata.

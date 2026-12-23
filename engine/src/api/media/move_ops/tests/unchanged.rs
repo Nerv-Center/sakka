@@ -1,7 +1,7 @@
 //! A move that is refused or put back, or an upload with a taken name, leaves
 //! the videos with their encodes and frees their names.
 
-use super::base_row;
+use super::{base_row, old_name::record_earlier_use};
 use crate::api::mutation::endpoint_tests::operator;
 use crate::api::rbac_http_test::{grant_space_role, post_request, seed_space};
 use crate::serve::AppState;
@@ -75,6 +75,16 @@ impl Setup {
         let pool = &self.state.pool;
         media::upsert(pool, &row).await.unwrap();
         finish_video(pool, name, "local").await.unwrap();
+    }
+
+    /// Make every file private or public, uploaded by the administrator.
+    async fn set_private(&self, private: bool) {
+        sqlx::query("UPDATE media SET uploaded_by = $1, is_private = $2")
+            .bind(self.admin)
+            .bind(private)
+            .execute(&self.state.pool)
+            .await
+            .unwrap();
     }
 
     async fn post(&self, path: &str, body: serde_json::Value) -> StatusCode {
@@ -379,12 +389,7 @@ async fn a_repeated_storage_move_keeps_a_public_file_public_and_a_private_one_pr
         let setup = Setup::interrupted("a.mov", false).await;
         let pool = &setup.state.pool;
         setup.add("a.mov").await;
-        sqlx::query("UPDATE media SET uploaded_by = $1, is_private = $2")
-            .bind(setup.admin)
-            .bind(private)
-            .execute(pool)
-            .await
-            .unwrap();
+        setup.set_private(private).await;
         let body = serde_json::json!({
             "source": "local", "destination": "other", "filenames": ["a.mov"],
             "delete_source": true,
@@ -398,6 +403,43 @@ async fn a_repeated_storage_move_keeps_a_public_file_public_and_a_private_one_pr
             let row = media::find(pool, "a.mov").await.unwrap().unwrap();
             assert_eq!(row.backend, storage);
             assert_eq!(row.is_private, private, "on {storage}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_move_after_a_storage_move_is_only_made_private_by_the_new_name() {
+    for (path, body) in [
+        (
+            "/admin/media/move",
+            serde_json::json!({"from": "a.mov", "to": "news/a.mov"}),
+        ),
+        (
+            "/admin/media/bulk-move",
+            serde_json::json!({"filenames": ["a.mov"], "target_space": "news"}),
+        ),
+    ] {
+        for private in [false, true] {
+            for new_name_used in [false, true] {
+                let case = format!("{path}, private: {private}, used: {new_name_used}");
+                let setup = Setup::new().await;
+                let pool = &setup.state.pool;
+                setup.add("a.mov").await;
+                setup.set_private(private).await;
+                if new_name_used {
+                    record_earlier_use(pool, "news/a.mov").await;
+                }
+                // The source copy stays, so the old name has a record too.
+                let copy = serde_json::json!({
+                    "source": "local", "destination": "other", "filenames": ["a.mov"],
+                });
+                let status = setup.post("/admin/media/migrate", copy).await;
+                assert_eq!(status, StatusCode::OK, "{case}");
+                let status = setup.post(path, body.clone()).await;
+                assert_eq!(status, StatusCode::OK, "{case}");
+                let row = media::find(pool, "news/a.mov").await.unwrap().unwrap();
+                assert_eq!(row.is_private, private || new_name_used, "{case}");
+            }
         }
     }
 }

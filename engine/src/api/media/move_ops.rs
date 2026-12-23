@@ -263,7 +263,7 @@ async fn record_move(
             &body.from,
             &MediaRow {
                 filename: body.to.clone(),
-                is_private: old_row.is_private || claim.retained(),
+                is_private: old_row.is_private || claim.name_retained(&body.to),
                 probe_json: None,
                 ..old_row
             },
@@ -478,7 +478,7 @@ async fn bulk_move_owned(
                             uploaded_at: old_row.uploaded_at,
                             uploaded_by: old_row.uploaded_by,
                             backend: old_row.backend,
-                            is_private: old_row.is_private || claim.retained(),
+                            is_private: old_row.is_private || claim.name_retained(&new_name),
                             probe_json: old_row.probe_json,
                         },
                     ));

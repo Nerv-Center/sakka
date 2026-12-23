@@ -22,6 +22,18 @@ async fn is_free(pool: &sakka_db::Pool, name: &str) -> bool {
     }
 }
 
+/// Give `name`, which has no file, a record of an earlier use.
+pub(super) async fn record_earlier_use(pool: &sakka_db::Pool, name: &str) {
+    sqlx::query(
+        "INSERT INTO media_uploads (filename, token, pending, verified, retain_authority)
+         VALUES ($1, 'earlier', FALSE, TRUE, TRUE)",
+    )
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn assert_moved_past_a_failed_deletion(bulk: bool, new_name_has_history: bool) {
     let (tmp, state, owner, session) = operator().await;
     let pool = &state.pool;
@@ -34,13 +46,7 @@ async fn assert_moved_past_a_failed_deletion(bulk: bool, new_name_has_history: b
         .unwrap();
     media::upsert(pool, &base_row("a.mov")).await.unwrap();
     if new_name_has_history {
-        sqlx::query(
-            "INSERT INTO media_uploads (filename, token, pending, verified, retain_authority)
-             VALUES ('news/a.mov', 'earlier', FALSE, TRUE, TRUE)",
-        )
-        .execute(pool)
-        .await
-        .unwrap();
+        record_earlier_use(pool, "news/a.mov").await;
     }
     // A folder in place of the thumbnail, which no deletion removes.
     let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
