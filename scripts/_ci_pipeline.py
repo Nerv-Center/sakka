@@ -166,7 +166,7 @@ def local_pipeline(workflows: dict[str, dict]) -> dict:
     selected = {}
     previous = None
     for name in CHECKS:
-        step = assembly_step(steps['publish-image']) if name == 'assemble-image' else steps[name]
+        step = assembly_step(steps['publish-image']) if name == 'assemble-image' else deepcopy(steps[name])
         if _has_secret(step) or 'settings' in step:
             raise ValueError('Local checks cannot use secrets or publishing plugins: ' + name)
         if any(dep not in selected for dep in dependency_names(step) if dep not in COMPILE_CACHE):

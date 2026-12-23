@@ -120,8 +120,10 @@ describe('sections page editor state', () => {
     api.preview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const editor = usePageEditor('release', api); await editor.load()
     const old = editor.refreshPreview(); const latest = editor.refreshPreview(true)
-    second.resolve({ token: 'current' }); await latest
     first.resolve({ token: 'stale' }); await old
+    expect(editor.previewUrl.value).toBe('')
+    expect(editor.previewLoading.value).toBe(true)
+    second.resolve({ token: 'current' }); await latest
     expect(editor.previewUrl.value).toBe('/api/preview/html/current')
     expect(editor.testingScripts.value).toBe(true)
     expect(api.preview.mock.calls[0]![2]).toBe(false)
@@ -130,6 +132,36 @@ describe('sections page editor state', () => {
     expect(editor.testingScripts.value).toBe(false)
     expect(editor.previewUrl.value).toBe('')
     expect(editor.previewLoading.value).toBe(true)
+  })
+
+  it('keeps one preview in flight and then sends only the newest draft', async () => {
+    const api = ports(); const first = deferred<{ token: string }>(); const second = deferred<{ token: string }>()
+    api.preview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const editor = usePageEditor('release', api); await editor.load()
+    const old = editor.refreshPreview()
+    editor.draft.value!.title = 'Second'; void editor.refreshPreview(true)
+    editor.draft.value!.title = 'Third'; const latest = editor.refreshPreview()
+    editor.draft.value!.title = 'Fourth'
+    expect(api.preview).toHaveBeenCalledTimes(1)
+    first.resolve({ token: 'stale' }); await old
+    expect(api.preview).toHaveBeenCalledTimes(2)
+    expect(api.preview.mock.calls[1]![1].title).toBe('Fourth')
+    expect(api.preview.mock.calls[1]![2]).toBe(false)
+    second.resolve({ token: 'current' }); await latest
+    expect(editor.previewUrl.value).toBe('/api/preview/html/current')
+    expect(editor.previewLoading.value).toBe(false)
+    editor.dispose()
+  })
+
+  it('sends no waiting preview after disposal', async () => {
+    const api = ports(); const first = deferred<{ token: string }>()
+    api.preview.mockReturnValue(first.promise)
+    const editor = usePageEditor('release', api); await editor.load()
+    const old = editor.refreshPreview(); const waiting = editor.refreshPreview()
+    editor.dispose()
+    first.resolve({ token: 'late' }); await Promise.all([old, waiting])
+    expect(api.preview).toHaveBeenCalledTimes(1)
+    expect(editor.previewUrl.value).toBe('')
   })
 })
 

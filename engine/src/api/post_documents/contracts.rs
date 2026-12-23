@@ -91,6 +91,8 @@ pub(crate) struct DocumentPreview {
     pub dependency_key: String,
     pub html: Option<String>,
     pub page_url: Option<String>,
+    /// The page was left out because no preview slot was free.
+    pub page_busy: bool,
     pub diagnostics: Vec<PreviewDiagnostic>,
 }
 

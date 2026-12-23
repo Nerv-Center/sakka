@@ -397,12 +397,14 @@ pub(crate) async fn library_facts(
 
 /// Complete rendered HTML for request paths with current library media values.
 /// The site build applies the same pass with a map loaded once per build in
-/// `builder::render::apply_library_media`.
+/// `builder::render::apply_library_media`. `permit` is the preview slot to
+/// keep until the rewrite ends, even if the request is cancelled.
 #[cfg(feature = "serve")]
 pub(crate) async fn finish_rendered_html(
     pool: &sakka_db::Pool,
     project_dir: &Path,
-    html: &str,
+    html: String,
+    permit: Option<std::sync::Arc<crate::serve::PreviewPermit>>,
 ) -> String {
     let facts = match library_facts(pool).await {
         Ok(facts) => facts,
@@ -418,7 +420,11 @@ pub(crate) async fn finish_rendered_html(
             vec!["/media".to_string()]
         }
     };
-    sakka_content::render::library_media::apply_to_html(html, &prefixes, &facts)
+    crate::blocking::run(move || {
+        let _permit = permit;
+        sakka_content::render::library_media::apply_to_html(&html, &prefixes, &facts)
+    })
+    .await
 }
 
 /// Read focal points for local space-cover values.

@@ -1,9 +1,11 @@
 import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { createPost, updatePost, deletePost } from '@/api/client'
+import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
+import { useAuth } from './useAuth'
 
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
 /** What the form lacks before it can be saved. */
@@ -32,6 +34,7 @@ interface UseEditorSaveOptions extends EditorFormRefs {
 
 export function useEditorSave(opts: UseEditorSaveOptions) {
   const router = useRouter()
+  const { isAdmin } = useAuth()
   const saving = ref(false)
   const saveFailed = ref(false)
   const saveState = computed<EditorSaveState>(() => {
@@ -152,12 +155,19 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (target && !leaving && !disposed) await router.replace(target)
   }
 
+  /** Waits for a running save. False when the editor has moved to another document since, or is about to. */
+  async function finishPendingSave(): Promise<boolean> {
+    if (!pendingSave) return true
+    const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+    const target = await pendingSave
+    return !target && !leaving && isCurrentDocument(space, category, slug)
+  }
+
   async function renameSlug(newSlug: string) {
-    // Let an ordinary autosave finish, but never carry the rename to another document.
-    if (pendingSave) {
-      const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
-      const target = await pendingSave
-      if (target || leaving || !isCurrentDocument(space, category, slug)) return
+    if (!await finishPendingSave()) return
+    if (missingReason.value) {
+      opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
+      return
     }
     await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
   }
@@ -209,8 +219,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   async function handleDelete() {
-    if (!opts.isEditing.value || disposed || saving.value) return
-    if (!confirm(`Move "${opts.title.value}" to trash?`)) return
+    if (!opts.isEditing.value || disposed) return
+    if (!await finishPendingSave() || saving.value) return
+    const question = isAdmin.value ? 'kanri.panels.postsPanel.moveToTrashConfirmOne' : 'kanri.panels.postsPanel.moveToTrashConfirmOneNonAdmin'
+    if (!confirm(i18n.global.t(question, { title: opts.title.value }))) return
     saving.value = true
     try {
       await deletePost(opts.selectedSpace.value, opts.selectedCategory.value, opts.slug.value)

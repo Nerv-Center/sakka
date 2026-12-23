@@ -227,6 +227,7 @@ pub(super) async fn build_in_generation(
             sidebar_snapshots,
             snippets.clone(),
             config.security.allow_custom_js,
+            false,
             None,
         )
         .await?,

@@ -158,6 +158,7 @@ async fn render(
     } else {
         None
     };
+    let page_busy = matches!(page_request, Some(Err(_)));
     let page_sources = matches!(page_request, Some(Ok(_))).then(|| sources.clone());
     let (input, page_request) = tokio::task::spawn_blocking(move || {
         let source = SourceEnvelope::from_draft(&document)?;
@@ -245,6 +246,7 @@ async fn render(
         local_revision,
         dependency_key,
         dependency_fingerprint,
+        page_busy: page_busy && html.is_some(),
         html,
         page_url,
         diagnostics,

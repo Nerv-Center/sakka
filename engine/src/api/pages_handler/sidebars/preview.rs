@@ -86,6 +86,7 @@ pub async fn preview(
             snapshots,
             snippets.clone(),
             allow_js,
+            true,
             Some(Arc::clone(&permit)),
         )
         .await

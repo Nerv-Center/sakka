@@ -36,7 +36,8 @@ fn cancelling_a_queued_sidebar_check_keeps_its_slot_until_the_job_finishes() {
         let held = tokio::task::spawn_blocking(move || wait.recv());
         {
             let permit = slots.try_acquire(7).unwrap();
-            let validation = crate::builder::shared_sidebars(vec![], vec![], false, Some(permit));
+            let validation =
+                crate::builder::shared_sidebars(vec![], vec![], false, true, Some(permit));
             tokio::pin!(validation);
             let first_poll =
                 std::future::poll_fn(|cx| std::task::Poll::Ready(validation.as_mut().poll(cx)))

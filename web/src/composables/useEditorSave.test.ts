@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, effectScope } from 'vue'
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 vi.mock('@/api/client', () => ({
   createPost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
   updatePost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
@@ -11,9 +12,11 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useEditorSave } from './useEditorSave'
-import { createPost, updatePost } from '@/api/client'
+import { createPost, updatePost, deletePost } from '@/api/client'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
+
+const isAdmin = ref(true)
 
 type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 
@@ -143,6 +146,71 @@ describe('useEditorSave', () => {
     expect(updatePost).toHaveBeenCalledTimes(2)
     expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
       expect.objectContaining({ slug: undefined, body: 'another edit', draft: true }))
+  })
+
+  it('says what is missing when a rename cannot be saved', async () => {
+    const title = ref(' '), date = ref('2026-01-01')
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), title, date })
+    const editor = useEditorSave(opts)
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('No title')
+    title.value = 'Title'; date.value = 'not a date'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('Publication date is not valid')
+    expect(updatePost).not.toHaveBeenCalled()
+    date.value = '2026-01-01'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('')
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  describe('delete', () => {
+    const confirm = vi.fn()
+    beforeEach(() => { confirm.mockReturnValue(true); vi.stubGlobal('confirm', confirm) })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    function autosaving() {
+      let finish!: () => void
+      vi.mocked(updatePost).mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ slug: 'test-slug', title: 'Test Post', date: '2026-01-01', tags: [], draft: true, content_type: 'typst', visibility: 'public', sticky: false })
+      }))
+      const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+      const editor = useEditorSave(opts)
+      return { opts, editor, saved: editor.saveDraft(), finish }
+    }
+
+    it('waits for a running autosave, then asks and deletes', async () => {
+      const { editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      await Promise.resolve()
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(deletePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug')
+    })
+
+    it.each([
+      { admin: true, question: "Move 'Test Post' to trash? You can restore it later." },
+      { admin: false, question: "Move 'Test Post' to trash? An admin can restore it." },
+    ])('asks in the words of the Posts page (admin: $admin)', async ({ admin, question }) => {
+      isAdmin.value = admin
+      confirm.mockReturnValue(false)
+      await useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })).handleDelete()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(question)
+      expect(deletePost).not.toHaveBeenCalled()
+    })
+
+    it('does not ask about another document opened during the autosave', async () => {
+      const { opts, editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      opts.slug.value = 'other-post'
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
+    })
   })
 
   describe('duplicate', () => {

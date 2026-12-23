@@ -466,10 +466,11 @@ async fn finish_rendered_html_fills_library_alt_and_focal() {
     let html = finish_rendered_html(
         &pool,
         project.path(),
-        &format!(
+        format!(
             r#"<img src="/media/a.png" alt="{}">"#,
             sakka_content::render::library_media::LIBRARY_ALT
         ),
+        None,
     )
     .await;
     assert_eq!(
@@ -491,10 +492,11 @@ async fn finish_rendered_html_removes_placeholder_without_library_alt() {
     let html = finish_rendered_html(
         &pool,
         project.path(),
-        &format!(
+        format!(
             r#"<img src="/media/a.png" alt="{}">"#,
             sakka_content::render::library_media::LIBRARY_ALT
         ),
+        None,
     )
     .await;
     assert_eq!(html, r#"<img src="/media/a.png">"#);
