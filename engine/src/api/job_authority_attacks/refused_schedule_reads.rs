@@ -1,4 +1,4 @@
-//! What readers get from a scheduled file post whose publication time has
+//! What readers get from a scheduled post whose publication time has
 //! passed while its author may no longer publish it. The schedule tick never
 //! runs in these tests, so they cover the time before the next one.
 
@@ -259,4 +259,71 @@ async fn an_author_removed_from_the_space_still_reads_their_own_due_post() {
         .listed(author, &format!("/spaces/{NEWS}/posts/light"), "slug")
         .await;
     assert_eq!(slugs, ["due-kept", "due-refused", "target"]);
+}
+
+/// A managed post is read by the rule for file posts: it is hidden from the
+/// moment its author is refused, unless its time was settled before.
+#[tokio::test]
+async fn a_managed_due_post_is_hidden_unless_its_time_was_settled() {
+    for settled_first in [false, true] {
+        let desk = desk(Cause::AccountDisabled).await;
+        let pool = desk.h.pool();
+        let settle = async |now: jiff::Timestamp| {
+            sakka_db::post_schedules::settle_first_start(pool, now)
+                .await
+                .unwrap()
+        };
+        let time = if settled_first {
+            sakka_content::dates::now()
+        } else {
+            "2019-01-01T00:00:00Z".parse().unwrap()
+        };
+        assert!(settle(time).await);
+        let author: i64 = sqlx::query_scalar("SELECT author_id FROM posts WHERE slug='due-kept'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let writer = sakka_db::test_support::writer(pool, author).await;
+        let file = desk
+            .h
+            .state
+            .project_dir
+            .join("content/news/general/due-kept.typ");
+        sakka_db::test_support::post_from_file(
+            pool,
+            writer.grant(),
+            &sakka_db::post_documents::PostLocation {
+                space: NEWS.into(),
+                category: "general".into(),
+                slug: "due-kept".into(),
+            },
+            &std::fs::read_to_string(file).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        for disabled in [false, true] {
+            if disabled {
+                desk.h.set_disabled(&desk.keeper.1, author, true).await;
+            }
+            let shown = settled_first || !disabled;
+            let case = format!("settled first: {settled_first}, disabled: {disabled}");
+            let uri = format!("/spaces/{NEWS}/general/posts/due-kept");
+            let (status, body) = desk.get(Credential::None, &uri).await;
+            let expected = if shown {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(status, expected, "{case}: {body}");
+            for uri in ["/posts".to_owned(), format!("/spaces/{NEWS}/general/posts")] {
+                let slugs = desk.listed(Credential::None, &uri, "slug").await;
+                assert_eq!(
+                    slugs.contains(&"due-kept".to_owned()),
+                    shown,
+                    "{case} {uri}: {slugs:?}"
+                );
+            }
+        }
+    }
 }

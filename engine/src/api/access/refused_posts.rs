@@ -1,14 +1,13 @@
-//! Which file posts of a space their publication time does not publish.
+//! Which posts of a space their publication time does not publish.
 //!
-//! Lists made from the files under `content/` know a post's publication time
-//! but not its author. [`RefusedPosts`] reads the space's refused addresses in
+//! Lists made from post sources know a post's publication time but not its
+//! author. [`RefusedPosts`] reads the space's refused addresses in
 //! one query, by the rule the site build and `sakka_db::reach` use, so a post
 //! of a disabled account or of an author without a write role stays out of
 //! those lists from its publication time on, before the scheduler has made it
 //! a draft.
 
-use std::collections::BTreeSet;
-
+use sakka_content::content::refused_authors::RefusedAuthors;
 use sakka_db::post_documents::PostLocation;
 
 use crate::api::ApiError;
@@ -17,7 +16,7 @@ use crate::api::ApiError;
 #[derive(Default)]
 pub(crate) struct RefusedPosts {
     space: String,
-    posts: BTreeSet<PostLocation>,
+    posts: RefusedAuthors,
 }
 
 impl RefusedPosts {
@@ -31,15 +30,17 @@ impl RefusedPosts {
         })
     }
 
-    /// Whether `publish_at`, the publication time in the file of
+    /// Whether `publish_at`, the publication time in the source of
     /// `category/slug`, keeps the post from being public.
     pub(crate) fn hold_back(&self, category: &str, slug: &str, publish_at: Option<&str>) -> bool {
         sakka_content::content::publish_at::hidden_by_publish_at(publish_at)
-            || (publish_at.is_some_and(|time| !time.is_empty())
-                && self.posts.contains(&PostLocation {
+            || self.posts.refuses(
+                &PostLocation {
                     space: self.space.clone(),
                     category: category.to_owned(),
                     slug: slug.to_owned(),
-                }))
+                },
+                publish_at,
+            )
     }
 }

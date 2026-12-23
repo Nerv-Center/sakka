@@ -9,12 +9,15 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
+    /// Managed posts made drafts, and posts newly kept off the site while they
+    /// cannot be made drafts, because their author may not publish.
+    withheld: usize,
 }
 impl DuePosts {
-    /// A blocked post counts: a build may have shown it while its author could
-    /// still publish.
+    /// A blocked or withheld post counts: a build may have shown it while its
+    /// author could still publish.
     fn needs_build(&self) -> bool {
-        self.admitted > 0 || self.legacy_changed > 0 || self.legacy_blocked > 0
+        self.admitted > 0 || self.legacy_changed > 0 || self.legacy_blocked > 0 || self.withheld > 0
     }
     /// The commit for the rewritten source files; `None` when there are none.
     fn commit_message(&self) -> Option<String> {
@@ -34,12 +37,53 @@ async fn collect_due(
     now: jiff::Timestamp,
 ) -> anyhow::Result<DuePosts> {
     let admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
+    let settled = settle_due(project, pool, now).await?;
     let legacy = legacy::publish_due(project, pool, now).await?;
     Ok(DuePosts {
         admitted,
         legacy_changed: legacy.published,
         legacy_blocked: legacy.blocked,
+        withheld: settled.withdrawn + settled.held,
     })
+}
+/// Settle the passed times first, so that a file that fails to be written
+/// afterwards takes no post off the site. The next build writes the file of a
+/// managed post made a draft, and fails if it cannot; such a post stays
+/// refused instead.
+async fn settle_due(
+    project: &Path,
+    pool: &db::Pool,
+    now: jiff::Timestamp,
+) -> anyhow::Result<db::post_schedules::SettledPosts> {
+    let mut posts = db::post_schedules::refused_managed_posts(pool, now).await?;
+    let content = project.join("content");
+    let writable = tokio::task::spawn_blocking(move || {
+        posts.retain(|post| {
+            let path = content
+                .join(&post.space)
+                .join(&post.category)
+                .join(format!("{}.typ", post.slug));
+            match std::fs::symlink_metadata(&path) {
+                Ok(_) => open_writable(&path).is_some(),
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            }
+        });
+        posts
+    })
+    .await?;
+    db::post_schedules::settle_due_posts(pool, now, &writable).await
+}
+/// The file at `path`, open for reading and writing, unless it is write
+/// protected. A privileged process may open a protected file for writing, but
+/// replacing it is refused all the same.
+fn open_writable(path: &Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .ok()?;
+    let protected = file.metadata().ok()?.permissions().readonly();
+    (!protected).then_some(file)
 }
 /// One background tick; private saves and empty ticks never request a build.
 pub(crate) async fn run_tick(
@@ -150,6 +194,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
+                withheld: 0,
             }
         );
         assert!(
@@ -218,6 +263,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
+                withheld: 0,
             }
         );
         let raw = std::fs::read_to_string(&legacy).unwrap();

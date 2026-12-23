@@ -339,6 +339,9 @@ pub fn run(
         );
         build_queue.set_commits(commit_queue.clone());
         build_queue.set_local_media_backends(local_media_backends.clone());
+        // Before the first build and the first answer, so that no post whose
+        // time published it before leaves the site.
+        db::post_schedules::settle_first_start(&pool, sakka_content::dates::now()).await?;
         tracing::info!("Building site...");
         match build_queue.build().await {
             Ok(report) => {

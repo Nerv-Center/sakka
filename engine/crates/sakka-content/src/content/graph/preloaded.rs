@@ -1,10 +1,10 @@
 //! The database rows a graph is loaded from instead of the metadata files.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::content::category::CategoryConfig;
-use crate::content::published_inputs::PostLocation;
+use crate::content::refused_authors::RefusedAuthors;
 use crate::content::space::SpaceConfig;
 
 /// Pre-loaded space/category metadata from DB.
@@ -23,26 +23,9 @@ pub struct PreloadedConfig {
     /// rendered site as `<body data-<key>="<value>">`; the file-based build
     /// leaves it empty (structure then resolves to "nothing emitted").
     pub structure_by_theme: HashMap<String, BTreeMap<String, String>>,
-    /// File posts whose author may not publish. A public load leaves one out
-    /// while its file has a publish time, whether or not that time has passed.
-    pub refused_authors: BTreeSet<PostLocation>,
-}
-
-impl PreloadedConfig {
-    /// Whether a public load leaves out the file post at this address, whose
-    /// file has the publish time `publish_at`.
-    pub(super) fn refuses(
-        &self,
-        (space, category, slug): (&str, &str, &str),
-        publish_at: Option<&str>,
-    ) -> bool {
-        publish_at.is_some_and(|time| !time.is_empty())
-            && self.refused_authors.contains(&PostLocation {
-                space: space.into(),
-                category: category.into(),
-                slug: slug.into(),
-            })
-    }
+    /// Posts whose author may not publish. A public load leaves one out while
+    /// its source has a publish time that was not settled.
+    pub refused_authors: RefusedAuthors,
 }
 
 #[cfg(test)]
@@ -50,6 +33,7 @@ mod tests {
     use super::*;
     use crate::config::SiteConfig;
     use crate::content::graph::ContentGraph;
+    use crate::content::published_inputs::PostLocation;
 
     /// A refused author's post stays out while its file has a publish time, passed
     /// or not. A post that was published, or is previewed, is not affected.
@@ -74,16 +58,19 @@ mod tests {
             )
             .unwrap();
         }
-        let refused = |slug: &str| PostLocation {
-            space: "desk".into(),
-            category: "general".into(),
-            slug: slug.into(),
+        let refused = |slug: &str| {
+            let post = PostLocation {
+                space: "desk".into(),
+                category: "general".into(),
+                slug: slug.into(),
+            };
+            (post, None)
         };
         let preloaded = PreloadedConfig {
             spaces: HashMap::from([("desk".into(), toml::from_str("name = \"Desk\"").unwrap())]),
             categories: HashMap::new(),
             structure_by_theme: HashMap::new(),
-            refused_authors: [refused("due"), refused("published")].into(),
+            refused_authors: [refused("due"), refused("published")].into_iter().collect(),
             post_inputs: None,
         };
         let load = |drafts| {

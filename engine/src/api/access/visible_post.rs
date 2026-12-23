@@ -201,7 +201,6 @@ async fn locate(
                     (space, category, slug),
                     frontmatter.publish_at.as_deref(),
                     author_id,
-                    &source,
                 )
                 .await?,
         ),
@@ -233,25 +232,27 @@ async fn locate(
 }
 
 /// Whether the publication time in a post's source keeps it from being public.
-/// A file post with a time that has passed needs an author who may still
-/// publish it. A published copy was admitted when it was published.
+/// A time that has passed also needs an author who may still publish the post,
+/// unless it was settled while they could.
 async fn held_back(
     state: &AppState,
     (space, category, slug): (&str, &str, &str),
     publish_at: Option<&str>,
     author_id: Option<i64>,
-    source: &PostSource,
 ) -> Result<bool, ApiError> {
     if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
         return Ok(true);
     }
-    if publish_at.is_none_or(str::is_empty)
-        || author_id.is_none()
-        || matches!(source, PostSource::Published)
-    {
+    if publish_at.is_none_or(str::is_empty) || author_id.is_none() {
         return Ok(false);
     }
-    Ok(sakka_db::post_schedules::is_author_refused(&state.pool, space, category, slug).await?)
+    let location = sakka_db::post_documents::PostLocation {
+        space: space.to_owned(),
+        category: category.to_owned(),
+        slug: slug.to_owned(),
+    };
+    let refused = sakka_db::post_schedules::refused_author_at(&state.pool, &location).await?;
+    Ok(refused.refuses(&location, publish_at))
 }
 
 /// Check that `user` may see the post, whether or not its source parses, and

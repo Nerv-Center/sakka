@@ -12,11 +12,11 @@ pub use draft_actions::{
 };
 mod file_edits;
 mod first_save;
-pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
     FileEditOutcome, FileEditSource, LiveFile, live_files, record_file_edit, record_file_edit_in,
     record_file_removal, removed_file_ids,
 };
+pub(crate) use file_edits::{publishing_in, withdraw_refused_in};
 pub use first_save::{
     CreateFromFileRequest, create_from_file, create_from_file_audited, source_hash,
     unsupported_source_reason,

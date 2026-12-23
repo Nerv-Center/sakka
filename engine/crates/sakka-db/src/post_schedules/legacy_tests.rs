@@ -105,7 +105,7 @@ async fn refused_authors_lists_the_posts_of_disabled_and_removed_authors() {
         authors.push(author);
     }
     post(&pool, "unowned", None).await;
-    assert!(refused_authors(&pool).await.unwrap().is_empty());
+    assert_eq!(refused_authors(&pool).await.unwrap().locations().count(), 0);
 
     sqlx::query("UPDATE users SET disabled = TRUE WHERE username = 'disabled'")
         .execute(&pool)
@@ -118,7 +118,7 @@ async fn refused_authors_lists_the_posts_of_disabled_and_removed_authors() {
         .await
         .unwrap();
     let refused = refused_authors(&pool).await.unwrap();
-    let slugs: Vec<&str> = refused.iter().map(|post| post.slug.as_str()).collect();
+    let slugs: Vec<&str> = refused.locations().map(|post| post.slug.as_str()).collect();
     assert_eq!(slugs, ["disabled", "reader", "removed"]);
 }
 
@@ -145,5 +145,5 @@ async fn an_author_with_a_write_role_outside_a_blog_is_not_refused() {
         LegacyAuthority::Keep
     );
     tx.rollback().await.unwrap();
-    assert!(refused_authors(&pool).await.unwrap().is_empty());
+    assert_eq!(refused_authors(&pool).await.unwrap().locations().count(), 0);
 }

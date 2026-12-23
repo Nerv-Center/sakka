@@ -3,9 +3,13 @@
 use crate::grant_authority::{GrantActor, GrantError, WriteActor};
 use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
 use crate::{Db, Pool, begin_write, sq};
+use sakka_content::content::refused_authors::RefusedAuthors;
 use sakka_content::dates;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+mod settled;
+pub use settled::{
+    SETTLED, SettledPosts, refused_managed_posts, settle_due_posts, settle_first_start,
+};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -431,57 +435,57 @@ async fn author_authority(
         Err(GrantError::Storage(error)) => Err(error),
     }
 }
-/// The address of every indexed file post whose stored author is refused. It
-/// does not look at publish times: the index can lag behind the files, so the
-/// caller compares these addresses with the times in the files.
+/// Every indexed post whose stored author is refused, with the second up to
+/// which its publication time is settled. It does not look at publish times:
+/// the index can lag behind the files, so the caller compares with the times
+/// in the sources.
 ///
-/// The condition is `reach::refused_author`, which listings read from the
-/// database use too, and it agrees with [`legacy_authority`].
-pub async fn refused_authors(pool: &Pool) -> anyhow::Result<BTreeSet<PostLocation>> {
-    let sql = format!(
-        "SELECT p.space,p.category,p.slug FROM posts p WHERE {}",
-        crate::reach::refused_author("p")
-    );
-    Ok(locations(sqlx::query_as(sq(&sql)).fetch_all(pool).await?))
+/// The conditions are those of `reach::refused_schedule`, which listings read
+/// from the database use too, and the authors agree with [`legacy_authority`].
+pub async fn refused_authors<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
+) -> anyhow::Result<RefusedAuthors> {
+    let sql = refused_authors_sql("TRUE");
+    Ok(refused(sqlx::query_as(sq(&sql)).fetch_all(executor).await?))
 }
 /// [`refused_authors`] for the posts of one space.
-pub async fn refused_authors_in_space(
-    pool: &Pool,
-    space: &str,
-) -> anyhow::Result<BTreeSet<PostLocation>> {
-    let sql = format!(
-        "SELECT p.space,p.category,p.slug FROM posts p WHERE p.space=$1 AND {}",
-        crate::reach::refused_author("p")
-    );
-    Ok(locations(
+pub async fn refused_authors_in_space(pool: &Pool, space: &str) -> anyhow::Result<RefusedAuthors> {
+    let sql = refused_authors_sql("p.space=$1");
+    Ok(refused(
         sqlx::query_as(sq(&sql)).bind(space).fetch_all(pool).await?,
     ))
 }
-/// Whether [`refused_authors`] lists the post at `space`, `category`, `slug`.
-pub async fn is_author_refused(
+/// [`refused_authors`] for the post at `location`.
+pub async fn refused_author_at(
     pool: &Pool,
-    space: &str,
-    category: &str,
-    slug: &str,
-) -> anyhow::Result<bool> {
-    let sql = format!(
-        "SELECT {} FROM posts p WHERE p.space=$1 AND p.category=$2 AND p.slug=$3",
-        crate::reach::refused_author("p")
-    );
-    let refused: Option<bool> = sqlx::query_scalar(sq(&sql))
-        .bind(space)
-        .bind(category)
-        .bind(slug)
-        .fetch_optional(pool)
-        .await?;
-    Ok(refused.unwrap_or(false))
+    location: &PostLocation,
+) -> anyhow::Result<RefusedAuthors> {
+    let sql = refused_authors_sql("p.space=$1 AND p.category=$2 AND p.slug=$3");
+    Ok(refused(
+        sqlx::query_as(sq(&sql))
+            .bind(&location.space)
+            .bind(&location.category)
+            .bind(&location.slug)
+            .fetch_all(pool)
+            .await?,
+    ))
 }
-fn locations(rows: Vec<(String, String, String)>) -> BTreeSet<PostLocation> {
+fn refused_authors_sql(posts: &str) -> String {
+    format!(
+        "SELECT p.space,p.category,p.slug,{} FROM posts p WHERE {posts} AND {}",
+        crate::reach::settled_through("p"),
+        crate::reach::refused_author("p")
+    )
+}
+fn refused(rows: Vec<(String, String, String, Option<i64>)>) -> RefusedAuthors {
     rows.into_iter()
-        .map(|(space, category, slug)| PostLocation {
-            space,
-            category,
-            slug,
+        .map(|(space, category, slug, through)| {
+            let location = PostLocation {
+                space,
+                category,
+                slug,
+            };
+            (location, through)
         })
         .collect()
 }
@@ -522,5 +526,7 @@ pub async fn managed_locations<'e>(
 mod explicit_save_tests;
 #[cfg(test)]
 mod legacy_tests;
+#[cfg(test)]
+mod settled_tests;
 #[cfg(test)]
 mod tests;

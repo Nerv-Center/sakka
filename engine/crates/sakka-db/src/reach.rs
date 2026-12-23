@@ -122,12 +122,10 @@ fn days_in_month(year: &str, month: &str) -> String {
     )
 }
 
-/// The `posts` row aliased `p` is a file post whose stored author may no longer
-/// publish it: the account is disabled or gone, or holds no write role in the
-/// post's space. The roles are those of `permissions::is_write_role`, which
-/// leaves out the legacy `admin` value. A post with no stored author is never
-/// refused, and neither is one the document store manages, whose address is
-/// always reserved: its published copy was admitted when it was published.
+/// The stored author of the `posts` row aliased `p` may no longer publish it:
+/// the account is disabled or gone, or holds no write role in the post's space.
+/// The roles are those of `permissions::is_write_role`, which leaves out the
+/// legacy `admin` value. A post with no stored author is never refused.
 pub(crate) fn refused_author(p: &str) -> String {
     format!(
         "({p}.author_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users reach_author \
@@ -135,19 +133,96 @@ pub(crate) fn refused_author(p: &str) -> String {
          JOIN spaces reach_home ON reach_home.slug = reach_grant.space_slug \
          WHERE reach_author.id = {p}.author_id AND reach_author.disabled = FALSE \
          AND reach_grant.space_slug = {p}.space \
-         AND reach_grant.role IN ('author','editor','space-admin')) \
-         AND NOT EXISTS (SELECT 1 FROM post_route_reservations reach_route \
-         WHERE reach_route.space = {p}.space AND reach_route.category = {p}.category \
-         AND reach_route.slug = {p}.slug))"
+         AND reach_grant.role IN ('author','editor','space-admin')))"
     )
 }
 
-/// The `posts` row aliased `p` has a publication time and a refused author
-/// ([`refused_author`]), so its time does not publish it.
+/// The document store manages the `posts` row aliased `p`: its address is
+/// reserved.
+pub(crate) fn managed(p: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM post_route_reservations reach_route \
+         WHERE reach_route.space = {p}.space AND reach_route.category = {p}.category \
+         AND reach_route.slug = {p}.slug)"
+    )
+}
+
+#[cfg(feature = "sqlite")]
+const NOW_SECONDS: &str = NOW;
+#[cfg(feature = "postgres")]
+const NOW_SECONDS: &str = "FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint";
+
+/// `seconds`, an SQL expression of Unix seconds, as [`due_at`] compares it.
+#[cfg(feature = "sqlite")]
+fn instant(seconds: &str) -> String {
+    seconds.to_owned()
+}
+
+/// `seconds`, an SQL expression of Unix seconds, as [`due_at`] compares it.
+#[cfg(feature = "postgres")]
+fn instant(seconds: &str) -> String {
+    format!("(timestamp '1970-01-01' + ({seconds}) * interval '1 second')")
+}
+
+/// [`due`] at the Unix time `seconds`.
+pub(crate) fn due_by(at: &str, seconds: i64) -> String {
+    due_at(at, &instant(&seconds.to_string()))
+}
+
+/// The Unix second up to which a publication time of the `posts` row aliased
+/// `p` stays in force whatever its author may do now, from the record that
+/// `post_schedules::settled` keeps. `NULL` when no time does.
+///
+/// Before the first record nothing tells whether a managed post, or a file
+/// post outside a blog, was public while its author could publish, so every
+/// passed time of such a post stays in force. The scheduler removes the time
+/// of a blog's file post when it publishes it, so one that is still there
+/// published nothing.
+pub(crate) fn settled_through(p: &str) -> String {
+    let key = crate::post_schedules::SETTLED;
+    #[cfg(feature = "sqlite")]
+    let (through, held) = (
+        "CAST(reach_settled.value AS INTEGER)",
+        format!(
+            "instr(reach_settled.value, char(10)||{p}.space||'/'||{p}.category||'/'||{p}.slug||char(10)) > 0"
+        ),
+    );
+    #[cfg(feature = "postgres")]
+    let (through, held) = (
+        "split_part(reach_settled.value, chr(10), 1)::bigint",
+        format!(
+            "strpos(reach_settled.value, chr(10)||{p}.space||'/'||{p}.category||'/'||{p}.slug||chr(10)) > 0"
+        ),
+    );
+    format!(
+        "(CASE WHEN EXISTS (SELECT 1 FROM settings reach_settled WHERE reach_settled.key = '{key}') \
+         THEN (SELECT CASE WHEN {held} THEN NULL ELSE {through} END \
+         FROM settings reach_settled WHERE reach_settled.key = '{key}') \
+         WHEN {managed} OR EXISTS (SELECT 1 FROM spaces reach_kind \
+         WHERE reach_kind.slug = {p}.space AND reach_kind.space_type <> 'blog') \
+         THEN {NOW_SECONDS} ELSE NULL END)",
+        managed = managed(p),
+    )
+}
+
+/// The publication time of the `posts` row aliased `p` stays in force whatever
+/// its author may do now ([`settled_through`]).
+pub(crate) fn settled(p: &str) -> String {
+    let through = instant(&settled_through(p));
+    format!(
+        "COALESCE({}, FALSE)",
+        due_at(&format!("{p}.publish_at"), &through)
+    )
+}
+
+/// The `posts` row aliased `p` has a publication time that does not publish
+/// it: its author is refused ([`refused_author`]), and was already when the
+/// time passed or before the scheduler settled it ([`settled`]).
 pub(crate) fn refused_schedule(p: &str) -> String {
     format!(
-        "({p}.publish_at IS NOT NULL AND {p}.publish_at <> '' AND {})",
-        refused_author(p)
+        "({p}.publish_at IS NOT NULL AND {p}.publish_at <> '' AND {} AND NOT {})",
+        refused_author(p),
+        settled(p)
     )
 }
 

@@ -28,9 +28,16 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "crawler.canary_secret",
 ];
 
+/// Records about this database's own posts, which a settings file neither
+/// carries nor sets.
+fn is_instance_record(key: &str) -> bool {
+    key == sakka_db::post_schedules::SETTLED
+}
+
 /// Runtime settings are admin-only; strip write-only secrets even for admins.
 fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
     map.retain(|key, _| !SECRET_KEY_PREFIXES.iter().any(|secret| key == *secret));
+    map.retain(|key, _| !is_instance_record(key));
     map
 }
 
@@ -355,7 +362,10 @@ pub async fn export_settings(
     // entry lands.
     let mut extra = HashMap::new();
     for (key, value) in &kv {
-        if instance_keys.contains(key.as_str()) || is_legacy_secret_prefixed(key) {
+        if instance_keys.contains(key.as_str())
+            || is_legacy_secret_prefixed(key)
+            || is_instance_record(key)
+        {
             continue;
         }
         extra.insert(key.clone(), value.clone());
@@ -614,6 +624,7 @@ async fn prepare_import_v1(
         ));
     }
 
+    settings.retain(|key, _| !is_instance_record(key));
     let legacy = settings.remove(sakka_db::settings::HOME_SECTIONS);
 
     let mut skipped_secrets = 0usize;
@@ -747,6 +758,7 @@ async fn prepare_import_v2(
         ));
     }
 
+    extra.retain(|key, _| !is_instance_record(key));
     let legacy = extra.remove(sakka_db::settings::HOME_SECTIONS);
 
     let mut unknown: Vec<&str> = Vec::new();

@@ -97,7 +97,7 @@ fn count_posts(dir: &std::path::Path, category: &str, refused: &RefusedPosts) ->
                     }
                     let slug = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
                     listed_frontmatter(&path).is_some_and(|fm| {
-                        super::posts::is_file_publicly_listed(&fm, refused, category, slug)
+                        super::posts::is_publicly_listed(&fm, refused, category, slug)
                     })
                 })
                 .count()

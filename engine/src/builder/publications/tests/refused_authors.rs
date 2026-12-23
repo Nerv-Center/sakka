@@ -1,5 +1,6 @@
-//! A scheduled file post whose author may no longer publish is never on the
-//! built site, whichever build runs first after its publish time.
+//! A scheduled post whose author may no longer publish is never on the built
+//! site, whichever build runs first after its publish time, unless the time was
+//! settled before.
 use super::file_edits::{build, fixture, page};
 use crate::builder::BuildQueue;
 use axum::{
@@ -7,7 +8,8 @@ use axum::{
     http::{Request, StatusCode},
 };
 use sakka_content::content::graph::ContentGraph;
-use std::path::Path;
+use sakka_db::post_documents::PostLocation;
+use std::path::{Path, PathBuf};
 
 /// Why an author may not publish.
 #[derive(Clone, Copy, Debug)]
@@ -195,24 +197,284 @@ async fn a_tick_that_blocks_a_post_takes_it_off_the_site() {
     }
 }
 
+impl Site {
+    /// The posts a command-line build shows.
+    async fn urls(&self) -> Vec<String> {
+        let rows = crate::builder::cli_build::preloaded(&self.pool, self.project())
+            .await
+            .unwrap();
+        let config = sakka_content::config::SiteConfig::load(self.project()).unwrap();
+        let content = self.project().join("content");
+        let graph = ContentGraph::load(&content, config, false, Some(&rows)).unwrap();
+        graph
+            .all_content()
+            .into_iter()
+            .map(|(id, _, _)| graph.url_path(id, ""))
+            .collect()
+    }
+
+    fn file(&self, slug: &str) -> PathBuf {
+        self.project()
+            .join(format!("content/news/articles/{slug}.typ"))
+    }
+
+    fn source(&self, slug: &str) -> String {
+        std::fs::read_to_string(self.file(slug)).unwrap()
+    }
+
+    /// Put the post `refused` in the document store, as its author does by
+    /// opening it in the editor and saving it.
+    async fn manage(&self) -> String {
+        let author = sakka_db::test_support::writer(&self.pool, self.leaver).await;
+        let location = PostLocation {
+            space: "news".into(),
+            category: "articles".into(),
+            slug: "refused".into(),
+        };
+        sakka_db::test_support::post_from_file(
+            &self.pool,
+            author.grant(),
+            &location,
+            &self.source("refused"),
+        )
+        .await
+        .unwrap()
+        .post_id
+    }
+
+    async fn first_start(&self, now: jiff::Timestamp) -> bool {
+        sakka_db::post_schedules::settle_first_start(&self.pool, now)
+            .await
+            .unwrap()
+    }
+
+    /// Make the file of `refused` read-only and return its former permissions.
+    fn protect(&self) -> std::fs::Permissions {
+        let before = std::fs::metadata(self.file("refused"))
+            .unwrap()
+            .permissions();
+        let mut protected = before.clone();
+        protected.set_readonly(true);
+        std::fs::set_permissions(self.file("refused"), protected).unwrap();
+        before
+    }
+
+    fn unprotect(&self, before: std::fs::Permissions) {
+        std::fs::set_permissions(self.file("refused"), before).unwrap();
+    }
+}
+
+/// A time before the posts of [`Site`] are due.
+fn before_due() -> jiff::Timestamp {
+    "2019-01-01T00:00:00Z".parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_managed_post_public_before_the_first_start_stays_public() {
+    for cause in CAUSES {
+        let site = Site::new().await;
+        site.manage().await;
+        let source = site.source("refused");
+        site.refuse(cause).await;
+        build(site.project(), &site.pool).await;
+        assert_eq!(site.status("refused").await, StatusCode::OK, "{cause:?}");
+
+        assert!(site.first_start(sakka_content::dates::now()).await);
+        site.tick(&site.queue()).await;
+        assert!(!site.first_start(sakka_content::dates::now()).await);
+        build(site.project(), &site.pool).await;
+        assert_eq!(site.status("refused").await, StatusCode::OK, "{cause:?}");
+        assert_eq!(site.source("refused"), source, "{cause:?}");
+        for url in ["/blogs/news/feed.xml", "/search-index.json", "/sitemap.xml"] {
+            let text = site.text(url).await;
+            assert!(
+                text.contains("blogs/news/articles/refused/"),
+                "{cause:?}: {url}"
+            );
+        }
+        sakka_db::test_support::cleanup(site.pool).await;
+    }
+}
+
+/// The scheduler removes the time of a blog's file post when it publishes it,
+/// so a time that is still there at the first start published nothing.
+#[tokio::test]
+async fn a_blogs_file_post_follows_its_author_at_the_first_start() {
+    for cause in CAUSES {
+        let site = Site::new().await;
+        site.refuse(cause).await;
+        assert!(site.first_start(sakka_content::dates::now()).await);
+        build(site.project(), &site.pool).await;
+        site.assert_only_kept_is_public(&format!("{cause:?}, first build"))
+            .await;
+        site.tick(&site.queue()).await;
+        assert!(site.source("refused").contains("draft = true"), "{cause:?}");
+        assert!(!site.source("kept").contains("publish_at"), "{cause:?}");
+        site.assert_only_kept_is_public(&format!("{cause:?}, after the tick"))
+            .await;
+        sakka_db::test_support::cleanup(site.pool).await;
+    }
+}
+
+/// The build that follows the refusal leaves the post out, the tick makes it a
+/// draft, and it returns only when somebody schedules it again.
+#[tokio::test]
+async fn a_managed_post_refused_before_the_tick_needs_rescheduling() {
+    for cause in CAUSES {
+        let site = Site::new().await;
+        assert!(site.first_start(before_due()).await);
+        let post = site.manage().await;
+        build(site.project(), &site.pool).await;
+        assert_eq!(site.status("refused").await, StatusCode::OK, "{cause:?}");
+
+        site.refuse(cause).await;
+        build(site.project(), &site.pool).await;
+        site.assert_only_kept_is_public(&format!("{cause:?}, before the tick"))
+            .await;
+        let queue = site.queue();
+        site.tick(&queue).await;
+        assert_eq!(queue.requested(), 1, "{cause:?}");
+        let source = site.source("refused");
+        assert!(
+            source.contains("draft = true") && !source.contains("publish_at"),
+            "{cause:?}: {source}"
+        );
+        site.give_access().await;
+        site.tick(&queue).await;
+        build(site.project(), &site.pool).await;
+        site.assert_only_kept_is_public(&format!("{cause:?}, access given again"))
+            .await;
+
+        site.refuse(cause).await;
+        let editor =
+            sakka_db::users::create(&site.pool, "editor", "x", sakka_db::users::Role::User)
+                .await
+                .unwrap();
+        sakka_db::permissions::set(&site.pool, editor, "news", "space-admin")
+            .await
+            .unwrap();
+        let editor = sakka_db::test_support::writer(&site.pool, editor).await;
+        let state = sakka_db::post_documents::get_document(&site.pool, &editor.reader(), &post)
+            .await
+            .unwrap();
+        sakka_db::post_schedules::schedule_post(
+            &site.pool,
+            editor.grant(),
+            &post,
+            sakka_db::post_schedules::ScheduleRequest {
+                expected_revision: state.draft_revision,
+                expected_schedule_version: None,
+                due_at: "2021-01-01T00:00:00Z".into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        site.tick(&queue).await;
+        assert_eq!(site.status("refused").await, StatusCode::OK, "{cause:?}");
+        sakka_db::test_support::cleanup(site.pool).await;
+    }
+}
+
+#[tokio::test]
+async fn a_managed_post_settled_by_a_tick_stays_public() {
+    for cause in CAUSES {
+        let site = Site::new().await;
+        assert!(site.first_start(before_due()).await);
+        site.manage().await;
+        let source = site.source("refused");
+        site.tick(&site.queue()).await;
+        site.refuse(cause).await;
+        site.tick(&site.queue()).await;
+        build(site.project(), &site.pool).await;
+        assert_eq!(site.status("refused").await, StatusCode::OK, "{cause:?}");
+        assert_eq!(site.source("refused"), source, "{cause:?}");
+        sakka_db::test_support::cleanup(site.pool).await;
+    }
+}
+
+/// A file post outside a blog keeps its time when it is published. Only a
+/// refusal that came before the tick makes it a draft.
+#[tokio::test]
+async fn a_wiki_file_post_is_settled_by_the_tick() {
+    for cause in CAUSES {
+        for refused_first in [false, true] {
+            let site = Site::new().await;
+            sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+                .execute(&site.pool)
+                .await
+                .unwrap();
+            assert!(site.first_start(before_due()).await);
+            let source = site.source("refused");
+            if !refused_first {
+                site.tick(&site.queue()).await;
+            }
+            site.refuse(cause).await;
+            site.tick(&site.queue()).await;
+            assert_eq!(
+                site.source("refused") == source,
+                !refused_first,
+                "{cause:?}, refused first: {refused_first}"
+            );
+            let shown = site.urls().await;
+            assert_eq!(
+                shown.iter().any(|url| url.contains("refused")),
+                !refused_first,
+                "{cause:?}, refused first: {refused_first}: {shown:?}"
+            );
+            sakka_db::test_support::cleanup(site.pool).await;
+        }
+    }
+}
+
+/// A file that cannot be written neither stops a tick nor changes which posts
+/// are public, for a managed post and for a file post.
+#[tokio::test]
+async fn a_read_only_file_does_not_decide_what_is_public() {
+    for managed in [true, false] {
+        for refused_first in [false, true] {
+            let site = Site::new().await;
+            assert!(site.first_start(before_due()).await);
+            if managed {
+                site.manage().await;
+            }
+            build(site.project(), &site.pool).await;
+            let source = site.source("refused");
+            let permissions = site.protect();
+            if !refused_first {
+                site.tick(&site.queue()).await;
+            }
+            site.refuse(Cause::AccountDisabled).await;
+            site.tick(&site.queue()).await;
+            site.tick(&site.queue()).await;
+            build(site.project(), &site.pool).await;
+            let expected = if refused_first {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::OK
+            };
+            let case = format!("managed: {managed}, refused first: {refused_first}");
+            assert_eq!(site.status("refused").await, expected, "{case}");
+            assert_eq!(site.status("kept").await, StatusCode::OK, "{case}");
+            assert_eq!(site.source("refused"), source, "{case}");
+            site.unprotect(permissions);
+            sakka_db::test_support::cleanup(site.pool).await;
+        }
+    }
+}
+
 /// The inputs `sakka build` reads from a database.
 #[tokio::test]
 async fn a_command_line_build_leaves_out_a_refused_authors_due_post() {
     for cause in CAUSES {
         let site = Site::new().await;
         site.refuse(cause).await;
-        let rows = crate::builder::cli_build::preloaded(&site.pool, site.project())
+        let urls = site.urls().await;
+        assert_eq!(urls, ["/blogs/news/articles/kept/"], "{cause:?}");
+        let record = sakka_db::settings::get(&site.pool, sakka_db::post_schedules::SETTLED)
             .await
             .unwrap();
-        let config = sakka_content::config::SiteConfig::load(site.project()).unwrap();
-        let content = site.project().join("content");
-        let graph = ContentGraph::load(&content, config, false, Some(&rows)).unwrap();
-        let urls: Vec<String> = graph
-            .all_content()
-            .into_iter()
-            .map(|(id, _, _)| graph.url_path(id, ""))
-            .collect();
-        assert_eq!(urls, ["/blogs/news/articles/kept/"], "{cause:?}");
+        assert_eq!(record, None, "{cause:?}: a build settles nothing");
         sakka_db::test_support::cleanup(site.pool).await;
     }
 }

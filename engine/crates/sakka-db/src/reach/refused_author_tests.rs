@@ -22,7 +22,6 @@ const REFUSED: [&str; 2] = ["due-disabled", "due-removed"];
 
 struct Desk {
     pool: Pool,
-    disabled: i64,
     removed: i64,
     viewer: i64,
 }
@@ -83,7 +82,6 @@ async fn desk() -> Desk {
         .unwrap();
     Desk {
         pool,
-        disabled,
         removed,
         viewer,
     }
@@ -235,8 +233,14 @@ async fn destination_search_does_not_offer_refused_due_posts() {
 #[tokio::test]
 async fn the_sql_refuses_the_authors_the_scheduler_refuses() {
     use crate::post_schedules::{
-        LegacyAuthority, is_author_refused, legacy_authority, refused_authors,
+        LegacyAuthority, legacy_authority, refused_author_at, refused_authors,
         refused_authors_in_space,
+    };
+    use sakka_content::content::published_inputs::PostLocation;
+    let at = |slug: &str| PostLocation {
+        space: "desk".into(),
+        category: "general".into(),
+        slug: slug.into(),
     };
     let desk = desk().await;
     let pool = &desk.pool;
@@ -263,9 +267,10 @@ async fn the_sql_refuses_the_authors_the_scheduler_refuses() {
         tx.rollback().await.unwrap();
         let refused = authority == LegacyAuthority::Refuse;
         assert_eq!(
-            is_author_refused(pool, "desk", "general", &row.slug)
+            refused_author_at(pool, &at(&row.slug))
                 .await
-                .unwrap(),
+                .unwrap()
+                .refuses(&at(&row.slug), Some(PAST)),
             refused,
             "{}",
             row.slug
@@ -277,41 +282,15 @@ async fn the_sql_refuses_the_authors_the_scheduler_refuses() {
     let all: BTreeSet<String> = refused_authors(pool)
         .await
         .unwrap()
-        .into_iter()
-        .map(|post| post.slug)
+        .locations()
+        .map(|post| post.slug.clone())
         .collect();
     assert_eq!(all, scheduler);
     let in_space = refused_authors_in_space(pool, "desk").await.unwrap();
-    assert_eq!(in_space.len(), scheduler.len());
-    assert!(
-        refused_authors_in_space(pool, "other")
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        !is_author_refused(pool, "desk", "general", "missing")
-            .await
-            .unwrap()
-    );
-    cleanup(desk.pool).await;
-}
-
-/// A post the document store manages was admitted when it was published, so
-/// its author's later refusal does not hide it, as in a site build.
-#[tokio::test]
-async fn a_managed_address_is_not_refused() {
-    let desk = desk().await;
-    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at) VALUES('managed','desk','general','due-disabled',$1,1,0)"))
-        .bind(desk.disabled)
-        .execute(&desk.pool)
-        .await
-        .unwrap();
-    sqlx::query(sq("INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('desk','general','due-disabled','managed','general','due-disabled')"))
-        .execute(&desk.pool)
-        .await
-        .unwrap();
-    let feed = crate::posts::list_public(&desk.pool, 100, 0).await.unwrap();
-    assert_eq!(slugs(feed), set(SHOWN.into_iter().chain(["due-disabled"])));
+    assert_eq!(in_space.locations().count(), scheduler.len());
+    let elsewhere = refused_authors_in_space(pool, "other").await.unwrap();
+    assert_eq!(elsewhere.locations().count(), 0);
+    let missing = refused_author_at(pool, &at("missing")).await.unwrap();
+    assert_eq!(missing.locations().count(), 0);
     cleanup(desk.pool).await;
 }

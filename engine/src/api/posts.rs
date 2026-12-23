@@ -62,15 +62,9 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
         .filter(|mtime| *mtime > 0)
 }
 
-fn is_publicly_listed(fm: &Frontmatter) -> bool {
-    !fm.draft
-        && fm.visibility.is_listed()
-        && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref())
-}
-
-/// [`is_publicly_listed`] for the file post at `category/slug`, whose author
-/// must also still be allowed to publish it.
-pub(crate) fn is_file_publicly_listed(
+/// Whether public lists show the post at `category/slug`, whose source has the
+/// settings `fm`.
+pub(crate) fn is_publicly_listed(
     fm: &Frontmatter,
     refused: &RefusedPosts,
     category: &str,
@@ -201,16 +195,16 @@ pub async fn list(
     // there is handled client-side but noisy in the console.
     let frozen = managed::overlay(&state, &space, &category, None).await?;
     let suppressed_slugs = managed::suppressed_slugs(&frozen);
+    let refused = RefusedPosts::in_space(&state.pool, &space).await?;
     let mut posts = Vec::new();
     for input in &frozen.posts {
         if input.location.space == space && input.location.category == category {
             let (fm, _) = parse_frontmatter(input.envelope.raw())?;
-            if is_publicly_listed(&fm) {
+            if is_publicly_listed(&fm, &refused, &category, &input.location.slug) {
                 posts.push(post_info(input.location.slug.clone(), &fm));
             }
         }
     }
-    let refused = RefusedPosts::in_space(&state.pool, &space).await?;
     posts.extend(
         tokio::task::spawn_blocking(move || {
             listed_legacy_posts(&cat_dir, &category, &suppressed_slugs, &refused)
@@ -254,7 +248,7 @@ fn listed_legacy_posts(
             // Filter: only listed (public) posts, never drafts. Unlisted =
             // URL-only (reachable via get_one, omitted from feeds). Space is
             // already gated above; per-post visibility is the second layer.
-            if !is_file_publicly_listed(&fm, refused, category, slug) {
+            if !is_publicly_listed(&fm, refused, category, slug) {
                 continue;
             }
             posts.push(post_info(slug.to_string(), &fm));

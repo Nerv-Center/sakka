@@ -14,6 +14,7 @@ use crate::identifier::{InvalidAddress, check_identifier};
 use super::category::CategoryConfig;
 use super::frontmatter::{Frontmatter, parse_frontmatter_file};
 use super::publish_at::{self, InvalidPublishAt, hidden_by_publish_at};
+use super::published_inputs::PostLocation;
 
 /// Map a space type to its URL prefix segment.
 ///
@@ -356,10 +357,14 @@ impl ContentGraph {
                         continue;
                     }
                     if !include_drafts
-                        && post_entry.captured.is_none()
                         && preloaded.is_some_and(|rows| {
-                            let address = (slug.as_str(), cat_slug.as_str(), post_slug.as_str());
-                            rows.refuses(address, frontmatter.publish_at.as_deref())
+                            let location = PostLocation {
+                                space: slug.clone(),
+                                category: cat_slug.clone(),
+                                slug: post_slug.clone(),
+                            };
+                            rows.refused_authors
+                                .refuses(&location, frontmatter.publish_at.as_deref())
                         })
                     {
                         continue;

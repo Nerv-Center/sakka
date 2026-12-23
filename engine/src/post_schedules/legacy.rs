@@ -2,10 +2,13 @@
 //! and publishes a post only while its stored author may still write it. When
 //! the author's account is disabled or lost its role in the space, the post
 //! becomes a draft that keeps its `publish_at`, so it needs explicit
-//! rescheduling. Builds leave such a post out before a tick gets to it.
+//! rescheduling. Builds leave such a post out before a tick gets to it. A post
+//! whose time was settled before stays as it is.
 
 use crate::api::ApiError;
 use sakka_content::content::frontmatter::Frontmatter;
+use sakka_content::content::refused_authors::RefusedAuthors;
+use sakka_db::post_documents::PostLocation;
 use sakka_db::post_schedules::{LegacyAuthority, block_file_post, legacy_authority};
 use std::path::{Path, PathBuf};
 
@@ -31,6 +34,7 @@ pub(super) async fn publish_due(
             // Address ownership must not change between exclusion and application.
             let mut tx = sakka_db::content_references::begin_write(&pool).await?;
             let locations = sakka_db::post_schedules::managed_locations(&mut *tx).await?;
+            let refused = sakka_db::post_schedules::refused_authors(&mut *tx).await?;
             let content = project.join("content");
             let mut cursor = tokio::task::spawn_blocking(move || {
                 let managed = super::ManagedPostPaths::new(&project, &locations);
@@ -69,6 +73,9 @@ pub(super) async fn publish_due(
                 let blocked = match authority {
                     LegacyAuthority::Publish => false,
                     LegacyAuthority::Keep => continue,
+                    LegacyAuthority::Refuse if !still_refused(&refused, location, &frontmatter) => {
+                        continue;
+                    }
                     LegacyAuthority::Refuse => true,
                 };
                 if blocked {
@@ -110,6 +117,22 @@ pub(super) async fn publish_due(
     )
     .await
     .map_err(|error| anyhow::anyhow!("Scheduled source publication failed ({})", error.status()))
+}
+
+/// Whether the time of a refused author's post was not settled.
+fn still_refused(
+    refused: &RefusedAuthors,
+    location: Option<(&str, &str, &str)>,
+    frontmatter: &Frontmatter,
+) -> bool {
+    location.is_some_and(|(space, category, slug)| {
+        let location = PostLocation {
+            space: space.to_owned(),
+            category: category.to_owned(),
+            slug: slug.to_owned(),
+        };
+        refused.refuses(&location, frontmatter.publish_at.as_deref())
+    })
 }
 
 /// The `(space, category, slug)` a post file at `content/<space>/<category>/<slug>.typ`
@@ -156,11 +179,7 @@ impl Iterator for Cursor {
             }
             // Keep the existing writable-object check and physical identity
             // exclusion before reading any managed alias's source contents.
-            let Ok(mut file) = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(path)
-            else {
+            let Some(mut file) = super::open_writable(path) else {
                 continue;
             };
             if self.managed.contains_file(&file) {
