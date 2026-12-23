@@ -355,6 +355,7 @@ async fn a_post_due_after_its_author_lost_access_needs_a_new_time() {
             assert_eq!(queue.requested(), 1, "{case}");
             let source = site.source("refused");
             assert!(source.contains("draft = true"), "{case}: {source}");
+            assert!(source.contains("2020-01-01T00:00:00Z"), "{case}: {source}");
             if cause != Cause::AccountDeleted {
                 site.give_access().await;
             }

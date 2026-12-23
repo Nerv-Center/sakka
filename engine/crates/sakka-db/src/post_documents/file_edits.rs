@@ -257,17 +257,14 @@ pub(crate) async fn record_file_removal_in(
     if publishing_in(tx, post).await? {
         return Ok(FileEditOutcome::Unchanged);
     }
-    let envelope = SourceEnvelope::parse(live_text_in(tx, post).await?)?;
-    let mut d = envelope.draft();
-    d.metadata.draft = true;
-    let removed = envelope.apply(&d)?;
+    let removed = as_draft(live_text_in(tx, post).await?)?;
     let version = withdraw_in(tx, post, location, removed, true, now).await?;
     Ok(FileEditOutcome::Removed { version })
 }
 
-/// Make the live copy of the post at `location` a draft without a publication
-/// time, because that time does not publish it. The working draft stays
-/// as it is. Returns `false` and changes nothing while the post has a
+/// Make the live copy of the post at `location` a draft, because its
+/// publication time does not publish it. The time stays in the text, so the
+/// post keeps the record of its refusal. The working draft stays as it is. Returns `false` and changes nothing while the post has a
 /// publication in progress, or while no build has exported its live copy: the
 /// next export would take its file for an outside edit.
 pub(crate) async fn withdraw_refused_in(
@@ -289,9 +286,16 @@ pub(crate) async fn withdraw_refused_in(
     {
         return Ok(false);
     }
-    let draft = crate::publications::posts::unpublished_form(&SourceEnvelope::parse(raw)?)?;
-    withdraw_in(tx, post, location, draft, false, now).await?;
+    withdraw_in(tx, post, location, as_draft(raw)?, false, now).await?;
     Ok(true)
+}
+
+/// The live text `raw` with `draft = true`.
+fn as_draft(raw: String) -> Result<SourceEnvelope, DocumentError> {
+    let live = SourceEnvelope::parse(raw)?;
+    let mut draft = live.draft();
+    draft.metadata.draft = true;
+    Ok(live.apply(&draft)?)
 }
 
 async fn live_text_in(tx: &mut Tx<'_>, post: &str) -> Result<String, DocumentError> {
