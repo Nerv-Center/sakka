@@ -882,15 +882,54 @@ async fn a_schedule_by_a_disabled_admin_is_blocked_on_another_authors_post() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn a_schedule_due_after_its_author_is_enabled_again_publishes() {
+async fn a_schedule_stays_blocked_after_its_author_gets_access_back() {
+    for role_lost in [false, true] {
+        let (p, a, s) = fixture().await;
+        schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+            .await
+            .unwrap();
+        if role_lost {
+            crate::permissions::delete(&p, a.user_id, "news")
+                .await
+                .unwrap();
+        } else {
+            disable(&p, a.user_id, true).await;
+        }
+        assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+        if role_lost {
+            crate::permissions::set(&p, a.user_id, "news", "author")
+                .await
+                .unwrap();
+        } else {
+            disable(&p, a.user_id, false).await;
+        }
+        assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+        assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+        cleanup(p).await;
+    }
+}
+#[tokio::test]
+async fn deleting_an_account_blocks_its_schedules() {
     let (p, a, s) = fixture().await;
     schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
-    disable(&p, a.user_id, true).await;
-    let early = "2026-10-27T11:00:00Z".parse().unwrap();
-    assert_eq!(dispatch_due_posts(&p, early).await.unwrap(), 0);
-    disable(&p, a.user_id, false).await;
+    crate::users::delete(&p, a.user_id).await.unwrap();
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+    cleanup(p).await;
+}
+#[tokio::test]
+async fn losing_a_role_in_another_space_blocks_no_schedule() {
+    let (p, a, s) = fixture().await;
+    crate::permissions::set(&p, a.user_id, "other", "author")
+        .await
+        .unwrap();
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    crate::permissions::delete(&p, a.user_id, "other")
+        .await
+        .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     cleanup(p).await;
 }

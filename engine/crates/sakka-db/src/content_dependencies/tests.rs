@@ -196,12 +196,12 @@ async fn supporting_content_keeps_its_owner_a_blog_space() {
 }
 
 /// Publishes a header menu that links an article with the given
-/// `publish_at` and returns the error the publication request fails with. The
-/// article's author, if `authored`, holds no role in the space.
-async fn menu_link_error(publish_at: &str, authored: bool) -> anyhow::Error {
+/// `publish_at` and returns the error the publication request fails with. If
+/// `refused`, the article's author lost access before that time.
+async fn menu_link_error(publish_at: &str, refused: bool) -> anyhow::Error {
     let pool = pool().await;
     seed(&pool).await;
-    let author = if authored {
+    let author = if refused {
         let author = crate::users::create(&pool, "removed", "test", crate::users::Role::User)
             .await
             .unwrap();
@@ -215,6 +215,12 @@ async fn menu_link_error(publish_at: &str, authored: bool) -> anyhow::Error {
         .execute(&pool)
         .await
         .unwrap();
+    if let Some(author) = author {
+        crate::permissions::delete(&pool, author, "game")
+            .await
+            .unwrap();
+        crate::test_support::backdate_access_loss(&pool, 0).await;
+    }
     references::backfill(&pool).await.unwrap();
     let reference = references::owned(
         &pool,
@@ -266,7 +272,7 @@ async fn far_future_publish_at_is_a_scheduled_destination() {
 }
 
 #[tokio::test]
-async fn a_due_article_of_a_refused_author_is_not_a_public_destination() {
+async fn a_refused_due_article_is_not_a_public_destination() {
     let error = menu_link_error("2000-01-01T00:00:00Z", true).await;
     assert_eq!(error.to_string(), "Destination article is not public");
 }

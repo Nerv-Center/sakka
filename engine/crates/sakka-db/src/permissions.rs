@@ -22,9 +22,11 @@ pub struct SpacePermission {
     pub role: String,
 }
 
-/// Insert or replace a user's role in a specific space.
+/// Insert or replace a user's role in a specific space. A role that may not
+/// write blocks the user's scheduled posts there.
 pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     crate::grant_authority::lock_space(&mut tx, space_slug).await?;
     set_in(&mut tx, user_id, space_slug, role).await?;
     tx.commit().await?;
@@ -47,6 +49,9 @@ pub(crate) async fn set_in(
     .bind(role)
     .execute(&mut **tx)
     .await?;
+    if !is_write_role(role) {
+        crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
+    }
     Ok(())
 }
 
@@ -60,6 +65,7 @@ pub async fn set_authorized(
     role: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
         != crate::grant_authority::GrantStatus::Current
     {
@@ -125,8 +131,10 @@ pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMemb
     Ok(rows)
 }
 
+/// Remove a user's role in a space, which blocks their scheduled posts there.
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     crate::grant_authority::lock_space(&mut tx, space_slug).await?;
     delete_in(&mut tx, user_id, space_slug).await?;
     tx.commit().await?;
@@ -145,6 +153,7 @@ async fn delete_in(
     .bind(space_slug)
     .execute(&mut **tx)
     .await?;
+    crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
     Ok(())
 }
 
@@ -157,6 +166,7 @@ pub async fn delete_authorized(
     space_slug: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
         != crate::grant_authority::GrantStatus::Current
     {
@@ -167,13 +177,18 @@ pub async fn delete_authorized(
     Ok(true)
 }
 
+/// Remove a user's role in every space, which blocks their scheduled posts.
 pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     sqlx::query(crate::sq(
         "DELETE FROM space_permissions WHERE user_id = $1",
     ))
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
+    crate::post_schedules::block_scheduled_in(&mut tx, user_id, None).await?;
+    tx.commit().await?;
     Ok(())
 }
 

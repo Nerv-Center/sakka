@@ -175,7 +175,7 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
 
 #[cfg(all(feature = "serve", feature = "sqlite"))]
 #[test]
-fn the_built_site_leaves_out_the_due_post_of_a_disabled_or_removed_author() {
+fn the_built_site_leaves_out_the_posts_blocked_before_they_were_due() {
     let project = tempfile::tempdir().unwrap();
     std::fs::write(
         project.path().join("sakka.toml"),
@@ -210,11 +210,9 @@ fn the_built_site_leaves_out_the_due_post_of_a_disabled_or_removed_author() {
             let author = sakka_db::users::create(&pool, name, "x", sakka_db::users::Role::User)
                 .await
                 .unwrap();
-            if name != "removed" {
-                sakka_db::permissions::set(&pool, author, "news", "author")
-                    .await
-                    .unwrap();
-            }
+            sakka_db::permissions::set(&pool, author, "news", "author")
+                .await
+                .unwrap();
             let set = sqlx::query("UPDATE posts SET author_id=$1 WHERE slug=$2")
                 .bind(author)
                 .bind(name)
@@ -222,11 +220,20 @@ fn the_built_site_leaves_out_the_due_post_of_a_disabled_or_removed_author() {
                 .await
                 .unwrap();
             assert_eq!(set.rows_affected(), 1);
+            match name {
+                "disabled" => {
+                    let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+                    sakka_db::users::set_disabled_authorized(&pool, author, true, actor)
+                        .await
+                        .unwrap();
+                }
+                "removed" => sakka_db::permissions::delete(&pool, author, "news")
+                    .await
+                    .unwrap(),
+                _ => {}
+            }
         }
-        sqlx::query("UPDATE users SET disabled=TRUE WHERE username='disabled'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sakka_db::test_support::backdate_access_loss(&pool, 0).await;
         pool.close().await;
     });
     let output = project.path().join("public");

@@ -1,22 +1,21 @@
 //! Which posts of a space their publication time does not publish.
 //!
-//! Lists made from post sources know a post's publication time but not its
-//! author. [`RefusedPosts`] reads the space's refused addresses in
-//! one query, by the rule the site build and `sakka_db::reach` use, so a post
-//! of a disabled account or of an author without a write role stays out of
-//! those lists from its publication time on, before the scheduler has made it
-//! a draft.
+//! Lists made from post sources know a post's publication time but not whether
+//! its author lost access before it. [`RefusedPosts`] reads the space's refused
+//! posts in one query, by the rule the site build and `sakka_db::reach` use, so
+//! such a post stays out of those lists from its publication time on, before
+//! the scheduler has made it a draft.
 
-use sakka_content::content::refused_authors::RefusedAuthors;
+use sakka_content::content::refused_schedules::RefusedSchedules;
 use sakka_db::post_documents::PostLocation;
 
 use crate::api::ApiError;
 
-/// The posts of one space whose author may no longer publish them.
+/// The posts of one space whose publication time is refused.
 #[derive(Default)]
 pub(crate) struct RefusedPosts {
     space: String,
-    posts: RefusedAuthors,
+    posts: RefusedSchedules,
 }
 
 impl RefusedPosts {
@@ -26,7 +25,7 @@ impl RefusedPosts {
     ) -> Result<RefusedPosts, ApiError> {
         Ok(RefusedPosts {
             space: space.to_owned(),
-            posts: sakka_db::post_schedules::refused_authors_in_space(pool, space).await?,
+            posts: sakka_db::post_schedules::refused_schedules_in_space(pool, space).await?,
         })
     }
 

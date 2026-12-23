@@ -34,13 +34,15 @@ pub(super) async fn revoke_submit_keys(
         .collect())
 }
 
-/// Revoke `id`'s unrevoked submit keys, then delete the account row. Returns
-/// the revoked keys in id order.
+/// Revoke `id`'s unrevoked submit keys and block its scheduled posts, then
+/// delete the account row. Returns the revoked keys in id order. The caller
+/// holds the publication queue.
 pub(crate) async fn delete_user_row(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     id: i64,
 ) -> Result<Vec<RevokedSubmitKey>> {
     let revoked = revoke_submit_keys(tx, id).await?;
+    crate::post_schedules::block_scheduled_in(tx, id, None).await?;
     sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
         .bind(id)
         .execute(&mut **tx)
@@ -59,7 +61,7 @@ pub enum PreservingDelete {
 
 /// Delete an account while preserving at least one administrator.
 pub async fn delete_preserving_admin(pool: &Pool, id: i64) -> Result<PreservingDelete> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::content_references::begin_write(pool).await?;
     lock_admin_changes(&mut tx, sakka_content::dates::now_seconds()).await?;
     if is_last_admin(&mut tx, id).await? {
         tx.rollback().await?;
@@ -73,6 +75,7 @@ pub async fn delete_preserving_admin(pool: &Pool, id: i64) -> Result<PreservingD
 /// Delete an account with no admin check. Returns the revoked submit keys.
 pub async fn delete(pool: &Pool, id: i64) -> Result<Vec<RevokedSubmitKey>> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     let revoked = delete_user_row(&mut tx, id).await?;
     tx.commit().await?;
     Ok(revoked)

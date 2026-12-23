@@ -116,17 +116,39 @@ pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
         && frontmatter.visibility.is_readable_without_grant()
         && !hidden_by_publish_at(frontmatter.publish_at.as_deref())
 }
-/// Whether the source readers get for this post today needs no grant.
+/// Whether the source readers get for this post today needs no grant. A post
+/// whose publication time is refused is not public.
 pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
     let published: Option<String> = sqlx::query_scalar(sq("SELECT s.input_json FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id AND h.published_revision=s.revision WHERE s.post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
     if let Some(json) = published {
-        return Ok(publicly_readable(&decode(&json)?.envelope.frontmatter()?));
+        let input = decode(&json)?;
+        return released_in(tx, &input.location, &input.envelope.frontmatter()?).await;
     }
-    let baseline: Option<String> = sqlx::query_scalar(sq("SELECT r.raw_post FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1 AND h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
-    Ok(match baseline {
-        Some(raw) => publicly_readable(&SourceEnvelope::parse(raw)?.frontmatter()?),
-        None => false,
-    })
+    let baseline: Option<(String, String, String, String)> = sqlx::query_as(sq("SELECT r.raw_post,h.space,h.category,h.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1 AND h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
+    let Some((raw, space, category, slug)) = baseline else {
+        return Ok(false);
+    };
+    let location = PostLocation {
+        space,
+        category,
+        slug,
+    };
+    released_in(tx, &location, &SourceEnvelope::parse(raw)?.frontmatter()?).await
+}
+/// Whether `frontmatter`, the source readers get for the post at `location`,
+/// needs no grant and its publication time is not refused.
+async fn released_in(
+    tx: &mut Tx<'_>,
+    location: &PostLocation,
+    frontmatter: &Frontmatter,
+) -> Result<bool, DocumentError> {
+    if !publicly_readable(frontmatter) {
+        return Ok(false);
+    }
+    let refused = crate::post_schedules::refused_schedule_at(&mut **tx, location)
+        .await
+        .map_err(DocumentError::Storage)?;
+    Ok(!refused.refuses(location, frontmatter.publish_at.as_deref()))
 }
 /// Readers and later generations stop getting this post's source, and the active
 /// generation stays closed until a newer one has activated. A failed build leaves

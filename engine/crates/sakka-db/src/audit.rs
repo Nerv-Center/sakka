@@ -383,7 +383,14 @@ mod tests {
             .await
             .unwrap();
         }
-        crate::users::delete(&pool, gone).await.unwrap();
+        // What deleting the account leaves of its row.
+        sqlx::query(crate::sq(
+            "UPDATE audit_log SET user_id = NULL WHERE user_id = $1",
+        ))
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
 
         crate::test_support::finish_migrations(&pool).await;
 

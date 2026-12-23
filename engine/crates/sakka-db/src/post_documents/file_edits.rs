@@ -266,7 +266,7 @@ pub(crate) async fn record_file_removal_in(
 }
 
 /// Make the live copy of the post at `location` a draft without a publication
-/// time, because its author may no longer publish it. The working draft stays
+/// time, because that time does not publish it. The working draft stays
 /// as it is. Returns `false` and changes nothing while the post has a
 /// publication in progress, or while no build has exported its live copy: the
 /// next export would take its file for an outside edit.

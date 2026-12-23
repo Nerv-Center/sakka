@@ -52,7 +52,7 @@ pub(crate) async fn load_context(
     let post_inputs = std::sync::Arc::new(
         sakka_db::publications::posts::list_published_inputs(&state.pool, None).await?,
     );
-    let refused_authors = sakka_db::post_schedules::refused_authors(&state.pool).await?;
+    let refused_schedules = sakka_db::post_schedules::refused_schedules(&state.pool).await?;
     let themes_dir = state.project_dir.join("themes");
     // Theme manifests live on disk; parsing them must not block an async worker
     // while a debounced preview is waiting on the database and renderer.
@@ -158,7 +158,7 @@ pub(crate) async fn load_context(
             spaces,
             categories,
             structure_by_theme,
-            refused_authors,
+            refused_schedules,
             post_inputs: Some(post_inputs),
         })
     })

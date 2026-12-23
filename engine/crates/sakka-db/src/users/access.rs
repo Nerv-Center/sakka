@@ -26,8 +26,8 @@ pub enum AccessUpdate {
 
 /// Change account access under current administrator authority. Disable
 /// revokes the account's sessions, its API tokens of every scope and the submit
-/// keys it owns. Enable leaves them revoked. Only actual changes advance the
-/// site revision and record an audit event.
+/// keys it owns, and blocks its scheduled posts. Enable leaves them so. Only
+/// actual changes advance the site revision and record an audit event.
 pub async fn set_disabled_authorized(
     pool: &Pool,
     id: i64,
@@ -36,6 +36,7 @@ pub async fn set_disabled_authorized(
 ) -> Result<AccessUpdate> {
     let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     lock_admin_changes(&mut tx, now).await?;
     match grant_authority::current(&mut tx, actor, None).await? {
         GrantStatus::CredentialRevoked => return Ok(AccessUpdate::CredentialRevoked),
@@ -81,6 +82,7 @@ pub async fn set_disabled_authorized(
     let action = if disabled {
         revoke_credentials(&mut tx, id).await?;
         revoke_submit_keys(&mut tx, id).await?;
+        crate::post_schedules::block_scheduled_in(&mut tx, id, None).await?;
         actions::USER_DISABLE
     } else {
         actions::USER_ENABLE

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::content::category::CategoryConfig;
-use crate::content::refused_authors::RefusedAuthors;
+use crate::content::refused_schedules::RefusedSchedules;
 use crate::content::space::SpaceConfig;
 
 /// Pre-loaded space/category metadata from DB.
@@ -23,9 +23,9 @@ pub struct PreloadedConfig {
     /// rendered site as `<body data-<key>="<value>">`; the file-based build
     /// leaves it empty (structure then resolves to "nothing emitted").
     pub structure_by_theme: HashMap<String, BTreeMap<String, String>>,
-    /// Posts whose author may not publish. A public load leaves one out while
-    /// its source has a publish time that was not settled.
-    pub refused_authors: RefusedAuthors,
+    /// Posts whose publication time does not publish them. A public load leaves
+    /// one out while its source has that time.
+    pub refused_schedules: RefusedSchedules,
 }
 
 #[cfg(test)]
@@ -35,10 +35,10 @@ mod tests {
     use crate::content::graph::ContentGraph;
     use crate::content::published_inputs::PostLocation;
 
-    /// A refused author's post stays out while its file has a publish time, passed
-    /// or not. A post that was published, or is previewed, is not affected.
+    /// A refused post stays out while its file has the refused time. A post that
+    /// was published or given another time, or is previewed, is not affected.
     #[test]
-    fn a_public_load_leaves_out_the_scheduled_posts_of_refused_authors() {
+    fn a_public_load_leaves_out_refused_posts() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(
             tmp.path().join("sakka.toml"),
@@ -51,6 +51,7 @@ mod tests {
             ("due", "publish_at = \"2020-01-01T00:00:00Z\"\n"),
             ("published", ""),
             ("other", "publish_at = \"2020-01-01T00:00:00Z\"\n"),
+            ("moved", "publish_at = \"2020-01-02T00:00:00Z\"\n"),
         ] {
             std::fs::write(
                 category.join(format!("{slug}.typ")),
@@ -64,13 +65,16 @@ mod tests {
                 category: "general".into(),
                 slug: slug.into(),
             };
-            (post, None)
+            (post, "2020-01-01T00:00:00Z".to_owned())
         };
         let preloaded = PreloadedConfig {
             spaces: HashMap::from([("desk".into(), toml::from_str("name = \"Desk\"").unwrap())]),
             categories: HashMap::new(),
             structure_by_theme: HashMap::new(),
-            refused_authors: [refused("due"), refused("published")].into_iter().collect(),
+            refused_schedules: ["due", "published", "moved"]
+                .map(refused)
+                .into_iter()
+                .collect(),
             post_inputs: None,
         };
         let load = |drafts| {
@@ -85,12 +89,13 @@ mod tests {
             urls.sort();
             urls
         };
-        let (due, other, published) = (
+        let (due, moved, other, published) = (
             "/blogs/desk/general/due/",
+            "/blogs/desk/general/moved/",
             "/blogs/desk/general/other/",
             "/blogs/desk/general/published/",
         );
-        assert_eq!(load(false), [other, published]);
-        assert_eq!(load(true), [due, other, published]);
+        assert_eq!(load(false), [moved, other, published]);
+        assert_eq!(load(true), [due, moved, other, published]);
     }
 }

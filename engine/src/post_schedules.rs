@@ -9,15 +9,16 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
-    /// Managed posts made drafts, and posts newly kept off the site while they
-    /// cannot be made drafts, because their author may not publish.
-    withheld: usize,
+    /// Managed posts made drafts because their author lost access.
+    withdrawn: usize,
 }
 impl DuePosts {
-    /// A blocked or withheld post counts: a build may have shown it while its
-    /// author could still publish.
+    /// A blocked or withdrawn post counts: the build writes a managed post's file.
     fn needs_build(&self) -> bool {
-        self.admitted > 0 || self.legacy_changed > 0 || self.legacy_blocked > 0 || self.withheld > 0
+        self.admitted > 0
+            || self.legacy_changed > 0
+            || self.legacy_blocked > 0
+            || self.withdrawn > 0
     }
     /// The commit for the rewritten source files; `None` when there are none.
     fn commit_message(&self) -> Option<String> {
@@ -31,30 +32,29 @@ impl DuePosts {
         }
     }
 }
+/// Publish and block what is due by `now`, and count each kind in `due` once it
+/// is committed, so the counts hold when a later step fails.
 async fn collect_due(
     project: &Path,
     pool: &db::Pool,
     now: jiff::Timestamp,
-) -> anyhow::Result<DuePosts> {
-    let admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
-    let settled = settle_due(project, pool, now).await?;
+    due: &mut DuePosts,
+) -> anyhow::Result<()> {
+    due.admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
+    due.withdrawn = withdraw_refused(project, pool, now).await?;
     let legacy = legacy::publish_due(project, pool, now).await?;
-    Ok(DuePosts {
-        admitted,
-        legacy_changed: legacy.published,
-        legacy_blocked: legacy.blocked,
-        withheld: settled.withdrawn + settled.held,
-    })
+    due.legacy_changed = legacy.published;
+    due.legacy_blocked = legacy.blocked;
+    Ok(())
 }
-/// Settle the passed times first, so that a file that fails to be written
-/// afterwards takes no post off the site. The next build writes the file of a
-/// managed post made a draft, and fails if it cannot; such a post stays
-/// refused instead.
-async fn settle_due(
+/// Make the refused managed posts that are due drafts. The next build writes
+/// their files and fails if it cannot, so a post with a write-protected file
+/// stays refused instead.
+async fn withdraw_refused(
     project: &Path,
     pool: &db::Pool,
     now: jiff::Timestamp,
-) -> anyhow::Result<db::post_schedules::SettledPosts> {
+) -> anyhow::Result<usize> {
     let mut posts = db::post_schedules::refused_managed_posts(pool, now).await?;
     let content = project.join("content");
     let writable = tokio::task::spawn_blocking(move || {
@@ -71,7 +71,7 @@ async fn settle_due(
         posts
     })
     .await?;
-    db::post_schedules::settle_due_posts(pool, now, &writable).await
+    db::post_schedules::withdraw_refused_posts(pool, now, &writable).await
 }
 /// The file at `path`, open for reading and writing, unless it is write
 /// protected. A privileged process may open a protected file for writing, but
@@ -86,22 +86,24 @@ fn open_writable(path: &Path) -> Option<std::fs::File> {
     (!protected).then_some(file)
 }
 /// One background tick; private saves and empty ticks never request a build.
+/// A tick that fails part way requests one for what it committed before.
 pub(crate) async fn run_tick(
     project: &Path,
     pool: &db::Pool,
     queue: &Arc<BuildQueue>,
     now: jiff::Timestamp,
 ) -> anyhow::Result<()> {
-    let due = collect_due(project, pool, now).await?;
-    let message = due.commit_message();
-    let rewrote_sources = message.is_some();
-    if let Some(message) = message {
-        crate::source_git::commit(project, pool, message).await?;
+    let mut due = DuePosts::default();
+    if let Err(error) = change_sources(project, pool, now, &mut due).await {
+        if due.needs_build() {
+            queue.build_background();
+        }
+        return Err(error);
     }
     if due.needs_build() {
         queue.build().await?;
     }
-    if rewrote_sources {
+    if due.commit_message().is_some() {
         let _sources = crate::mutation_store::recovery::read(project, pool)
             .await
             .map_err(|error| {
@@ -111,11 +113,28 @@ pub(crate) async fn run_tick(
     }
     Ok(())
 }
+async fn change_sources(
+    project: &Path,
+    pool: &db::Pool,
+    now: jiff::Timestamp,
+    due: &mut DuePosts,
+) -> anyhow::Result<()> {
+    collect_due(project, pool, now, due).await?;
+    if let Some(message) = due.commit_message() {
+        crate::source_git::commit(project, pool, message).await?;
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use db::post_documents::{self, CreateDocumentRequest};
     use sakka_content::content::source_envelope::SourceEnvelope;
+    async fn due_at_now(project: &Path, pool: &db::Pool) -> anyhow::Result<DuePosts> {
+        let mut due = DuePosts::default();
+        collect_due(project, pool, sakka_content::dates::now(), &mut due).await?;
+        Ok(due)
+    }
     const RAW: &str = "---\r\ntitle = \"Scheduled\" # keep\r\ndate = \"2026-10-27\"\r\npublish_at = \"2020-01-01T00:00:00Z\"\r\ncustom = 7\r\n---\r\nBody\r\n";
     #[tokio::test]
     async fn post_schedules_refused_schedule_still_runs_legacy_publication() {
@@ -185,16 +204,14 @@ mod tests {
         std::fs::create_dir_all(&content).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
-            .await
-            .unwrap();
+        let due = due_at_now(dir.path(), &p).await.unwrap();
         assert_eq!(
             due,
             DuePosts {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
-                withheld: 0,
+                withdrawn: 0,
             }
         );
         assert!(
@@ -252,9 +269,7 @@ mod tests {
         std::fs::hard_link(&managed, &alias).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
-            .await
-            .unwrap();
+        let due = due_at_now(dir.path(), &p).await.unwrap();
         assert_eq!(std::fs::read_to_string(&managed).unwrap(), RAW);
         assert_eq!(std::fs::read_to_string(&alias).unwrap(), RAW);
         assert_eq!(
@@ -263,16 +278,14 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
-                withheld: 0,
+                withdrawn: 0,
             }
         );
         let raw = std::fs::read_to_string(&legacy).unwrap();
         let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
         assert_eq!(fm.publish_at, None);
         assert_eq!(
-            collect_due(dir.path(), &p, sakka_content::dates::now())
-                .await
-                .unwrap(),
+            due_at_now(dir.path(), &p).await.unwrap(),
             DuePosts::default()
         );
         db::test_support::cleanup(p).await;

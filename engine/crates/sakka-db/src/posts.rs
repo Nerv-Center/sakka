@@ -374,14 +374,14 @@ pub struct PostMetaRow {
     pub draft: bool,
     pub author_id: Option<i64>,
     pub publish_at: Option<String>,
-    /// It has a publication time, and its author may no longer publish it.
+    /// Its author lost access before its publication time.
     pub refused: bool,
 }
 
 impl PostMetaRow {
     /// Only its author, or a reader it is shared with, may see the post: it is
     /// a draft, its publication time is still ahead, or that time does not
-    /// publish it because its author is refused.
+    /// publish it because its author lost access before it.
     pub fn is_unpublished(&self) -> bool {
         self.draft || self.is_scheduled()
     }

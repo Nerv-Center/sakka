@@ -1,15 +1,14 @@
 //! Scheduled publication follows explicit saves and ignores automatic typing.
 //! Dispatch admits captured revisions without filesystem writes.
-use crate::grant_authority::{GrantActor, GrantError, WriteActor};
+use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
 use crate::{Db, Pool, begin_write, sq};
-use sakka_content::content::refused_authors::RefusedAuthors;
+use sakka_content::content::refused_schedules::RefusedSchedules;
 use sakka_content::dates;
 use serde::{Deserialize, Serialize};
-mod settled;
-pub use settled::{
-    SETTLED, SettledPosts, refused_managed_posts, settle_due_posts, settle_first_start,
-};
+mod refused;
+pub(crate) use refused::block_scheduled_in;
+pub use refused::{refused_managed_posts, withdraw_refused_posts};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -382,116 +381,83 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
     tx.commit().await?;
     Ok(admitted)
 }
-/// What the stored author of a file post lets the legacy scheduler do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LegacyAuthority {
-    /// Publish it: it has no stored author, or its author may still write it.
-    Publish,
-    /// Leave it as it is: its author may still write in the space, but the
-    /// scheduler only publishes blog posts, as the managed path does.
-    Keep,
-    /// Keep it off the site: its author's account is disabled or has no write
-    /// role in the space.
-    Refuse,
-}
-/// The [`LegacyAuthority`] over the file post at `space`, `category`, `slug`,
-/// inside the caller's transaction. A post with no stored author comes from a
-/// file on disk.
-pub async fn legacy_authority(
+/// Whether the scheduler publishes the file post at `space`, `category`, `slug`
+/// when its time has passed, by removing that time. It does so for a blog post
+/// and for a post with no stored author, which comes from a file on disk. A
+/// post an account wrote outside a blog keeps its time.
+pub async fn scheduler_publishes(
     tx: &mut Tx<'_>,
     space: &str,
     category: &str,
     slug: &str,
-) -> anyhow::Result<LegacyAuthority> {
-    let author: Option<Option<i64>> = sqlx::query_scalar(sq(
-        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+) -> anyhow::Result<bool> {
+    let keeps_time: bool = sqlx::query_scalar(sq(
+        "SELECT EXISTS (SELECT 1 FROM posts p JOIN spaces s ON s.slug=p.space \
+         WHERE p.space=$1 AND p.category=$2 AND p.slug=$3 \
+         AND p.author_id IS NOT NULL AND s.space_type<>'blog')",
     ))
     .bind(space)
     .bind(category)
     .bind(slug)
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    match author.flatten() {
-        Some(author) => author_authority(tx, author, space).await,
-        None => Ok(LegacyAuthority::Publish),
-    }
+    Ok(!keeps_time)
 }
-/// The authority of `author` over a file post of their own in `space`.
-async fn author_authority(
-    tx: &mut Tx<'_>,
-    author: i64,
-    space: &str,
-) -> anyhow::Result<LegacyAuthority> {
-    let grant = match WriteActor::enabled_requester(tx, author).await {
-        Ok(actor) => crate::grant_authority::space_grant(tx, actor.user_id(), space).await,
-        Err(error) => Err(error),
-    };
-    match grant {
-        Ok(grant) if grant.may_write_post(author, Some(author)) => Ok(LegacyAuthority::Publish),
-        Ok(grant) if grant.can_write() => Ok(LegacyAuthority::Keep),
-        Ok(_) | Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => {
-            Ok(LegacyAuthority::Refuse)
-        }
-        Err(GrantError::Storage(error)) => Err(error),
-    }
-}
-/// Every indexed post whose stored author is refused, with the second up to
-/// which its publication time is settled. It does not look at publish times:
-/// the index can lag behind the files, so the caller compares with the times
-/// in the sources.
-///
-/// The conditions are those of `reach::refused_schedule`, which listings read
-/// from the database use too, and the authors agree with [`legacy_authority`].
-pub async fn refused_authors<'e>(
+/// Every indexed post whose publication time does not publish it, with that
+/// time, by the rule listings read from the database use.
+pub async fn refused_schedules<'e>(
     executor: impl sqlx::Executor<'e, Database = Db>,
-) -> anyhow::Result<RefusedAuthors> {
-    let sql = refused_authors_sql("TRUE");
-    Ok(refused(sqlx::query_as(sq(&sql)).fetch_all(executor).await?))
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("TRUE");
+    Ok(by_address(
+        sqlx::query_as(sq(&sql)).fetch_all(executor).await?,
+    ))
 }
-/// [`refused_authors`] for the posts of one space.
-pub async fn refused_authors_in_space(pool: &Pool, space: &str) -> anyhow::Result<RefusedAuthors> {
-    let sql = refused_authors_sql("p.space=$1");
-    Ok(refused(
+/// [`refused_schedules`] for the posts of one space.
+pub async fn refused_schedules_in_space(
+    pool: &Pool,
+    space: &str,
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("p.space=$1");
+    Ok(by_address(
         sqlx::query_as(sq(&sql)).bind(space).fetch_all(pool).await?,
     ))
 }
-/// [`refused_authors`] for the post at `location`.
-pub async fn refused_author_at(
-    pool: &Pool,
+/// [`refused_schedules`] for the post at `location`.
+pub async fn refused_schedule_at<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
     location: &PostLocation,
-) -> anyhow::Result<RefusedAuthors> {
-    let sql = refused_authors_sql("p.space=$1 AND p.category=$2 AND p.slug=$3");
-    Ok(refused(
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("p.space=$1 AND p.category=$2 AND p.slug=$3");
+    Ok(by_address(
         sqlx::query_as(sq(&sql))
             .bind(&location.space)
             .bind(&location.category)
             .bind(&location.slug)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?,
     ))
 }
-fn refused_authors_sql(posts: &str) -> String {
+fn refused_schedules_sql(posts: &str) -> String {
     format!(
-        "SELECT p.space,p.category,p.slug,{} FROM posts p WHERE {posts} AND {}",
-        crate::reach::settled_through("p"),
-        crate::reach::refused_author("p")
+        "SELECT p.space,p.category,p.slug,p.publish_at FROM posts p WHERE {posts} AND {}",
+        crate::reach::refused_schedule("p")
     )
 }
-fn refused(rows: Vec<(String, String, String, Option<i64>)>) -> RefusedAuthors {
+fn by_address(rows: Vec<(String, String, String, String)>) -> RefusedSchedules {
     rows.into_iter()
-        .map(|(space, category, slug, through)| {
+        .map(|(space, category, slug, publish_at)| {
             let location = PostLocation {
                 space,
                 category,
                 slug,
             };
-            (location, through)
+            (location, publish_at)
         })
         .collect()
 }
-/// Mark the indexed file post a draft because its author is refused. The
-/// caller writes its file as a draft too, so the post stays unpublished after
-/// the author gets access again.
+/// Mark the indexed file post a draft because its publication time is refused.
+/// The caller writes its file as a draft too.
 pub async fn block_file_post(
     tx: &mut Tx<'_>,
     space: &str,
@@ -527,6 +493,6 @@ mod explicit_save_tests;
 #[cfg(test)]
 mod legacy_tests;
 #[cfg(test)]
-mod settled_tests;
+mod refused_tests;
 #[cfg(test)]
 mod tests;

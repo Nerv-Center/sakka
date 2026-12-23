@@ -330,25 +330,3 @@ async fn an_import_refuses_a_home_draft_saved_after_its_check() {
         json_of(&text_draft("Saved in between"))
     );
 }
-
-/// The record of settled publication times describes the posts of one
-/// database, so a settings file neither carries it nor replaces it.
-#[tokio::test]
-async fn the_record_of_settled_posts_stays_out_of_settings_files() {
-    let key = sakka_db::post_schedules::SETTLED;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let state = admin_state(tmp.path()).await;
-    sakka_db::settings::set(&state.pool, key, "2000\n")
-        .await
-        .unwrap();
-    let export = export_settings(State(state.clone())).await.unwrap().0;
-    assert!(!export.extra.contains_key(key));
-    for payload in [
-        json!({"version": 2, "settings": {"site.title": "Imported"}, "infra": {}, "extra": {key: "1000\n"}}),
-        json!({"version": 1, "settings": {"site.title": "Imported", key: "1000\n"}}),
-    ] {
-        import(&state, payload).await.unwrap();
-        let stored = sakka_db::settings::get(&state.pool, key).await.unwrap();
-        assert_eq!(stored.as_deref(), Some("2000\n"));
-    }
-}

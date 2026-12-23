@@ -1,0 +1,43 @@
+-- When a scheduled post's author lost access: the account was disabled or
+-- deleted, or lost its write role in the post's space. A publication time
+-- later than this does not publish the post.
+ALTER TABLE posts ADD COLUMN access_lost_at BIGINT;
+
+-- A trashed post keeps the mark for its restore, also when its author's
+-- account is deleted meanwhile.
+ALTER TABLE trashed_post_authors
+    DROP CONSTRAINT trashed_post_authors_author_id_fkey,
+    ALTER COLUMN author_id DROP NOT NULL,
+    ADD COLUMN access_lost_at BIGINT,
+    ADD CONSTRAINT trashed_post_authors_author_id_fkey
+        FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
+
+-- Authors without access now lost it now: a time that has passed keeps its
+-- post public, and a later one is blocked.
+UPDATE posts SET access_lost_at = FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT
+WHERE author_id IS NOT NULL AND publish_at IS NOT NULL AND publish_at <> ''
+  AND NOT EXISTS (
+    SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
+    WHERE u.id = posts.author_id AND u.disabled = FALSE
+      AND g.space_slug = posts.space
+      AND g.role IN ('author', 'editor', 'space-admin'));
+
+UPDATE trashed_post_authors SET access_lost_at = FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT
+WHERE NOT EXISTS (
+    SELECT 1 FROM users u
+    JOIN space_permissions g ON g.user_id = u.id
+    JOIN content_references home ON home.kind = 'space' AND home.slug = g.space_slug
+    JOIN content_references post ON post.owner_key = home.key
+    WHERE u.id = trashed_post_authors.author_id AND u.disabled = FALSE
+      AND post.key = trashed_post_authors.reference_key
+      AND g.role IN ('author', 'editor', 'space-admin'));
+
+UPDATE post_document_schedules SET state = 'blocked'
+WHERE state = 'waiting'
+  AND NOT EXISTS (
+    SELECT 1 FROM users u
+    JOIN space_permissions g ON g.user_id = u.id
+    JOIN post_document_heads h ON h.space = g.space_slug
+    WHERE u.id = post_document_schedules.requested_by AND u.disabled = FALSE
+      AND h.post_id = post_document_schedules.post_id
+      AND g.role IN ('author', 'editor', 'space-admin'));

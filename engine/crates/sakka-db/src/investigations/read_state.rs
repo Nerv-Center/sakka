@@ -17,7 +17,7 @@ pub async fn space_state_in(
 }
 
 /// Post visibility, draft state and scheduled publication at an exact address,
-/// and whether that time does not publish it because its author is refused.
+/// and whether that time does not publish it because its author lost access before it.
 pub async fn post_state_in(
     conn: &mut Connection,
     space: &str,

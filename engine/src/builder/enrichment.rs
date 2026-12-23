@@ -427,7 +427,7 @@ pub(super) async fn build_in_generation(
             spaces,
             categories,
             structure_by_theme,
-            refused_authors: sakka_db::post_schedules::refused_authors(&pool).await?,
+            refused_schedules: sakka_db::post_schedules::refused_schedules(&pool).await?,
             post_inputs: Some(std::sync::Arc::clone(&post_inputs)),
         }
     };

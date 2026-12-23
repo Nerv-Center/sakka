@@ -3,10 +3,10 @@
 //! [`VisiblePost::resolve`] is the only constructor. It resolves the space
 //! first ([`SpaceScope`]), then loads the post source the reader serves and
 //! decides access from it. Every hidden outcome (no source, a draft or a
-//! scheduled post the caller did not write, a post whose author may no longer
-//! publish it, a private post without a grant, a revoked share link) answers
-//! the one [`post_hidden`] error, so no route can tell a hidden post from one
-//! that never existed. A share token's signature, expiry and post path are
+//! scheduled post the caller did not write, a post whose author lost access
+//! before its time, a private post without a grant, a revoked share link)
+//! answers the one [`post_hidden`] error, so no route can tell a hidden post
+//! from one that never existed. A share token's signature, expiry and post path are
 //! checked before any lookup, so a bad token answers the same for every post.
 //!
 //! A system admin gets no access from the system role.
@@ -53,7 +53,7 @@ pub(crate) struct PostFacts<'a> {
     pub visibility: PostVisibility,
     pub draft: bool,
     /// Not a draft, but its publication time does not publish it: the time
-    /// lies in the future, or the author may no longer publish the post.
+    /// lies in the future, or the author lost access before it.
     pub scheduled: bool,
 }
 
@@ -200,7 +200,6 @@ async fn locate(
                     state,
                     (space, category, slug),
                     frontmatter.publish_at.as_deref(),
-                    author_id,
                 )
                 .await?,
         ),
@@ -232,18 +231,17 @@ async fn locate(
 }
 
 /// Whether the publication time in a post's source keeps it from being public.
-/// A time that has passed also needs an author who may still publish the post,
-/// unless it was settled while they could.
+/// A time that has passed does not publish the post when its author lost access
+/// before.
 async fn held_back(
     state: &AppState,
     (space, category, slug): (&str, &str, &str),
     publish_at: Option<&str>,
-    author_id: Option<i64>,
 ) -> Result<bool, ApiError> {
     if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
         return Ok(true);
     }
-    if publish_at.is_none_or(str::is_empty) || author_id.is_none() {
+    if publish_at.is_none_or(str::is_empty) {
         return Ok(false);
     }
     let location = sakka_db::post_documents::PostLocation {
@@ -251,7 +249,7 @@ async fn held_back(
         category: category.to_owned(),
         slug: slug.to_owned(),
     };
-    let refused = sakka_db::post_schedules::refused_author_at(&state.pool, &location).await?;
+    let refused = sakka_db::post_schedules::refused_schedule_at(&state.pool, &location).await?;
     Ok(refused.refuses(&location, publish_at))
 }
 

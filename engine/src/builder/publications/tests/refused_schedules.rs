@@ -1,0 +1,423 @@
+//! A post whose author lost access before its publish time is on no built site,
+//! whichever build runs first after that time, until it gets a new time. A post
+//! that was due before the loss stays.
+use super::file_edits::{build, fixture, page};
+use crate::builder::BuildQueue;
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use sakka_content::content::graph::ContentGraph;
+use sakka_db::post_documents::PostLocation;
+use std::path::{Path, PathBuf};
+
+/// How an author loses access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    AccountDisabled,
+    AccountDeleted,
+    RoleRemoved,
+}
+const CAUSES: [Cause; 3] = [
+    Cause::AccountDisabled,
+    Cause::AccountDeleted,
+    Cause::RoleRemoved,
+];
+
+/// What the post `refused` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    BlogFile,
+    WikiFile,
+    /// A blog post in the document store.
+    Managed,
+}
+const KINDS: [Kind; 3] = [Kind::BlogFile, Kind::WikiFile, Kind::Managed];
+
+/// A project with the due posts `kept` and `refused`, each by its own author.
+/// Both authors may publish.
+struct Site {
+    kind: Kind,
+    tmp: tempfile::TempDir,
+    pool: sakka_db::Pool,
+    leaver: i64,
+}
+
+impl Site {
+    async fn new(kind: Kind) -> Self {
+        let (tmp, pool, stayer, _) = fixture().await;
+        let leaver = sakka_db::users::create(&pool, "leaver", "x", sakka_db::users::Role::User)
+            .await
+            .unwrap();
+        let site = Self {
+            kind,
+            tmp,
+            pool,
+            leaver,
+        };
+        site.give_access().await;
+        let content = site.project().join("content");
+        for slug in ["kept", "refused"] {
+            site.write(slug, "2020-01-01T00:00:00Z");
+        }
+        sakka_db::posts::sync_from_dir(&site.pool, &content)
+            .await
+            .unwrap();
+        for (slug, author) in [("kept", stayer.user_id), ("refused", leaver)] {
+            let set = sqlx::query(sakka_db::sq(
+                "UPDATE posts SET author_id=$1 WHERE space='news' AND slug=$2",
+            ))
+            .bind(author)
+            .bind(slug)
+            .execute(&site.pool)
+            .await
+            .unwrap();
+            assert_eq!(set.rows_affected(), 1, "{slug} is not indexed");
+        }
+        if kind == Kind::WikiFile {
+            sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+                .execute(&site.pool)
+                .await
+                .unwrap();
+        }
+        if kind == Kind::Managed {
+            site.manage().await;
+        }
+        build(site.project(), &site.pool).await;
+        site.assert_shown(true, "before the loss").await;
+        site
+    }
+
+    fn write(&self, slug: &str, publish_at: &str) {
+        std::fs::write(
+            self.file(slug),
+            format!(
+                "---\ntitle = \"Post {slug}\"\ndate = \"2026-10-27\"\n\
+                 publish_at = \"{publish_at}\"\n---\nText {slug}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn project(&self) -> &Path {
+        self.tmp.path()
+    }
+
+    async fn set_disabled(&self, disabled: bool) {
+        let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+        sakka_db::users::set_disabled_authorized(&self.pool, self.leaver, disabled, actor)
+            .await
+            .unwrap();
+    }
+
+    async fn give_access(&self) {
+        self.set_disabled(false).await;
+        sakka_db::permissions::set(&self.pool, self.leaver, "news", "author")
+            .await
+            .unwrap();
+    }
+
+    /// The author of `refused` loses access now, after its publish time.
+    async fn lose(&self, cause: Cause) {
+        match cause {
+            Cause::AccountDisabled => self.set_disabled(true).await,
+            Cause::AccountDeleted => {
+                sakka_db::users::delete(&self.pool, self.leaver)
+                    .await
+                    .unwrap();
+            }
+            Cause::RoleRemoved => sakka_db::permissions::delete(&self.pool, self.leaver, "news")
+                .await
+                .unwrap(),
+        }
+    }
+
+    /// The author of `refused` lost access before its publish time.
+    async fn lose_before_due(&self, cause: Cause) {
+        self.lose(cause).await;
+        sakka_db::test_support::backdate_access_loss(&self.pool, 0).await;
+    }
+
+    async fn status(&self, slug: &str) -> StatusCode {
+        page(self.project(), slug).await.0
+    }
+
+    async fn text(&self, url: &str) -> String {
+        let response = crate::publication::serve(
+            self.project().join("public"),
+            Request::builder().uri(url).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK, "{url}");
+        let bytes = to_bytes(response.into_body(), 2 * 1024 * 1024)
+            .await
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    /// The last build and one from the command line both show `kept`, and
+    /// `refused` only if `expected`.
+    async fn assert_shown(&self, expected: bool, when: &str) {
+        let urls = self.urls().await;
+        for (slug, shown) in [("kept", true), ("refused", expected)] {
+            let listed = urls.iter().any(|url| url.contains(slug));
+            assert_eq!(listed, shown, "{when}: {slug} in {urls:?}");
+        }
+        if self.kind == Kind::WikiFile {
+            return;
+        }
+        let status = if expected {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(self.status("kept").await, StatusCode::OK, "{when}");
+        assert_eq!(self.status("refused").await, status, "{when}");
+        for url in [
+            "/blogs/news/index.html",
+            "/blogs/news/feed.xml",
+            "/feed.xml",
+            "/search-index.json",
+            "/sitemap.xml",
+        ] {
+            let text = self.text(url).await;
+            assert!(
+                text.contains("blogs/news/articles/kept/"),
+                "{when}: {url} leaves out the other post"
+            );
+            assert_eq!(
+                text.contains("blogs/news/articles/refused/"),
+                expected,
+                "{when}: {url}"
+            );
+        }
+    }
+
+    async fn tick(&self, queue: &std::sync::Arc<BuildQueue>) {
+        let now = sakka_content::dates::now();
+        crate::post_schedules::run_tick(self.project(), &self.pool, queue, now)
+            .await
+            .unwrap();
+    }
+
+    fn queue(&self) -> std::sync::Arc<BuildQueue> {
+        BuildQueue::new(
+            self.project().into(),
+            self.project().join("public"),
+            self.pool.clone(),
+        )
+    }
+}
+
+impl Site {
+    /// The posts a command-line build shows.
+    async fn urls(&self) -> Vec<String> {
+        let rows = crate::builder::cli_build::preloaded(&self.pool, self.project())
+            .await
+            .unwrap();
+        let config = sakka_content::config::SiteConfig::load(self.project()).unwrap();
+        let content = self.project().join("content");
+        let graph = ContentGraph::load(&content, config, false, Some(&rows)).unwrap();
+        graph
+            .all_content()
+            .into_iter()
+            .map(|(id, _, _)| graph.url_path(id, ""))
+            .collect()
+    }
+
+    fn file(&self, slug: &str) -> PathBuf {
+        self.project()
+            .join(format!("content/news/articles/{slug}.typ"))
+    }
+
+    fn source(&self, slug: &str) -> String {
+        std::fs::read_to_string(self.file(slug)).unwrap()
+    }
+
+    /// Put the post `refused` in the document store, as its author does by
+    /// opening it in the editor and saving it.
+    async fn manage(&self) {
+        let author = sakka_db::test_support::writer(&self.pool, self.leaver).await;
+        let location = PostLocation {
+            space: "news".into(),
+            category: "articles".into(),
+            slug: "refused".into(),
+        };
+        sakka_db::test_support::post_from_file(
+            &self.pool,
+            author.grant(),
+            &location,
+            &self.source("refused"),
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Another member gives `refused` a new time, which has passed.
+    async fn reschedule(&self) {
+        const NEW: &str = "2021-01-01T00:00:00Z";
+        if self.kind != Kind::Managed {
+            self.write("refused", NEW);
+            sakka_db::posts::sync_from_dir(&self.pool, &self.project().join("content"))
+                .await
+                .unwrap();
+            return;
+        }
+        let editor =
+            sakka_db::users::create(&self.pool, "editor", "x", sakka_db::users::Role::User)
+                .await
+                .unwrap();
+        sakka_db::permissions::set(&self.pool, editor, "news", "space-admin")
+            .await
+            .unwrap();
+        let editor = sakka_db::test_support::writer(&self.pool, editor).await;
+        let post: String =
+            sqlx::query_scalar("SELECT post_id FROM post_document_heads WHERE slug='refused'")
+                .fetch_one(&self.pool)
+                .await
+                .unwrap();
+        let state = sakka_db::post_documents::get_document(&self.pool, &editor.reader(), &post)
+            .await
+            .unwrap();
+        sakka_db::post_schedules::schedule_post(
+            &self.pool,
+            editor.grant(),
+            &post,
+            sakka_db::post_schedules::ScheduleRequest {
+                expected_revision: state.draft_revision,
+                expected_schedule_version: None,
+                due_at: NEW.into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Make the file of `refused` read-only and return its former permissions.
+    fn protect(&self) -> std::fs::Permissions {
+        let before = std::fs::metadata(self.file("refused"))
+            .unwrap()
+            .permissions();
+        let mut protected = before.clone();
+        protected.set_readonly(true);
+        std::fs::set_permissions(self.file("refused"), protected).unwrap();
+        before
+    }
+
+    fn unprotect(&self, before: std::fs::Permissions) {
+        std::fs::set_permissions(self.file("refused"), before).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_post_due_before_its_author_lost_access_stays_public() {
+    for kind in KINDS {
+        for cause in CAUSES {
+            let site = Site::new(kind).await;
+            let source = site.source("refused");
+            site.lose(cause).await;
+            site.tick(&site.queue()).await;
+            build(site.project(), &site.pool).await;
+            let case = format!("{kind:?}, {cause:?}");
+            site.assert_shown(true, &case).await;
+            if kind != Kind::BlogFile {
+                assert_eq!(site.source("refused"), source, "{case}");
+            }
+            sakka_db::test_support::cleanup(site.pool).await;
+        }
+    }
+}
+
+/// The build that runs before the tick leaves the post out, the tick makes it a
+/// draft with one build, and access given back does not release it.
+#[tokio::test]
+async fn a_post_due_after_its_author_lost_access_needs_a_new_time() {
+    for kind in KINDS {
+        for cause in CAUSES {
+            let case = format!("{kind:?}, {cause:?}");
+            let site = Site::new(kind).await;
+            site.lose_before_due(cause).await;
+            build(site.project(), &site.pool).await;
+            site.assert_shown(false, &format!("{case}, before the tick"))
+                .await;
+
+            let queue = site.queue();
+            site.tick(&queue).await;
+            assert_eq!(queue.requested(), 1, "{case}");
+            let source = site.source("refused");
+            assert!(source.contains("draft = true"), "{case}: {source}");
+            if cause != Cause::AccountDeleted {
+                site.give_access().await;
+            }
+            site.tick(&queue).await;
+            assert_eq!(queue.requested(), 1, "{case}: nothing left to do");
+            build(site.project(), &site.pool).await;
+            site.assert_shown(false, &format!("{case}, after the tick"))
+                .await;
+
+            site.reschedule().await;
+            site.tick(&queue).await;
+            build(site.project(), &site.pool).await;
+            site.assert_shown(true, &format!("{case}, new time")).await;
+            sakka_db::test_support::cleanup(site.pool).await;
+        }
+    }
+}
+
+/// A file that cannot be written neither stops a tick nor changes which posts
+/// are public.
+#[tokio::test]
+async fn a_read_only_file_does_not_decide_what_is_public() {
+    for kind in KINDS {
+        for before_due in [false, true] {
+            let site = Site::new(kind).await;
+            let source = site.source("refused");
+            let permissions = site.protect();
+            if before_due {
+                site.lose_before_due(Cause::AccountDisabled).await;
+            } else {
+                site.lose(Cause::AccountDisabled).await;
+            }
+            site.tick(&site.queue()).await;
+            site.give_access().await;
+            site.tick(&site.queue()).await;
+            build(site.project(), &site.pool).await;
+            let case = format!("{kind:?}, lost before due: {before_due}");
+            site.assert_shown(!before_due, &case).await;
+            assert_eq!(site.source("refused"), source, "{case}");
+            site.unprotect(permissions);
+            sakka_db::test_support::cleanup(site.pool).await;
+        }
+    }
+}
+
+/// The tick makes the managed post a draft and then cannot rewrite the files of
+/// the other due posts. The site stays open and gets the build it needs.
+#[tokio::test]
+async fn a_tick_that_fails_after_a_withdrawal_leaves_the_site_open() {
+    let site = Site::new(Kind::Managed).await;
+    site.lose_before_due(Cause::AccountDisabled).await;
+    build(site.project(), &site.pool).await;
+    crate::mutation_store::test_support::fail_file_commits(&site.pool).await;
+    let queue = site.queue();
+    let now = sakka_content::dates::now();
+    crate::post_schedules::run_tick(site.project(), &site.pool, &queue, now)
+        .await
+        .unwrap_err();
+    assert_eq!(queue.requested(), 1);
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&site.pool)
+            .await
+            .unwrap()
+    );
+    // The row that lets the failing commits succeed.
+    sqlx::query("INSERT INTO fs_http_parent VALUES (999)")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    queue.build().await.unwrap();
+    assert!(site.source("refused").contains("draft = true"));
+    site.assert_shown(false, "after the next build").await;
+    sakka_db::test_support::cleanup(site.pool).await;
+}

@@ -32,7 +32,7 @@ fn fixture() -> (tempfile::TempDir, SiteConfig, PreloadedConfig) {
         spaces: HashMap::new(),
         categories: HashMap::new(),
         structure_by_theme: HashMap::new(),
-        refused_authors: Default::default(),
+        refused_schedules: Default::default(),
         post_inputs: Some(Arc::new(PublishedInputOverlay {
             suppressed: std::collections::BTreeSet::from([location()]),
             posts: vec![input],

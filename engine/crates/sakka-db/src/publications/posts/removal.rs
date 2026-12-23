@@ -137,6 +137,8 @@ pub async fn enqueue_post_removal_audited(
         generation: None,
         details: None,
     };
+    // Read before the row goes, which says whether its time is refused.
+    let was_public = currently_public(&mut tx, post).await?;
     let published: Option<(String, String, String)> = sqlx::query_as(sq(
         "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
     ))
@@ -181,7 +183,7 @@ pub async fn enqueue_post_removal_audited(
     .execute(&mut **tx)
     .await?;
     sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state IN ('waiting','blocked')")).bind(post).execute(&mut **tx).await?;
-    if currently_public(&mut tx, post).await? {
+    if was_public {
         withdraw_public_source(&mut tx, post).await?;
     }
     if let Some(entry) = audit {

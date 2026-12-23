@@ -1,22 +1,20 @@
 //! Legacy scheduled source publication excludes managed identities before reads,
-//! and publishes a post only while its stored author may still write it. When
-//! the author's account is disabled or lost its role in the space, the post
-//! becomes a draft that keeps its `publish_at`, so it needs explicit
-//! rescheduling. Builds leave such a post out before a tick gets to it. A post
-//! whose time was settled before stays as it is.
+//! and publishes a post whose time has passed. When the author lost access
+//! before that time, the post becomes a draft that keeps its `publish_at`, so
+//! it needs explicit rescheduling. Builds leave such a post out before a tick
+//! gets to it.
 
 use crate::api::ApiError;
 use sakka_content::content::frontmatter::Frontmatter;
-use sakka_content::content::refused_authors::RefusedAuthors;
 use sakka_db::post_documents::PostLocation;
-use sakka_db::post_schedules::{LegacyAuthority, block_file_post, legacy_authority};
+use sakka_db::post_schedules::{block_file_post, refused_schedules, scheduler_publishes};
 use std::path::{Path, PathBuf};
 
 /// The source files one tick rewrote.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Rewritten {
     pub published: usize,
-    /// Posts turned into drafts because their author may not publish.
+    /// Posts turned into drafts because their author lost access.
     pub blocked: usize,
 }
 
@@ -34,7 +32,7 @@ pub(super) async fn publish_due(
             // Address ownership must not change between exclusion and application.
             let mut tx = sakka_db::content_references::begin_write(&pool).await?;
             let locations = sakka_db::post_schedules::managed_locations(&mut *tx).await?;
-            let refused = sakka_db::post_schedules::refused_authors(&mut *tx).await?;
+            let refused = refused_schedules(&mut *tx).await?;
             let content = project.join("content");
             let mut cursor = tokio::task::spawn_blocking(move || {
                 let managed = super::ManagedPostPaths::new(&project, &locations);
@@ -64,24 +62,19 @@ pub(super) async fn publish_due(
                     break;
                 };
                 let location = post_location(&content, &path);
-                let authority = match location {
-                    Some((space, category, slug)) => {
-                        legacy_authority(&mut tx, space, category, slug).await?
-                    }
-                    None => LegacyAuthority::Publish,
-                };
-                let blocked = match authority {
-                    LegacyAuthority::Publish => false,
-                    LegacyAuthority::Keep => continue,
-                    LegacyAuthority::Refuse if !still_refused(&refused, location, &frontmatter) => {
-                        continue;
-                    }
-                    LegacyAuthority::Refuse => true,
-                };
+                let blocked = location.as_ref().is_some_and(|location| {
+                    refused.refuses(location, frontmatter.publish_at.as_deref())
+                });
+                if !blocked
+                    && let Some(at) = &location
+                    && !scheduler_publishes(&mut tx, &at.space, &at.category, &at.slug).await?
+                {
+                    continue;
+                }
                 if blocked {
                     tracing::warn!(
                         path = %path.display(),
-                        "scheduled publication refused: the post's author cannot write it"
+                        "scheduled publication refused: the post's author lost access before its time"
                     );
                     frontmatter.draft = true;
                 } else {
@@ -92,8 +85,8 @@ pub(super) async fn publish_due(
                 let Ok(raw) = frontmatter.serialize_with_body(&body) else {
                     continue;
                 };
-                if blocked && let Some((space, category, slug)) = location {
-                    block_file_post(&mut tx, space, category, slug).await?;
+                if blocked && let Some(at) = &location {
+                    block_file_post(&mut tx, &at.space, &at.category, &at.slug).await?;
                 }
                 if rewritten == Rewritten::default() {
                     let receipt =
@@ -119,25 +112,9 @@ pub(super) async fn publish_due(
     .map_err(|error| anyhow::anyhow!("Scheduled source publication failed ({})", error.status()))
 }
 
-/// Whether the time of a refused author's post was not settled.
-fn still_refused(
-    refused: &RefusedAuthors,
-    location: Option<(&str, &str, &str)>,
-    frontmatter: &Frontmatter,
-) -> bool {
-    location.is_some_and(|(space, category, slug)| {
-        let location = PostLocation {
-            space: space.to_owned(),
-            category: category.to_owned(),
-            slug: slug.to_owned(),
-        };
-        refused.refuses(&location, frontmatter.publish_at.as_deref())
-    })
-}
-
-/// The `(space, category, slug)` a post file at `content/<space>/<category>/<slug>.typ`
-/// is indexed under; `None` for a file at any other depth, which no post row names.
-fn post_location<'a>(content: &Path, path: &'a Path) -> Option<(&'a str, &'a str, &'a str)> {
+/// The address a post file at `content/<space>/<category>/<slug>.typ` is
+/// indexed under; `None` for a file at any other depth, which no post row names.
+fn post_location(content: &Path, path: &Path) -> Option<PostLocation> {
     let relative = path.strip_prefix(content).ok()?;
     let mut parts = relative.iter().map(|part| part.to_str());
     let (Some(Some(space)), Some(Some(category)), Some(Some(_)), None) =
@@ -145,7 +122,11 @@ fn post_location<'a>(content: &Path, path: &'a Path) -> Option<(&'a str, &'a str
     else {
         return None;
     };
-    Some((space, category, relative.file_stem()?.to_str()?))
+    Some(PostLocation {
+        space: space.to_owned(),
+        category: category.to_owned(),
+        slug: relative.file_stem()?.to_str()?.to_owned(),
+    })
 }
 
 /// A file post whose publish time has passed.

@@ -1,5 +1,5 @@
-//! A file post whose publication time has passed stays out of every read of
-//! the database while its author may not publish it. No scheduler runs here,
+//! A file post whose author lost access before its publication time stays out
+//! of every read of the database once that time has passed. No scheduler runs here,
 //! so each check covers the time between the publication time and its next
 //! tick.
 
@@ -17,7 +17,8 @@ const PAST: &str = "2020-01-01T00:00:00Z";
 /// with no stored author, and a post of the disabled account that never had a
 /// publication time.
 const SHOWN: [&str; 3] = ["due-kept", "due-unowned", "plain-disabled"];
-/// Due posts of an account that is disabled and of one that lost its role.
+/// Due posts of an account that was disabled and of one that lost its role
+/// before the posts were due.
 const REFUSED: [&str; 2] = ["due-disabled", "due-removed"];
 
 struct Desk {
@@ -72,14 +73,14 @@ async fn desk() -> Desk {
     post(&pool, "due-disabled", Some(disabled), Some(PAST)).await;
     post(&pool, "due-removed", Some(removed), Some(PAST)).await;
     post(&pool, "plain-disabled", Some(disabled), None).await;
-    sqlx::query(sq("UPDATE users SET disabled = TRUE WHERE id = $1"))
-        .bind(disabled)
-        .execute(&pool)
+    let actor = crate::grant_authority::GrantActor::GlobalToken;
+    crate::users::set_disabled_authorized(&pool, disabled, true, actor)
         .await
         .unwrap();
     crate::permissions::delete(&pool, removed, "desk")
         .await
         .unwrap();
+    crate::test_support::backdate_access_loss(&pool, 0).await;
     Desk {
         pool,
         removed,
@@ -228,69 +229,34 @@ async fn destination_search_does_not_offer_refused_due_posts() {
     cleanup(desk.pool).await;
 }
 
-/// The SQL refuses exactly the authors the scheduler refuses, whatever role
-/// they hold.
+/// Reads that take the time from a post's source refuse the same posts.
 #[tokio::test]
-async fn the_sql_refuses_the_authors_the_scheduler_refuses() {
+async fn sources_are_refused_like_rows() {
     use crate::post_schedules::{
-        LegacyAuthority, legacy_authority, refused_author_at, refused_authors,
-        refused_authors_in_space,
+        refused_schedule_at, refused_schedules, refused_schedules_in_space,
     };
     use sakka_content::content::published_inputs::PostLocation;
-    let at = |slug: &str| PostLocation {
-        space: "desk".into(),
-        category: "general".into(),
-        slug: slug.into(),
-    };
     let desk = desk().await;
     let pool = &desk.pool;
-    for role in ["reader", "author", "editor", "space-admin", "admin", "typo"] {
-        let author = account(pool, &format!("role-{role}")).await;
-        sqlx::query(sq(
-            "UPDATE space_permissions SET role = $1 WHERE user_id = $2",
-        ))
-        .bind(role)
-        .bind(author)
-        .execute(pool)
-        .await
-        .unwrap();
-        post(pool, &format!("role-{role}"), Some(author), Some(PAST)).await;
-    }
-    let mut scheduler = BTreeSet::new();
-    let rows = crate::posts::list_all(pool, 100, 0).await.unwrap();
-    assert_eq!(rows.len(), 11);
-    for row in rows {
-        let mut tx = crate::content_references::begin_write(pool).await.unwrap();
-        let authority = legacy_authority(&mut tx, "desk", "general", &row.slug)
-            .await
-            .unwrap();
-        tx.rollback().await.unwrap();
-        let refused = authority == LegacyAuthority::Refuse;
-        assert_eq!(
-            refused_author_at(pool, &at(&row.slug))
-                .await
-                .unwrap()
-                .refuses(&at(&row.slug), Some(PAST)),
-            refused,
-            "{}",
-            row.slug
-        );
-        if refused {
-            scheduler.insert(row.slug);
+    let all = refused_schedules(pool).await.unwrap();
+    let in_space = refused_schedules_in_space(pool, "desk").await.unwrap();
+    assert_eq!(in_space, all);
+    let elsewhere = refused_schedules_in_space(pool, "other").await.unwrap();
+    assert_eq!(elsewhere, Default::default());
+    for slug in SHOWN.into_iter().chain(REFUSED) {
+        let at = PostLocation {
+            space: "desk".into(),
+            category: "general".into(),
+            slug: slug.into(),
+        };
+        let one = refused_schedule_at(pool, &at).await.unwrap();
+        for refused in [&all, &one] {
+            assert_eq!(
+                refused.refuses(&at, Some(PAST)),
+                REFUSED.contains(&slug),
+                "{slug}"
+            );
         }
     }
-    let all: BTreeSet<String> = refused_authors(pool)
-        .await
-        .unwrap()
-        .locations()
-        .map(|post| post.slug.clone())
-        .collect();
-    assert_eq!(all, scheduler);
-    let in_space = refused_authors_in_space(pool, "desk").await.unwrap();
-    assert_eq!(in_space.locations().count(), scheduler.len());
-    let elsewhere = refused_authors_in_space(pool, "other").await.unwrap();
-    assert_eq!(elsewhere.locations().count(), 0);
-    let missing = refused_author_at(pool, &at("missing")).await.unwrap();
-    assert_eq!(missing.locations().count(), 0);
     cleanup(desk.pool).await;
 }

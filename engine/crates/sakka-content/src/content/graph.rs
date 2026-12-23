@@ -363,7 +363,7 @@ impl ContentGraph {
                                 category: cat_slug.clone(),
                                 slug: post_slug.clone(),
                             };
-                            rows.refused_authors
+                            rows.refused_schedules
                                 .refuses(&location, frontmatter.publish_at.as_deref())
                         })
                     {

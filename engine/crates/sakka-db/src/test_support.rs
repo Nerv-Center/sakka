@@ -464,6 +464,19 @@ pub async fn post_from_file(
     .await
 }
 
+/// Move every recorded loss of access to the Unix time `at`, so that a post due
+/// since then lost its author before its time. Panics if none is recorded.
+pub async fn backdate_access_loss(pool: &crate::Pool, at: i64) {
+    let moved = sqlx::query(crate::sq(
+        "UPDATE posts SET access_lost_at=$1 WHERE access_lost_at IS NOT NULL",
+    ))
+    .bind(at)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_ne!(moved.rows_affected(), 0, "no post records a loss of access");
+}
+
 /// Seed pre-existing baseline storage, keeping ownership separate from attribution.
 pub async fn insert_baseline_head(
     pool: &crate::Pool,

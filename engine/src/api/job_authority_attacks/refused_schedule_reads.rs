@@ -1,6 +1,6 @@
-//! What readers get from a scheduled post whose publication time has
-//! passed while its author may no longer publish it. The schedule tick never
-//! runs in these tests, so they cover the time before the next one.
+//! What readers get from a scheduled post whose author lost access before its
+//! publication time, once that time has passed. The schedule tick never runs in
+//! these tests, so they cover the time before the next one.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -9,7 +9,7 @@ const NEWS: &str = "news";
 const PICTURE: &str = "news/picture.png";
 const CONTRIBUTOR: &str = "helper@example.invalid";
 
-/// Why the author of `due-refused` may not publish.
+/// How the author of `due-refused` lost access.
 #[derive(Clone, Copy, Debug)]
 enum Cause {
     AccountDisabled,
@@ -24,8 +24,8 @@ struct Desk {
 }
 
 /// A space with `target`, a plain post, and two due posts that link to it:
-/// `due-kept` by an author in good standing and `due-refused` by one refused
-/// for `cause`.
+/// `due-kept` by an author in good standing and `due-refused` by one who lost
+/// access before it was due, by `cause`.
 async fn desk(cause: Cause) -> Desk {
     let h = Harness::new().await;
     h.space(NEWS, "public").await;
@@ -102,6 +102,7 @@ async fn desk(cause: Cause) -> Desk {
         Cause::AccountDisabled => h.set_disabled(&keeper.1, author.0, true).await,
         Cause::RoleRemoved => h.remove_grant(&keeper.1, NEWS, author.0).await,
     }
+    sakka_db::test_support::backdate_access_loss(h.pool(), 0).await;
     Desk {
         h,
         keeper,
@@ -261,66 +262,57 @@ async fn an_author_removed_from_the_space_still_reads_their_own_due_post() {
     assert_eq!(slugs, ["due-kept", "due-refused", "target"]);
 }
 
-/// A managed post is read by the rule for file posts: it is hidden from the
-/// moment its author is refused, unless its time was settled before.
+/// A post and one in the document store are read by the same rule: a loss of
+/// access after the publication time hides neither, one before it hides both.
 #[tokio::test]
-async fn a_managed_due_post_is_hidden_unless_its_time_was_settled() {
-    for settled_first in [false, true] {
+async fn a_due_post_is_hidden_only_when_the_loss_came_first() {
+    for managed in [false, true] {
         let desk = desk(Cause::AccountDisabled).await;
         let pool = desk.h.pool();
-        let settle = async |now: jiff::Timestamp| {
-            sakka_db::post_schedules::settle_first_start(pool, now)
-                .await
-                .unwrap()
-        };
-        let time = if settled_first {
-            sakka_content::dates::now()
-        } else {
-            "2019-01-01T00:00:00Z".parse().unwrap()
-        };
-        assert!(settle(time).await);
         let author: i64 = sqlx::query_scalar("SELECT author_id FROM posts WHERE slug='due-kept'")
             .fetch_one(pool)
             .await
             .unwrap();
-        let writer = sakka_db::test_support::writer(pool, author).await;
-        let file = desk
-            .h
-            .state
-            .project_dir
-            .join("content/news/general/due-kept.typ");
-        sakka_db::test_support::post_from_file(
-            pool,
-            writer.grant(),
-            &sakka_db::post_documents::PostLocation {
-                space: NEWS.into(),
-                category: "general".into(),
-                slug: "due-kept".into(),
-            },
-            &std::fs::read_to_string(file).unwrap(),
-        )
-        .await
-        .unwrap();
-
-        for disabled in [false, true] {
-            if disabled {
-                desk.h.set_disabled(&desk.keeper.1, author, true).await;
+        if managed {
+            let writer = sakka_db::test_support::writer(pool, author).await;
+            let file = desk
+                .h
+                .state
+                .project_dir
+                .join("content/news/general/due-kept.typ");
+            sakka_db::test_support::post_from_file(
+                pool,
+                writer.grant(),
+                &sakka_db::post_documents::PostLocation {
+                    space: NEWS.into(),
+                    category: "general".into(),
+                    slug: "due-kept".into(),
+                },
+                &std::fs::read_to_string(file).unwrap(),
+            )
+            .await
+            .unwrap();
+        }
+        desk.h.set_disabled(&desk.keeper.1, author, true).await;
+        for lost_first in [false, true] {
+            if lost_first {
+                sakka_db::test_support::backdate_access_loss(pool, 0).await;
+                desk.h.set_disabled(&desk.keeper.1, author, false).await;
             }
-            let shown = settled_first || !disabled;
-            let case = format!("settled first: {settled_first}, disabled: {disabled}");
+            let case = format!("managed: {managed}, lost first: {lost_first}");
             let uri = format!("/spaces/{NEWS}/general/posts/due-kept");
             let (status, body) = desk.get(Credential::None, &uri).await;
-            let expected = if shown {
-                StatusCode::OK
-            } else {
+            let expected = if lost_first {
                 StatusCode::NOT_FOUND
+            } else {
+                StatusCode::OK
             };
             assert_eq!(status, expected, "{case}: {body}");
             for uri in ["/posts".to_owned(), format!("/spaces/{NEWS}/general/posts")] {
                 let slugs = desk.listed(Credential::None, &uri, "slug").await;
                 assert_eq!(
                     slugs.contains(&"due-kept".to_owned()),
-                    shown,
+                    !lost_first,
                     "{case} {uri}: {slugs:?}"
                 );
             }

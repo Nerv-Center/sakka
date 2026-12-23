@@ -50,7 +50,7 @@ fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
             spaces,
             categories: HashMap::new(),
             structure_by_theme: HashMap::new(),
-            refused_authors: Default::default(),
+            refused_schedules: Default::default(),
             post_inputs: None,
         },
     )
@@ -272,7 +272,7 @@ fn load_cached_reuses_a_database_backed_graph_until_its_metadata_changes() {
         spaces: HashMap::from([("space".into(), toml::from_str("name = \"Space\"").unwrap())]),
         categories: HashMap::new(),
         structure_by_theme: HashMap::new(),
-        refused_authors: Default::default(),
+        refused_schedules: Default::default(),
         post_inputs: None,
     };
 
