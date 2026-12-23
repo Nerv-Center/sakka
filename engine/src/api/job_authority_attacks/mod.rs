@@ -24,6 +24,7 @@ mod capabilities;
 mod claim;
 mod hub;
 mod inventory;
+mod refused_schedule_reads;
 mod schedules;
 mod submit_keys;
 mod submitter_authority;

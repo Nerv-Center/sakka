@@ -3,11 +3,11 @@
 //! [`VisiblePost::resolve`] is the only constructor. It resolves the space
 //! first ([`SpaceScope`]), then loads the post source the reader serves and
 //! decides access from it. Every hidden outcome (no source, a draft or a
-//! scheduled post the caller did not write, a private post without a grant,
-//! a revoked share link) answers the one [`post_hidden`] error, so no route
-//! can tell a hidden post from one that never existed. A share token's
-//! signature, expiry and post path are checked before any lookup, so a bad
-//! token answers the same for every post.
+//! scheduled post the caller did not write, a post whose author may no longer
+//! publish it, a private post without a grant, a revoked share link) answers
+//! the one [`post_hidden`] error, so no route can tell a hidden post from one
+//! that never existed. A share token's signature, expiry and post path are
+//! checked before any lookup, so a bad token answers the same for every post.
 //!
 //! A system admin gets no access from the system role.
 
@@ -52,7 +52,8 @@ pub(crate) struct PostFacts<'a> {
     pub author_id: Option<i64>,
     pub visibility: PostVisibility,
     pub draft: bool,
-    /// Not a draft, but its publication time lies in the future.
+    /// Not a draft, but its publication time does not publish it: the time
+    /// lies in the future, or the author may no longer publish the post.
     pub scheduled: bool,
 }
 
@@ -195,20 +196,21 @@ async fn locate(
             frontmatter.visibility,
             frontmatter.draft,
             !frontmatter.draft
-                && sakka_content::content::publish_at::hidden_by_publish_at(
+                && held_back(
+                    state,
+                    (space, category, slug),
                     frontmatter.publish_at.as_deref(),
-                ),
+                    author_id,
+                    &source,
+                )
+                .await?,
         ),
         Err(_) => {
             let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
                 .await
                 .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
                 .ok_or_else(post_hidden)?;
-            let scheduled = !row.draft
-                && sakka_content::content::publish_at::hidden_by_publish_at(
-                    row.publish_at.as_deref(),
-                );
-            (row.visibility, row.draft, scheduled)
+            (row.visibility, row.draft, row.is_scheduled())
         }
     };
     let facts = PostFacts {
@@ -228,6 +230,28 @@ async fn locate(
         author_id,
         source,
     })
+}
+
+/// Whether the publication time in a post's source keeps it from being public.
+/// A file post with a time that has passed needs an author who may still
+/// publish it. A published copy was admitted when it was published.
+async fn held_back(
+    state: &AppState,
+    (space, category, slug): (&str, &str, &str),
+    publish_at: Option<&str>,
+    author_id: Option<i64>,
+    source: &PostSource,
+) -> Result<bool, ApiError> {
+    if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
+        return Ok(true);
+    }
+    if publish_at.is_none_or(str::is_empty)
+        || author_id.is_none()
+        || matches!(source, PostSource::Published)
+    {
+        return Ok(false);
+    }
+    Ok(sakka_db::post_schedules::is_author_refused(&state.pool, space, category, slug).await?)
 }
 
 /// Check that `user` may see the post, whether or not its source parses, and

@@ -431,39 +431,59 @@ async fn author_authority(
         Err(GrantError::Storage(error)) => Err(error),
     }
 }
-/// The address of every indexed post whose stored author is refused. It does
-/// not look at publish times: the index can lag behind the files, so the build
-/// compares these addresses with the times in the files.
+/// The address of every indexed file post whose stored author is refused. It
+/// does not look at publish times: the index can lag behind the files, so the
+/// caller compares these addresses with the times in the files.
+///
+/// The condition is `reach::refused_author`, which listings read from the
+/// database use too, and it agrees with [`legacy_authority`].
 pub async fn refused_authors(pool: &Pool) -> anyhow::Result<BTreeSet<PostLocation>> {
-    let authors: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT DISTINCT author_id,space FROM posts WHERE author_id IS NOT NULL ORDER BY author_id,space",
-    )
-    .fetch_all(pool)
-    .await?;
-    let mut refused = BTreeSet::new();
-    for (author, space) in authors {
-        // One transaction per author and space, so that PostgreSQL never holds
-        // the locked rows of two accounts at once.
-        let mut tx = pool.begin().await?;
-        let authority = author_authority(&mut tx, author, &space).await?;
-        tx.commit().await?;
-        if authority != LegacyAuthority::Refuse {
-            continue;
-        }
-        let posts: Vec<(String, String)> = sqlx::query_as(sq(
-            "SELECT category,slug FROM posts WHERE author_id=$1 AND space=$2",
-        ))
-        .bind(author)
-        .bind(&space)
-        .fetch_all(pool)
+    let sql = format!(
+        "SELECT p.space,p.category,p.slug FROM posts p WHERE {}",
+        crate::reach::refused_author("p")
+    );
+    Ok(locations(sqlx::query_as(sq(&sql)).fetch_all(pool).await?))
+}
+/// [`refused_authors`] for the posts of one space.
+pub async fn refused_authors_in_space(
+    pool: &Pool,
+    space: &str,
+) -> anyhow::Result<BTreeSet<PostLocation>> {
+    let sql = format!(
+        "SELECT p.space,p.category,p.slug FROM posts p WHERE p.space=$1 AND {}",
+        crate::reach::refused_author("p")
+    );
+    Ok(locations(
+        sqlx::query_as(sq(&sql)).bind(space).fetch_all(pool).await?,
+    ))
+}
+/// Whether [`refused_authors`] lists the post at `space`, `category`, `slug`.
+pub async fn is_author_refused(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<bool> {
+    let sql = format!(
+        "SELECT {} FROM posts p WHERE p.space=$1 AND p.category=$2 AND p.slug=$3",
+        crate::reach::refused_author("p")
+    );
+    let refused: Option<bool> = sqlx::query_scalar(sq(&sql))
+        .bind(space)
+        .bind(category)
+        .bind(slug)
+        .fetch_optional(pool)
         .await?;
-        refused.extend(posts.into_iter().map(|(category, slug)| PostLocation {
-            space: space.clone(),
+    Ok(refused.unwrap_or(false))
+}
+fn locations(rows: Vec<(String, String, String)>) -> BTreeSet<PostLocation> {
+    rows.into_iter()
+        .map(|(space, category, slug)| PostLocation {
+            space,
             category,
             slug,
-        }));
-    }
-    Ok(refused)
+        })
+        .collect()
 }
 /// Mark the indexed file post a draft because its author is refused. The
 /// caller writes its file as a draft too, so the post stays unpublished after

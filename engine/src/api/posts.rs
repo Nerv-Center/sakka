@@ -7,7 +7,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    PostFacts, VisiblePost, access_to, discoverable_post_keys_in_space, post_hidden,
+    PostFacts, RefusedPosts, VisiblePost, access_to, discoverable_post_keys_in_space, post_hidden,
     require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
@@ -62,10 +62,23 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
         .filter(|mtime| *mtime > 0)
 }
 
-pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
+fn is_publicly_listed(fm: &Frontmatter) -> bool {
     !fm.draft
         && fm.visibility.is_listed()
         && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref())
+}
+
+/// [`is_publicly_listed`] for the file post at `category/slug`, whose author
+/// must also still be allowed to publish it.
+pub(crate) fn is_file_publicly_listed(
+    fm: &Frontmatter,
+    refused: &RefusedPosts,
+    category: &str,
+    slug: &str,
+) -> bool {
+    !fm.draft
+        && fm.visibility.is_listed()
+        && !refused.hold_back(category, slug, fm.publish_at.as_deref())
 }
 
 /// Default page size for paginated list endpoints.
@@ -197,9 +210,12 @@ pub async fn list(
             }
         }
     }
+    let refused = RefusedPosts::in_space(&state.pool, &space).await?;
     posts.extend(
-        tokio::task::spawn_blocking(move || listed_legacy_posts(&cat_dir, &suppressed_slugs))
-            .await??,
+        tokio::task::spawn_blocking(move || {
+            listed_legacy_posts(&cat_dir, &category, &suppressed_slugs, &refused)
+        })
+        .await??,
     );
 
     posts.sort_by_cached_key(|post| {
@@ -208,10 +224,13 @@ pub async fn list(
     Ok(Json(posts))
 }
 
-/// Publicly listed posts stored as files in `cat_dir`, minus suppressed slugs.
+/// Publicly listed posts stored as files in `cat_dir`, the directory of
+/// `category`, minus suppressed slugs.
 fn listed_legacy_posts(
     cat_dir: &std::path::Path,
+    category: &str,
     suppressed_slugs: &std::collections::HashSet<String>,
+    refused: &RefusedPosts,
 ) -> std::io::Result<Vec<PostInfo>> {
     let mut posts = Vec::new();
     let entries = if cat_dir.exists() {
@@ -235,15 +254,10 @@ fn listed_legacy_posts(
             // Filter: only listed (public) posts, never drafts. Unlisted =
             // URL-only (reachable via get_one, omitted from feeds). Space is
             // already gated above; per-post visibility is the second layer.
-            if !is_publicly_listed(&fm) {
+            if !is_file_publicly_listed(&fm, refused, category, slug) {
                 continue;
             }
-            let slug = path
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            posts.push(post_info(slug, &fm));
+            posts.push(post_info(slug.to_string(), &fm));
         }
     }
     Ok(posts)
@@ -506,6 +520,7 @@ pub async fn list_backlinks(
         &post_slug,
     )
     .await?;
+    let refused = RefusedPosts::in_space(&state.pool, &space_slug).await?;
     let target_facts = PostFacts {
         space: &space_slug,
         category: &target_category.slug,
@@ -514,7 +529,9 @@ pub async fn list_backlinks(
         visibility: target.frontmatter.visibility,
         draft: target.frontmatter.draft,
         scheduled: !target.frontmatter.draft
-            && sakka_content::content::publish_at::hidden_by_publish_at(
+            && refused.hold_back(
+                &target_category.slug,
+                &post_slug,
                 target.frontmatter.publish_at.as_deref(),
             ),
     };
@@ -552,7 +569,9 @@ pub async fn list_backlinks(
                 src_data.slug.clone(),
                 src_data.frontmatter.visibility,
                 src_data.frontmatter.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
+                    || refused.hold_back(
+                        category_slug,
+                        &src_data.slug,
                         src_data.frontmatter.publish_at.as_deref(),
                     ),
             )
@@ -679,9 +698,10 @@ pub async fn list_lightweight(
         }
     }
 
-    // Resolve per-post read access in a single batched pass (two queries total
-    // for the whole space) rather than an author + post_shares lookup per
+    // Resolve per-post read access in a single batched pass (three queries
+    // total for the whole space) rather than an author + post_shares lookup per
     // restricted post — the former per-post N+1 on this editor hot path.
+    let refused = RefusedPosts::in_space(&state.pool, &space_slug).await?;
     let candidates: Vec<(String, String, PostVisibility, bool)> = all_content
         .iter()
         .map(|(cat_slug, cd)| {
@@ -690,9 +710,7 @@ pub async fn list_lightweight(
                 cd.slug.clone(),
                 cd.frontmatter.visibility,
                 cd.frontmatter.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
-                        cd.frontmatter.publish_at.as_deref(),
-                    ),
+                    || refused.hold_back(cat_slug, &cd.slug, cd.frontmatter.publish_at.as_deref()),
             )
         })
         .collect();

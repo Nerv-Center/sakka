@@ -1,0 +1,262 @@
+//! What readers get from a scheduled file post whose publication time has
+//! passed while its author may no longer publish it. The schedule tick never
+//! runs in these tests, so they cover the time before the next one.
+
+use super::*;
+use std::collections::BTreeSet;
+
+const NEWS: &str = "news";
+const PICTURE: &str = "news/picture.png";
+const CONTRIBUTOR: &str = "helper@example.invalid";
+
+/// Why the author of `due-refused` may not publish.
+#[derive(Clone, Copy, Debug)]
+enum Cause {
+    AccountDisabled,
+    RoleRemoved,
+}
+
+struct Desk {
+    h: Harness,
+    keeper: (i64, String),
+    author: (i64, String),
+    reader: (i64, String),
+}
+
+/// A space with `target`, a plain post, and two due posts that link to it:
+/// `due-kept` by an author in good standing and `due-refused` by one refused
+/// for `cause`.
+async fn desk(cause: Cause) -> Desk {
+    let h = Harness::new().await;
+    h.space(NEWS, "public").await;
+    crate::commands::restore_default_theme(&h.state.project_dir).unwrap();
+    let keeper = h.admin("desk-keeper").await;
+    let kept = h.user("desk-kept").await;
+    let author = h.user("desk-refused").await;
+    let reader = h.user("desk-reader").await;
+    h.grant(keeper.0, NEWS, "space-admin").await;
+    h.grant(kept.0, NEWS, "author").await;
+    h.grant(author.0, NEWS, "author").await;
+    h.grant(reader.0, NEWS, "author").await;
+    sakka_db::categories::insert(
+        h.pool(),
+        &sakka_db::categories::CategoryRow {
+            space: NEWS.into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    h.media(PICTURE, PNG, Some(kept.0), false).await;
+
+    let content = h.state.project_dir.join("content");
+    let due = "publish_at = \"2020-01-01T00:00:00Z\"\n";
+    for (slug, time) in [("target", ""), ("due-kept", due), ("due-refused", due)] {
+        let body = if time.is_empty() {
+            "Body".to_owned()
+        } else {
+            format!("See [[target]].\n\n#media(\"{PICTURE}\")")
+        };
+        std::fs::write(
+            content.join(NEWS).join("general").join(format!("{slug}.typ")),
+            format!(
+                "---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\ntags = [\"{slug}\"]\n{time}---\n{body}\n"
+            ),
+        )
+        .unwrap();
+    }
+    sakka_db::posts::sync_from_dir(h.pool(), &content)
+        .await
+        .unwrap();
+    for (slug, owner) in [
+        ("target", kept.0),
+        ("due-kept", kept.0),
+        ("due-refused", author.0),
+    ] {
+        sqlx::query(sakka_db::sq("UPDATE posts SET author_id=$1 WHERE slug=$2"))
+            .bind(owner)
+            .bind(slug)
+            .execute(h.pool())
+            .await
+            .unwrap();
+        sakka_db::post_contributors::record_edit_from_git(
+            h.pool(),
+            NEWS,
+            "general",
+            slug,
+            CONTRIBUTOR,
+            Some("Helper"),
+            1,
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    }
+    match cause {
+        Cause::AccountDisabled => h.set_disabled(&keeper.1, author.0, true).await,
+        Cause::RoleRemoved => h.remove_grant(&keeper.1, NEWS, author.0).await,
+    }
+    Desk {
+        h,
+        keeper,
+        author,
+        reader,
+    }
+}
+
+impl Desk {
+    async fn get(&self, credential: Credential<'_>, uri: &str) -> (StatusCode, Value) {
+        self.h.json("GET", uri, credential, Value::Null).await
+    }
+
+    /// The sorted `field` values of the items `uri` lists for `credential`.
+    async fn listed(&self, credential: Credential<'_>, uri: &str, field: &str) -> Vec<String> {
+        let (status, body) = self.get(credential, uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        values(&body, field)
+    }
+}
+
+fn values(items: &Value, field: &str) -> Vec<String> {
+    let found: BTreeSet<String> = items
+        .as_array()
+        .unwrap_or_else(|| panic!("not a list: {items}"))
+        .iter()
+        .map(|item| item[field].as_str().unwrap().to_owned())
+        .collect();
+    found.into_iter().collect()
+}
+
+const CAUSES: [Cause; 2] = [Cause::AccountDisabled, Cause::RoleRemoved];
+
+#[tokio::test]
+async fn a_refused_due_post_answers_like_a_missing_one() {
+    for cause in CAUSES {
+        let desk = desk(cause).await;
+        for (slug, expected) in [
+            ("due-kept", StatusCode::OK),
+            ("due-refused", StatusCode::NOT_FOUND),
+        ] {
+            for credential in [Credential::None, Credential::Session(&desk.reader.1)] {
+                for route in ["", "/contributors"] {
+                    let uri = format!("/spaces/{NEWS}/general/posts/{slug}{route}");
+                    let (status, body) = desk.get(credential, &uri).await;
+                    assert_eq!(status, expected, "{cause:?} {uri}: {body}");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn public_lists_and_counts_leave_out_a_refused_due_post() {
+    for cause in CAUSES {
+        let desk = desk(cause).await;
+        let shown = ["due-kept", "target"];
+        for uri in ["/posts".to_owned(), format!("/spaces/{NEWS}/general/posts")] {
+            let slugs = desk.listed(Credential::None, &uri, "slug").await;
+            assert_eq!(slugs, shown, "{cause:?} {uri}");
+        }
+        let (status, tags) = desk.get(Credential::None, "/tags").await;
+        assert_eq!(status, StatusCode::OK, "{tags}");
+        let tags = tags.to_string();
+        assert!(tags.contains("due-kept"), "{cause:?}: {tags}");
+        assert!(!tags.contains("due-refused"), "{cause:?}: {tags}");
+        let (status, categories) = desk
+            .get(Credential::None, &format!("/spaces/{NEWS}/categories"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{categories}");
+        assert_eq!(categories[0]["post_count"], 2, "{cause:?}: {categories}");
+    }
+}
+
+#[tokio::test]
+async fn member_lists_and_backlinks_leave_out_a_refused_due_post() {
+    for cause in CAUSES {
+        let desk = desk(cause).await;
+        let reader = Credential::Session(&desk.reader.1);
+        for uri in [
+            "/posts/readable".to_owned(),
+            format!("/spaces/{NEWS}/posts"),
+            format!("/spaces/{NEWS}/posts/light"),
+        ] {
+            let slugs = desk.listed(reader, &uri, "slug").await;
+            assert_eq!(slugs, ["due-kept", "target"], "{cause:?} {uri}");
+        }
+        let uri = format!("/spaces/{NEWS}/posts/target/backlinks");
+        let slugs = desk.listed(reader, &uri, "slug").await;
+        assert_eq!(slugs, ["due-kept"], "{cause:?} {uri}");
+        for (slug, expected) in [
+            ("due-kept", StatusCode::OK),
+            ("due-refused", StatusCode::NOT_FOUND),
+        ] {
+            let uri = format!("/spaces/{NEWS}/posts/{slug}/backlinks");
+            let (status, body) = desk.get(reader, &uri).await;
+            assert_eq!(status, expected, "{cause:?} {uri}: {body}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn profiles_and_media_usage_leave_out_a_refused_due_post() {
+    for cause in CAUSES {
+        let desk = desk(cause).await;
+        let (status, profile) = desk
+            .get(Credential::None, &format!("/users/{CONTRIBUTOR}"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{profile}");
+        assert_eq!(
+            values(&profile["posts_contributed"], "slug"),
+            ["due-kept", "target"],
+            "{cause:?}"
+        );
+        let slugs = desk
+            .listed(
+                Credential::Session(&desk.keeper.1),
+                &format!("/admin/media/usage/{PICTURE}"),
+                "slug",
+            )
+            .await;
+        assert_eq!(slugs, ["due-kept"], "{cause:?}");
+    }
+}
+
+/// The article picker of the space's portal editor offers what a build shows.
+#[tokio::test]
+async fn the_portal_editor_does_not_offer_a_refused_due_post() {
+    for cause in CAUSES {
+        let desk = desk(cause).await;
+        let (status, catalog) = desk
+            .get(
+                Credential::Session(&desk.keeper.1),
+                &format!("/spaces/{NEWS}/portal/catalog"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{catalog}");
+        assert_eq!(
+            values(&catalog["posts"], "slug"),
+            ["due-kept", "target"],
+            "{cause:?}"
+        );
+    }
+}
+
+/// The author reads their own post as they would read its draft.
+#[tokio::test]
+async fn an_author_removed_from_the_space_still_reads_their_own_due_post() {
+    let desk = desk(Cause::RoleRemoved).await;
+    let author = Credential::Session(&desk.author.1);
+    let uri = format!("/spaces/{NEWS}/general/posts/due-refused");
+    let (status, body) = desk.get(author, &uri).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let slugs = desk
+        .listed(author, &format!("/spaces/{NEWS}/posts/light"), "slug")
+        .await;
+    assert_eq!(slugs, ["due-kept", "due-refused", "target"]);
+}

@@ -122,6 +122,45 @@ fn days_in_month(year: &str, month: &str) -> String {
     )
 }
 
+/// The `posts` row aliased `p` is a file post whose stored author may no longer
+/// publish it: the account is disabled or gone, or holds no write role in the
+/// post's space. The roles are those of `permissions::is_write_role`, which
+/// leaves out the legacy `admin` value. A post with no stored author is never
+/// refused, and neither is one the document store manages, whose address is
+/// always reserved: its published copy was admitted when it was published.
+pub(crate) fn refused_author(p: &str) -> String {
+    format!(
+        "({p}.author_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users reach_author \
+         JOIN space_permissions reach_grant ON reach_grant.user_id = reach_author.id \
+         JOIN spaces reach_home ON reach_home.slug = reach_grant.space_slug \
+         WHERE reach_author.id = {p}.author_id AND reach_author.disabled = FALSE \
+         AND reach_grant.space_slug = {p}.space \
+         AND reach_grant.role IN ('author','editor','space-admin')) \
+         AND NOT EXISTS (SELECT 1 FROM post_route_reservations reach_route \
+         WHERE reach_route.space = {p}.space AND reach_route.category = {p}.category \
+         AND reach_route.slug = {p}.slug))"
+    )
+}
+
+/// The `posts` row aliased `p` has a publication time and a refused author
+/// ([`refused_author`]), so its time does not publish it.
+pub(crate) fn refused_schedule(p: &str) -> String {
+    format!(
+        "({p}.publish_at IS NOT NULL AND {p}.publish_at <> '' AND {})",
+        refused_author(p)
+    )
+}
+
+/// The publication time of the `posts` row aliased `p` does not hold it back:
+/// it is [`due`], and its author is not refused ([`refused_schedule`]).
+pub(crate) fn released(p: &str) -> String {
+    format!(
+        "({} AND NOT {})",
+        due(&format!("{p}.publish_at")),
+        refused_schedule(p)
+    )
+}
+
 fn role_in(uid: &str, space: &str, roles: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM space_permissions reach_role \
@@ -141,14 +180,14 @@ pub fn space(uid: &str, slug: &str) -> String {
 }
 
 /// `uid` may read the `posts` row aliased `p`: its space is readable, and it
-/// is published, public or unlisted, and due; or `uid` wrote it; or it is a
+/// is published, public or unlisted, and released; or `uid` wrote it; or it is a
 /// draft shared with `uid`.
 pub fn post(uid: &str, p: &str) -> String {
     format!(
-        "({space} AND (({p}.draft = FALSE AND {p}.visibility IN ('public','unlisted') AND {due}) \
+        "({space} AND (({p}.draft = FALSE AND {p}.visibility IN ('public','unlisted') AND {released}) \
          OR {p}.author_id = {uid} OR {share}))",
         space = space(uid, &format!("{p}.space")),
-        due = due(&format!("{p}.publish_at")),
+        released = released(p),
         share = draft_share(uid, p),
     )
 }
@@ -158,11 +197,11 @@ pub fn post(uid: &str, p: &str) -> String {
 pub fn discover_post(uid: &str, p: &str) -> String {
     format!(
         "({space} AND (({p}.draft = FALSE AND ({p}.visibility = 'public' \
-         OR ({p}.visibility = 'unlisted' AND {member})) AND {due}) \
+         OR ({p}.visibility = 'unlisted' AND {member})) AND {released}) \
          OR {p}.author_id = {uid} OR {share}))",
         space = space(uid, &format!("{p}.space")),
         member = role_in(uid, &format!("{p}.space"), ANY_ROLE),
-        due = due(&format!("{p}.publish_at")),
+        released = released(p),
         share = draft_share(uid, p),
     )
 }
@@ -195,5 +234,7 @@ pub fn media(uid: &str, m: &str, space: &str) -> String {
     )
 }
 
+#[cfg(test)]
+mod refused_author_tests;
 #[cfg(test)]
 mod tests;

@@ -152,10 +152,7 @@ pub async fn get_profile(
                 category.clone(),
                 slug.clone(),
                 m.visibility,
-                m.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
-                        m.publish_at.as_deref(),
-                    ),
+                m.is_unpublished(),
             ));
         }
     }
