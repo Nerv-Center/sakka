@@ -542,6 +542,7 @@ async fn a_repeated_storage_move_keeps_a_public_file_public_and_a_private_one_pr
         let pool = &setup.state.pool;
         setup.add("a.mov").await;
         setup.set_private(private).await;
+        record_earlier_use(pool, "a.mov").await;
         let body = serde_json::json!({
             "source": "local", "destination": "other", "filenames": ["a.mov"],
             "delete_source": true,
@@ -600,6 +601,7 @@ async fn a_move_after_a_storage_move_is_only_made_private_by_the_new_name() {
 async fn a_name_whose_source_copy_stays_behind_is_only_used_again_as_private() {
     let setup = Setup::new().await;
     setup.add("a.mov").await;
+    setup.set_private(false).await;
     // A folder in place of the thumbnail, which no deletion removes.
     let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
     let folder = setup.tmp.path().join("media").join(thumbnail);
@@ -619,11 +621,13 @@ async fn a_name_whose_source_copy_stays_behind_is_only_used_again_as_private() {
     assert_eq!(local.get("a.mov").await.unwrap(), BYTES);
 
     assert_eq!(setup.delete("a.mov").await, StatusCode::OK);
-    let (claim, _) = uploads::reserve(pool, &moved, None, true)
+    let (claim, _) = uploads::reserve(pool, &moved, moved.uploaded_by, true)
         .await
         .unwrap()
         .expect("the name is free");
-    let published = uploads::publish(claim, &moved, None).await.unwrap();
+    let published = uploads::publish(claim, &moved, moved.uploaded_by)
+        .await
+        .unwrap();
     assert!(published.is_private);
 }
 

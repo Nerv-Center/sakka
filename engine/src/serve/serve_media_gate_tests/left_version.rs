@@ -3,22 +3,22 @@
 
 use super::*;
 use axum::body::{Body, to_bytes};
-use axum::http::header;
+use axum::http::{Request, header};
 use sakka_db::media::{find, uploads};
 use sakka_db::test_support::HANG_LIMIT;
 use sakka_media::variants::{image_variant_paths, thumbnail_path};
 use tower::ServiceExt;
 
-struct Site {
+pub(super) struct Site {
     project: TempDir,
-    state: Arc<AppState>,
-    owner: i64,
+    pub(super) state: Arc<AppState>,
+    pub(super) owner: i64,
 }
 
 impl Site {
-    /// A site where an earlier file called `name` was deleted and may have
-    /// left versions.
-    async fn new(name: &str) -> Self {
+    /// A site where the owner deleted an earlier file called `name`, which may
+    /// have left versions.
+    pub(super) async fn new(name: &str) -> Self {
         let project = TempDir::new().unwrap();
         std::fs::write(
             project.path().join("sakka.toml"),
@@ -33,10 +33,12 @@ impl Site {
         let floor = sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES;
         sakka_db::settings::set(&pool, floor, "0").await.unwrap();
         sqlx::query(
-            "INSERT INTO media_uploads (filename, token, pending, verified, retain_authority)
-             VALUES ($1, 'earlier', FALSE, TRUE, TRUE)",
+            "INSERT INTO media_uploads
+             (filename, token, uploaded_by, pending, verified, retain_authority)
+             VALUES ($1, 'earlier', $2, FALSE, TRUE, TRUE)",
         )
         .bind(name)
+        .bind(owner)
         .execute(&pool)
         .await
         .unwrap();
@@ -55,8 +57,21 @@ impl Site {
             .unwrap();
     }
 
-    /// Upload a file and wait until the work after the answer is done.
+    /// Upload a file as the owner, which gets the name it was sent with.
     async fn upload(&self, name: &str, mime: &str, data: &[u8]) {
+        let request = authed_request(&self.state, self.owner).await;
+        assert_eq!(self.send(request, name, mime, data).await, name);
+    }
+
+    /// Upload a file with the credential of `upload`, wait until the work after
+    /// the answer is done and return the name the file got.
+    pub(super) async fn send(
+        &self,
+        mut upload: Request<Body>,
+        name: &str,
+        mime: &str,
+        data: &[u8],
+    ) -> String {
         let mut body = format!(
             "--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
              Content-Type: {mime}\r\n\r\n"
@@ -64,7 +79,6 @@ impl Site {
         .into_bytes();
         body.extend_from_slice(data);
         body.extend_from_slice(b"\r\n--part--\r\n");
-        let mut upload = authed_request(&self.state, self.owner).await;
         *upload.method_mut() = axum::http::Method::POST;
         *upload.uri_mut() = "/media".parse().unwrap();
         upload.headers_mut().insert(
@@ -72,29 +86,41 @@ impl Site {
             HeaderValue::from_static("multipart/form-data; boundary=part"),
         );
         *upload.body_mut() = Body::from(body);
-        let answer = crate::api::router(self.state.clone())
+        let answer = crate::api::local_router(self.state.clone())
             .oneshot(upload)
             .await
             .unwrap();
         assert_eq!(answer.status(), StatusCode::OK, "{name}");
-        let pending = "SELECT pending FROM media_uploads WHERE filename = $1";
+        let answer = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        let files: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+        let pending = "SELECT COUNT(*) FROM media_uploads WHERE pending = TRUE";
         tokio::time::timeout(HANG_LIMIT, async {
-            while sqlx::query_scalar::<_, bool>(pending)
-                .bind(name)
+            while sqlx::query_scalar::<_, i64>(pending)
                 .fetch_one(&self.state.pool)
                 .await
                 .unwrap()
+                != 0
             {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
         .await
         .expect("the upload ends");
+        files[0]["name"].as_str().unwrap().to_owned()
     }
 
-    /// Read `path` as the owner, who accepts every version of a picture.
     async fn read(&self, path: &str) -> (StatusCode, String, Vec<u8>) {
-        let mut read = authed_request(&self.state, self.owner).await;
+        let request = authed_request(&self.state, self.owner).await;
+        self.read_with(request, path).await
+    }
+
+    /// Read `path` with the credential of `read`, accepting every version of a
+    /// picture.
+    pub(super) async fn read_with(
+        &self,
+        mut read: Request<Body>,
+        path: &str,
+    ) -> (StatusCode, String, Vec<u8>) {
         *read.uri_mut() = format!("/media/{path}").parse().unwrap();
         read.headers_mut().insert(
             header::ACCEPT,

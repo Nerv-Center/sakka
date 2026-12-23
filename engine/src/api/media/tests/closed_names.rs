@@ -13,6 +13,7 @@ const NAME: &str = "clip.mov";
 struct Setup {
     _tmp: tempfile::TempDir,
     state: Arc<AppState>,
+    cleaner: i64,
     session: String,
 }
 
@@ -37,11 +38,12 @@ impl Setup {
                 .await
                 .unwrap();
         }
-        let (_, session) =
+        let (cleaner, session) =
             create_test_user(&state.pool, "cleaner", sakka_db::users::Role::Admin).await;
         Self {
             _tmp: tmp,
             state,
+            cleaner,
             session,
         }
     }
@@ -56,7 +58,7 @@ impl Setup {
             size: 1,
             sha256: "sha-clip".into(),
             uploaded_at: 1,
-            uploaded_by: None,
+            uploaded_by: Some(self.cleaner),
             backend: backend.into(),
             is_private: false,
             probe_json: None,
@@ -100,12 +102,12 @@ impl Setup {
         stored
     }
 
-    /// Whether an upload may use the name.
+    /// Whether an upload of the file's owner may use the name.
     async fn is_free(&self) -> bool {
         uploads::acquire(
             &self.state.pool,
             &[NAME.to_owned()],
-            None,
+            Some(self.cleaner),
             true,
             false,
             true,

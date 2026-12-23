@@ -180,7 +180,13 @@ async fn acquire_inner(
             open_before.push(name.clone());
         }
         if let Some(old) = old {
-            if (!admin && (actor.is_none() || actor != old.uploaded_by))
+            // A new file belongs to the owner in this record and is private, so
+            // nobody else could open the file they upload. Records of the
+            // instance token and of deleted accounts have no owner, and no
+            // upload uses their names.
+            let is_owner = actor.is_some() && actor == old.uploaded_by;
+            let may_take = is_owner || (admin && !upload);
+            if !may_take
                 || (old.pending && !recovery)
                 || (old.pending && locally_active(&old.token))
                 || (!old.verified && !recovery && !upload)
@@ -466,8 +472,8 @@ pub async fn publish(claim: Claim, row: &MediaRow, requester: Option<i64>) -> Re
 /// through all derivative and probe work owned by the upload. The upload's
 /// `media.upload` audit row commits with the metadata and names `requester`,
 /// the account that made the upload request (`None` for the instance token).
-/// A retry that supersedes another upload's claim keeps that claim's owner,
-/// so the requester can differ from the owner the row records.
+/// The row gets the owner its claim recorded: the requester, or nobody when
+/// that account was deleted in the meantime.
 pub async fn publish_held(
     mut claim: Claim,
     row: &MediaRow,
