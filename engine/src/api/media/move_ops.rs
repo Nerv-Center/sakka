@@ -1,5 +1,6 @@
 //! Media relocation retains storage claims; source references commit separately.
 mod old_name;
+mod reencode;
 mod references;
 #[cfg(test)]
 use references::{bulk_update_media_references, update_media_references};
@@ -226,6 +227,7 @@ async fn move_file_owned(
         &auth_user.username,
     )
     .await;
+    reencode::queue(&state, &auth_user, presenting_hash.as_deref(), &body.to).await;
 
     // Update references in content files (covers, inline helpers, etc.)
     #[cfg(test)]
@@ -573,6 +575,11 @@ async fn bulk_move_owned(
         }
     }
     drop(destinations);
+    if db_sync_error.is_none() {
+        for entry in moved.iter().filter(|entry| entry.from != entry.to) {
+            reencode::queue(&state, &auth_user, presenting_hash.as_deref(), &entry.to).await;
+        }
+    }
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();

@@ -7,6 +7,7 @@ mod destination_name;
 mod migrate_access;
 mod old_name;
 mod records;
+mod reencode;
 mod reference_access;
 
 fn writable_test_spaces() -> std::collections::HashSet<String> {

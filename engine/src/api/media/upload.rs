@@ -351,24 +351,7 @@ pub async fn upload(
             followup.thumbnail = config.generate_video_thumbnails;
             followup.probe = true;
 
-            // Enqueue a video transcode job when any transcoding flag is on.
-            // The sanitized `scoped_name` (same as the image enqueue uses) is
-            // the canonical filename; params are snapshotted at enqueue time so
-            // the worker has a stable spec even if settings change mid-flight.
-            let v = load_video_params(&state.pool).await;
-            if v.normalize || v.optimize || v.av1 {
-                let params = serde_json::to_string(&v).ok();
-                queue_followup(
-                    &state,
-                    &media_row,
-                    authority,
-                    presenting_hash.as_deref(),
-                    baitai_types::JobKind::Video,
-                    0,
-                    params.as_deref(),
-                )
-                .await;
-            }
+            queue_video_encode(&state, &media_row, authority, presenting_hash.as_deref()).await;
         }
 
         followup::schedule(
@@ -401,8 +384,33 @@ fn refuse_explicit_backend(
     }
 }
 
-/// Queue one follow-up encode of an upload. The upload already succeeded and
-/// the original always serves, so a refused encode is logged, not returned.
+/// Queue the automatic encode of a stored video when any transcoding flag is
+/// on. The params are snapshotted here so the worker has a stable spec even if
+/// settings change mid-flight.
+pub(super) async fn queue_video_encode(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    authority: sakka_db::baitai_jobs::JobAuthority,
+    presented: Option<&str>,
+) {
+    let v = load_video_params(&state.pool).await;
+    if v.normalize || v.optimize || v.av1 {
+        let params = serde_json::to_string(&v).ok();
+        queue_followup(
+            state,
+            media_row,
+            authority,
+            presented,
+            baitai_types::JobKind::Video,
+            0,
+            params.as_deref(),
+        )
+        .await;
+    }
+}
+
+/// Queue one follow-up encode of an upload or a move. That already succeeded
+/// and the original always serves, so a refused encode is logged, not returned.
 async fn queue_followup(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,

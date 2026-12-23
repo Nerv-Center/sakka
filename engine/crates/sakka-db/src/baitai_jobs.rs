@@ -61,7 +61,8 @@ pub use hub::{HubEnd, end_hub_record, find_by_hub_job_id, prove_hub_record, set_
 /// The authority a job was queued under, read back from its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobAuthority {
-    /// A site administrator's manual encode, render or retry.
+    /// A site administrator's manual encode, render or retry, or the encode of
+    /// a video they moved.
     Admin(i64),
     /// The follow-up encode of a user's upload.
     Uploader(i64),
