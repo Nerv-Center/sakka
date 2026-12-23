@@ -4,17 +4,17 @@ import { createI18n } from 'vue-i18n'
 import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import en from '@/i18n/locales/en.json'
-import { HttpError } from '@/api/http-error'
+import { HttpError, SignedOutError } from '@/api/http-error'
 import { useAuth } from '@/composables/useAuth'
 import { createsMissingNote, newNoteRoute, noteRoute } from '@/utils/note-paths'
 import Badge from '@/components/ui/Badge.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
 
-const { getPost, updatePost, createCategory } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createCategory: vi.fn() }))
+const { getPost, updatePost, deletePost, createCategory } = vi.hoisted(() => ({ getPost: vi.fn(), deletePost: vi.fn(), updatePost: vi.fn(), createCategory: vi.fn() }))
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
-  getPost, updatePost, createCategory,
+  getPost, updatePost, deletePost, createCategory,
   listSpaces: async () => [{ slug: 'notes', name: 'Notes', space_type: 'notes' }, { slug: 'wiki', name: 'Wiki', space_type: 'wiki' }, { slug: 'blog', name: 'Blog', space_type: 'blog' }],
   listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
   getPostHistory: async () => [], getSettings: async () => null, getMySpacePermission: async () => ({ can_write: true }),
@@ -31,7 +31,7 @@ async function open(target: Parameters<ReturnType<typeof createRouter>['push']>[
   const missing = vi.fn()
   let editor!: ReturnType<typeof usePostEditor>
   const Editor = defineComponent({ setup() { editor = usePostEditor(missing); return () => h(PublishingBlock, { zone: 'panel' }) } })
-  const router = createRouter({ history: createWebHistory(), routes: [{ path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Editor }, { path: '/s/:space/posts', component: { render: () => null } }] })
+  const router = createRouter({ history: createWebHistory(), routes: [{ path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Editor }, { path: '/s/:space/posts', component: { render: () => null } }, { path: '/login', component: { render: () => null } }, { path: '/posts', component: { render: () => null } }] })
   await router.push('/'); await router.push(target)
   const wrapper = mount(RouterView, { attachTo: document.body, global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   await flushPromises()
@@ -355,6 +355,151 @@ describe('a page that loses its publication time', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(sent()).toEqual([[draft, time]])
     expect(label()).toBe(before)
+  })
+
+  describe('when the writer leaves before the save', () => {
+    const elsewhere = noteRoute('notes', 'ideas', 'other')
+    function answerLater() {
+      let answer!: (saved: { slug: string }) => void
+      let refuse!: (reason: Error) => void
+      updatePost.mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; refuse = reject }))
+      return { answer, refuse }
+    }
+    const path = (page: Page) => page.router.currentRoute.value.path
+
+    it.each([['another note', elsewhere], ['the list', '/s/notes/posts']])('saves the draft before %s opens', async (_, target) => {
+      const page = await load()
+      const { answer } = answerLater()
+      await empty(page)
+      const going = page.router.push(target)
+      await vi.advanceTimersByTimeAsync(0)
+      expect([sent(), path(page)]).toEqual([[[true, '']], '/write/notes/ideas/due'])
+      answer({ slug: 'due' })
+      await going
+      expect(path(page)).toBe(typeof target === 'string' ? target : '/write/notes/ideas/other')
+      expect(updatePost).toHaveBeenCalledOnce()
+    })
+
+    it('waits for a save that runs and then saves the draft', async () => {
+      const page = await load()
+      const { answer } = answerLater()
+      page.editor.title.value = 'Edited'
+      page.editor.updatePublished()
+      await empty(page)
+      const going = page.router.push(elsewhere)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sent()).toEqual([[false, later]])
+      answer({ slug: 'due' })
+      await going
+      expect(sent()).toEqual([[false, later], [true, '']])
+      expect(path(page)).toBe('/write/notes/ideas/other')
+    })
+
+    it('stays on the page with the error when the save fails', async () => {
+      const page = await load()
+      updatePost.mockRejectedValue(new Error('offline'))
+      await empty(page)
+      await page.router.push(elsewhere)
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', 'offline'])
+      page.editor.title.value = ''
+      await page.router.push(elsewhere)
+      expect([path(page), page.editor.error.value]).toEqual(['/write/notes/ideas/due', 'No title'])
+      page.editor.title.value = 'Due'
+      updatePost.mockResolvedValue({ slug: 'due' })
+      await page.router.push(elsewhere)
+      expect(path(page)).toBe('/write/notes/ideas/other')
+    })
+
+    it('opens the sign-in page once the session has ended, and keeps the copy as a draft', async () => {
+      const page = await load()
+      updatePost.mockImplementation(async () => { void page.router.push('/login'); throw new SignedOutError() })
+      await empty(page)
+      await page.router.push(elsewhere)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect([path(page), updatePost.mock.calls.length]).toEqual(['/login', 1])
+      const copies = Object.values({ ...localStorage }).map(copy => JSON.parse(copy as string))
+      expect(copies).toEqual([expect.objectContaining({ draft: true, publishAt: null })])
+    })
+
+    it('saves the draft before the user is signed out', async () => {
+      const page = await load()
+      const steps: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async () => { steps.push('signed out'); return new Response('{}') }))
+      updatePost.mockImplementation(async () => { steps.push('saved'); return { slug: 'due' } })
+      await empty(page)
+      try { await useAuth().logout() } finally { vi.unstubAllGlobals() }
+      expect(steps).toEqual(['saved', 'signed out'])
+    })
+
+    it('asks before the tab is closed', async () => {
+      const page = await load()
+      const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      expect(asks()).toBe(false)
+      page.editor.title.value = 'Edited'
+      expect(asks()).toBe(false)
+      field(page).element.focus()
+      await field(page).setValue('')
+      expect(asks()).toBe(true)
+      field(page).element.blur()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(asks()).toBe(false)
+    })
+
+    it('leaves without a save after the page was deleted', async () => {
+      const page = await load()
+      field(page).element.focus()
+      await field(page).setValue('')
+      vi.stubGlobal('confirm', () => true)
+      deletePost.mockReset().mockResolvedValue(undefined)
+      updatePost.mockRejectedValue(new Error('Not found'))
+      try { await page.editor.handleDelete() } finally { vi.unstubAllGlobals() }
+      expect(deletePost).toHaveBeenCalledOnce()
+      expect([sent(), path(page)]).toEqual([[], '/posts'])
+    })
+
+    it('saves the draft once when two pages are chosen during a save', async () => {
+      const page = await load()
+      const { answer } = answerLater()
+      page.editor.title.value = 'Edited'
+      page.editor.updatePublished()
+      await empty(page)
+      const going = [page.router.push(elsewhere), page.router.push('/s/notes/posts')]
+      await vi.advanceTimersByTimeAsync(0)
+      answer({ slug: 'due' })
+      await Promise.all(going)
+      expect(sent()).toEqual([[false, later], [true, '']])
+      expect(path(page)).toBe('/s/notes/posts')
+    })
+
+    it('saves an opened copy at once', async () => {
+      const page = await load()
+      field(page).element.focus()
+      await field(page).setValue('')
+      await reopen(page, {})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sent()).toEqual([[true, '']])
+    })
+  })
+
+  it('is saved at once after Clear schedule', async () => {
+    const page = await load()
+    await clear(page)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toEqual([[true, '']])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  it('becomes a draft when its time passes while the field is empty', async () => {
+    const page = await load()
+    field(page).element.focus()
+    await field(page).setValue('')
+    vi.setSystemTime('2099-01-02T00:00:00Z')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(page.wrapper.text()).toContain('Draft')
+    field(page).element.blur()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[true, '']])
   })
 
   it('sends nothing for an article', async () => {

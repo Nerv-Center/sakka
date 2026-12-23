@@ -65,11 +65,12 @@ function isPublic(): boolean {
 }
 
 /**
- * Whether the form takes the time from a post that is not public yet. Notes and wiki pages save by themselves,
+ * Whether the form takes the time from a post that is not public yet, and this is not saved. It stays so when the
+ * time passes before the save: the writer took it away while the post was hidden. Notes and wiki pages save by themselves,
  * so such a page becomes a draft instead of being published. An administrator cannot take a blocked time away.
  */
 const timeRemoved = computed(() => {
-  if (draft.value || publishAt.value || limitedEditing.value) return false
+  if (publishAt.value || limitedEditing.value) return false
   if (!savesItself()) return false
   return stored.value !== null && !stored.value.draft && !isPublic()
 })

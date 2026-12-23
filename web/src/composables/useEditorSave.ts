@@ -1,7 +1,7 @@
 import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { createPost, updatePost, deletePost, getPost } from '@/api/client'
-import { HttpError } from '@/api/http-error'
+import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
@@ -77,6 +77,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const lastSavedAt = ref<number | null>(null)
   let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
   let leaving = false
+  let signedOut = false
+  let deleted = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
   /** The first thing the form still needs before it can be saved, in the order the form asks for them; null when complete. */
@@ -126,6 +128,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saving.value = true
     endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
+    signedOut = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
@@ -192,6 +195,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         return `/editor/${space}/${category}/${result.slug}`
       }
     } catch (e: unknown) {
+      signedOut = e instanceof SignedOutError
       if (stillCurrent()) {
         saveFailed.value = true
         opts.error.value = toErrorMessage(e, 'Save failed')
@@ -230,10 +234,27 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
   }
 
-  async function prepareToLeave() {
+  /**
+   * Waits for a running save, and saves a page whose time was removed: the server would still publish it. False when
+   * that failed. After the session has ended nothing can be saved, so the sign-in page may open.
+   */
+  async function prepareToLeave(): Promise<boolean> {
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
-    await pendingSave
+    while (pendingSave) await pendingSave
+    if (!opts.timeRemoved.value || signedOut || deleted) return true
+    if (missingReason.value) {
+      leaving = false
+      opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
+      return false
+    }
+    const operation = doSave()
+    pendingSave = operation
+    await operation
+    pendingSave = null
+    // The editor stays open, so a later save may change its address again.
+    if (opts.timeRemoved.value) leaving = false
+    return !opts.timeRemoved.value
   }
 
   async function duplicate() {
@@ -285,6 +306,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     try {
       await deletePost(opts.selectedSpace.value, opts.selectedCategory.value, opts.slug.value)
       if (disposed) return
+      deleted = true
       opts.draftAutosave.clearDraft()
       await router.push('/posts')
     } catch (e: unknown) {

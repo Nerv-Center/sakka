@@ -406,6 +406,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // same intervalMs as the local-draft autosave so the two cadences stay in
   // sync. Blog mode keeps the explicit Save/Publish workflow — the gate
   // inside useLiveBackendAutosave short-circuits before any fire.
+  const isChoosingTime = () => document.activeElement?.getAttribute('type') === 'datetime-local'
   const liveBackendAutosave = useLiveBackendAutosave({
     isLiveMode,
     isDirty,
@@ -413,8 +414,12 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postStatus,
     saveDraft,
     updatePublished,
-    isChoosingTime: () => document.activeElement?.getAttribute('type') === 'datetime-local',
+    isChoosingTime,
     intervalMs: autosaveIntervalMs,
+  })
+  // Until this is saved, the server still publishes the page at its time.
+  watch(timeRemoved, removed => {
+    if (removed && formLoaded.value && active && !isChoosingTime()) saveDraft()
   })
 
   // --- Image editor ---
@@ -822,11 +827,11 @@ export function usePostEditor(onMissing: (message: string) => void) {
   }
   function beforeUnload(event: BeforeUnloadEvent) {
     const preserved = preserveDraft()
-    if (saving.value || !preserved) { event.preventDefault(); event.returnValue = '' }
+    if (saving.value || !preserved || timeRemoved.value) { event.preventDefault(); event.returnValue = '' }
   }
   async function prepareLeave() {
-    await prepareToLeave()
-    return preserveDraft()
+    const saved = await prepareToLeave()
+    return preserveDraft() && saved
   }
   onBeforeRouteLeave(prepareLeave)
   onBeforeRouteUpdate(async to => {
