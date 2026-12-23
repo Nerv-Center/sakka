@@ -16,6 +16,9 @@ const POSTS: [(&str, bool); 4] = [
 struct House {
     _tmp: TempDir,
     state: Arc<AppState>,
+    /// The author of `blocked`, who has no role in the spaces any more.
+    author: i64,
+    author_token: String,
 }
 
 async fn house() -> House {
@@ -24,7 +27,7 @@ async fn house() -> House {
     let pool = &state.pool;
     let content = tmp.path().join("content");
     let user = sakka_db::users::Role::User;
-    let (author, _) = create_test_user(pool, "author", user).await;
+    let (author, author_token) = create_test_user(pool, "author", user).await;
     let (leaver, _) = create_test_user(pool, "leaver", user).await;
     let (colleague, _) = create_test_user(pool, "colleague", user).await;
     for space in SPACES {
@@ -69,7 +72,12 @@ async fn house() -> House {
             .unwrap();
     }
     sakka_db::users::delete(pool, leaver).await.unwrap();
-    House { _tmp: tmp, state }
+    House {
+        _tmp: tmp,
+        state,
+        author,
+        author_token,
+    }
 }
 
 impl House {
@@ -138,12 +146,19 @@ fn states(rows: &Value) -> BTreeSet<(String, String)> {
     found
 }
 
-fn blocked_in(spaces: &[&str]) -> BTreeSet<(String, String)> {
+/// The posts `slug` of `spaces`, blocked.
+fn blocked_in(slug: &str, spaces: &[&str]) -> BTreeSet<(String, String)> {
     spaces
         .iter()
-        .flat_map(|space| ["blocked", "orphan"].map(|slug| format!("{space}/{slug}")))
-        .map(|address| (address, "scheduleBlocked".to_owned()))
+        .map(|space| (format!("{space}/{slug}"), "scheduleBlocked".to_owned()))
         .collect()
+}
+
+/// The blocked posts of every space.
+fn all_blocked() -> BTreeSet<(String, String)> {
+    let mut all = blocked_in("blocked", &SPACES);
+    all.extend(blocked_in("orphan", &SPACES));
+    all
 }
 
 #[tokio::test]
@@ -154,7 +169,7 @@ async fn only_a_site_administrator_who_may_write_finds_blocked_posts_of_others()
         let token = house
             .user(&format!("admin-{role}"), Role::Admin, Some(role))
             .await;
-        assert_eq!(house.listed(&token).await, blocked_in(&SPACES), "{role}");
+        assert_eq!(house.listed(&token).await, all_blocked(), "{role}");
         let token = house
             .user(&format!("user-{role}"), Role::User, Some(role))
             .await;
@@ -169,26 +184,28 @@ async fn only_a_site_administrator_who_may_write_finds_blocked_posts_of_others()
     }
 }
 
-/// The administrator is told the title only. A post that waits for its new
-/// time is hidden from them like any other.
+/// The list shows the administrator the row of a blocked post, but they cannot
+/// open the post. Once its author gives it a new time it is hidden from them
+/// like any other.
 #[tokio::test]
 async fn a_blocked_post_leaves_the_list_of_the_administrator_with_a_new_time() {
     let house = house().await;
     let admin = sakka_db::users::Role::Admin;
     let token = house.user("admin", admin, Some("editor")).await;
+    assert_eq!(house.listed(&token).await, all_blocked());
     for (done, space) in SPACES.iter().enumerate() {
-        assert_eq!(house.listed(&token).await, blocked_in(&SPACES[done..]));
-        for slug in ["blocked", "orphan"] {
-            let uri = format!("/api/spaces/{space}/general/posts/{slug}");
-            request(
-                &house.state,
-                get_request(&uri, Some(&token)),
-                StatusCode::NOT_FOUND,
-            )
-            .await;
-            let new_time = put_request(&uri, Some(&token), json!({"publish_at": NEW}));
-            request(&house.state, new_time, StatusCode::OK).await;
-        }
+        let uri = format!("/api/spaces/{space}/general/posts/blocked");
+        request(
+            &house.state,
+            get_request(&uri, Some(&token)),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+        grant_space_role(&house.state.pool, house.author, space, "author").await;
+        let new_time = put_request(&uri, Some(&house.author_token), json!({"publish_at": NEW}));
+        request(&house.state, new_time, StatusCode::OK).await;
+        let mut left = blocked_in("orphan", &SPACES);
+        left.extend(blocked_in("blocked", &SPACES[done + 1..]));
+        assert_eq!(house.listed(&token).await, left, "{space}");
     }
-    assert_eq!(house.listed(&token).await, BTreeSet::new());
 }
