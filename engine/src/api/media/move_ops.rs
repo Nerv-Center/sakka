@@ -1059,9 +1059,14 @@ async fn migrate_owned(
         if let Err(error) =
             super::operations::copy_variants(src.as_ref(), dst.as_ref(), &row.filename).await
         {
+            let mut copy_may_remain = !matches!(
+                error.downcast_ref::<UploadNewError>(),
+                Some(UploadNewError::Conflict | UploadNewError::Rejected(_))
+            );
             if let Err(error) =
                 super::operations::delete_with_variants(dst.as_ref(), &row.filename).await
             {
+                copy_may_remain = true;
                 tracing::warn!(
                     filename = %row.filename,
                     backend = %body.destination,
@@ -1069,7 +1074,9 @@ async fn migrate_owned(
                     "Media was not moved and its copy could not be deleted"
                 );
             }
-            claim.record_replica().await?;
+            if copy_may_remain {
+                claim.record_replica().await?;
+            }
             claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),

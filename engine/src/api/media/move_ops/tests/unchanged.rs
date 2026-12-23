@@ -150,6 +150,19 @@ impl Setup {
         answer.await.unwrap().unwrap().status()
     }
 
+    /// Whether a later file under `name` has to be private, because older
+    /// files of that name may remain.
+    async fn has_record(&self, name: &str) -> bool {
+        let pool = &self.state.pool;
+        let claim = uploads::acquire(pool, &[name.to_owned()], None, true, false, false)
+            .await
+            .unwrap()
+            .expect("the name is free");
+        let retained = claim.retained();
+        claim.finish_unchanged().await.unwrap();
+        retained
+    }
+
     async fn assert_unchanged(&self, names: &[&str]) {
         let pool = &self.state.pool;
         for name in names {
@@ -363,6 +376,7 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             setup.assert_unchanged(&["a.mov"]).await;
             // The copy is deleted when it is known to be there.
             let copy_remains = failing == "a.mov" && stored;
+            assert!(setup.has_record("a.mov").await, "{case}");
             let other = setup.state.backend("other").unwrap();
             assert_eq!(other.get("a.mov").await.is_ok(), copy_remains, "{case}");
 
@@ -380,6 +394,39 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
             assert!(local.get("a.mov").await.is_err(), "{case}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_refused_thumbnail_copy_leaves_a_record_only_when_a_copy_remains() {
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    for deletable in [true, false] {
+        let setup = Setup::new().await;
+        setup.add("a.mov").await;
+        // The other storage already has a thumbnail, so it refuses the copy.
+        for storage in ["local", "other"] {
+            let storage = setup.state.backend(storage).unwrap();
+            storage
+                .upload(&thumbnail, b"picture", "image/jpeg")
+                .await
+                .unwrap();
+        }
+        if !deletable {
+            // A folder in place of a picture made from the file, which no
+            // deletion removes.
+            let folder = setup.tmp.path().join("other/.variants/a.mov.webp/inside");
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+            "delete_source": true,
+        });
+        let status = setup.post("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        setup.assert_unchanged(&["a.mov"]).await;
+        let other = setup.state.backend("other").unwrap();
+        assert_eq!(other.get("a.mov").await.is_err(), deletable);
+        assert_eq!(setup.has_record("a.mov").await, !deletable);
     }
 }
 
