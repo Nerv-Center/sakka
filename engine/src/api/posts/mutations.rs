@@ -360,7 +360,9 @@ pub async fn update(
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
         // No other edit runs beside this one, so what they may open now holds until
         // the edit is stored. The post may have changed while this one waited.
-        if author_id != Some(auth_user.id) {
+        let access = if author_id == Some(auth_user.id) {
+            None
+        } else {
             crate::api::access::require_post_in_view(
                 &state,
                 &auth_user,
@@ -369,8 +371,8 @@ pub async fn update(
                 &slug,
                 crate::api::access::Purpose::Edit,
             )
-            .await?;
-        }
+            .await?
+        };
         require_owner_or_admin(&auth_user, author_id)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
 
@@ -408,6 +410,11 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
+        if access == Some(crate::api::access::PostAccess::Blocked)
+            && (requested_slug(&payload, &slug)? != slug || changes_other_fields(&fm, &payload)?)
+        {
+            return Err(ApiError::forbidden("Post author access required"));
+        }
         crate::api::access::require_cover_allowed(
             &state,
             &auth_user,
@@ -848,6 +855,38 @@ pub(super) fn apply_update(
         fm.publish_at = None;
     }
     Ok(changes)
+}
+
+/// Whether `payload` changes more of the post than its text, title, publication
+/// time and draft state. These are what an administrator may change while the
+/// schedule of the post is blocked; the editor sends all fields with each save.
+fn changes_other_fields(stored: &Frontmatter, payload: &UpdatePost) -> Result<bool, ApiError> {
+    let mut requested = stored.clone();
+    apply_update(&mut requested, &mut String::new(), payload)?;
+    Ok(other_fields(stored)? != other_fields(&requested)?)
+}
+
+/// The fields of a post but its title, publication time and draft state. An
+/// empty text field is the same as none.
+fn other_fields(fm: &Frontmatter) -> Result<String, ApiError> {
+    let mut fm = fm.clone();
+    fm.title.clear();
+    fm.publish_at = None;
+    fm.draft = false;
+    for field in [
+        &mut fm.summary,
+        &mut fm.byline,
+        &mut fm.parent_category,
+        &mut fm.parent_slug,
+        &mut fm.license,
+        &mut fm.cover,
+    ] {
+        *field = field
+            .take()
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+    }
+    Ok(serialize_post(&fm, "")?)
 }
 
 /// The slug an update leaves the post at. Only a changed slug must pass the

@@ -175,6 +175,80 @@ async fn an_administrator_gets_only_the_text_of_a_blocked_post() {
     }
 }
 
+/// The editor sends all fields with each save. A value that differs from the
+/// stored one in another field than those of the text and the schedule refuses
+/// the whole save.
+#[tokio::test]
+async fn an_administrator_changes_only_the_text_and_the_schedule_of_a_blocked_post() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("space-admin")).await;
+    let empty = json!({
+        "tags": [], "summary": "", "byline": "", "date": "2026-10-27", "visibility": "public",
+        "sticky": false, "license": "", "cover": "", "parent_category": "", "parent_slug": "",
+    });
+    let filled = json!({
+        "tags": ["one", "two"], "summary": "Summary", "byline": "Writer", "date": "2026-10-28",
+        "visibility": "unlisted", "sticky": true, "license": "CC-BY-4.0", "cover": "cover.png",
+        "parent_category": "general", "parent_slug": "waiting",
+    });
+    let edit = |title: &str, fields: &Value| {
+        let mut form = json!({"title": title, "body": title, "draft": false, "publish_at": DUE});
+        for (name, value) in fields.as_object().unwrap() {
+            form[name] = value.clone();
+        }
+        form
+    };
+    for space in SPACES {
+        let uri = uri(space, "blocked");
+        for (stored, other) in [(&empty, &filled), (&filled, &empty)] {
+            if stored == &filled {
+                let fields = "draft = false\ntags = [\"one\", \"two\"]\nsummary = \"Summary\"\n\
+                    byline = \" Writer \"\nvisibility = \"unlisted\"\nsticky = true\n\
+                    license = \"CC-BY-4.0\"\ncover = \"cover.png\"\n\
+                    parent_category = \"general\"\nparent_slug = \"waiting\"";
+                let file = house
+                    .file(space, "blocked")
+                    .replace("draft = false", fields)
+                    .replace("tags = []\n", "")
+                    .replace("summary = \"\"\n", "")
+                    .replace("2026-10-27", "2026-10-28");
+                let path = format!("content/{space}/general/blocked.typ");
+                std::fs::write(house.state.project_dir.join(path), file).unwrap();
+            }
+            let before = house.file(space, "blocked");
+            let mut changes: Vec<_> = other
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            changes.push(("slug".to_owned(), json!("moved")));
+            changes.push(("visibility".to_owned(), json!("private")));
+            for (name, value) in changes {
+                let mut form = edit("Refused", stored);
+                form[&name] = value;
+                form["publish_at"] = json!(NEW);
+                let refused = house.put(&token, &uri, form, StatusCode::FORBIDDEN).await;
+                assert_eq!(refused["error"], "Post author access required", "{name}");
+                assert_eq!(house.file(space, "blocked"), before, "{name}");
+            }
+            house
+                .put(&token, &uri, edit("Saved", stored), StatusCode::OK)
+                .await;
+            let post = house.get(&token, &uri).await;
+            assert_eq!(post["title"], "Saved");
+            assert_eq!(post["body"].as_str().unwrap().trim(), "Saved");
+            assert_eq!(post["schedule_blocked"], true);
+            assert_eq!(post["visibility"], stored["visibility"]);
+        }
+        let publish = json!({"draft": false, "publish_at": ""});
+        house.put(&token, &uri, publish, StatusCode::OK).await;
+        house
+            .put(&token, &uri, json!({"tags": ["three"]}), StatusCode::OK)
+            .await;
+    }
+}
+
 #[tokio::test]
 async fn a_new_time_gives_the_post_back_to_its_author() {
     let house = house().await;

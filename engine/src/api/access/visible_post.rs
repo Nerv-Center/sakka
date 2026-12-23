@@ -351,7 +351,8 @@ pub(crate) async fn require_post_visible(
 /// The shared gate's check for a route that names a post: the caller may see
 /// it for `purpose`, or it is a managed record the document store shows the
 /// caller, such as the owner's draft that has no published source yet. Anything
-/// else answers like a missing post.
+/// else answers like a missing post. Returns why they may see it, or `None` for
+/// such a record.
 pub(crate) async fn require_post_in_view(
     state: &Arc<AppState>,
     user: &AuthUser,
@@ -359,9 +360,9 @@ pub(crate) async fn require_post_in_view(
     category: &str,
     slug: &str,
     purpose: Purpose,
-) -> Result<(), ApiError> {
+) -> Result<Option<PostAccess>, ApiError> {
     let hidden = match locate(state, Some(user), space, category, slug, None, purpose).await {
-        Ok(_) => return Ok(()),
+        Ok(located) => return Ok(Some(located.access)),
         Err(error) if error.status() == axum::http::StatusCode::NOT_FOUND => error,
         Err(error) => return Err(error),
     };
@@ -376,7 +377,7 @@ pub(crate) async fn require_post_in_view(
     match get_document(&state.pool, &DocumentReader::new(user.id), &post).await {
         // The owner who lost the write role still knows the record exists;
         // the handler answers what the role allows.
-        Ok(_) | Err(DocumentError::Denied) => Ok(()),
+        Ok(_) | Err(DocumentError::Denied) => Ok(None),
         Err(DocumentError::Missing) => Err(hidden),
         Err(error) => Err(crate::api::posts::managed::record_write_error(error)),
     }
