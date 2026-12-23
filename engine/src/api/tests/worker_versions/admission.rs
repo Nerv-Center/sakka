@@ -291,3 +291,91 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
             .unwrap()
     );
 }
+
+/// A storage where the next `delete` or `upload` ends without an answer.
+struct LostAnswer {
+    inner: Arc<dyn sakka_media::MediaBackend>,
+    request: std::sync::Mutex<Option<&'static str>>,
+}
+
+impl LostAnswer {
+    fn answer(&self, request: &str) -> anyhow::Result<()> {
+        let mut lost = self.request.lock().unwrap();
+        anyhow::ensure!(
+            lost.take_if(|lost| *lost == request).is_none(),
+            "connection closed"
+        );
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for LostAnswer {
+    fn local_directory(&self) -> Option<&std::path::Path> {
+        self.inner.local_directory()
+    }
+    async fn upload(
+        &self,
+        name: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> anyhow::Result<sakka_media::MediaEntry> {
+        self.answer("upload")?;
+        self.inner.upload(name, data, content_type).await
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.inner.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.answer("delete")?;
+        self.inner.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<sakka_media::MediaEntry>> {
+        self.inner.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<sakka_media::MediaEntry> {
+        self.inner.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn an_output_whose_write_got_no_answer_leaves_the_original_in_use() {
+    for request in ["delete", "upload"] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (mut state, _, row) = original(tmp.path()).await;
+        let storage = Arc::new(LostAnswer {
+            inner: state.default_media_backend().clone(),
+            request: std::sync::Mutex::new(Some(request)),
+        });
+        Arc::get_mut(&mut state)
+            .unwrap()
+            .media_backends
+            .insert("local".into(), storage);
+        let job = submit(&state, &row).await;
+        for expected in [StatusCode::INTERNAL_SERVER_ERROR, StatusCode::NO_CONTENT] {
+            let response = crate::api::router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("PUT")
+                        .uri(&job.outputs[0].url)
+                        .body(Body::from("worker result"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{request}");
+            let blocked = sakka_db::media::uploads::read_blocked(&state.pool, &row.filename)
+                .await
+                .unwrap();
+            assert!(!blocked, "{request}");
+        }
+        let names = std::slice::from_ref(&row.filename);
+        let claim = sakka_db::media::uploads::acquire(&state.pool, names, None, true, false, false)
+            .await
+            .unwrap()
+            .expect("the name is free");
+        // The first output may still arrive.
+        assert!(claim.retained(), "{request}");
+        claim.finish_unchanged().await.unwrap();
+    }
+}

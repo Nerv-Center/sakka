@@ -78,10 +78,12 @@ pub(super) async fn schedule(
             write_outputs(&mut claim, backend.as_ref(), &name, webp, thumbnail).await
         {
             tracing::error!("Media follow-up outcome uncertain for '{name}': {error}");
-            if let Err(error) = claim.uncertain().await {
-                tracing::error!("Failed to retain uncertain media authority for '{name}': {error}");
+            // The original is not in doubt. Whoever uses its name again must
+            // expect the file that may still arrive.
+            if let Err(error) = claim.record_replica().await {
+                tracing::error!("Failed to record a possible variant of '{name}': {error}");
+                return;
             }
-            return;
         }
         let result: anyhow::Result<()> = async {
             // The active claim prevents delete/reuse during external writes.

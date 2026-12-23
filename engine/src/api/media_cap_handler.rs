@@ -416,8 +416,10 @@ async fn write_bound(
     }
     .await;
     if let Err(error) = result {
-        upload.uncertain().await?;
         tracing::error!(%error, "worker output storage outcome is uncertain");
+        // The original is not in doubt, and the worker needs it to try again.
+        upload.record_replica().await?;
+        upload.finish().await?;
         return Err(ApiError::internal("worker output storage failed"));
     }
     upload.storage_confirmed();
