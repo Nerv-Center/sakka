@@ -71,6 +71,11 @@ async fn assert_moved_past_a_failed_deletion(bulk: bool, new_name_has_history: b
     assert!(is_free(pool, "news/a.mov").await);
     assert!(uploads::read_blocked(pool, "a.mov").await.unwrap());
     assert!(!is_free(pool, "a.mov").await);
+    // Not even an administrator can upload to it.
+    let upload = uploads::reserve(pool, &base_row("a.mov"), None, true)
+        .await
+        .unwrap();
+    assert!(upload.is_none());
 }
 
 #[tokio::test]

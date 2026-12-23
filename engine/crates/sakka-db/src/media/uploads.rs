@@ -447,6 +447,9 @@ async fn acquire_inner(
             {
                 return Ok(ClaimAdmission::Conflict);
             }
+            if upload && !old.verified && !stored_files::may_retry(&mut tx, name).await? {
+                return Ok(ClaimAdmission::Conflict);
+            }
             let result = sqlx::query(crate::sq(
                 "UPDATE media_uploads SET token = $1, pending = TRUE, verified = FALSE,
                  retain_authority = TRUE WHERE filename = $2 AND token = $3",
@@ -845,7 +848,7 @@ async fn reserve_claimed(
         return Ok(Reservation::Taken);
     }
     if let Some(refusal) = upload_limits::admit(&mut tx, limits, row, previous.as_ref()).await? {
-        claim.release(&mut tx, false).await?;
+        claim.release(&mut tx, previous.is_none()).await?;
         tx.commit().await?;
         claim.committed();
         return Ok(Reservation::OverLimit(refusal));
@@ -860,13 +863,14 @@ async fn reserve_claimed(
     Ok(Reservation::Reserved(claim, previous))
 }
 
-/// Roll back a definitely unwritten upload without erasing prior authority.
+/// Roll back a definitely unwritten upload without erasing prior authority. A
+/// name that had no file goes back to being free for an upload.
 pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &str) -> Result<()> {
     let mut tx = claim.transaction().await?;
     if previous.is_none() {
         crate::media::delete(&mut **tx, filename).await?;
     }
-    claim.release(&mut tx, false).await?;
+    claim.release(&mut tx, previous.is_none()).await?;
     tx.commit().await?;
     claim.committed();
     Ok(())
@@ -1011,6 +1015,7 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
 mod encodes;
 mod moved_name;
 mod mutation_authority;
+mod stored_files;
 pub use mutation_authority::*;
 
 #[cfg(test)]
