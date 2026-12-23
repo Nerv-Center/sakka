@@ -56,6 +56,8 @@ pub struct PreviewRequest {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PreviewResult {
     pub html: String,
+    /// The address prefixes media files can have in `html`.
+    pub media_bases: Vec<String>,
 }
 
 pub async fn preview(
@@ -96,7 +98,13 @@ pub async fn preview(
     .await?;
     let html =
         crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, html, None).await;
-    Ok(Json(PreviewResult { html }))
+    let media_bases = crate::media_read::media_addresses(&state.project_dir)
+        .await
+        .storage_prefixes()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    Ok(Json(PreviewResult { html, media_bases }))
 }
 
 /// Existing reveal labels shared by both article preview routes.
