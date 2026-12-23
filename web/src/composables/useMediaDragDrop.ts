@@ -1,6 +1,8 @@
 import { ref, type Ref } from 'vue'
 import { uploadMedia } from '@/api/media'
 import { classifyMedia } from '@/utils/mediaTypes'
+import { mediaAddress } from '@/utils/mediaPath'
+import { mediaSnippet } from '@/composables/useEditorMedia'
 import type { EditorView } from '@codemirror/view'
 
 /**
@@ -61,8 +63,8 @@ export function useMediaDragDrop(
       const entries = await uploadMedia(files, selectedSpace.value || undefined)
       const snippets = entries.map(entry => {
         const cat = classifyMedia(entry.name)
-        if (cat === 'image' || cat === 'video') return `#media("${entry.url}")`
-        return `#link("${entry.url}")[${entry.name}]`
+        if (cat === 'image' || cat === 'video') return mediaSnippet(mediaAddress(entry.name))
+        return `#link("${mediaAddress(entry.name)}")[${entry.name}]`
       })
       const text = snippets.join('\n')
       editorView.value.dispatch({

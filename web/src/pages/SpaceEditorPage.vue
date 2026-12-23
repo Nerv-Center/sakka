@@ -24,6 +24,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { resolveLicense } from '@/editor/resolveLicense'
@@ -553,7 +554,7 @@ async function handleDeleteCategory(
                   :title="t('pages.spaceEditorPage.titleSetIcon')"
                   @click="openIconPicker(cat)"
                 >
-                  <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
+                  <MediaImage v-if="cat.icon" :src="cat.icon" alt="" class="cat-icon-preview" />
                   <div v-else class="i-carbon-image text-xs text-admin-muted"></div>
                 </button>
                 <button

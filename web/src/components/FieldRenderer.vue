@@ -7,6 +7,7 @@ import HeroStyleGallery from './HeroStyleGallery.vue'
 import HeroDecoratorGallery from './HeroDecoratorGallery.vue'
 import CardStylePicker from './CardStylePicker.vue'
 import MediaPickerModal from './MediaPickerModal.vue'
+import MediaImage from './ui/MediaImage.vue'
 import PresetPicker from './ui/PresetPicker.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import NumberStepper from './ui/NumberStepper.vue'
@@ -108,7 +109,7 @@ function onMediaSelect(url: string) {
   />
   <span v-else-if="field.field_type === 'image'" class="image-field">
     <span class="image-thumb" data-testid="image-field-thumb">
-      <img v-if="str()" :src="`/${str()}`" alt="">
+      <MediaImage v-if="str()" :src="str()" alt="" />
       <span v-else class="image-none">{{ t('components.fieldRenderer.noImage') }}</span>
     </span>
     <button type="button" class="image-browse" data-testid="image-field-browse" @click="showMediaPicker = true">

@@ -23,9 +23,20 @@ describe('useMediaDragDrop', () => {
     const view = editor(), onUploaded = vi.fn(), onUploadError = vi.fn()
     const { onEditorDrop } = useMediaDragDrop(shallowRef<EditorView | null>(view as unknown as EditorView), shallowRef('blog'), onUploaded, undefined, onUploadError)
     await onEditorDrop(drop())
-    expect(view.dispatch).toHaveBeenCalledWith(expect.objectContaining({ changes: { from: 4, insert: '#media("/media/blog/clip.mp4")' } }))
+    expect(view.dispatch).toHaveBeenCalledWith(expect.objectContaining({ changes: { from: 4, insert: '#media("blog/clip.mp4")' } }))
     expect(onUploaded).toHaveBeenCalledTimes(1)
     expect(onUploadError).not.toHaveBeenCalled()
+  })
+
+  it('inserts the name of the file, never its signed address', async () => {
+    const signed = (name: string) => ({ name, url: `https://s3.example/bucket/${name}?X-Amz-Expires=3600&X-Amz-Signature=abc` } as MediaEntry)
+    vi.mocked(uploadMedia).mockResolvedValueOnce([signed('vault/cat.png'), signed('vault/notes.pdf')])
+    const view = editor()
+    const { onEditorDrop } = useMediaDragDrop(shallowRef<EditorView | null>(view as unknown as EditorView), shallowRef('vault'))
+    await onEditorDrop(drop())
+    expect(view.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      changes: { from: 4, insert: '#media("vault/cat.png")\n#link("/media/vault/notes.pdf")[vault/notes.pdf]' },
+    }))
   })
 
   it('reports a refusal, inserts nothing and still reports the upload', async () => {

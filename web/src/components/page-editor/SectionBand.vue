@@ -4,6 +4,7 @@ import type { PageSection } from '@/api/page-editor'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 const props = defineProps<{ modelValue: PageSection['band']; theme: string }>()
 const emit = defineEmits<{ 'update:modelValue': [PageSection['band']] }>()
@@ -40,7 +41,7 @@ function commitColor(value: string) {
       <p v-if="colorInvalid" :id="colorErrorId" role="alert" class="field-error">{{ t('invalidColor') }}</p>
     </div>
     <div class="background-image"><span>{{ t('backgroundImage') }}</span><div>
-      <img v-if="modelValue.background_image" :src="modelValue.background_image.startsWith('/') ? modelValue.background_image : `/media/${modelValue.background_image}`" alt="">
+      <MediaImage v-if="modelValue.background_image" :src="modelValue.background_image" alt="" />
       <button type="button" @click="picking = true">{{ t('chooseImage') }}</button>
       <button v-if="modelValue.background_image" type="button" @click="update('background_image', '')">{{ t('removeImage') }}</button>
     </div></div>

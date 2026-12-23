@@ -139,6 +139,37 @@ describe('MediaBrowser select', () => {
     expect(w.emitted('select')).toEqual([['/media/blog/cat.png', { alt: 'A grey cat asleep', caption: 'Mochi, 2025' }]])
   })
 
+  it('sends the address to store and shows the signed one for a private file on S3', async () => {
+    vi.mocked(getMediaMetadata).mockResolvedValue({ can_edit: true })
+    const signed = 'https://s3.example/bucket/vault/secret.png?X-Amz-Expires=3600&X-Amz-Signature=abc'
+    const w = await render()
+    await w.setProps({ space: 'vault', mediaItems: [{ ...entry('vault/secret.png'), url: signed }] })
+    const picture = w.get('img[alt="vault/secret.png"]')
+    expect(picture.attributes('src')).toBe(signed)
+    await picture.trigger('click')
+    await flushPromises()
+    expect(w.emitted('select')).toEqual([['/media/vault/secret.png', { alt: '', caption: '' }]])
+  })
+
+  it('sends the addresses to store in the order of selection', async () => {
+    const files = ['one', 'two'].map(name => ({ ...entry(`blog/${name}.png`), url: `https://s3.example/${name}.png?X-Amz-Signature=abc` }))
+    const w = await render()
+    await w.setProps({ mediaItems: files, multiSelect: true })
+    await w.get('img[alt="blog/two.png"]').trigger('click')
+    await w.get('img[alt="blog/one.png"]').trigger('click')
+    await w.findAll('button').at(-1)!.trigger('click')
+    expect(w.emitted('multi-select')).toEqual([[['/media/blog/two.png', '/media/blog/one.png'], undefined]])
+  })
+
+  it.each(['blog/cat.png', '/media/blog/cat.png'])('lists a file on S3 under the post that names it as %s', async source => {
+    const w = await render()
+    await w.setProps({ body: `#media("${source}")`, mediaItems: [{ ...entry('blog/cat.png'), url: 'https://s3.example/cat.png?X-Amz-Signature=abc' }] })
+    await w.get('img[alt="blog/cat.png"]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('find')).toHaveLength(1)
+    expect(w.emitted('select')).toBeUndefined()
+  })
+
   it('select_without_metadata_sends_null', async () => {
     vi.mocked(getMediaMetadata).mockRejectedValue(new Error('offline'))
     const w = await render()

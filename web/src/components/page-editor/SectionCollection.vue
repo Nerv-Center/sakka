@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import SlideDetails from './SlideDetails.vue'
 import RichTextField from './RichTextField.vue'
@@ -36,7 +37,6 @@ const fieldLabels = { src: 'image', image: 'image', heading_image: 'headingImage
 const string = (value: unknown) => typeof value === 'string' ? value : ''
 const details = (item: Item) => (item.details ?? []) as { label: string; value: string }[]
 const label = (field: string) => t(fieldLabels[field as keyof typeof fieldLabels])
-const mediaUrl = (src: string) => /^(https?:\/\/|\/)/.test(src) ? src : `/media/${src}`
 // The page leaves out a button with no link, so a labelled button without one
 // would vanish from the page without a word.
 const missingLink = (item: Item) => props.kind === 'buttons' && string(item.label).trim() !== '' && string(item.url).trim() === '' && !item.target
@@ -95,7 +95,7 @@ function setDecorative(index: number, decorative: boolean) {
       <template v-for="field in fields" :key="field">
         <div v-if="mediaFields.includes(field)" class="field">
           <span>{{ label(field) }}</span>
-          <div class="media-field"><img v-if="item[field]" :src="mediaUrl(string(item[field]))" alt="">
+          <div class="media-field"><MediaImage v-if="item[field]" :src="string(item[field])" alt="" />
             <button type="button" @click="picking = { index, field }">{{ t('chooseImage') }}</button>
             <button v-if="item[field]" type="button" @click="update(index, field, '')">{{ t('removeImage') }}</button>
           </div>

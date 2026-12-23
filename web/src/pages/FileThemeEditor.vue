@@ -54,6 +54,7 @@ import { useThemeVars } from '@/composables/useThemeVars'
 import { useThemePageScope } from '@/composables/useThemePageScope'
 import { useTokenScope } from '@/composables/useTokenScope'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import { mediaStylesheetUrl } from '@/composables/useMediaUrls'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
 import ManifestField, { type ManifestFieldSpec } from '@/components/theme/ManifestField.vue'
@@ -935,7 +936,7 @@ function resetAll() {
     <!-- Media picker modal -->
     <MediaPickerModal
       v-if="mediaPickerVar"
-      @select="(url: string) => { tv.updateCssVar(mediaPickerVar!, `url(${url})`); mediaPickerVar = null }"
+      @select="(url: string) => { tv.updateCssVar(mediaPickerVar!, `url(${mediaStylesheetUrl(url)})`); mediaPickerVar = null }"
       @close="mediaPickerVar = null"
     />
   </template>

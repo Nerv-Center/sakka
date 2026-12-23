@@ -7,6 +7,7 @@ import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
 import PostsSectionBody from '@/kanri/panels/PostsSectionBody.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import SectionCollection from './SectionCollection.vue'
 import TabSections from './TabSections.vue'
 import ChildSections from './ChildSections.vue'
@@ -39,7 +40,6 @@ const fields = computed(() => props.definition?.fields.filter(f =>
   f.field_type !== 'hidden' && !['images', 'items', 'layers', 'buttons', 'slides', 'tabs', 'sections', 'style', 'reveal', 'background_video', 'video_poster', 'video_autoplay', 'video_loop'].includes(f.name) && (!f.show_when || sectionValue(f.show_when.field) === f.show_when.eq)) ?? [])
 const appearanceFields = computed(() => props.definition?.fields.filter(f => ['style', 'reveal'].includes(f.name) && !(props.section.type === 'group' && f.name === 'style')) ?? [])
 const groupStyle = computed(() => props.section.type === 'group' ? props.definition?.fields.find(f => f.name === 'style') : undefined)
-const mediaUrl = (src: string) => /^(https?:\/\/|\/)/.test(src) ? src : `/media/${src}`
 const portalSection = computed<SpaceSection>(() => {
   if (props.section.type !== 'posts') return { ...props.section }
   const presentation = props.section.presentation
@@ -106,7 +106,7 @@ function selectImage(url: string) {
       <div v-else-if="field.field_type === 'image'" class="editor-field">
         <span>{{ field.label }}</span>
         <div class="media-field">
-          <img v-if="sectionValue(field.name)" :src="mediaUrl(stringValue(sectionValue(field.name)))" alt="">
+          <MediaImage v-if="sectionValue(field.name)" :src="stringValue(sectionValue(field.name))" alt="" />
           <button type="button" @click="picking = field.name">{{ t('chooseImage') }}</button>
           <button v-if="sectionValue(field.name)" type="button" @click="emit('update', { [field.name]: '' })">{{ t('removeImage') }}</button>
         </div>
