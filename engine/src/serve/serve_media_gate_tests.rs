@@ -3,6 +3,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use tempfile::TempDir;
 
+mod left_version;
 mod read_boundary;
 mod remote_redirect;
 mod scoped_legacy;

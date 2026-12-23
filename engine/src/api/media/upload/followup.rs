@@ -122,6 +122,19 @@ fn webp_variant(result: Result<WebpOutcome, CompileError>, name: &str) -> Option
     }
 }
 
+/// Store a version in place of one that an earlier file of the name may have
+/// left. The claim on the name keeps every other writer away. A storage in a
+/// folder does not overwrite a file, so the old one is deleted first.
+async fn replace(
+    backend: &dyn MediaBackend,
+    path: &str,
+    data: &[u8],
+    content_type: &str,
+) -> anyhow::Result<sakka_media::MediaEntry> {
+    backend.delete(path).await?;
+    backend.upload(path, data, content_type).await
+}
+
 async fn write_outputs(
     claim: &mut Claim,
     backend: &dyn MediaBackend,
@@ -146,7 +159,14 @@ async fn write_outputs(
             continue;
         };
         claim.storage_started();
-        match backend.upload_new(&path, &data, content_type).await {
+        let written = if claim.retained() {
+            replace(backend, &path, &data, content_type)
+                .await
+                .map_err(UploadNewError::Unknown)
+        } else {
+            backend.upload_new(&path, &data, content_type).await
+        };
+        match written {
             Ok(_) | Err(UploadNewError::Conflict) => {
                 claim.storage_confirmed();
             }
