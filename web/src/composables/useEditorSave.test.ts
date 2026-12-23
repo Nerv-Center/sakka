@@ -165,6 +165,24 @@ describe('useEditorSave', () => {
       expect(replace).not.toHaveBeenCalled()
     })
 
+    it('takes no input while the save that ends the block runs', async () => {
+      const seen: boolean[] = []
+      const { opts, editor } = open(false)
+      const look = <T>(answer: T) => async () => { seen.push(editor.endingBlock.value); return answer }
+      vi.mocked(updatePost).mockImplementationOnce(look({ slug: 'test-slug' } as never))
+        .mockImplementationOnce(look({ slug: 'test-slug' } as never))
+        .mockImplementationOnce(async () => { seen.push(editor.endingBlock.value); throw new Error('offline') })
+      vi.mocked(getPost).mockImplementationOnce(look({} as never))
+      await editor.updatePublished()
+      expect(seen).toEqual([false])
+      opts.publishAt.value = newTime
+      await editor.updatePublished()
+      expect([seen, editor.endingBlock.value]).toEqual([[false, true, true], false])
+      opts.blockedTime.value = time
+      await editor.updatePublished()
+      expect([seen, editor.endingBlock.value]).toEqual([[false, true, true, true], false])
+    })
+
     it('keeps the time of a draft whose text is saved', async () => {
       const { opts, editor } = open(true)
       await editor.saveDraft()

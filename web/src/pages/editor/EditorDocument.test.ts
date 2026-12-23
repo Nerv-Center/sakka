@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { defineComponent, h, ref, type Ref } from 'vue'
+import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
+import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
+import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
+import NoteHead from '@/components/editor/NoteHead.vue'
+import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import EditorDocument from './EditorDocument.vue'
 
 // usePostEditor owns the whole editor; the page template only needs the values
@@ -55,7 +59,7 @@ function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' |
   return shallowMount(EditorDocument, {
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en' })],
-      stubs: { EditorSidebar: SidebarStub, Teleport: true },
+      stubs: { EditorSidebar: SidebarStub, EditorDialog: { template: '<div><slot /></div>' }, Teleport: true },
     },
   })
 }
@@ -92,6 +96,26 @@ describe('EditorDocument meta rail actions', () => {
     rail.vm.$emit('delete')
     expect(handleDelete).toHaveBeenCalledTimes(1)
   })
+})
+
+it('takes no input in the page, its floating rail and its dialogs while the block of the post ends', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const endingBlock = ref(false)
+  openDialog = ref('publish')
+  const wrapper = mountLayout('floating', 'right', { endingBlock, isNotesMode: ref(true) })
+  const closed = () => [
+    wrapper.getComponent(NoteHead), wrapper.getComponent(EditorMetaRail), wrapper.getComponent(PublishingBlock),
+  ].map(part => part.element.closest('[inert]') !== null)
+  expect(closed()).toEqual([false, false, false])
+  endingBlock.value = true
+  await nextTick()
+  expect(closed()).toEqual([true, true, true])
+  openDialog.value = 'license'
+  await nextTick()
+  expect(wrapper.getComponent(LicenseBlock).element.closest('[inert]')).not.toBeNull()
+  openDialog.value = 'cover'
+  await nextTick()
+  expect(wrapper.getComponent(CoverBlock).element.closest('[inert]')).not.toBeNull()
 })
 
 it('gives the manuscript head the time of a blocked schedule only', () => {

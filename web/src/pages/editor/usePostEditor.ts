@@ -371,7 +371,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -390,6 +390,15 @@ export function usePostEditor(onMissing: (message: string) => void) {
       // new row (or refreshed last_seen / edit_count).
       if (isWikiMode.value && effectiveSlug.value) refreshContributors()
     },
+  })
+
+  // The page takes no input while the block ends, which also takes the focus from it.
+  let typedIn: Element | null = null
+  watch(endingBlock, async ending => {
+    if (ending) { typedIn = document.activeElement; return }
+    await nextTick()
+    if (document.activeElement === document.body && typedIn instanceof HTMLElement) typedIn.focus({ preventScroll: true })
+    typedIn = null
   })
 
   // Live-mode backend autosave: in notes/wiki the user can't click "Save draft"
@@ -890,7 +899,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
     postId, summary, publishAt, date,
     wordCount, postStatus, scheduleBlocked, handleDuplicate, attachmentsCount,
-    historyEntries, canSave, missingReason, isDirty, saving,
+    historyEntries, canSave, missingReason, isDirty, saving, endingBlock,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
     handleSelectionFormat, error, pendingDraft,

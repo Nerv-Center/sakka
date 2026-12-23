@@ -92,6 +92,29 @@ it.each([
   expect(missing).not.toHaveBeenCalled()
 })
 
+it('puts the writer back where they typed after the block ended', async () => {
+  const post = {
+    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',
+    publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true,
+  }
+  getPost.mockReset().mockResolvedValue(post)
+  let answer!: (saved: { slug: string }) => void
+  updatePost.mockReset().mockReturnValue(new Promise(resolve => { answer = resolve }))
+  const { editor, wrapper } = await open(noteRoute('notes', 'ideas', 'due'))
+  const field = wrapper.get<HTMLInputElement>('input[type="text"]').element
+  editor.publishAt.value = '2100-01-01T09:30:00.000Z'
+  field.focus()
+  editor.updatePublished()
+  await flushPromises()
+  expect(editor.endingBlock.value).toBe(true)
+  // The browser takes the focus from a part of the page that takes no input.
+  field.blur()
+  answer({ slug: 'due' })
+  await flushPromises()
+  expect(editor.endingBlock.value).toBe(false)
+  expect(document.activeElement).toBe(field)
+})
+
 it.each([['a scheduled', '2099-01-01T00:00:00Z'], ['a published', null]])('waits for a complete time in the time field of %s note', async (_, stored) => {
   getPost.mockReset().mockResolvedValue({
     slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public', publish_at: stored,

@@ -44,6 +44,7 @@ const {
   backTarget,
   isLiveMode,
   saveState,
+  endingBlock,
   showPreview,
   showRightRail,
   activeTab,
@@ -181,7 +182,7 @@ const { relative } = useUiDates()
     />
 
     <!-- Middle row: side rails + main column. -->
-    <div class="flex-1 flex overflow-hidden min-h-0">
+    <div class="flex-1 flex overflow-hidden min-h-0" :inert="endingBlock || undefined">
 
     <!-- Left app rail -->
     <LeftAppRail
@@ -604,15 +605,15 @@ const { relative } = useUiDates()
 
     <!-- Settings dialogs (from ··· menu) -->
     <EditorDialog v-if="openDialog === 'publish'" :title="t('pages.editorPage.publishSettingsTitle')" @close="openDialog = null">
-      <PublishingBlock zone="panel" />
+      <div :inert="endingBlock || undefined"><PublishingBlock zone="panel" /></div>
     </EditorDialog>
 
     <EditorDialog v-if="openDialog === 'license'" :title="t('pages.editorPage.licenseTitle')" @close="openDialog = null">
-      <LicenseBlock zone="panel" />
+      <div :inert="endingBlock || undefined"><LicenseBlock zone="panel" /></div>
     </EditorDialog>
 
     <EditorDialog v-if="openDialog === 'cover'" :title="t('pages.editorPage.coverImageTitle')" @close="openDialog = null">
-      <CoverBlock zone="panel" />
+      <div :inert="endingBlock || undefined"><CoverBlock zone="panel" /></div>
     </EditorDialog>
 
     <QuickSettingsPopover
@@ -715,6 +716,7 @@ const { relative } = useUiDates()
     >
       <EditorMetaRail
         v-if="isLiveMode"
+        :inert="endingBlock || undefined"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"

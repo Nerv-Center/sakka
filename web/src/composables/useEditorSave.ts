@@ -52,6 +52,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const { isAdmin } = useAuth()
   const saving = ref(false)
   const saveFailed = ref(false)
+  /** A save that ends the blocked schedule runs. It can close the post, so the page takes no input until then. */
+  const endingBlock = ref(false)
   const saveState = computed<EditorSaveState>(() => {
     if (opts.loaded?.value === false) return 'loading'
     if (saving.value) return 'saving'
@@ -100,6 +102,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const effectiveSlug = opts.effectiveSlug.value
     const oldDraftKey = opts.draftAutosave.draftKey()
     saving.value = true
+    endingBlock.value = endsBlock
     saveFailed.value = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
@@ -181,6 +184,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const target = await operation
     pendingSave = null
     if (target && !leaving && !disposed) await router.replace(target)
+    endingBlock.value = false
   }
 
   /** Waits for a running save. False when the editor has moved to another document since, or is about to. */
@@ -262,7 +266,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save('draft'), publish: () => save('publish'),
     schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
     renameSlug,
