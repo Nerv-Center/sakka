@@ -45,6 +45,21 @@ impl Setup {
         }
     }
 
+    /// The same, with `other` being [`Interrupted`].
+    async fn interrupted(failing: &str, stored: bool) -> Self {
+        let mut setup = Self::new().await;
+        let other = Interrupted {
+            storage: LocalBackend::new(&setup.tmp.path().join("other")),
+            failing: Mutex::new(Some(failing.to_owned())),
+            stored,
+        };
+        Arc::get_mut(&mut setup.state)
+            .expect("state not shared yet")
+            .media_backends
+            .insert("other".into(), Arc::new(other));
+        setup
+    }
+
     /// Store a video and give it a finished encode.
     async fn add(&self, name: &str) {
         let local = self.state.backend("local").unwrap();
@@ -322,16 +337,7 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
     for failing in ["a.mov", thumbnail.as_str()] {
         for stored in [false, true] {
             let case = format!("{failing}, stored: {stored}");
-            let mut setup = Setup::new().await;
-            let other = Interrupted {
-                storage: LocalBackend::new(&setup.tmp.path().join("other")),
-                failing: Mutex::new(Some(failing.to_owned())),
-                stored,
-            };
-            Arc::get_mut(&mut setup.state)
-                .expect("state not shared yet")
-                .media_backends
-                .insert("other".into(), Arc::new(other));
+            let setup = Setup::interrupted(failing, stored).await;
             setup.add("a.mov").await;
             let local = setup.state.backend("local").unwrap();
             local
@@ -363,6 +369,35 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             assert_eq!(other.get("a.mov").await.unwrap(), BYTES, "{case}");
             assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
             assert!(local.get("a.mov").await.is_err(), "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_storage_move_keeps_a_public_file_public_and_a_private_one_private() {
+    for private in [false, true] {
+        let setup = Setup::interrupted("a.mov", false).await;
+        let pool = &setup.state.pool;
+        setup.add("a.mov").await;
+        sqlx::query("UPDATE media SET uploaded_by = $1, is_private = $2")
+            .bind(setup.admin)
+            .bind(private)
+            .execute(pool)
+            .await
+            .unwrap();
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+            "delete_source": true,
+        });
+        for (status, storage) in [
+            (StatusCode::INTERNAL_SERVER_ERROR, "local"),
+            (StatusCode::OK, "other"),
+        ] {
+            let answer = setup.post("/admin/media/migrate", body.clone()).await;
+            assert_eq!(answer, status);
+            let row = media::find(pool, "a.mov").await.unwrap().unwrap();
+            assert_eq!(row.backend, storage);
+            assert_eq!(row.is_private, private, "on {storage}");
         }
     }
 }

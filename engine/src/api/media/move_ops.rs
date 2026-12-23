@@ -1115,9 +1115,6 @@ async fn migrate_owned(
                 },
             )
             .await?;
-            if claim.retained() {
-                sakka_db::media::set_visibility(&mut **tx, &row.filename, true).await?;
-            }
             if let Some(probe) = &row.probe_json {
                 sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
             }
