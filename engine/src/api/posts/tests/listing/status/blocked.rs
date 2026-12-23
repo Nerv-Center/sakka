@@ -298,6 +298,7 @@ async fn publishing_an_editor_post_ends_its_blocked_schedule() {
 /// Turning off the draft of `edited` with each of `changes` is refused and
 /// changes nothing.
 async fn refuses_to_publish_early(desk: &Desk, changes: &[Value]) {
+    let publications_before = publications(desk).await;
     let document = format!("/api/post-documents/{}", desk.record.post_id);
     let before = desk.get(Some(&desk.token), &document).await;
     for change in changes {
@@ -314,16 +315,14 @@ async fn refuses_to_publish_early(desk: &Desk, changes: &[Value]) {
         let after = desk.get(Some(&desk.token), &document).await;
         assert_eq!(after, before, "{change}");
     }
-    assert_eq!(publications(desk).await, 0);
+    assert_eq!(publications(desk).await, publications_before);
 }
 
 async fn publications(desk: &Desk) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
-    )
-    .fetch_one(&desk.state.pool)
-    .await
-    .unwrap()
+    sqlx::query_scalar("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='post'")
+        .fetch_one(&desk.state.pool)
+        .await
+        .unwrap()
 }
 
 /// The post list publishes an editor post at once, so it refuses to turn the
