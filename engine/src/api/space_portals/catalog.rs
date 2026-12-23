@@ -105,6 +105,7 @@ pub(crate) fn choices(graph: &ContentGraph, owner: Option<&str>, ids: Vec<Conten
                 info: post_info(content.slug.clone(), &content.frontmatter),
                 space: graph.parent_space_of_content(id).1.slug.clone(),
                 category: graph.parent_category(id).1.slug.clone(),
+                limited_editing: false,
             }
         })
         .collect();
