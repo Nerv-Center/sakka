@@ -1,10 +1,10 @@
 //! Validated media uploads and follow-up conversion scheduling.
+//! A file is received at the client's pace first. Only then does the request
+//! take a processing slot and a storage lock, for that file alone.
 
-use crate::api::media::destination::UploadSelection;
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::*;
-use sakka_db::media::upload_limits::UploadLimits;
-use std::collections::HashMap;
+use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 
 pub(crate) mod limits;
@@ -16,6 +16,8 @@ mod store;
 
 mod cpu;
 mod followup;
+mod placement;
+mod receive;
 
 mod names;
 #[cfg(test)]
@@ -23,43 +25,65 @@ mod names_tests;
 #[cfg(test)]
 mod security_tests;
 
+pub(crate) use receive::remove_leftovers as remove_unfinished_uploads;
+
+use placement::{Destinations, Placement};
+use receive::{Form, ReceivedFile};
+
+/// How long checking and storing one received file may take, and each lookup
+/// before it. The same time a whole upload had before receiving got its own.
+const FILE_WORK_LIMIT: Duration = Duration::from_secs(30);
+/// How long a received file may wait for a processing slot. Enough for fifteen
+/// other uploads of 30 seconds each on four slots. When follow-up encodes make
+/// the queue longer than that, the upload is refused as busy.
+const PROCESSING_WAIT_LIMIT: Duration = Duration::from_secs(120);
+
 struct UploadAdmission {
     destination: DestinationLease,
     permit: OwnedSemaphorePermit,
+}
+
+async fn within_work_limit<T>(
+    work: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    tokio::time::timeout(FILE_WORK_LIMIT, work)
+        .await
+        .unwrap_or_else(|_| {
+            Err(ApiError::gateway_timeout(
+                "Checking and storing the file took too long. Try again.",
+            ))
+        })
 }
 
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     headers: axum::http::HeaderMap,
-    mut multipart: Multipart,
+    request: axum::extract::Request,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let presenting_hash = crate::api::presented_credential_hash(&headers, state.is_https);
     // An unscoped upload is published from the shared media root. A signed-in
     // account with no editorial grant must not be able to plant public files.
     // Scoped uploads are checked again against their specific space below.
-    crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
-    // Multer prefetches ready body chunks in next_field, before field.bytes.
-    // Keep the entire parser lifetime admitted independently of CPU workers.
-    let _upload_permit = state
-        .upload_semaphore
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
+    within_work_limit(crate::api::require_any_space_writer(&state.pool, &auth_user)).await?;
+    // Taken before the parser reads any of the body, and held to the end.
+    let _slot = state
+        .upload_slots
+        .try_acquire(auth_user.id)
+        .ok_or_else(|| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
+    let mut form = Form::open(request, state.upload_stop.subscribe()).await?;
+    let uploader = Uploader {
+        state,
+        user: auth_user,
+        presenting_hash,
+    };
     let mut uploaded = Vec::new();
-    let mut space_prefix: Option<String> = None;
-    let mut backend_name: Option<String> = None;
-    let mut expected_default: Option<String> = None;
-    // Keyed by the file's privacy: one request can name several spaces.
-    let mut implicit_backends: HashMap<bool, String> = HashMap::new();
-    let mut destination_leases = HashMap::new();
-    let mut reuse_config = None;
-    let mut upload_limits: Option<(UploadLimits, u64)> = None;
+    let mut destinations = Destinations::default();
 
-    while let Some(field) = multipart.next_field().await? {
+    while let Some(part) = form.next_part().await? {
         // Check for the optional "space" text field
-        if field.name() == Some("space") {
-            let value = field.text().await.unwrap_or_default();
+        if part.name() == Some("space") {
+            let value = part.text().await?;
             if !value.is_empty() {
                 // Validate the space slug
                 if !value
@@ -73,46 +97,131 @@ pub async fn upload(
                         value
                     )));
                 }
-                space_prefix = Some(value);
+                destinations.space = Some(value);
             }
             continue;
         }
 
         // Check for the optional "backend" text field
-        if field.name() == Some("backend") {
-            let value = field.text().await.unwrap_or_default();
+        if part.name() == Some("backend") {
+            let value = part.text().await?;
             if !value.is_empty() {
-                if state.backend(&value).is_none() {
-                    // Saved definitions that lack a running client are unavailable.
-                    let _guard =
-                        crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
-                            .await?;
-                    let config = crate::site_config::load(&state.project_dir).await?;
-                    return Err(refuse_explicit_backend(&state, &config.media, &value));
+                if uploader.state.backend(&value).is_none() {
+                    return Err(within_work_limit(uploader.refuse_unloaded_backend(&value))
+                        .await
+                        .unwrap_or_else(|error| error));
                 }
-                backend_name = Some(value);
+                destinations.backend = Some(value);
             }
             continue;
         }
 
-        if field.name() == Some("expected_default") && field.file_name().is_none() {
-            if !uploaded.is_empty() || expected_default.is_some() {
+        if part.name() == Some("expected_default") && part.file_name().is_none() {
+            if !uploaded.is_empty() || destinations.expected_default.is_some() {
                 return Err(ApiError::bad_request(
                     "Send expected_default once, before the files",
                 ));
             }
-            expected_default = Some(field.text().await?);
+            destinations.expected_default = Some(part.text().await?);
             continue;
         }
 
-        let raw_name = match field.file_name() {
+        let raw_name = match part.file_name() {
             Some(name) => name.to_string(),
-            None => continue,
+            None => {
+                part.discard().await?;
+                continue;
+            }
         };
 
         let file_name = sanitize_filename(&raw_name)?;
 
         require_allowed_extension(&file_name)?;
+
+        // Refuse a file that has nowhere to go before receiving it. The same
+        // checks run again once the file is here, under the locks.
+        let file = within_work_limit(uploader.prepare(&mut destinations, &file_name)).await?;
+        let file = part.receive(file).await?;
+        let permit = uploader.processing_slot().await?;
+        uploaded.push(within_work_limit(uploader.store(&mut destinations, file, permit)).await?);
+    }
+
+    Ok(Json(uploaded))
+}
+
+/// The account of one upload request and what its files are stored with.
+struct Uploader {
+    state: Arc<AppState>,
+    user: AuthUser,
+    presenting_hash: Option<String>,
+}
+
+impl Uploader {
+    /// The refusal for a storage this server has no client for. A saved
+    /// definition without one is unavailable, any other name unknown.
+    async fn refuse_unloaded_backend(&self, name: &str) -> Result<ApiError, ApiError> {
+        let state = &self.state;
+        let _guard = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        let config = crate::site_config::load(&state.project_dir).await?;
+        Ok(refuse_explicit_backend(state, &config.media, name))
+    }
+
+    async fn free_space_floor(&self) -> Result<u64, ApiError> {
+        limits::load_floor(&self.state.pool)
+            .await
+            .map_err(limits::upload_limits_error)
+    }
+
+    /// Checks where the file would go and creates the temporary file for it.
+    async fn prepare(
+        &self,
+        destinations: &mut Destinations,
+        file_name: &str,
+    ) -> Result<ReceivedFile, ApiError> {
+        drop(
+            destinations
+                .place(&self.state, &self.user, file_name)
+                .await?,
+        );
+        ReceivedFile::create(
+            &self.state.project_dir,
+            file_name,
+            self.free_space_floor().await?,
+        )
+        .await
+    }
+
+    async fn processing_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
+        let slot = self.state.conversion_semaphore.clone().acquire_owned();
+        match tokio::time::timeout(PROCESSING_WAIT_LIMIT, slot).await {
+            Ok(Ok(permit)) => Ok(permit),
+            _ => Err(ApiError::service_unavailable(
+                "Media processing is busy; retry the upload",
+            )),
+        }
+    }
+
+    /// Checks a received file, stores it and starts its follow-up work.
+    async fn store(
+        &self,
+        destinations: &mut Destinations,
+        file: ReceivedFile,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<MediaEntry, ApiError> {
+        let state = &self.state;
+        let file_name = file.name().to_owned();
+        let (data, permit) = cpu::run(permit, move || file.into_bytes()).await?;
+        let data = data?;
+
+        let Placement {
+            scoped_name,
+            is_private,
+            backend: target_backend,
+            config,
+            gate,
+        } = destinations.place(state, &self.user, &file_name).await?;
+        let destination = DestinationLease::shared(gate.project(), &target_backend).await?;
+        drop(gate);
 
         // Derive the Content-Type from the (extension-allow-listed, magic-checked
         // below) filename rather than the client-supplied multipart field. The
@@ -124,84 +233,6 @@ pub async fn upload(
             .first_or_octet_stream()
             .to_string();
 
-        // At most two admitted parsers can wait for file processing. Wait
-        // without copying file bytes; retain the slot through follow-up work.
-        let permit = state
-            .conversion_semaphore
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| {
-                ApiError::service_unavailable("Media processing is busy; retry the upload")
-            })?;
-        let data = field.bytes().await?;
-
-        if data.len() > MAX_FILE_SIZE {
-            return Err(ApiError::bad_request(format!(
-                "File '{}' exceeds maximum size of {} MB",
-                file_name,
-                MAX_FILE_SIZE / 1024 / 1024
-            )));
-        }
-
-        // Per-space write gate: a scoped upload requires an actual write role in
-        // that space. The editorial-grant check above is only the
-        // site-wide minimum; without this, a writer in another space could inject
-        // media into a space they cannot write to by setting the `space` field
-        // (every other content-write path — posts::create etc. — checks this).
-        // Unscoped (root) uploads require an editorial grant from the gate
-        // above; they touch no particular space and cannot overwrite files.
-        if let Some(space) = &space_prefix {
-            require_space_write(&state.pool, &auth_user, space).await?;
-        }
-
-        // Apply space prefix if provided
-        let scoped_name = match &space_prefix {
-            Some(space) => format!("{}/{}", space, file_name),
-            None => file_name.clone(),
-        };
-
-        // Default the file's privacy from the home space's visibility:
-        // scoped uploads to a private space → private; otherwise → public.
-        let is_private = derive_is_private_from_space(&state.pool, &scoped_name)
-            .await
-            .map_err(|error| {
-                ApiError::internal_fault(format!("space lookup for an upload failed: {error}"))
-            })?;
-
-        let target_backend = backend_name
-            .as_ref()
-            .or_else(|| implicit_backends.get(&is_private));
-        if target_backend.is_none_or(|name| !destination_leases.contains_key(name)) {
-            let guard =
-                crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-            let config = crate::site_config::load(guard.project()).await?;
-            let selection = UploadSelection::resolve(&state, &config.media);
-            let implicit = selection.implicit(is_private);
-            let needs_local =
-                backend_name.is_none() && is_private && selection.lacks_private_storage();
-            if let Some(expected) = expected_default.take()
-                && !needs_local
-                && implicit.as_ref().ok() != Some(&expected.as_str())
-            {
-                return Err(ApiError::conflict(
-                    "The upload default changed. Refresh the upload destinations and select the files again.",
-                ));
-            }
-            let name = if let Some(name) = &backend_name {
-                if !selection.available.contains(name) {
-                    return Err(refuse_explicit_backend(&state, &config.media, name));
-                }
-                name.clone()
-            } else {
-                let name = implicit?.to_owned();
-                implicit_backends.insert(is_private, name.clone());
-                name
-            };
-            let lease = DestinationLease::shared(guard.project(), &name).await?;
-            destination_leases.insert(name, lease);
-        }
-
         let (data, sha256, permit) = cpu::prepare(
             permit,
             data,
@@ -211,14 +242,8 @@ pub async fn upload(
         )
         .await?;
 
-        let size = data.len() as i64;
-
-        let target_backend = backend_name
-            .as_deref()
-            .or_else(|| implicit_backends.get(&is_private).map(String::as_str))
-            .expect("file destination resolved before processing");
         let media_backend = state
-            .backend(target_backend)
+            .backend(&target_backend)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
 
         let folder = scoped_name
@@ -229,86 +254,83 @@ pub async fn upload(
             &sha256,
             folder,
             is_private,
-            target_backend,
+            &target_backend,
         )
         .await?
         {
-            let config = match &reuse_config {
-                Some(config) => config,
-                None => reuse_config.insert(crate::site_config::load(&state.project_dir).await?),
-            };
             let url = format!(
                 "{}/{}",
                 config.media.backend_base_url(&existing.backend),
                 existing.filename
             );
-            uploaded.push(MediaEntry {
+            return Ok(MediaEntry {
                 name: existing.filename,
                 size: existing.size as u64,
                 url,
             });
-            drop(permit);
-            continue;
         }
-        let (limits, floor) = match upload_limits {
-            Some(pair) => pair,
-            None => {
-                let limits = limits::load_limits(&state.pool)
-                    .await
-                    .map_err(limits::upload_limits_error)?;
-                let floor = limits::load_floor(&state.pool)
-                    .await
-                    .map_err(limits::upload_limits_error)?;
-                *upload_limits.insert((limits, floor))
-            }
-        };
+        let limits = limits::load_limits(&state.pool)
+            .await
+            .map_err(limits::upload_limits_error)?;
         limits::check_floor(
             media_backend.as_ref(),
             &file_name,
             data.len() as u64,
-            floor,
+            self.free_space_floor().await?,
             "upload",
         )
         .await?;
-        let now = sakka_content::dates::now_seconds();
         // Record in the media DB so ownership and metadata are queryable.
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
         let media_row = sakka_db::media::MediaRow {
-            filename: scoped_name.clone(),
-            content_type: content_type.clone(),
-            size,
+            filename: scoped_name,
+            content_type,
+            size: data.len() as i64,
             sha256,
-            uploaded_at: now,
-            uploaded_by: if auth_user.id != 0 {
-                Some(auth_user.id)
-            } else {
-                None
-            },
-            backend: target_backend.to_string(),
+            uploaded_at: sakka_content::dates::now_seconds(),
+            uploaded_by: (self.user.id != 0).then_some(self.user.id),
+            backend: target_backend.clone(),
             is_private,
             probe_json: None,
-        };
-        let admission = UploadAdmission {
-            permit,
-            destination: destination_leases[target_backend].clone(),
         };
         let (entry, media_row, data, admission, claim) = store::store_upload(
             state.clone(),
             media_row,
             data,
-            admission,
-            &auth_user,
-            presenting_hash.clone(),
+            UploadAdmission {
+                permit,
+                destination,
+            },
+            &self.user,
+            self.presenting_hash.clone(),
             limits,
         )
         .await?;
-        let scoped_name = media_row.filename.clone();
+        let followup = self.queue_encodes(&media_row).await;
+        followup::schedule(
+            admission,
+            data,
+            media_backend.clone(),
+            media_row.filename,
+            followup,
+            claim,
+            state.raster_uploads.clone(),
+        )
+        .await?;
+        Ok(entry)
+    }
 
+    /// Queues the encodes a worker makes of a stored file and answers with the
+    /// follow-up work this server does itself.
+    async fn queue_encodes(&self, media_row: &sakka_db::media::MediaRow) -> followup::Options {
+        let state = &self.state;
+        let presented = self.presenting_hash.as_deref();
+        let name = &media_row.filename;
         // Follow-up encodes act under the uploader's authority, rechecked when
         // they are queued and whenever they act. The global token has no
         // account, so its uploads queue as system work.
-        let authority = match auth_user.id {
+        let authority = match self.user.id {
             0 => sakka_db::baitai_jobs::JobAuthority::System,
             id => sakka_db::baitai_jobs::JobAuthority::Uploader(id),
         };
@@ -317,7 +339,7 @@ pub async fn upload(
         // WebP runs locally in admitted blocking work. AVIF/JXL go to the
         // standalone baitai worker via the job queue — the main process
         // never spends CPU on them. No worker connected → those jobs simply wait.
-        if baitai_media::is_image_convertible(&scoped_name) {
+        if baitai_media::is_image_convertible(name) {
             let full_config = load_convert_config(&state.pool).await;
 
             if full_config.webp_enabled {
@@ -332,37 +354,28 @@ pub async fn upload(
                 let Some(jk) = baitai_types::JobKind::parse(kind) else {
                     continue;
                 };
-                queue_followup(
-                    &state,
-                    &media_row,
-                    authority,
-                    presenting_hash.as_deref(),
-                    jk,
-                    quality,
-                    None,
-                )
-                .await;
+                queue_followup(state, media_row, authority, presented, jk, quality, None).await;
             }
         }
 
         // Generate video thumbnail in the background (same semaphore).
-        if baitai_media::is_video_convertible(&scoped_name) {
+        if baitai_media::is_video_convertible(name) {
             let config = load_convert_config(&state.pool).await;
             followup.thumbnail = config.generate_video_thumbnails;
             followup.probe = true;
 
             // Enqueue a video transcode job when any transcoding flag is on.
-            // The sanitized `scoped_name` (same as the image enqueue uses) is
+            // The sanitized name (same as the image enqueue uses) is
             // the canonical filename; params are snapshotted at enqueue time so
             // the worker has a stable spec even if settings change mid-flight.
             let v = load_video_params(&state.pool).await;
             if v.normalize || v.optimize || v.av1 {
                 let params = serde_json::to_string(&v).ok();
                 queue_followup(
-                    &state,
-                    &media_row,
+                    state,
+                    media_row,
                     authority,
-                    presenting_hash.as_deref(),
+                    presented,
                     baitai_types::JobKind::Video,
                     0,
                     params.as_deref(),
@@ -370,21 +383,8 @@ pub async fn upload(
                 .await;
             }
         }
-
-        followup::schedule(
-            admission,
-            data,
-            media_backend.clone(),
-            scoped_name,
-            followup,
-            claim,
-            state.raster_uploads.clone(),
-        )
-        .await?;
-        uploaded.push(entry);
+        followup
     }
-
-    Ok(Json(uploaded))
 }
 
 fn refuse_explicit_backend(

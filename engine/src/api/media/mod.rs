@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
@@ -871,6 +871,7 @@ pub use metadata::{get_metadata, set_metadata};
 pub use tags::{MediaTagOptionsResponse, MediaTagsResponse};
 pub use tags::{get_media_tags, media_tag_options, set_media_tags};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
+pub(crate) use upload::remove_unfinished_uploads;
 pub use upload::upload;
 #[allow(
     unused_imports,

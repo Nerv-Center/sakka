@@ -323,6 +323,29 @@ async fn shared_outer_runtime_headers_cover_a_sakka_firewall_rejection() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
 }
+
+#[tokio::test]
+async fn a_request_that_is_no_upload_still_ends_after_30_seconds() {
+    let (state, _, _, _tmp) = fixture().await;
+    let app = crate::api::apply_global_limits(
+        axum::Router::new().route(
+            "/reader",
+            axum::routing::get(|| async { std::future::pending::<StatusCode>().await }),
+        ),
+        state,
+    );
+    let request = Request::builder()
+        .uri("/reader")
+        .extension(crate::api::local_peer())
+        .body(Body::empty())
+        .unwrap();
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert!(started.elapsed() < std::time::Duration::from_secs(31));
+}
+
 #[tokio::test]
 async fn shared_route_manifest_preserves_sakkas_head_and_unknown_method_boundary() {
     let (state, token, _, _tmp) = fixture().await;

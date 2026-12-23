@@ -57,6 +57,10 @@ impl ApiError {
         )
     }
 
+    pub fn request_timeout(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::REQUEST_TIMEOUT, msg.to_string())
+    }
+
     pub fn gateway_timeout(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
     }

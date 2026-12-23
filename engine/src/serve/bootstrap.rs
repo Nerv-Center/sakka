@@ -602,6 +602,8 @@ pub fn run(
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+            upload_slots: Arc::default(),
+            upload_stop: tokio::sync::watch::Sender::new(false),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_slots: Arc::default(),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
@@ -706,6 +708,7 @@ pub fn run(
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
+        let upload_stop = state.upload_stop.clone();
         let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
@@ -714,6 +717,9 @@ pub fn run(
         // Serve media files directly from media/ directory
         let media_dir = project_dir.join("media");
         let _ = std::fs::create_dir_all(&media_dir);
+        if let Err(error) = api::media::remove_unfinished_uploads(&project_dir) {
+            tracing::warn!(%error, "could not remove unfinished uploads");
+        }
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
@@ -794,7 +800,11 @@ pub fn run(
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        kiban::server::serve(listener,app,shutdown_signal()).await?;
+        let shutdown = async move {
+            shutdown_signal().await;
+            upload_stop.send_replace(true);
+        };
+        kiban::server::serve(listener,app,shutdown).await?;
 
         Ok(())
     })

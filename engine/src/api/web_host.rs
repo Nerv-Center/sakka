@@ -241,7 +241,15 @@ impl RequestHost for SakkaWebHost {
         &self,
         input: NetworkInput<'_>,
     ) -> Result<axum::http::Extensions, AccessFailure> {
-        crate::api::network_boundary::check(&self.state, input).await
+        // Ends here because the shared limit around it leaves room for an upload.
+        let check = crate::api::network_boundary::check(&self.state, input);
+        tokio::time::timeout(crate::api::ROUTE_TIMEOUT, check)
+            .await
+            .unwrap_or_else(|_| {
+                Err(AccessFailure::new(
+                    axum::http::StatusCode::GATEWAY_TIMEOUT.into_response(),
+                ))
+            })
     }
     fn unclassified(&self) -> AuthFailure {
         AuthFailure::new(unauthorized_response())

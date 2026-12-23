@@ -74,6 +74,7 @@ mod handlers;
 mod policy;
 mod preview_slots;
 mod state;
+mod upload_slots;
 pub(crate) mod web_config;
 
 pub use bootstrap::run;
@@ -98,6 +99,7 @@ pub use state::{
 };
 #[cfg(test)]
 pub(crate) use state::{test_app_state, test_app_state_over};
+pub(crate) use upload_slots::UploadSlots;
 #[cfg(all(test, unix))]
 mod held_bootstrap_tests;
 #[cfg(test)]

@@ -1,12 +1,33 @@
 //! Compose the shared outer runtime around Sakka's publishing surface.
 //! API routes carry their shared classification; public and self-gating reader
 //! routes remain pinned by the top-level route inventory tests.
-use crate::{api::web_host::SakkaWebHost, serve::AppState};
+use crate::{
+    api::{REQUEST_TIMEOUT, ROUTE_TIMEOUT, web_host::SakkaWebHost},
+    serve::AppState,
+};
 use kiban::{
-    axum::{Router, http::HeaderMap},
+    axum::{
+        Router,
+        extract::Request,
+        http::{HeaderMap, Method, StatusCode},
+        middleware::{Next, from_fn},
+        response::{IntoResponse, Response},
+    },
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, wrap_outer},
 };
 use std::sync::Arc;
+
+/// The shared limit leaves room for a media upload, which its own route ends.
+/// Every other request, public pages included, ends after [`ROUTE_TIMEOUT`].
+async fn end_slow_requests(request: Request, next: Next) -> Response {
+    if request.method() == Method::POST && request.uri().path() == "/api/media" {
+        return next.run(request).await;
+    }
+    tokio::time::timeout(ROUTE_TIMEOUT, next.run(request))
+        .await
+        .unwrap_or_else(|_| StatusCode::GATEWAY_TIMEOUT.into_response())
+}
+
 pub(crate) fn outer(
     routes: Router,
     state: Arc<AppState>,
@@ -17,6 +38,7 @@ pub(crate) fn outer(
     let limit = crate::api::general_limit(&state);
     let config = WebConfig {
         security_headers,
+        request_timeout: REQUEST_TIMEOUT,
         ..WebConfig::default()
     };
     let trusted = state.trusted_proxies.clone();
@@ -30,7 +52,8 @@ pub(crate) fn outer(
     }
     #[cfg(not(feature = "monitor"))]
     let _ = monitoring;
-    wrap_outer(routes, services).expect("static Sakka outer runtime limits")
+    wrap_outer(routes.layer(from_fn(end_slow_requests)), services)
+        .expect("static Sakka outer runtime limits")
 }
 
 #[cfg(feature = "monitor")]

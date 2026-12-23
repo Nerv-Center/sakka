@@ -12,8 +12,14 @@ use kiban::{
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, protect},
 };
 use std::{sync::Arc, time::Duration};
-/// How long any route may run before it answers 504 Gateway Timeout.
-pub(super) const ROUTE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a route may run before it answers 504 Gateway Timeout.
+pub(crate) const ROUTE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a media upload may run. It ends earlier once the client stops
+/// sending, see `media::upload::receive::UPLOAD_IDLE_TIMEOUT`.
+pub(crate) const UPLOAD_ROUTE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The limit around every route and its access checks. Above the longest route
+/// limit, so that limit is the one that ends a request.
+pub(crate) const REQUEST_TIMEOUT: Duration = UPLOAD_ROUTE_TIMEOUT.saturating_add(ROUTE_TIMEOUT);
 fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
     let body_limit = match (method.as_str(), path) {
         ("POST", "/media") => 55 * 1024 * 1024,
@@ -31,12 +37,16 @@ fn spec(method: Method, path: &str, access: AccessRequirement) -> RouteSpec {
         ("POST", "/spaces/{space}/table-sources/{id}/snapshot") => 64 * 1024,
         _ => 2 * 1024 * 1024,
     };
+    let timeout = match (method.as_str(), path) {
+        ("POST", "/media") => UPLOAD_ROUTE_TIMEOUT,
+        _ => ROUTE_TIMEOUT,
+    };
     RouteSpec {
         method,
         pattern: path.into(),
         access,
         body_limit,
-        timeout: ROUTE_TIMEOUT,
+        timeout,
     }
 }
 pub(super) fn route_specs() -> Vec<RouteSpec> {
@@ -101,6 +111,7 @@ pub(super) fn services(state: ApiState) -> WebServices<SakkaWebHost> {
         route_prefix: "/api".into(),
         network_checks: false,
         compression: false,
+        request_timeout: REQUEST_TIMEOUT,
         ..WebConfig::default()
     };
     WebServices::new(Arc::new(SakkaWebHost::new(state)), config)
@@ -129,6 +140,22 @@ mod tests {
             .find(|route| route.method == method && route.pattern == path)
             .unwrap_or_else(|| panic!("{method} {path} has no route spec"))
             .body_limit
+    }
+
+    #[test]
+    fn only_media_uploads_run_longer_than_the_route_timeout() {
+        for route in route_specs() {
+            let upload = route.method == Method::POST && route.pattern == "/media";
+            let limit = if upload { 30 * 60 } else { 30 };
+            assert_eq!(
+                route.timeout,
+                Duration::from_secs(limit),
+                "{} {}",
+                route.method,
+                route.pattern
+            );
+            assert!(route.timeout < REQUEST_TIMEOUT);
+        }
     }
 
     // A path in `spec` that matches no route falls through to the 2 MB default

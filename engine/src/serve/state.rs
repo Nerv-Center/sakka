@@ -193,8 +193,13 @@ pub struct AppState {
     /// Bounds concurrent media conversion tasks (image variant generation
     /// + video thumbnail extraction) to avoid blocking pool exhaustion.
     pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Bounds multipart requests before the parser can prefetch their bodies.
+    /// Bounds worker uploads, whose whole bodies are read into memory.
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Bounds the media uploads of people, held from the first byte of the
+    /// body to the end of the request.
+    pub(crate) upload_slots: Arc<UploadSlots>,
+    /// True once the server shuts down, which ends uploads still sending.
+    pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
     /// Retained by investigation response buffers until their bytes are released.
     pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
     /// Shared by all page renders, including the optional page for a post.
@@ -454,6 +459,8 @@ pub(crate) fn test_app_state_over(
         lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        upload_slots: Arc::default(),
+        upload_stop: tokio::sync::watch::Sender::new(false),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_slots: Arc::default(),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
