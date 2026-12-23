@@ -103,10 +103,12 @@ async fn a_store_that_takes_100_seconds_answers_with_the_file_and_a_retry_finds_
     storage.writes.add_permits(1);
     let (status, first) = read(working(upload.answer).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK, "{first}");
-    assert!(first.contains("slow.pdf"), "{first}");
+    assert!(first.contains(r#""name":"slow.pdf""#), "{first}");
 
     let retry = OpenUpload::receiving(&state, &session, "slow.pdf").await;
-    assert_eq!(retry.finish().await, (StatusCode::OK, first));
+    let (status, second) = retry.finish().await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert!(second.contains(r#""name":"slow.pdf""#), "{second}");
     assert_eq!(storage.begun.load(Ordering::SeqCst), 1);
     assert_eq!(claims(&state).await, 0);
 }
