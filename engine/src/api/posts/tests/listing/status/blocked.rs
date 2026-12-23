@@ -4,6 +4,7 @@ use super::*;
 
 const DUE: &str = "2099-01-01T00:00:00Z";
 const NEW: &str = "2100-01-01T00:00:00Z";
+const PASSED: &str = "2020-01-01T00:00:00Z";
 
 struct Desk {
     _tmp: TempDir,
@@ -112,6 +113,38 @@ impl Desk {
             .unwrap();
     }
 
+    /// How many people the draft of the file post is shared with, and how many
+    /// times the audit log says that it was published.
+    async fn shares_and_publications(&self) -> (i64, usize) {
+        let pool = &self.state.pool;
+        let shares = sqlx::query_scalar("SELECT COUNT(*) FROM post_shares WHERE post_slug='filed'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let entries = sakka_db::audit::list_for_resource(pool, "post", "news/general/filed")
+            .await
+            .unwrap();
+        let published = sakka_db::audit::actions::POST_PUBLISH;
+        let publications = entries.iter().filter(|entry| entry.action == published);
+        (shares, publications.count())
+    }
+
+    /// The blocked time of the file post has passed.
+    async fn pass_time(&self) {
+        let file = self
+            .state
+            .project_dir
+            .join("content/news/general/filed.typ");
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(raw.contains(DUE));
+        std::fs::write(&file, raw.replace(DUE, PASSED)).unwrap();
+        sqlx::query("UPDATE posts SET publish_at=$1,access_lost_at=0 WHERE slug='filed'")
+            .bind(PASSED)
+            .execute(&self.state.pool)
+            .await
+            .unwrap();
+    }
+
     async fn get(&self, token: Option<&str>, uri: &str) -> Value {
         request(&self.state, get_request(uri, token), StatusCode::OK).await
     }
@@ -197,6 +230,34 @@ async fn a_file_post_is_blocked_until_it_gets_a_new_time_or_is_published() {
     assert_eq!(desk.time("filed").await, seconds(NEW));
     desk.update_file(json!({"publish_at": ""})).await;
     desk.expect("filed", "published").await;
+}
+
+/// Turning the draft off publishes the post when its time has passed. Before
+/// that the post stays blocked, which is no publication.
+#[tokio::test]
+async fn turning_the_draft_off_publishes_a_blocked_post_only_after_its_time() {
+    for time in [None, Some(DUE)] {
+        let desk = desk().await;
+        desk.update_file(json!({"draft": true})).await;
+        desk.share_file().await;
+        let mut change = json!({"draft": false});
+        if let Some(time) = time {
+            change["publish_at"] = time.into();
+        }
+        desk.update_file(change).await;
+        desk.expect("filed", "scheduleBlocked").await;
+        assert_eq!(desk.time("filed").await, seconds(DUE), "{time:?}");
+        assert_eq!(desk.shares_and_publications().await, (1, 0), "{time:?}");
+    }
+
+    let desk = desk().await;
+    desk.update_file(json!({"draft": true})).await;
+    desk.share_file().await;
+    desk.pass_time().await;
+    desk.expect("filed", "scheduleBlocked").await;
+    desk.update_file(json!({"draft": false})).await;
+    desk.expect("filed", "published").await;
+    assert_eq!(desk.shares_and_publications().await, (0, 1));
 }
 
 #[tokio::test]

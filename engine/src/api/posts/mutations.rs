@@ -2,6 +2,7 @@
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_db::post_schedules::refused_schedule_at;
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -407,6 +408,22 @@ pub async fn update(
         .await?;
         let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
+        let location = sakka_db::post_documents::PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
+        // Turning off the draft of a post whose schedule is blocked does not
+        // publish it ahead of its time. It keeps the time and stays blocked.
+        if payload.publish_at.is_none()
+            && changes.contains(&"publish")
+            && still_to_come(previous.publish_at.as_deref())
+            && refused_schedule_at(&state.pool, &location)
+                .await?
+                .refuses(&location, previous.publish_at.as_deref())
+        {
+            fm.publish_at.clone_from(&previous.publish_at);
+        }
         let new_slug = requested_slug(&payload, &slug)?;
         // The site build leaves out a post whose address breaks the identifier
         // rule, so publishing it would report success for a page never built.
@@ -467,7 +484,6 @@ pub async fn update(
             .join(&space)
             .join(&category);
 
-        let is_publishing = changes.contains(&"publish");
         let mut tx = crate::api::begin_content_write(
             &state.pool,
             &headers,
@@ -480,11 +496,6 @@ pub async fn update(
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
-        let location = sakka_db::post_documents::PostLocation {
-            space: space.clone(),
-            category: category.clone(),
-            slug: slug.clone(),
-        };
         let loses_public_readability = record.is_none()
             && !sakka_db::publications::posts::publicly_readable(&fm)
             && sakka_db::publications::posts::released_in(&mut tx, &location, &previous)
@@ -529,6 +540,18 @@ pub async fn update(
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
+        let saved_at = sakka_db::post_documents::PostLocation {
+            slug: new_slug.clone(),
+            ..location
+        };
+        if changes.contains(&"publish")
+            && refused_schedule_at(&mut *tx, &saved_at)
+                .await?
+                .refuses(&saved_at, fm.publish_at.as_deref())
+        {
+            changes.retain(|change| *change != "publish");
+        }
+        let is_publishing = changes.contains(&"publish");
         if is_publishing {
             sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
                 .await?;
