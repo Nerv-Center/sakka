@@ -217,7 +217,7 @@ async fn an_upload_that_stops_sending_ends_after_30_seconds_and_holds_nothing() 
     let quiet = Instant::now();
     for upload in stalled {
         let (status, body) = read(upload.answer.await.unwrap()).await;
-        assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(body.contains(STALLED), "{body}");
         drop(upload.body);
     }
@@ -246,7 +246,7 @@ async fn an_upload_that_stops_between_two_files_ends_after_30_seconds() {
     upload.send("Content-").await;
     let quiet = Instant::now();
     let (status, body) = read(upload.answer.await.unwrap()).await;
-    assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains(STALLED), "{body}");
     assert!(quiet.elapsed() < Duration::from_secs(31));
 }

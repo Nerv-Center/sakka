@@ -131,7 +131,8 @@ impl Pace {
                 () = sleep_until(deadline) => {
                     deadline = lock(&self.arrivals).last.max(started) + UPLOAD_IDLE_TIMEOUT;
                     if deadline <= Instant::now() {
-                        return Err(ApiError::request_timeout(
+                        // Not 408: browsers send the whole upload again on it.
+                        return Err(ApiError::bad_request(
                             "The upload stopped sending data. Try again.",
                         ));
                     }

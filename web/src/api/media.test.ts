@@ -102,7 +102,7 @@ it('listSpaceMediaByName sends the names joined by line breaks', async () => {
 it('uploadMedia says why the server ended a slow upload', async () => {
   const stalled = 'The upload stopped sending data. Try again.'
   const answers: [Response, string][] = [
-    [new Response(JSON.stringify({ error: stalled }), { status: 408 }), stalled],
+    [new Response(JSON.stringify({ error: stalled }), { status: 400 }), stalled],
     [new Response(null, { status: 504 }), 'The upload took too long. Try again.'],
     [new Response(null, { status: 502 }), 'HTTP 502'],
   ]

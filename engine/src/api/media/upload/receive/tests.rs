@@ -78,7 +78,7 @@ async fn a_stalled_text_field_ends_after_the_idle_limit() {
     let (mut form, _stop) = open(Body::from_stream(head.chain(tokio_stream::pending()))).await;
     let part = form.next_part().await.unwrap().unwrap();
     let error = part.text().await.unwrap_err();
-    assert_eq!(error.status(), StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(error.status(), StatusCode::BAD_REQUEST);
     assert_eq!(error.1, "The upload stopped sending data. Try again.");
     assert!(started.elapsed() >= UPLOAD_IDLE_TIMEOUT);
     assert!(started.elapsed() < UPLOAD_IDLE_TIMEOUT + Duration::from_secs(1));
