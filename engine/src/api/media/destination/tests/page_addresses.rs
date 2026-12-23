@@ -280,7 +280,10 @@ async fn preview_answers(site: &Site, post: &PostDocumentState) -> Vec<(StatusCo
     let body = "#media(\"news/secret.png\")";
     let mut answers = Vec::new();
     for (path, request) in [
-        ("/preview".to_owned(), serde_json::json!({ "body": body })),
+        (
+            "/preview".to_owned(),
+            serde_json::json!({ "body": format!("#import \"sakka.typ\": media\n{body}") }),
+        ),
         (
             "/preview/html".to_owned(),
             serde_json::json!({ "html": format!("<img src=\"{CDN}/news/secret.png\">") }),
