@@ -23,7 +23,10 @@ pub use first_save::{
 };
 mod management;
 mod media_use;
-pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
+pub use management::{
+    ManagedPostSummary, ManagementPost, count_blocked_posts, list_blocked_posts,
+    list_management_posts,
+};
 pub use media_use::{
     DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, rewrite_draft_media,
 };

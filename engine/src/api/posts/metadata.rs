@@ -76,6 +76,12 @@ pub struct PostFull {
     pub(super) schedule_blocked: bool,
 }
 
+/// How many posts a filtered list holds on all its pages.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct PostCount {
+    pub(super) count: i64,
+}
+
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PostEntry {
     #[serde(flatten)]

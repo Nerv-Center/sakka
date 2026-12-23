@@ -66,7 +66,7 @@ mod export {
     use crate::api::permissions_handler::{PermissionEntry, SpaceMemberEntry};
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::post_shares_handler::SharedUser;
-    use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
+    use crate::api::posts::{BacklinkRef, PostCount, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::preview_handler::StorePreviewResponse;
     use crate::api::profile_handler::UpdateProfileResponse;
     use crate::api::remix_handler::RemixUsage;
@@ -238,6 +238,7 @@ mod export {
             ("post_full", schema_for_root::<PostFull>()),
             ("post_info", schema_for_root::<PostInfo>()),
             ("post_entry", serialized_schema::<PostEntry>()),
+            ("post_count", schema_for_root::<PostCount>()),
             ("backlink_ref", schema_for_root::<BacklinkRef>()),
             (
                 "contributors_response",

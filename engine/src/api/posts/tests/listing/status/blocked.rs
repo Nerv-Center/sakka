@@ -106,7 +106,38 @@ impl Desk {
         request(&self.state, get_request(uri, token), StatusCode::OK).await
     }
 
-    /// The author sees the post `slug` in the state `expected`.
+    /// The slugs of the blocked posts the user of `token` is given, which are
+    /// as many as the count says.
+    async fn blocked(&self, token: &str) -> Vec<String> {
+        let count = "/api/posts/readable/count?status=scheduleBlocked";
+        let in_space = format!("{count}&space=news");
+        let mut lists = Vec::new();
+        for (list, count) in [
+            ("/api/spaces/news/posts", &*in_space),
+            ("/api/posts/readable", count),
+        ] {
+            let uri = format!("{list}?status=scheduleBlocked");
+            let rows = self.get(Some(token), &uri).await;
+            let mut slugs: Vec<String> = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| {
+                    assert_eq!(row["status"]["state"], "scheduleBlocked", "{uri}");
+                    row["slug"].as_str().unwrap().to_owned()
+                })
+                .collect();
+            slugs.sort_unstable();
+            let total = self.get(Some(token), count).await;
+            assert_eq!(total, json!({"count": slugs.len()}), "{count}");
+            lists.push(slugs);
+        }
+        assert_eq!(lists[0], lists[1]);
+        lists.remove(0)
+    }
+
+    /// The author sees the post `slug` in the state `expected`, and the filter
+    /// and the count agree.
     async fn expect(&self, slug: &str, expected: &str) {
         for uri in ["/api/spaces/news/posts", "/api/posts/readable"] {
             let rows = self.get(Some(&self.token), uri).await;
@@ -118,6 +149,12 @@ impl Desk {
                 .unwrap_or_else(|| panic!("missing {slug} in {uri}: {rows}"));
             assert_eq!(row["status"]["state"], expected, "{slug} in {uri}");
         }
+        let blocked = self.blocked(&self.token).await;
+        assert_eq!(
+            blocked.iter().any(|blocked| blocked == slug),
+            expected == "scheduleBlocked",
+            "{slug} in {blocked:?}"
+        );
     }
 
     /// The time the post list of the author gives for `slug`.
@@ -260,4 +297,40 @@ async fn only_the_author_is_told_that_a_schedule_is_blocked() {
     desk.update_file(json!({"publish_at": NEW})).await;
     let post = desk.get(Some(&desk.token), filed).await;
     assert_eq!(post.get("schedule_blocked"), None);
+}
+
+/// The filter applies before the page is cut, so no page is short.
+#[tokio::test]
+async fn a_page_of_blocked_posts_holds_only_blocked_posts() {
+    let desk = desk().await;
+    for slug in ["newer", "newest"] {
+        create_record(&desk.state, desk.owner, slug).await;
+    }
+    assert_eq!(desk.blocked(&desk.token).await, ["edited", "filed"]);
+    let mut slugs = Vec::new();
+    for offset in 0..3 {
+        let uri = format!("/api/posts/readable?status=scheduleBlocked&limit=1&offset={offset}");
+        for row in desk.get(Some(&desk.token), &uri).await.as_array().unwrap() {
+            slugs.push((offset, row["slug"].as_str().unwrap().to_owned()));
+        }
+    }
+    assert_eq!(slugs, [(0, "edited".to_owned()), (1, "filed".to_owned())]);
+}
+
+#[tokio::test]
+async fn no_one_else_can_filter_or_count_a_blocked_post() {
+    let desk = desk().await;
+    assert_eq!(desk.blocked(&desk.token).await, ["edited", "filed"]);
+    for token in [&desk.colleague, &desk.stranger] {
+        assert_eq!(desk.blocked(token).await, Vec::<String>::new());
+    }
+    let count = "/api/posts/readable/count?status=scheduleBlocked";
+    for space in ["", "&space=news"] {
+        let response = axum::Router::new()
+            .nest("/api", crate::api::router(desk.state.clone()))
+            .oneshot(get_request(&format!("{count}{space}"), None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
 }

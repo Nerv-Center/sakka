@@ -178,6 +178,7 @@ async fn space_post_list_requires_a_grant_to_discover_unlisted_posts() {
             limit: None,
             offset: None,
         }),
+        Query(InventoryFilter::default()),
     )
     .await
     .unwrap();

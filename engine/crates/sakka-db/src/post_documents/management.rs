@@ -30,10 +30,45 @@ pub async fn list_management_posts(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ManagementPost>, DocumentError> {
+    list(pool, actor, space, false, limit, offset).await
+}
+
+/// The posts [`list_management_posts`] gives `actor` whose schedule is blocked.
+pub async fn list_blocked_posts(
+    pool: &Pool,
+    actor: &DocumentReader,
+    space: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ManagementPost>, DocumentError> {
+    list(pool, actor, space, true, limit, offset).await
+}
+
+/// How many posts [`list_blocked_posts`] gives `actor` on all pages.
+pub async fn count_blocked_posts(
+    pool: &Pool,
+    actor: &DocumentReader,
+    space: Option<&str>,
+) -> Result<i64, DocumentError> {
+    Ok(sqlx::query_scalar(sq(&sql::blocked_count()))
+        .bind(actor.user_id)
+        .bind(space)
+        .fetch_one(pool)
+        .await?)
+}
+
+async fn list(
+    pool: &Pool,
+    actor: &DocumentReader,
+    space: Option<&str>,
+    blocked: bool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ManagementPost>, DocumentError> {
     if !(1..=500).contains(&limit) || offset < 0 {
         return Err(DocumentError::Invalid("Invalid inventory page".into()));
     }
-    let rows = sqlx::query(sq(&sql::inventory(space.is_some())))
+    let rows = sqlx::query(sq(&sql::inventory(space.is_some(), blocked)))
         .bind(actor.user_id)
         .bind(space)
         .bind(limit)

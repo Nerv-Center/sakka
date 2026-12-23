@@ -1,13 +1,31 @@
 //! One SQL snapshot applies fresh authority, suppresses duplicate routes, then pages.
 use super::{catalog, schedule_blocked};
 
-pub(super) fn inventory(in_space: bool) -> String {
-    let released = crate::reach::released("p");
+/// One page of the posts, or of those whose schedule is blocked.
+pub(super) fn inventory(in_space: bool, blocked: bool) -> String {
     let order = if in_space {
         "date DESC NULLS LAST,space,category,slug"
     } else {
         "inventory_date_seconds DESC NULLS LAST,inventory_date_nanos DESC,space,category,slug"
     };
+    let filter = if blocked { BLOCKED } else { "" };
+    select(
+        "*",
+        &format!("{filter} ORDER BY {order} LIMIT $3 OFFSET $4"),
+    )
+}
+
+/// How many posts have a blocked schedule.
+pub(super) fn blocked_count() -> String {
+    select("COUNT(*)", BLOCKED)
+}
+
+const BLOCKED: &str = "WHERE status_blocked_at IS NOT NULL";
+
+/// `output` of the posts the user `$1` may see, in the space `$2` or in all,
+/// followed by `tail`.
+fn select(output: &str, tail: &str) -> String {
+    let released = crate::reach::released("p");
     let file_blocked = schedule_blocked::file_time();
     let managed_blocked = schedule_blocked::managed_time();
     let live_joins = schedule_blocked::LIVE_JOINS;
@@ -24,7 +42,7 @@ pub(super) fn inventory(in_space: bool) -> String {
  SELECT space,category,slug FROM writer_heads
  UNION SELECT route.space,route.category,route.slug FROM writer_heads h JOIN post_route_reservations route ON route.post_id=h.post_id
  )
- SELECT * FROM (
+ SELECT {output} FROM (
  SELECT 0 AS is_managed,p.space,p.category,p.slug,p.title,p.date,p.summary,p.draft,p.sticky,p.visibility,p.publish_at,p.content_type,
  p.parent_category,p.parent_slug,p.tags,p.file_mtime,p.author_id,p.license,p.cover,
  p.date_sort_seconds AS inventory_date_seconds,p.date_sort_nanos AS inventory_date_nanos,
@@ -57,5 +75,5 @@ pub(super) fn inventory(in_space: bool) -> String {
  {live_joins}
  LEFT JOIN users pu ON pu.id=v.published_by
  WHERE h.deleted_at IS NULL
- ) inventory ORDER BY {order} LIMIT $3 OFFSET $4")
+ ) inventory {tail}")
 }

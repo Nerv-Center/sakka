@@ -28,7 +28,7 @@ pub(crate) mod managed;
 mod metadata;
 pub(crate) use metadata::post_info;
 pub use metadata::{
-    Contributor, CreatePost, PostAccessQuery, PostEntry, PostFull, PostInfo, UpdatePost,
+    Contributor, CreatePost, PostAccessQuery, PostCount, PostEntry, PostFull, PostInfo, UpdatePost,
 };
 mod management;
 pub(crate) use management::private_inventory_response;
@@ -84,6 +84,24 @@ pub struct PaginationParams {
     pub offset: Option<i64>,
 }
 
+/// The status the management lists can be narrowed to on the server.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusFilter {
+    ScheduleBlocked,
+}
+
+#[derive(Default, Deserialize)]
+pub struct InventoryFilter {
+    pub status: Option<StatusFilter>,
+}
+
+#[derive(Deserialize)]
+pub struct CountQuery {
+    pub status: StatusFilter,
+    pub space: Option<String>,
+}
+
 pub async fn list_all(
     State(state): State<Arc<AppState>>,
     Query(params): Query<PaginationParams>,
@@ -125,20 +143,20 @@ pub async fn list_in_space(
     Extension(auth_user): Extension<AuthUser>,
     Path(space_slug): Path<String>,
     Query(params): Query<PaginationParams>,
+    Query(filter): Query<InventoryFilter>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     validate_slug(&space_slug)?;
 
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::post_documents::list_management_posts(
-        &state.pool,
-        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
+    list_inventory(
+        &state,
+        &auth_user,
         Some(&space_slug),
-        limit,
-        offset,
+        filter,
+        (limit, offset),
     )
-    .await?;
-    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
+    .await
 }
 
 /// GET /api/posts/readable
@@ -162,17 +180,55 @@ pub async fn list_readable(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
+    Query(filter): Query<InventoryFilter>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::post_documents::list_management_posts(
-        &state.pool,
-        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
-        None,
-        limit,
-        offset,
-    )
-    .await?;
+    list_inventory(&state, &auth_user, None, filter, (limit, offset)).await
+}
+
+/// GET /api/posts/readable/count
+///
+/// How many posts [`list_readable`], or [`list_in_space`] with `space`, gives
+/// the caller for the same `status`. A space the caller may not see counts none.
+pub async fn count_readable(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Query(query): Query<CountQuery>,
+) -> Result<Json<PostCount>, ApiError> {
+    if let Some(space) = &query.space {
+        validate_slug(space)?;
+    }
+    let reader = sakka_db::post_documents::DocumentReader::new(auth_user.id);
+    let count = match query.status {
+        StatusFilter::ScheduleBlocked => {
+            sakka_db::post_documents::count_blocked_posts(
+                &state.pool,
+                &reader,
+                query.space.as_deref(),
+            )
+            .await?
+        }
+    };
+    Ok(Json(PostCount { count }))
+}
+
+/// One page of the management list of `user`, in `space` or in all spaces.
+async fn list_inventory(
+    state: &AppState,
+    user: &AuthUser,
+    space: Option<&str>,
+    filter: InventoryFilter,
+    (limit, offset): (i64, i64),
+) -> Result<Json<Vec<PostEntry>>, ApiError> {
+    use sakka_db::post_documents::{DocumentReader, list_blocked_posts, list_management_posts};
+    let (pool, reader) = (&state.pool, DocumentReader::new(user.id));
+    let rows = match filter.status {
+        None => list_management_posts(pool, &reader, space, limit, offset).await?,
+        Some(StatusFilter::ScheduleBlocked) => {
+            list_blocked_posts(pool, &reader, space, limit, offset).await?
+        }
+    };
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
