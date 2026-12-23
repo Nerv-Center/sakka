@@ -209,3 +209,32 @@ async fn a_blocked_post_leaves_the_list_of_the_administrator_with_a_new_time() {
         assert_eq!(house.listed(&token).await, left, "{space}");
     }
 }
+
+/// A post its author makes a draft again is hidden from the administrator. One
+/// the scheduler made a draft, because its time does not publish it, is not.
+#[tokio::test]
+async fn a_draft_of_the_author_leaves_the_list_of_the_administrator() {
+    let house = house().await;
+    let pool = &house.state.pool;
+    let admin = sakka_db::users::Role::Admin;
+    let token = house.user("admin", admin, Some("editor")).await;
+    let mut tx = pool.begin().await.unwrap();
+    for (space, slug) in [("blog", "orphan"), ("wiki", "blocked")] {
+        sakka_db::post_schedules::block_file_post(&mut tx, space, "general", slug)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(house.listed(&token).await, all_blocked());
+
+    grant_space_role(pool, house.author, "blog", "author").await;
+    let draft = put_request(
+        "/api/spaces/blog/general/posts/blocked",
+        Some(&house.author_token),
+        json!({"draft": true}),
+    );
+    request(&house.state, draft, StatusCode::OK).await;
+    let mut left = blocked_in("orphan", &SPACES);
+    left.extend(blocked_in("blocked", &["wiki", "notes"]));
+    assert_eq!(house.listed(&token).await, left);
+}

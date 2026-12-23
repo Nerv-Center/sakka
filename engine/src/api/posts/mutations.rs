@@ -2,7 +2,7 @@
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::post_schedules::refused_schedule_at;
+use sakka_db::post_schedules::{forget_refusal_in, refused_schedule_at};
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -418,8 +418,8 @@ pub async fn update(
             category: category.clone(),
             slug: slug.clone(),
         };
-        // Turning off the draft of a post whose schedule is blocked does not
-        // publish it ahead of its time. It keeps the time and stays blocked.
+        // A blocked post that was made a draft in its file keeps its time and
+        // stays blocked when the draft is turned off before that time.
         if payload.publish_at.is_none()
             && changes.contains(&"publish")
             && still_to_come(previous.publish_at.as_deref())
@@ -552,6 +552,9 @@ pub async fn update(
             slug: new_slug.clone(),
             ..location
         };
+        if changes.contains(&"unpublish") {
+            forget_refusal_in(&mut tx, &saved_at).await?;
+        }
         // A blocked post is not public and never becomes so by itself, so the
         // edit that ends the block publishes it, as turning the draft off does.
         let is_publishing = !fm.draft

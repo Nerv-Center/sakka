@@ -107,6 +107,22 @@ impl Desk {
         .await;
     }
 
+    /// Make the file post a draft in its file, which leaves it blocked.
+    async fn draft_in_file(&self) {
+        let file = self
+            .state
+            .project_dir
+            .join("content/news/general/filed.typ");
+        let raw = std::fs::read_to_string(&file).unwrap();
+        let time = format!("publish_at = \"{DUE}\"\n");
+        assert!(raw.contains(&time));
+        std::fs::write(&file, raw.replace(&time, &format!("{time}draft = true\n"))).unwrap();
+        sqlx::query("UPDATE posts SET draft=TRUE WHERE slug='filed'")
+            .execute(&self.state.pool)
+            .await
+            .unwrap();
+    }
+
     /// Share the draft of the file post with the stranger.
     async fn share_file(&self) {
         let pool = &self.state.pool;
@@ -237,7 +253,7 @@ async fn a_file_post_is_blocked_until_it_gets_a_new_time_or_is_published() {
 async fn turning_the_draft_off_publishes_a_blocked_post_only_after_its_time() {
     for (time, next, state) in [(None, NEW, "scheduled"), (Some(DUE), "", "published")] {
         let desk = desk().await;
-        desk.update_file(json!({"draft": true})).await;
+        desk.draft_in_file().await;
         desk.share_file().await;
         let mut change = json!({"draft": false});
         if let Some(time) = time {
@@ -253,13 +269,29 @@ async fn turning_the_draft_off_publishes_a_blocked_post_only_after_its_time() {
     }
 
     let desk = desk().await;
-    desk.update_file(json!({"draft": true})).await;
+    desk.draft_in_file().await;
     desk.share_file().await;
     desk.pass_time().await;
     desk.expect("filed", "scheduleBlocked").await;
     desk.update_file(json!({"draft": false})).await;
     desk.expect("filed", "published").await;
     assert_eq!(desk.shares_and_publications().await, (0, 1));
+}
+
+/// A blocked post that a person makes a draft is a draft like any other: its
+/// old time can be set again.
+#[tokio::test]
+async fn a_blocked_post_made_a_draft_is_not_blocked_any_more() {
+    let desk = desk().await;
+    desk.update_file(json!({"draft": true})).await;
+    desk.expect("filed", "draft").await;
+    let filed = "/api/spaces/news/general/posts/filed";
+    let post = desk.get(Some(&desk.token), filed).await;
+    assert_eq!(post.get("schedule_blocked"), None);
+    desk.update_file(json!({"draft": false, "publish_at": DUE}))
+        .await;
+    desk.expect("filed", "scheduled").await;
+    assert_eq!(desk.time("filed").await, seconds(DUE));
 }
 
 #[tokio::test]
@@ -471,7 +503,7 @@ async fn only_the_author_is_told_that_a_schedule_is_blocked() {
 #[tokio::test]
 async fn a_shared_draft_does_not_tell_that_its_schedule_is_blocked() {
     let desk = desk().await;
-    desk.update_file(json!({"draft": true})).await;
+    desk.draft_in_file().await;
     desk.share_file().await;
     desk.expect("filed", "scheduleBlocked").await;
     for uri in ["/api/spaces/news/posts", "/api/posts/readable"] {

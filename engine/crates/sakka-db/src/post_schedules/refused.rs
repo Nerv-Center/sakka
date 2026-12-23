@@ -3,8 +3,8 @@
 //! [`block_scheduled_in`] decides it once, in the transaction that disables or
 //! deletes the account or takes its write role, and records it on the posts.
 //! Giving access back releases nothing: a post is released when its time is
-//! changed or it is published. The SQL that reads the record is
-//! `reach::refused_schedule`. This module reads and writes no files.
+//! changed, it is published, or a person makes it a draft. The SQL that reads
+//! the record is `reach::refused_schedule`. This module reads and writes no files.
 
 use crate::post_documents::PostLocation;
 use crate::post_schedules::Tx;
@@ -55,6 +55,20 @@ pub(crate) async fn block_scheduled_in(
         .bind(space)
         .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+/// Drop the record of the post at `location`, which a person makes a draft. A
+/// draft has no schedule to block.
+pub async fn forget_refusal_in(tx: &mut Tx<'_>, location: &PostLocation) -> anyhow::Result<()> {
+    sqlx::query(sq(
+        "UPDATE posts SET access_lost_at=NULL WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&location.space)
+    .bind(&location.category)
+    .bind(&location.slug)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
