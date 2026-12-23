@@ -542,6 +542,7 @@ async fn a_repeated_storage_move_keeps_a_public_file_public_and_a_private_one_pr
         let pool = &setup.state.pool;
         setup.add("a.mov").await;
         setup.set_private(private).await;
+        record_earlier_use(pool, "a.mov").await;
         let body = serde_json::json!({
             "source": "local", "destination": "other", "filenames": ["a.mov"],
             "delete_source": true,
