@@ -1,6 +1,7 @@
 import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { createPost, updatePost, deletePost } from '@/api/client'
+import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
@@ -158,6 +159,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
       const target = await pendingSave
       if (target || leaving || !isCurrentDocument(space, category, slug)) return
+    }
+    if (missingReason.value) {
+      opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
+      return
     }
     await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
   }

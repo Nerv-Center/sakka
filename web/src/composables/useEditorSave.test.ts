@@ -145,6 +145,22 @@ describe('useEditorSave', () => {
       expect.objectContaining({ slug: undefined, body: 'another edit', draft: true }))
   })
 
+  it('says what is missing when a rename cannot be saved', async () => {
+    const title = ref(' '), date = ref('2026-01-01')
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), title, date })
+    const editor = useEditorSave(opts)
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('No title')
+    title.value = 'Title'; date.value = 'not a date'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('Publication date is not valid')
+    expect(updatePost).not.toHaveBeenCalled()
+    date.value = '2026-01-01'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('')
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
   describe('duplicate', () => {
     it('creates a separate private draft from current fields without changing the source', async () => {
       const opts = makeOpts({
