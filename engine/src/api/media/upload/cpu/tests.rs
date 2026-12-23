@@ -144,13 +144,15 @@ fn take_upload_slots(state: &crate::serve::AppState) -> Vec<impl Sized + use<>> 
 }
 
 /// Polls `request` until the server has received a file of it completely.
+/// Asks the file itself for its size. On Windows a folder listing shows an
+/// open file's old size.
 async fn until_received(project: &std::path::Path, request: impl Future) {
     let received = || {
         std::fs::read_dir(project.join(".sakka-receiving"))
             .into_iter()
             .flatten()
             .flatten()
-            .any(|file| file.metadata().is_ok_and(|metadata| metadata.len() > 0))
+            .any(|file| std::fs::metadata(file.path()).is_ok_and(|metadata| metadata.len() > 0))
     };
     let poll = async {
         while !received() {

@@ -155,13 +155,14 @@ async fn claims(state: &AppState) -> i64 {
         .unwrap()
 }
 
-/// Every temporary file of the project with its size.
+/// Every temporary file of the project with its size, asked of the file
+/// itself. On Windows a folder listing shows an open file's old size.
 fn temporary_files(project: &Path) -> Vec<(std::path::PathBuf, u64)> {
     let mut folders = vec![project.to_owned()];
     let mut files = Vec::new();
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let Ok(metadata) = entry.metadata() else {
+            let Ok(metadata) = std::fs::metadata(entry.path()) else {
                 continue;
             };
             if metadata.is_dir() {
