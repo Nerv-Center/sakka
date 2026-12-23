@@ -160,7 +160,7 @@ test('preview compile failure visibly retains the last successful whole-article 
   let fail = false
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON()
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', pageUrl: null, diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', pageUrl: null, pageBusy: false, diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
   })
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()

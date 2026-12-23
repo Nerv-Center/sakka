@@ -6,10 +6,13 @@ import type { SourceTarget } from '../../editor/visual/recovery'
 import type { PreviewState } from '../../editor/visual/tiptap-presentation'
 import { toErrorMessage } from '../../utils/error'
 import type { Gate } from './session-gate'
+/** How long to wait before asking again for a page the server had no free slot for. */
+const PAGE_RETRY_MS = 1000
 /**
  * With `page`, it also asks for the page in the site's look: always for a saved post, for a new draft only once `category()` names one.
  * While `allowed()` is false nothing is requested, and the last output stays; `invalidate()` compiles again once it is true.
  * Every request passes `gate`.
+ * A page left out because the server was busy is asked for once more, unless the answer is outdated by then.
  */
 export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string; allowed?(): boolean;
   context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument; gate: Gate }) {
@@ -27,7 +30,8 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
     if (enabled) timer = setTimeout(() => { void compile() }, 400)
   }
   const unsubscribe = options.session.subscribe(invalidate)
-  async function compile(): Promise<void> {
+  const compile = () => run(true)
+  async function run(retryPage: boolean): Promise<void> {
     if (disposed || options.allowed?.() === false) return
     if (timer !== undefined) clearTimeout(timer)
     abort?.abort(); abort = new AbortController()
@@ -58,6 +62,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
         if (result.html !== null) pageUrl.value = enabled ? result.pageUrl ?? '' : ''
         state.value = result.html === null ? { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood, diagnostics }
           : { status: 'current', revision: snapshot.revision, dependencyKey: key, lastGood: { revision: snapshot.revision, dependencyKey: key, html: result.html }, diagnostics }
+        if (retryPage && enabled && result.pageBusy) timer = setTimeout(() => { if (current()) void run(false) }, PAGE_RETRY_MS)
         return
       }
       throw new Error('Preview dependencies changed. Try again.')
