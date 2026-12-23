@@ -27,7 +27,7 @@ const BLOCKED: &str = "WHERE status_blocked_at IS NOT NULL";
 fn select(output: &str, tail: &str) -> String {
     let released = crate::reach::released("p");
     let file_blocked = schedule_blocked::file_time();
-    let blocked_for_admin = schedule_blocked::listed_for_administrator();
+    let blocked_for_admin = schedule_blocked::open_to_administrator();
     let managed_blocked = schedule_blocked::managed_time();
     let live_joins = schedule_blocked::LIVE_JOINS;
     let columns = catalog::METADATA_COLUMNS;

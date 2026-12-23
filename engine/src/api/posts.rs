@@ -7,8 +7,8 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    PostFacts, RefusedPosts, VisiblePost, access_to, discoverable_post_keys_in_space, post_hidden,
-    require_space_read,
+    EditorPost, PostAccess, PostFacts, RefusedPosts, access_to, discoverable_post_keys_in_space,
+    post_hidden, require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
@@ -350,14 +350,16 @@ async fn populate_last_editor(
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
-    post: VisiblePost,
+    EditorPost(post): EditorPost,
 ) -> Result<Json<PostFull>, ApiError> {
     let mut info = post_info(slug.clone(), post.frontmatter());
     info.modified = match post.source() {
         PostSource::Published => None,
         PostSource::File(path) => read_post_mtime(path),
     };
-    populate_last_editor(&state, &space, &category, &slug, &mut info).await;
+    if post.access() != PostAccess::Blocked {
+        populate_last_editor(&state, &space, &category, &slug, &mut info).await;
+    }
     Ok(Json(PostFull {
         info,
         schedule_blocked: post.schedule_blocked(),
@@ -375,7 +377,7 @@ pub(crate) async fn read_one(
     Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<PostFull>, ApiError> {
     let user = try_extract_auth(&state, origin.0, &headers).await;
-    let post = VisiblePost::resolve(
+    let post = crate::api::access::VisiblePost::resolve(
         &state,
         user.as_ref(),
         &space,
@@ -384,7 +386,12 @@ pub(crate) async fn read_one(
         query.token.as_deref(),
     )
     .await?;
-    get_one(State(state), Path((space, category, slug)), post).await
+    get_one(
+        State(state),
+        Path((space, category, slug)),
+        EditorPost(post),
+    )
+    .await
 }
 
 /// Where the reader takes a post's source from.

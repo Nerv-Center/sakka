@@ -34,11 +34,16 @@ pub(super) fn file_time() -> String {
     )
 }
 
-/// The user `q.user_id` finds the blocked file post in the `posts` row `p` in
-/// their list as an administrator, whether or not they may read it.
-pub(super) fn listed_for_administrator() -> String {
+/// The user `q.user_id` finds the post in the `posts` row `p` in their list and
+/// may open it, because they are an administrator and it is blocked. A post with
+/// a document record has its own rules.
+pub(super) fn open_to_administrator() -> String {
     format!(
-        "({} AND {ADMINISTRATOR})",
+        "({} AND {ADMINISTRATOR} \
+         AND NOT EXISTS(SELECT 1 FROM post_document_heads record \
+         WHERE record.space=p.space AND record.category=p.category AND record.slug=p.slug) \
+         AND NOT EXISTS(SELECT 1 FROM post_route_reservations record \
+         WHERE record.space=p.space AND record.category=p.category AND record.slug=p.slug))",
         crate::reach::refused_schedule("p")
     )
 }
@@ -63,17 +68,37 @@ pub async fn told_when_blocked(
     user: i64,
     location: &PostLocation,
 ) -> anyhow::Result<bool> {
+    holds(pool, user, location, &told()).await
+}
+
+/// Whether `user` may open the blocked post at `location` as an administrator.
+/// Their list shows exactly these posts of other authors.
+pub async fn blocked_for_administrator(
+    pool: &Pool,
+    user: i64,
+    location: &PostLocation,
+) -> anyhow::Result<bool> {
+    holds(pool, user, location, &open_to_administrator()).await
+}
+
+/// Whether `condition` is true of the user `q.user_id` and the `posts` row `p`
+/// at `location`.
+async fn holds(
+    pool: &Pool,
+    user: i64,
+    location: &PostLocation,
+    condition: &str,
+) -> anyhow::Result<bool> {
     let sql = format!(
         "SELECT COUNT(*) FROM (SELECT CAST($1 AS BIGINT) AS user_id) q CROSS JOIN posts p \
-         WHERE p.space=$2 AND p.category=$3 AND p.slug=$4 AND {}",
-        told()
+         WHERE p.space=$2 AND p.category=$3 AND p.slug=$4 AND {condition}"
     );
-    let told: i64 = sqlx::query_scalar(sq(&sql))
+    let found: i64 = sqlx::query_scalar(sq(&sql))
         .bind(user)
         .bind(&location.space)
         .bind(&location.category)
         .bind(&location.slug)
         .fetch_one(pool)
         .await?;
-    Ok(told > 0)
+    Ok(found > 0)
 }

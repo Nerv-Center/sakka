@@ -71,7 +71,8 @@ pub struct PostFull {
     #[serde(flatten)]
     pub(super) info: PostInfo,
     pub(super) body: String,
-    /// `publish_at` does not publish the post. Only its author is told.
+    /// `publish_at` does not publish the post. Its author is told, and a site
+    /// administrator who may write in its space.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) schedule_blocked: bool,
 }

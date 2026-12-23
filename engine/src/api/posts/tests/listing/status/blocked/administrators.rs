@@ -1,6 +1,8 @@
 //! Site administrators who may write in a space find the blocked posts of its
-//! other authors in their lists, and nothing else of them.
+//! other authors in their lists, and no other posts that are not public.
 use super::*;
+
+mod opening;
 
 /// One space of each type, named after it.
 const SPACES: [&str; 3] = ["blog", "wiki", "notes"];
@@ -184,9 +186,8 @@ async fn only_a_site_administrator_who_may_write_finds_blocked_posts_of_others()
     }
 }
 
-/// The list shows the administrator the row of a blocked post, but they cannot
-/// open the post. Once its author gives it a new time it is hidden from them
-/// like any other.
+/// Once the author of a blocked post gives it a new time, it is hidden from the
+/// administrator like any other.
 #[tokio::test]
 async fn a_blocked_post_leaves_the_list_of_the_administrator_with_a_new_time() {
     let house = house().await;
@@ -195,12 +196,6 @@ async fn a_blocked_post_leaves_the_list_of_the_administrator_with_a_new_time() {
     assert_eq!(house.listed(&token).await, all_blocked());
     for (done, space) in SPACES.iter().enumerate() {
         let uri = format!("/api/spaces/{space}/general/posts/blocked");
-        request(
-            &house.state,
-            get_request(&uri, Some(&token)),
-            StatusCode::NOT_FOUND,
-        )
-        .await;
         grant_space_role(&house.state.pool, house.author, space, "author").await;
         let new_time = put_request(&uri, Some(&house.author_token), json!({"publish_at": NEW}));
         request(&house.state, new_time, StatusCode::OK).await;

@@ -323,7 +323,13 @@ impl SakkaWebHost {
                 param("category"),
                 param("slug"),
             ) {
-                access::require_post_in_view(&self.state, user, space, category, slug).await?;
+                let purpose = if policy::saves_post(&target.method, &target.pattern) {
+                    access::Purpose::Edit
+                } else {
+                    access::Purpose::Read
+                };
+                access::require_post_in_view(&self.state, user, space, category, slug, purpose)
+                    .await?;
             }
             match level {
                 AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => Ok(()),

@@ -358,6 +358,19 @@ pub async fn update(
 
         let author_id =
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+        // No other edit runs beside this one, so what they may open now holds until
+        // the edit is stored. The post may have changed while this one waited.
+        if author_id != Some(auth_user.id) {
+            crate::api::access::require_post_in_view(
+                &state,
+                &auth_user,
+                &space,
+                &category,
+                &slug,
+                crate::api::access::Purpose::Edit,
+            )
+            .await?;
+        }
         require_owner_or_admin(&auth_user, author_id)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
 

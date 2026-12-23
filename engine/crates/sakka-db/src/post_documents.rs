@@ -56,7 +56,7 @@ pub use mutations::{
     create_document, create_document_audited, restore_revision, restore_revision_audited,
     save_document, tombstone_document,
 };
-pub use schedule_blocked::told_when_blocked;
+pub use schedule_blocked::{blocked_for_administrator, told_when_blocked};
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
 pub use status::{LiveInfo, Person, PostState, PostStatus, file_status};

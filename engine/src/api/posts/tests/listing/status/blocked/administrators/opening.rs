@@ -1,0 +1,293 @@
+//! Site administrators open the blocked posts their lists show, and save them
+//! from the editor, until the block ends.
+use super::*;
+use crate::api::write_after_revocation::check_points;
+use sakka_db::users::Role;
+
+/// Every group of signed-in users, and whether it may open a blocked post.
+const GROUPS: [(Role, Option<&str>, bool); 10] = [
+    (Role::Admin, Some("author"), true),
+    (Role::Admin, Some("editor"), true),
+    (Role::Admin, Some("space-admin"), true),
+    (Role::Admin, Some("reader"), false),
+    (Role::Admin, None, false),
+    (Role::User, Some("author"), false),
+    (Role::User, Some("editor"), false),
+    (Role::User, Some("space-admin"), false),
+    (Role::User, Some("reader"), false),
+    (Role::User, None, false),
+];
+
+fn uri(space: &str, slug: &str) -> String {
+    format!("/api/spaces/{space}/general/posts/{slug}")
+}
+
+impl House {
+    async fn put(&self, token: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
+        request(&self.state, put_request(uri, Some(token), body), expected).await
+    }
+
+    /// The user of `token` gets the same answer for the post as for one that
+    /// does not exist, whether they read it or save it.
+    async fn assert_missing(&self, token: &str, space: &str, slug: &str) {
+        let mut answers = Vec::new();
+        for slug in [slug, "no-such-post"] {
+            let uri = uri(space, slug);
+            let read = get_request(&uri, Some(token));
+            let read = request(&self.state, read, StatusCode::NOT_FOUND).await;
+            let edit = json!({"body": "Changed"});
+            let saved = self.put(token, &uri, edit, StatusCode::NOT_FOUND).await;
+            answers.push((read, saved));
+        }
+        assert_eq!(answers[0], answers[1], "{space}/{slug}");
+    }
+
+    fn file(&self, space: &str, slug: &str) -> String {
+        let path = format!("content/{space}/general/{slug}.typ");
+        std::fs::read_to_string(self.state.project_dir.join(path)).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn only_an_administrator_who_may_write_opens_and_saves_a_blocked_post() {
+    let house = house().await;
+    let mut users = Vec::new();
+    for (site, role, opens) in GROUPS {
+        let name = format!("{site:?}-{}", role.unwrap_or("none")).to_lowercase();
+        users.push((house.user(&name, site, role).await, name, opens));
+    }
+    for visibility in ["public", "private"] {
+        sqlx::query("UPDATE spaces SET visibility=$1")
+            .bind(visibility)
+            .execute(&house.state.pool)
+            .await
+            .unwrap();
+        for (token, name, opens) in &users {
+            for space in SPACES {
+                for slug in ["waiting", "draft"] {
+                    house.assert_missing(token, space, slug).await;
+                }
+                for slug in ["blocked", "orphan"] {
+                    if !opens {
+                        house.assert_missing(token, space, slug).await;
+                        continue;
+                    }
+                    let uri = uri(space, slug);
+                    let body = format!("{visibility} {name}");
+                    house
+                        .put(token, &uri, json!({"body": body}), StatusCode::OK)
+                        .await;
+                    let post = house.get(token, &uri).await;
+                    assert_eq!(post["body"].as_str().unwrap().trim(), body);
+                    assert_eq!(post["publish_at"], DUE);
+                    assert_eq!(post["schedule_blocked"], true);
+                    assert_eq!(post.get("last_editor"), None);
+                }
+            }
+        }
+    }
+    for space in SPACES {
+        for slug in ["waiting", "draft"] {
+            assert!(house.file(space, slug).ends_with("Body\n"));
+        }
+        for slug in ["blocked", "orphan"] {
+            let signed_out = get_request(&uri(space, slug), None);
+            request(&house.state, signed_out, StatusCode::NOT_FOUND).await;
+        }
+    }
+}
+
+/// The preview compiles the text it is sent, for everybody who may write.
+#[tokio::test]
+async fn an_administrator_previews_the_text_of_a_blocked_post() {
+    let house = house().await;
+    for (site, role, opens) in GROUPS {
+        let name = format!("{site:?}-{}", role.unwrap_or("none")).to_lowercase();
+        let token = house.user(&name, site, role).await;
+        let writes = site == Role::Admin || !matches!(role, None | Some("reader"));
+        let text = if opens {
+            house.get(&token, &uri("wiki", "blocked")).await["body"].clone()
+        } else {
+            json!("Text")
+        };
+        let preview = post_request("/api/preview", Some(&token), json!({"body": text}));
+        let expected = if writes {
+            StatusCode::OK
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        let answer = request(&house.state, preview, expected).await;
+        assert_eq!(answer["html"].is_string(), writes, "{name}");
+    }
+}
+
+/// The editor of an administrator gets nothing else about the post, and the
+/// post stays where it is.
+#[tokio::test]
+async fn an_administrator_gets_only_the_text_of_a_blocked_post() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("space-admin")).await;
+    for space in SPACES {
+        for slug in ["blocked", "orphan"] {
+            let mut answers = Vec::new();
+            for slug in [slug, "no-such-post"] {
+                let post = uri(space, slug);
+                let mut trash = put_request(&post, Some(&token), json!({}));
+                *trash.method_mut() = axum::http::Method::DELETE;
+                let target = json!({"target_space": space, "target_category": "general"});
+                let requests = [
+                    get_request(&format!("{post}/contributors"), Some(&token)),
+                    get_request(&format!("{post}/shares"), Some(&token)),
+                    get_request(
+                        &format!("/api/git/history/{space}/general/{slug}"),
+                        Some(&token),
+                    ),
+                    get_request(
+                        &format!("/api/admin/posts/{space}/general/{slug}/access"),
+                        Some(&token),
+                    ),
+                    post_request(&format!("{post}/move"), Some(&token), target),
+                    trash,
+                ];
+                let mut found = Vec::new();
+                for sent in requests {
+                    found.push(request(&house.state, sent, StatusCode::NOT_FOUND).await);
+                }
+                answers.push(found);
+            }
+            assert_eq!(answers[0], answers[1], "{space}/{slug}");
+            assert!(house.file(space, slug).ends_with("Body\n"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_new_time_gives_the_post_back_to_its_author() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    for space in SPACES {
+        for slug in ["blocked", "orphan"] {
+            let time = json!({"publish_at": NEW});
+            house
+                .put(&token, &uri(space, slug), time, StatusCode::OK)
+                .await;
+            house.assert_missing(&token, space, slug).await;
+            assert!(house.file(space, slug).contains(NEW));
+        }
+        grant_space_role(&house.state.pool, house.author, space, "author").await;
+        let post = house.get(&house.author_token, &uri(space, "blocked")).await;
+        assert_eq!(post["publish_at"], NEW);
+        assert_eq!(post.get("schedule_blocked"), None);
+    }
+    assert_eq!(house.listed(&token).await, BTreeSet::new());
+}
+
+/// Also when the scheduler has made the post a draft. An edit that keeps the
+/// draft and its time does not end the block.
+#[tokio::test]
+async fn an_administrator_publishes_a_blocked_post_and_keeps_it_open() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("author")).await;
+    for space in SPACES {
+        let path = format!("content/{space}/general/orphan.typ");
+        let drafted = house
+            .file(space, "orphan")
+            .replace("draft = false", "draft = true");
+        std::fs::write(house.state.project_dir.join(path), drafted).unwrap();
+        let mut tx = house.state.pool.begin().await.unwrap();
+        sakka_db::post_schedules::block_file_post(&mut tx, space, "general", "orphan")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        for slug in ["blocked", "orphan"] {
+            let uri = uri(space, slug);
+            let draft = slug == "orphan";
+            let edit = json!({"title": "Edited", "draft": draft, "publish_at": DUE});
+            house.put(&token, &uri, edit, StatusCode::OK).await;
+            let post = house.get(&token, &uri).await;
+            assert_eq!(post["draft"], draft);
+            assert_eq!(post["schedule_blocked"], true);
+
+            let publish = json!({"draft": false, "publish_at": ""});
+            house.put(&token, &uri, publish, StatusCode::OK).await;
+            let post = house.get(&token, &uri).await;
+            assert_eq!(post["draft"], false);
+            assert_eq!(post["title"], "Edited");
+            assert_eq!(post.get("schedule_blocked"), None);
+            let edit = json!({"title": "Edited again"});
+            house.put(&token, &uri, edit, StatusCode::OK).await;
+        }
+    }
+}
+
+/// The author sets a new time while the save of an administrator is on its way.
+#[tokio::test]
+async fn a_save_that_comes_after_the_end_of_the_block_finds_no_post() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    let edit = json!({"body": "Changed"});
+    let hit = {
+        let armed = check_points::count("admin");
+        house
+            .put(&token, &uri("wiki", "orphan"), edit.clone(), StatusCode::OK)
+            .await;
+        let hits = armed.hits();
+        hits.iter().position(|hit| *hit == "after-gate").unwrap()
+    };
+    let missing = house
+        .put(
+            &token,
+            &uri("wiki", "no-such-post"),
+            edit.clone(),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+
+    let (_armed, pause) = check_points::pause_at("admin", hit);
+    let state = house.state.clone();
+    let save = tokio::spawn(async move {
+        let save = put_request(&uri("wiki", "blocked"), Some(&token), edit);
+        request(&state, save, StatusCode::NOT_FOUND).await
+    });
+    let (_, label) = pause.started.await.unwrap();
+    assert_eq!(label, "after-gate");
+    grant_space_role(&house.state.pool, house.author, "wiki", "author").await;
+    house
+        .put(
+            &house.author_token,
+            &uri("wiki", "blocked"),
+            json!({"publish_at": NEW}),
+            StatusCode::OK,
+        )
+        .await;
+    pause.resume.send(()).unwrap();
+
+    assert_eq!(save.await.unwrap(), missing);
+    let file = house.file("wiki", "blocked");
+    assert!(
+        file.contains(NEW) && file.trim_end().ends_with("Body"),
+        "{file}"
+    );
+}
+
+/// A post with a document record follows the rules of its record.
+#[tokio::test]
+async fn an_address_of_a_document_record_does_not_open_to_an_administrator() {
+    let desk = desk().await;
+    let pool = &desk.state.pool;
+    let (admin, token) = create_test_user(pool, "admin", Role::Admin).await;
+    grant_space_role(pool, admin, "news", "editor").await;
+    let filed = uri("news", "filed");
+    let post = desk.get(Some(&token), &filed).await;
+    assert_eq!(post["schedule_blocked"], true);
+    sqlx::query(
+        "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) \
+         VALUES('news','general','filed',$1,'general','filed')",
+    )
+    .bind(&desk.record.post_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    let read = get_request(&filed, Some(&token));
+    request(&desk.state, read, StatusCode::NOT_FOUND).await;
+}

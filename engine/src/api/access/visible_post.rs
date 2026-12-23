@@ -9,7 +9,9 @@
 //! from one that never existed. A share token's signature, expiry and post path are
 //! checked before any lookup, so a bad token answers the same for every post.
 //!
-//! A system admin gets no access from the system role.
+//! A system admin gets no access from the system role, with one exception: the
+//! editor opens and saves a post for them while its schedule is blocked and they
+//! may write in its space ([`Purpose::Edit`]).
 
 use std::sync::Arc;
 
@@ -38,6 +40,18 @@ pub(crate) enum PostAccess {
     Grant,
     /// A private post opened by a current share link.
     ShareToken,
+    /// A post whose schedule is blocked, for a site administrator who may write
+    /// in its space.
+    Blocked,
+}
+
+/// What the caller wants of a post.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// Load the post into the editor or save it from there.
+    Edit,
+    /// Everything else, such as its history, its shares, moving or deleting it.
+    Read,
 }
 
 /// The one answer for a post the caller may not learn about.
@@ -162,6 +176,7 @@ pub(crate) async fn access_to(
 /// A post the caller may see, with its source parsed if it parses.
 struct Located {
     parsed: Result<(Frontmatter, String), ApiError>,
+    access: PostAccess,
     /// The publication time of the post does not publish it, and the caller is
     /// told so: its author, or a site administrator who may write in the space.
     schedule_blocked: bool,
@@ -180,6 +195,7 @@ async fn locate(
     category: &str,
     slug: &str,
     share_token: Option<&str>,
+    purpose: Purpose,
 ) -> Result<Located, ApiError> {
     validate_slug(space)?;
     validate_slug(category)?;
@@ -224,10 +240,24 @@ async fn locate(
         draft,
         scheduled,
     };
-    let access = access_to(state, user, &facts, claim.as_ref())
+    let access = if let Some(access) = access_to(state, user, &facts, claim.as_ref()).await? {
+        access
+    } else if purpose == Purpose::Edit
+        && let (Ok((frontmatter, _)), Some(user)) = (&parsed, user)
+        && blocked_for_administrator(
+            state,
+            user,
+            &post_location(space, category, slug),
+            frontmatter.publish_at.as_deref(),
+        )
         .await?
-        .ok_or_else(post_hidden)?;
+    {
+        PostAccess::Blocked
+    } else {
+        return Err(post_hidden());
+    };
     let schedule_blocked = match (&parsed, user) {
+        _ if access == PostAccess::Blocked => true,
         (Ok((frontmatter, _)), Some(user))
             if matches!(access, PostAccess::Author | PostAccess::DraftShare) =>
         {
@@ -240,10 +270,24 @@ async fn locate(
     };
     Ok(Located {
         parsed,
+        access,
         schedule_blocked,
         author_id,
         source,
     })
+}
+
+/// Whether `user` may open the post as an administrator because `publish_at`,
+/// the publication time in its source, is blocked.
+async fn blocked_for_administrator(
+    state: &AppState,
+    user: &AuthUser,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    Ok(refuses(state, location, publish_at).await?
+        && sakka_db::post_documents::blocked_for_administrator(&state.pool, user.id, location)
+            .await?)
 }
 
 /// Whether the publication time in a post's source keeps it from being public.
@@ -291,23 +335,32 @@ pub(crate) async fn require_post_visible(
     category: &str,
     slug: &str,
 ) -> Result<Option<i64>, ApiError> {
-    Ok(locate(state, Some(user), space, category, slug, None)
-        .await?
-        .author_id)
+    Ok(locate(
+        state,
+        Some(user),
+        space,
+        category,
+        slug,
+        None,
+        Purpose::Read,
+    )
+    .await?
+    .author_id)
 }
 
 /// The shared gate's check for a route that names a post: the caller may see
-/// it ([`require_post_visible`]), or it is a managed record the document store
-/// shows the caller, such as the owner's draft that has no published source
-/// yet. Anything else answers like a missing post.
+/// it for `purpose`, or it is a managed record the document store shows the
+/// caller, such as the owner's draft that has no published source yet. Anything
+/// else answers like a missing post.
 pub(crate) async fn require_post_in_view(
     state: &Arc<AppState>,
     user: &AuthUser,
     space: &str,
     category: &str,
     slug: &str,
+    purpose: Purpose,
 ) -> Result<(), ApiError> {
-    let hidden = match require_post_visible(state, user, space, category, slug).await {
+    let hidden = match locate(state, Some(user), space, category, slug, None, purpose).await {
         Ok(_) => return Ok(()),
         Err(error) if error.status() == axum::http::StatusCode::NOT_FOUND => error,
         Err(error) => return Err(error),
@@ -333,6 +386,7 @@ pub(crate) async fn require_post_in_view(
 pub(crate) struct VisiblePost {
     frontmatter: Frontmatter,
     body: String,
+    access: PostAccess,
     schedule_blocked: bool,
     source: PostSource,
 }
@@ -348,11 +402,33 @@ impl VisiblePost {
         slug: &str,
         share_token: Option<&str>,
     ) -> Result<VisiblePost, ApiError> {
-        let located = locate(state, user, space, category, slug, share_token).await?;
+        Self::resolve_for(
+            state,
+            user,
+            space,
+            category,
+            slug,
+            share_token,
+            Purpose::Read,
+        )
+        .await
+    }
+
+    async fn resolve_for(
+        state: &Arc<AppState>,
+        user: Option<&AuthUser>,
+        space: &str,
+        category: &str,
+        slug: &str,
+        share_token: Option<&str>,
+        purpose: Purpose,
+    ) -> Result<VisiblePost, ApiError> {
+        let located = locate(state, user, space, category, slug, share_token, purpose).await?;
         let (frontmatter, body) = located.parsed?;
         Ok(VisiblePost {
             frontmatter,
             body,
+            access: located.access,
             schedule_blocked: located.schedule_blocked,
             source: located.source,
         })
@@ -360,6 +436,10 @@ impl VisiblePost {
 
     pub(crate) fn frontmatter(&self) -> &Frontmatter {
         &self.frontmatter
+    }
+
+    pub(crate) fn access(&self) -> PostAccess {
+        self.access
     }
 
     /// Whether to tell the caller that the post's publication time does not
@@ -386,6 +466,33 @@ impl FromRequestParts<Arc<AppState>> for VisiblePost {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
+        Self::from_route(parts, state, Purpose::Read).await
+    }
+}
+
+/// The post of the route for the editor: a [`VisiblePost`], or one a site
+/// administrator may open because its schedule is blocked.
+pub(crate) struct EditorPost(pub(crate) VisiblePost);
+
+impl FromRequestParts<Arc<AppState>> for EditorPost {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        VisiblePost::from_route(parts, state, Purpose::Edit)
+            .await
+            .map(Self)
+    }
+}
+
+impl VisiblePost {
+    async fn from_route(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+        purpose: Purpose,
+    ) -> Result<Self, ApiError> {
         let params = RawPathParams::from_request_parts(parts, state)
             .await
             .map_err(|_| post_hidden())?;
@@ -407,13 +514,14 @@ impl FromRequestParts<Arc<AppState>> for VisiblePost {
                 crate::api::posts::try_extract_auth(state, origin, &parts.headers).await
             }
         };
-        VisiblePost::resolve(
+        Self::resolve_for(
             state,
             user.as_ref(),
             &space,
             &category,
             &slug,
             query.token.as_deref(),
+            purpose,
         )
         .await
     }
