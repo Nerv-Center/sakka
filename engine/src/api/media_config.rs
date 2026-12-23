@@ -41,6 +41,9 @@ pub struct MediaConfigResponse {
     /// The usable default for uploads, or null if the selection is unavailable.
     #[schemars(schema_with = "upload_default_schema")]
     pub upload_default: Option<String>,
+    /// The usable default for uploads to private spaces, or null if there is none.
+    #[schemars(schema_with = "upload_default_schema")]
+    pub private_upload_default: Option<String>,
     /// All configured backends.
     pub backends: Vec<BackendConfigResponse>,
     /// Whether S3 support is compiled in.
@@ -50,7 +53,7 @@ pub struct MediaConfigResponse {
     pub restart_required: Vec<String>,
 }
 
-// This field is always serialized, including when its value is null.
+// These fields are always serialized, including when their value is null.
 fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     <Option<String> as schemars::JsonSchema>::json_schema(generator)
 }
@@ -155,6 +158,7 @@ fn build_response(config: &SiteConfig, state: &AppState) -> MediaConfigResponse 
         default_backend,
         selected_upload_backend: selection.selected,
         upload_default: selection.effective,
+        private_upload_default: selection.private_effective,
         backends,
         s3_available: cfg!(feature = "s3"),
         restart_required: MediaBackendDefinitions::read(&config.media).differing_from(loaded),

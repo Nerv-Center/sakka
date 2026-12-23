@@ -8,6 +8,7 @@ export function useMediaPageUpload(
   config: Ref<MediaConfigResponse | null>,
   error: Ref<string>,
   targetSpace: () => string | undefined | null,
+  targetIsPrivate: () => boolean,
   reloadAfterUpload: () => Promise<void>,
   reloadUsage: () => void,
 ) {
@@ -31,7 +32,11 @@ export function useMediaPageUpload(
 
   // Null follows the default. An empty string requires a fresh selection.
   const backendChoice = ref<string | null>(null)
-  const effectiveDefault = computed(() => refreshFailed.value ? null : config.value?.upload_default ?? null)
+  const effectiveDefault = computed(() => {
+    if (refreshFailed.value) return null
+    const name = targetIsPrivate() ? config.value?.private_upload_default : config.value?.upload_default
+    return name ?? null
+  })
   const uploadBackends = computed(() => refreshFailed.value
     ? []
     : (config.value?.backends ?? []).filter(backend => backend.upload_available))

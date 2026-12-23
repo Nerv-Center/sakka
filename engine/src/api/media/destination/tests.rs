@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
 
+mod private_space;
+
 const SITE: &str = "title = 'Storage test'\nbase_url = 'http://localhost:8080'\n";
 const BOTH_BACKENDS: &str = "
 [media.backends.local]

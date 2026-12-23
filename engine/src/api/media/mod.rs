@@ -361,22 +361,22 @@ mod enqueue_policy_tests {
 /// home space's `visibility`.
 ///
 /// - Scoped path `"{space}/file.png"` → `true` iff the space's visibility is
-///   `"private"`. Spaces that don't exist or fail to load default to public
-///   (matches the rest of the visibility model — unknown spaces are public).
+///   `"private"`. Spaces that don't exist default to public (matches the rest
+///   of the visibility model — unknown spaces are public).
 /// - Unscoped (`"logo.png"`) or `_meta/` paths → always `false` (public).
 ///
-/// Returns the derived flag synchronously; never errors. This is the default
-/// applied at upload time; admins can later flip the flag via `set_visibility`.
-async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> bool {
-    match media::scoped_prefix(filename) {
-        Some(space_slug) => sakka_db::spaces::get(pool, space_slug)
-            .await
-            .ok()
-            .flatten()
-            .map(|s| !s.visibility.is_readable_without_role())
-            .unwrap_or(false),
-        None => false,
-    }
+/// A space that cannot be read is an error, never a public file. This is the
+/// default applied at upload time; admins can later flip the flag via
+/// `set_visibility`.
+async fn derive_is_private_from_space(
+    pool: &sakka_db::Pool,
+    filename: &str,
+) -> Result<bool, sqlx::Error> {
+    let Some(space_slug) = media::scoped_prefix(filename) else {
+        return Ok(false);
+    };
+    let space = sakka_db::spaces::get(pool, space_slug).await?;
+    Ok(space.is_some_and(|space| !space.visibility.is_readable_without_role()))
 }
 
 /// Insert fixture metadata after deriving the upload's initial privacy.

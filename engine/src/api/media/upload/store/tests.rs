@@ -448,3 +448,70 @@ async fn retrying_an_uncertain_upload_keeps_its_name() {
             .is_none()
     );
 }
+
+/// Storage outside the project folder, as S3 is.
+struct RemoteStorage(Arc<dyn sakka_media::MediaBackend>);
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for RemoteStorage {
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.0.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        self.0.upload_new(name, data, mime).await
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.0.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.0.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.0.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        self.0.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn a_space_turned_private_during_an_upload_keeps_the_file_off_remote_storage() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let (mut state, user, mut row, hash) = fixture(temporary.path()).await;
+    let shared = Arc::get_mut(&mut state).unwrap();
+    let local = shared.backend("local").unwrap().clone();
+    shared
+        .media_backends
+        .insert("local".into(), Arc::new(RemoteStorage(local)));
+    row.filename = "vault/late.pdf".into();
+    row.is_private = false;
+    let admission = admit(&state, &row).await;
+    sqlx::query("UPDATE spaces SET visibility = 'private' WHERE slug = 'vault'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let result = store_upload(
+        state.clone(),
+        row.clone(),
+        Bytes::from_static(b"original"),
+        admission,
+        &user,
+        Some(hash),
+        UploadLimits::default(),
+    )
+    .await;
+    let refused = result.err().expect("the upload must be sent again");
+    assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
+    assert!(!temporary.path().join("media/vault/late.pdf").exists());
+    assert!(
+        sakka_db::media::find(&state.pool, &row.filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

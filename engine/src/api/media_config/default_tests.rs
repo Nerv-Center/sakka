@@ -221,3 +221,22 @@ async fn admin_media_config_paths_return_the_router_fallback() {
         assert_eq!(body, json!({ "error": "invalid or missing token" }));
     }
 }
+
+#[tokio::test]
+async fn the_config_names_the_storage_of_private_uploads() {
+    let s3_default = format!("{BASE}[media]\ndefault_upload_backend = 'cold'\n{BACKENDS}");
+    let only_s3 = format!("{BASE}[media.backends.cold]\ntype = 's3'\n");
+    for (toml, private) in [
+        (format!("{BASE}{BACKENDS}"), Some("local")),
+        (s3_default, Some("local")),
+        (only_s3, None),
+    ] {
+        let running = server(&toml).await;
+        let body = get_config(&running).await;
+        assert_eq!(
+            body.get("private_upload_default"),
+            Some(&json!(private)),
+            "{toml}"
+        );
+    }
+}

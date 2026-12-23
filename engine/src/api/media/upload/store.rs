@@ -71,6 +71,13 @@ pub(super) async fn store_upload(
                     return Err(ApiError::not_found("Space not found"));
                 }
             };
+            // The space can turn private after the handler chose the storage.
+            if row.is_private && !original.is_private && backend.local_directory().is_none() {
+                uploads::reject(claim, previous.as_ref(), &row.filename).await?;
+                return Err(ApiError::conflict(
+                    "The space became private during the upload. Upload the file again.",
+                ));
+            }
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
                     let (row, claim) = uploads::publish_held(claim, &row, requester).await?;

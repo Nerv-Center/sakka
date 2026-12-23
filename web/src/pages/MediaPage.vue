@@ -62,7 +62,7 @@ const {
   showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
   canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
   onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
-} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, reloadAfterUpload, () => { void usageLine.value?.reload() })
+} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, uploadTargetIsPrivate, reloadAfterUpload, () => { void usageLine.value?.reload() })
 
 // Selection
 const selected = ref<AdminMediaEntry | null>(null)
@@ -387,6 +387,11 @@ function uploadTargetSpace(): string | undefined | null {
   if (uploadSpace.value) return uploadSpace.value
   if (activeSpace.value !== 'all' && activeSpace.value !== 'shared') return activeSpace.value
   return undefined
+}
+
+function uploadTargetIsPrivate(): boolean {
+  const target = uploadTargetSpace()
+  return spaces.value.some(space => space.slug === target && space.visibility === 'private')
 }
 
 /** Files before a refused one in the same batch are stored, so the list reloads either way. */

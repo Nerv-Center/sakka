@@ -50,7 +50,8 @@ pub async fn upload(
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
     let mut expected_default: Option<String> = None;
-    let mut implicit_backend: Option<String> = None;
+    // Keyed by the file's privacy: one request can name several spaces.
+    let mut implicit_backends: HashMap<bool, String> = HashMap::new();
     let mut destination_leases = HashMap::new();
     let mut reuse_config = None;
     let mut upload_limits: Option<(UploadLimits, u64)> = None;
@@ -154,35 +155,51 @@ pub async fn upload(
             require_space_write(&state.pool, &auth_user, space).await?;
         }
 
-        let target_backend = backend_name.as_deref().or(implicit_backend.as_deref());
+        // Apply space prefix if provided
+        let scoped_name = match &space_prefix {
+            Some(space) => format!("{}/{}", space, file_name),
+            None => file_name.clone(),
+        };
+
+        // Default the file's privacy from the home space's visibility:
+        // scoped uploads to a private space → private; otherwise → public.
+        let is_private = derive_is_private_from_space(&state.pool, &scoped_name)
+            .await
+            .map_err(|error| {
+                ApiError::internal_fault(format!("space lookup for an upload failed: {error}"))
+            })?;
+
+        let target_backend = backend_name
+            .as_ref()
+            .or_else(|| implicit_backends.get(&is_private));
         if target_backend.is_none_or(|name| !destination_leases.contains_key(name)) {
             let guard =
                 crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
             let config = crate::site_config::load(guard.project()).await?;
             let selection = UploadSelection::resolve(&state, &config.media);
-            if let Some(expected) = expected_default.take() {
-                if selection.effective.as_deref() != Some(expected.as_str()) {
-                    return Err(ApiError::conflict(
-                        "The upload default changed. Refresh the upload destinations and select the files again.",
-                    ));
-                }
-                implicit_backend = selection.effective.clone();
+            let implicit = selection.implicit(is_private);
+            let needs_local =
+                backend_name.is_none() && is_private && selection.lacks_private_storage();
+            if let Some(expected) = expected_default.take()
+                && !needs_local
+                && implicit.as_ref().ok() != Some(&expected.as_str())
+            {
+                return Err(ApiError::conflict(
+                    "The upload default changed. Refresh the upload destinations and select the files again.",
+                ));
             }
-            if let Some(name) = &backend_name {
+            let name = if let Some(name) = &backend_name {
                 if !selection.available.contains(name) {
                     return Err(refuse_explicit_backend(&state, &config.media, name));
                 }
-            } else if implicit_backend.is_none() {
-                implicit_backend = Some(selection.effective.ok_or_else(|| {
-                    tracing::debug!(backend = %selection.selected, "Upload default is unavailable");
-                    ApiError::conflict("The upload default is unavailable. Select another backend.")
-                })?);
-            }
-            let name = backend_name.as_ref().or(implicit_backend.as_ref()).expect(
-                "the explicit destination was checked or the implicit destination was resolved",
-            );
-            let lease = DestinationLease::shared(guard.project(), name).await?;
-            destination_leases.insert(name.clone(), lease);
+                name.clone()
+            } else {
+                let name = implicit?.to_owned();
+                implicit_backends.insert(is_private, name.clone());
+                name
+            };
+            let lease = DestinationLease::shared(guard.project(), &name).await?;
+            destination_leases.insert(name, lease);
         }
 
         let (data, sha256, permit) = cpu::prepare(
@@ -194,26 +211,16 @@ pub async fn upload(
         )
         .await?;
 
-        // Apply space prefix if provided
-        let scoped_name = match &space_prefix {
-            Some(space) => format!("{}/{}", space, file_name),
-            None => file_name.clone(),
-        };
-
         let size = data.len() as i64;
 
         let target_backend = backend_name
             .as_deref()
-            .or(implicit_backend.as_deref())
+            .or_else(|| implicit_backends.get(&is_private).map(String::as_str))
             .expect("file destination resolved before processing");
         let media_backend = state
             .backend(target_backend)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
 
-        // Record in the media DB so ownership and metadata are queryable.
-        // Default the file's privacy from the home space's visibility:
-        // scoped uploads to a private space → private; otherwise → public.
-        let is_private = derive_is_private_from_space(&state.pool, &scoped_name).await;
         let folder = scoped_name
             .rsplit_once('/')
             .map_or("", |(folder, _)| folder);
@@ -264,6 +271,7 @@ pub async fn upload(
         )
         .await?;
         let now = sakka_content::dates::now_seconds();
+        // Record in the media DB so ownership and metadata are queryable.
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
         let media_row = sakka_db::media::MediaRow {

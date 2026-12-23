@@ -17,7 +17,7 @@ vi.mock('@/api/media', () => ({
       { name: 'local', type: 'local', path_style: false, upload_available: true },
       { name: 'media-s3', type: 's3', path_style: false, upload_available: true },
     ],
-    default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', s3_available: true,
+    default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', private_upload_default: 'local', s3_available: true,
   }),
   getUploadUsage: vi.fn().mockResolvedValue(null),
   getMediaUsage: vi.fn().mockResolvedValue([]), uploadMedia: vi.fn(), deleteMedia: vi.fn(), bulkDeleteMedia: vi.fn(), downloadMediaZip: vi.fn(), bulkMoveMedia: vi.fn(), setMediaVisibility: vi.fn(),
