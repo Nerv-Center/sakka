@@ -8,7 +8,11 @@ use crate::api::media::*;
 /// in the DB that the caller is not authorised to view (via the same
 /// space/uploader check used by the `/media/{path}` serving endpoint).
 ///
-/// Items present on the filesystem but absent from the DB (e.g. theme
+/// The default storage lists its own files. Files on the other storages come
+/// from their `media` rows, up to 500 for each storage, so no other storage is
+/// asked for a listing.
+///
+/// Items present on the default storage but absent from the DB (e.g. theme
 /// scaffolding assets, files restored out-of-band) inherit their space's
 /// privacy. Files scoped to a missing space are hidden. Unscoped files and
 /// public-space files remain public.
@@ -84,7 +88,92 @@ pub async fn list(
         }
         visible.push(entry);
     }
+
+    // A file's row says which storage holds it, so its entry replaces a copy
+    // of the same name on the default storage.
+    let elsewhere = on_other_storages(&state, &auth_user, &blocked).await?;
+    if !elsewhere.is_empty() {
+        let names: std::collections::HashSet<&str> =
+            elsewhere.iter().map(|entry| entry.name.as_str()).collect();
+        visible.retain(|entry| !names.contains(entry.name.as_str()));
+        visible.extend(elsewhere);
+        visible.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(Json(visible))
+}
+
+/// The most files `GET /api/media` adds from one storage besides the default:
+/// the newest ones the caller may see.
+const OTHER_STORAGE_LIMIT: usize = 500;
+
+/// Rows read at a time while looking for files the caller may see.
+const ROW_BATCH: i64 = 500;
+
+/// The files the caller may see on running storages the default one does not
+/// list. Local storages share one folder, so a local default lists them all.
+async fn on_other_storages(
+    state: &AppState,
+    user: &AuthUser,
+    blocked: &std::collections::HashSet<String>,
+) -> Result<Vec<MediaEntry>, ApiError> {
+    let is_local = |name: &String| state.local_media_backends.contains(name);
+    let default_is_local = is_local(&state.default_backend);
+    let others: Vec<&String> = state
+        .media_backends
+        .keys()
+        .filter(|name| **name != state.default_backend && !(default_is_local && is_local(name)))
+        .collect();
+    if others.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let config = crate::site_config::load(&state.project_dir).await?;
+    let mut scopes = std::collections::HashMap::new();
+    let mut entries = Vec::new();
+    for storage in others {
+        let mut found = 0;
+        let mut offset = 0_i64;
+        'storage: loop {
+            let rows = sakka_db::media::list_filtered(
+                &state.pool,
+                None,
+                None,
+                Some(storage),
+                ROW_BATCH,
+                offset,
+            )
+            .await?;
+            let batch_len = rows.len() as i64;
+            for row in rows {
+                let row = row.row;
+                if blocked.contains(&row.filename) {
+                    continue;
+                }
+                let Some(is_private) =
+                    admin_media_visibility(state, user, &row, &mut scopes).await?
+                else {
+                    continue;
+                };
+                let url =
+                    resolve_media_url(state, &config.media, storage, &row.filename, is_private)
+                        .await;
+                entries.push(MediaEntry {
+                    url,
+                    name: row.filename,
+                    size: u64::try_from(row.size).unwrap_or_default(),
+                });
+                found += 1;
+                if found == OTHER_STORAGE_LIMIT {
+                    break 'storage;
+                }
+            }
+            if batch_len < ROW_BATCH {
+                break;
+            }
+            offset += batch_len;
+        }
+    }
+    Ok(entries)
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -263,8 +352,8 @@ pub(super) async fn admin_media_visibility(
 /// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
 ///
 /// Returns media metadata from the DB index, optionally filtered by uploader.
-/// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
-/// this returns richer metadata including uploader, sha256, url, and uploader name.
+/// Unlike `GET /api/media`, which also lists files without a row, this returns
+/// richer metadata including uploader, sha256, url, and uploader name.
 pub async fn list_admin(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
