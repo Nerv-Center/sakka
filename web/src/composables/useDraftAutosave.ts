@@ -12,6 +12,8 @@ interface DraftFields extends EditorFormRefs {
   selectedSpace: Ref<string>
   selectedCategory: Ref<string>
   isNew: Ref<boolean>
+  /** Whether the user may change only a part of the post. */
+  limitedEditing: Ref<boolean>
   editorView: Ref<import('@codemirror/view').EditorView | null>
 }
 interface UseDraftAutosaveOptions {
@@ -68,6 +70,11 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     cancelPending()
     draftTimer = setTimeout(persistDraft, opts.intervalMs?.value ?? 2000)
   }
+  /** Puts the copy into the form, without the fields that the user may no longer change. */
+  function applyCopy(data: DraftData) {
+    const { title, body, publishAt, draft, versionNote } = data
+    applyEditorForm(fields, fields.limitedEditing.value ? { title, body, publishAt, draft, versionNote } : data)
+  }
   function loadDraft() {
     pendingDraft.value = null
     const key = draftKey()
@@ -81,7 +88,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
         const same = Object.entries(readEditorForm(fields)).every(([k, v]) =>
           !(k in data) || JSON.stringify(data[k as keyof DraftData]) === JSON.stringify(v))
         if (!fields.isNew.value && same) { localStorage.removeItem(key); return }
-        applyEditorForm(fields, data)
+        applyCopy(data)
         if (fields.isNew.value) {
           if (data.space && !fields.selectedSpace.value) fields.selectedSpace.value = data.space
           if (data.category && !fields.selectedCategory.value) fields.selectedCategory.value = data.category
@@ -92,7 +99,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
   function restoreDraft() {
     if (!pendingDraft.value) return
     const data = pendingDraft.value
-    applyEditorForm(fields, data)
+    applyCopy(data)
     fields.editorView.value?.dispatch({
       changes: { from: 0, to: fields.editorView.value.state.doc.length, insert: data.body },
     })

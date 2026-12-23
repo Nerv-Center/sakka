@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ref } from 'vue'
 import { useDraftAutosave } from './useDraftAutosave'
+import { applyEditorForm, readEditorForm } from '@/editor/editor-form'
 
 function makeFields(overrides: Record<string, unknown> = {}) {
   return {
@@ -16,6 +17,7 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     selectedSpace: ref(''),
     selectedCategory: ref(''),
     isNew: ref(true),
+    limitedEditing: ref(false),
     editorView: ref(null),
     ...overrides,
   }
@@ -57,6 +59,26 @@ describe('useDraftAutosave', () => {
     fields.byline.value = 'Current author'
     autosave.loadDraft()
     expect(fields.byline.value).toBe('Current author')
+  })
+
+  it.each(['opened', 'restored'])('takes only what may be changed from a copy that is %s for a post changed in part', (way) => {
+    const fields = makeFields({ slug: ref('due'), selectedSpace: ref('home'), selectedCategory: ref('general'), isNew: ref(false) })
+    const autosave = useDraftAutosave(fields, { accountId: 'tester' })
+    const stored = readEditorForm(fields)
+    const copy = {
+      title: 'Edited', body: 'Edited text', tags: ['new'], summary: 'New', byline: 'Aya', draft: false, date: '2026-01-02', publishAt: '2100-01-01T09:00:00Z',
+      visibility: 'private', sticky: true, parentCategory: 'general', parentSlug: 'up', license: 'Own terms', cover: '/a.png',
+      customSlug: 'other', slugEditing: true, slugManuallyEdited: true, versionNote: 'Why',
+    }
+    applyEditorForm(fields, copy)
+    autosave.persistDraft()
+    applyEditorForm(fields, stored)
+    fields.limitedEditing.value = true
+    if (way === 'restored') autosave.setServerHash('Another', 'text')
+    autosave.loadDraft()
+    if (way === 'restored') autosave.restoreDraft()
+    const { title, body, draft, publishAt, versionNote } = copy
+    expect(readEditorForm(fields)).toEqual({ ...stored, title, body, draft, publishAt, versionNote })
   })
 
   // ── draftKey ──────────────────────────────────────────────────────
