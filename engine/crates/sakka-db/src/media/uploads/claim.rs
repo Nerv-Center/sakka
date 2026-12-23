@@ -31,6 +31,8 @@ pub struct Claim {
     pub(super) retained: Vec<String>,
     /// The claimed names that no earlier claim had left blocked.
     pub(super) open_before: Vec<String>,
+    /// Whether a copy of the files may be left that is not on record yet.
+    pub(super) replica_on_drop: bool,
     pub(super) armed: bool,
     pub(super) unknown_on_drop: bool,
 }
@@ -120,8 +122,12 @@ impl Claim {
     }
 
     /// [`Self::retain_replica`] in a transaction of its own, for a copy found
-    /// or left behind outside a metadata change.
-    pub async fn record_replica(&self) -> Result<()> {
+    /// or left behind outside a metadata change. The file in use is not in
+    /// doubt, so when this fails, dropping the claim records the copy and
+    /// leaves the file readable.
+    pub async fn record_replica(&mut self) -> Result<()> {
+        self.replica_on_drop = true;
+        self.storage_confirmed();
         let mut tx = self.transaction().await?;
         self.retain_replica(&mut tx).await?;
         tx.commit().await?;
@@ -199,11 +205,12 @@ impl Drop for Claim {
         let token = self.token.clone();
         let unknown = self.unknown_on_drop;
         let open_before = std::mem::take(&mut self.open_before);
+        let replica = self.replica_on_drop;
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if unknown {
                     let _ = mark_uncertain(&pool, &token).await;
-                } else if let Err(error) = put_back(&pool, &token, &open_before).await {
+                } else if let Err(error) = put_back(&pool, &token, &open_before, replica).await {
                     eprintln!("media claim cleanup failed: {error}");
                 }
             });
@@ -212,25 +219,28 @@ impl Drop for Claim {
 }
 
 /// Leave the names of a claim that changed nothing in storage as they were
-/// before it: those in `open_before` readable, the others blocked.
-async fn put_back(pool: &Pool, token: &str, open_before: &[String]) -> Result<()> {
+/// before it: those in `open_before` readable, the others blocked. `replica`
+/// records that a copy of the files may be left elsewhere.
+async fn put_back(pool: &Pool, token: &str, open_before: &[String], replica: bool) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    for name in open_before {
+        sqlx::query(crate::sq(
+            "UPDATE media_uploads SET verified = TRUE, backend = NULL,
+             retain_authority = retain_authority OR $1
+             WHERE filename = $2 AND token = $3 AND pending = TRUE",
+        ))
+        .bind(replica)
+        .bind(name)
+        .bind(token)
+        .execute(&mut **tx)
+        .await?;
+    }
     sqlx::query(crate::sq(
         "DELETE FROM media_uploads WHERE token = $1 AND retain_authority = FALSE",
     ))
     .bind(token)
     .execute(&mut **tx)
     .await?;
-    for name in open_before {
-        sqlx::query(crate::sq(
-            "UPDATE media_uploads SET verified = TRUE, backend = NULL
-             WHERE filename = $1 AND token = $2 AND pending = TRUE",
-        ))
-        .bind(name)
-        .bind(token)
-        .execute(&mut **tx)
-        .await?;
-    }
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET pending = FALSE WHERE token = $1",
     ))

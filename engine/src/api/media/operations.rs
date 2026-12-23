@@ -222,7 +222,7 @@ pub(super) async fn move_not_recorded(
 /// record, before its commit was sent. The source still holds the file in use,
 /// and the name keeps a record of the copy at the destination.
 pub(super) async fn storage_move_not_recorded(
-    claim: sakka_db::media::uploads::Claim,
+    mut claim: sakka_db::media::uploads::Claim,
     filename: &str,
 ) {
     let ended = async {

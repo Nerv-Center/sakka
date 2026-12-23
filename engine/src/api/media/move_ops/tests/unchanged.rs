@@ -695,6 +695,52 @@ async fn a_database_error_before_the_first_write_leaves_the_file_as_it_was() {
 }
 
 #[tokio::test]
+async fn a_copy_whose_record_fails_leaves_the_file_readable() {
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    // The write whose result is unknown, or none: then the source stays
+    // behind after the move.
+    for failing in [Some("a.mov"), Some(thumbnail.as_str()), None] {
+        let case = format!("{failing:?}");
+        let setup = Setup::with_other(failing, false, false).await;
+        let pool = &setup.state.pool;
+        setup.add("a.mov").await;
+        let local = setup.state.backend("local").unwrap();
+        if failing.is_some() {
+            local
+                .upload(&thumbnail, b"picture", "image/jpeg")
+                .await
+                .unwrap();
+        } else {
+            // A folder in place of the thumbnail, which no deletion removes.
+            let folder = setup.tmp.path().join("media").join(&thumbnail);
+            std::fs::create_dir_all(folder.join("inside")).unwrap();
+        }
+        // Only the record of a file that is still claimed fails.
+        let condition = "NEW.retain_authority AND NOT NEW.verified";
+        reject_write_when(pool, "media_uploads", "UPDATE", condition).await;
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": ["a.mov"],
+            "delete_source": true,
+        });
+        let status = setup.post("/admin/media/migrate", body).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{case}");
+        let freed = async {
+            while uploads::read_blocked(pool, "a.mov").await.unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(HANG_LIMIT, freed)
+            .await
+            .unwrap_or_else(|_| panic!("the file stays blocked, {case}"));
+        allow_write(pool, "media_uploads", "UPDATE").await;
+        assert!(setup.has_record("a.mov").await, "{case}");
+        let row = media::find(pool, "a.mov").await.unwrap().unwrap();
+        let expected = if failing.is_some() { "local" } else { "other" };
+        assert_eq!(row.backend, expected, "{case}");
+    }
+}
+
+#[tokio::test]
 async fn a_storage_move_the_database_did_not_record_keeps_the_original_in_use() {
     for (table, event) in [("media", "UPDATE"), ("audit_log", "INSERT")] {
         let setup = Setup::new().await;

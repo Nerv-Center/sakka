@@ -273,6 +273,7 @@ async fn acquire_inner(
         ended_versions,
         retained,
         open_before,
+        replica_on_drop: false,
         armed: true,
         unknown_on_drop: true,
     };
