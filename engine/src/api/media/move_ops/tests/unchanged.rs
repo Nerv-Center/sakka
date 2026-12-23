@@ -70,6 +70,18 @@ impl Setup {
             .status()
     }
 
+    async fn delete(&self, name: &str) -> StatusCode {
+        let request = Request::delete(format!("/media/{name}"))
+            .header("cookie", format!("sakka_session={}", self.session))
+            .body(Body::empty())
+            .unwrap();
+        crate::api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status()
+    }
+
     /// Upload `bytes` as `a.mov` without a space.
     async fn upload(&self, bytes: &[u8]) -> (StatusCode, serde_json::Value) {
         let mut body = b"--part\r\nContent-Disposition: form-data; name=\"file\"; \
@@ -353,4 +365,35 @@ async fn a_storage_move_with_an_unknown_result_can_be_tried_again() {
             assert!(local.get("a.mov").await.is_err(), "{case}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_name_whose_source_copy_stays_behind_is_only_used_again_as_private() {
+    let setup = Setup::new().await;
+    setup.add("a.mov").await;
+    // A folder in place of the thumbnail, which no deletion removes.
+    let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
+    let folder = setup.tmp.path().join("media").join(thumbnail);
+    std::fs::create_dir_all(folder.join("inside")).unwrap();
+    let body = serde_json::json!({
+        "source": "local", "destination": "other", "filenames": ["a.mov"],
+        "delete_source": true,
+    });
+    let status = setup.post("/admin/media/migrate", body).await;
+    assert_eq!(status, StatusCode::OK);
+    let pool = &setup.state.pool;
+    let moved = media::find(pool, "a.mov").await.unwrap().unwrap();
+    assert_eq!(moved.backend, "other");
+    assert!(!moved.is_private);
+    assert!(!uploads::read_blocked(pool, "a.mov").await.unwrap());
+    let local = setup.state.backend("local").unwrap();
+    assert_eq!(local.get("a.mov").await.unwrap(), BYTES);
+
+    assert_eq!(setup.delete("a.mov").await, StatusCode::OK);
+    let (claim, _) = uploads::reserve(pool, &moved, None, true)
+        .await
+        .unwrap()
+        .expect("the name is free");
+    let published = uploads::publish(claim, &moved, None).await.unwrap();
+    assert!(published.is_private);
 }

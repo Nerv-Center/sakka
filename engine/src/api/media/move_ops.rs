@@ -1174,6 +1174,7 @@ async fn migrate_owned(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!("source cleanup failed: {error}"),
                 ));
+                claim.record_replica().await?;
             }
         }
         claim.finish().await?;
