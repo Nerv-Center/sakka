@@ -14,7 +14,7 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
-const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus, scheduleBlocked, limitedEditing } = useEditorState()
+const { byline, versionNote, date, isEditing, publishAt, blockedTime, visibility, sticky, postStatus, scheduleBlocked, limitedEditing } = useEditorState()
 const scheduleBlockedLabel = useScheduleBlockedLabel()
 const { t: tLocale } = useLocale()
 const { date: formatDate, dateTime } = useUiDates()
@@ -27,7 +27,7 @@ const visibilityOptions = computed(() => [
 ])
 
 const statusLabel = computed(() => {
-  if (scheduleBlocked.value) return scheduleBlockedLabel(publishAt.value)
+  if (scheduleBlocked.value) return scheduleBlockedLabel(blockedTime.value)
   switch (postStatus.value) {
     case 'draft': return t('editor.publishingBlock.statusDraft')
     case 'scheduled': return t('editor.publishingBlock.statusScheduled')

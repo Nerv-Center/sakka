@@ -50,6 +50,11 @@ const editorView = shallowRef<EditorView | null>(null)
 const isNew = ref(true)
 const isEditing = computed(() => !!slug.value)
 
+/** Whether the space holds notes or wiki pages, which save without a button. */
+function savesItself(): boolean {
+  return editorKindOf(selectedSpace.value, allSpaces.value) !== 'blog'
+}
+
 function stateOf(post: StoredState): EditorPostStatus {
   return postStateOf({ draft: post.draft, publish_at: post.publishAt }) as EditorPostStatus
 }
@@ -65,14 +70,15 @@ function isPublic(): boolean {
  */
 const timeRemoved = computed(() => {
   if (draft.value || publishAt.value || limitedEditing.value) return false
-  if (editorKindOf(selectedSpace.value, allSpaces.value) === 'blog') return false
+  if (!savesItself()) return false
   return stored.value !== null && !stored.value.draft && !isPublic()
 })
 
 const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value || timeRemoved.value, publishAt: publishAt.value }))
 
-/** Whether the schedule is blocked: true until the form has another time, or none. */
-const scheduleBlocked = computed(() => blockedTime.value !== null && publishAt.value === blockedTime.value)
+/** Whether the schedule is blocked: true until the form has another time, or none, which an administrator cannot save. */
+const scheduleBlocked = computed(() => blockedTime.value !== null &&
+  (publishAt.value === blockedTime.value || (!publishAt.value && limitedEditing.value && savesItself())))
 
 // Slug helpers
 function clientSlugify(s: string): string {

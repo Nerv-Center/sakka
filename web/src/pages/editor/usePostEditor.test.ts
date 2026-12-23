@@ -7,6 +7,7 @@ import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
 import { useAuth } from '@/composables/useAuth'
 import { createsMissingNote, newNoteRoute, noteRoute } from '@/utils/note-paths'
+import Badge from '@/components/ui/Badge.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
 
@@ -301,6 +302,19 @@ describe('a page that loses its publication time', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(sent()).toEqual([[true, '']])
     expect(page.editor.postStatus.value).toBe('draft')
+  })
+
+  it.each([false, true])('keeps saying Schedule blocked to an administrator who empties the field (draft %s)', async (draft) => {
+    const time = '2026-10-01T09:00:00Z'
+    const page = await load({ publish_at: time, schedule_blocked: true, limited_editing: true, draft })
+    const label = () => page.wrapper.getComponent(Badge).text()
+    const before = label()
+    expect(before).toContain('Schedule blocked')
+    await empty(page)
+    expect(label()).toBe(before)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sent()).toEqual([[draft, time]])
+    expect(label()).toBe(before)
   })
 
   it('sends nothing for an article', async () => {

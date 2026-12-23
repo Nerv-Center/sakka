@@ -62,7 +62,7 @@ it.each(['header', 'panel'] as const)('shows Schedule blocked with the time inst
   const publishAt = '2099-12-26T09:00:00Z'
   state.value = {
     date: ref('2026-10-09'), byline: ref(''), versionNote: ref(''), isEditing: ref(true),
-    publishAt: ref(publishAt), visibility: ref('public'), sticky: ref(false), postStatus: ref('scheduled'), scheduleBlocked: ref(true),
+    publishAt: ref(publishAt), blockedTime: ref(publishAt), visibility: ref('public'), sticky: ref(false), postStatus: ref('scheduled'), scheduleBlocked: ref(true),
   }
   const wrapper = mount(PublishingBlock, { props: { zone }, global: { plugins: [i18n] } })
   const badge = wrapper.getComponent(Badge)
