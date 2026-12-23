@@ -6,6 +6,7 @@
 use anyhow::Result;
 
 use super::Pool;
+use crate::grant_authority::{GrantError, WriteActor};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BaitaiApiKey {
@@ -75,9 +76,24 @@ impl SubmitScope<'_> {
     }
 }
 
+/// Refuse an owner whose account is disabled. The account stays locked until
+/// `tx` ends, before any key is written, the order a disable takes them in: a
+/// disable either refuses the key here or revokes it afterwards.
+async fn ensure_owner_enabled(tx: &mut crate::WriteTransaction, owner: i64) -> Result<()> {
+    match WriteActor::enabled_requester(tx, owner).await {
+        Ok(_) => Ok(()),
+        Err(GrantError::Storage(error)) => Err(error),
+        Err(GrantError::Denied | GrantError::Hidden | GrantError::CredentialRevoked) => {
+            anyhow::bail!(
+                "the owner's account is disabled; enable the account or choose another owner"
+            )
+        }
+    }
+}
+
 /// Create a submit key owned by `scope.owner_user_id` reaching `scope`.
-/// `key_hash` must be `hex(sha256(raw))`. A scope that reaches nothing is
-/// refused.
+/// `key_hash` must be `hex(sha256(raw))`. A scope that reaches nothing and an
+/// owner whose account is disabled are refused.
 pub async fn create_submit(
     pool: &Pool,
     key_hash: &str,
@@ -87,6 +103,7 @@ pub async fn create_submit(
     scope.ensure_grantable()?;
     let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
+    ensure_owner_enabled(&mut tx, scope.owner_user_id).await?;
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_api_keys
             (key_hash, role, label, created_at, owner_user_id, space_scope, instance_media)
@@ -130,10 +147,11 @@ pub enum SetScope {
 
 /// Replace submit key `id`'s owner and whole scope in one write transaction.
 /// Worker keys, revoked keys and unknown ids are left unchanged, and so is
-/// every key when `scope` reaches nothing.
+/// every key when `scope` reaches nothing or its owner's account is disabled.
 pub async fn set_scope(pool: &Pool, id: i64, scope: SubmitScope<'_>) -> Result<SetScope> {
     scope.ensure_grantable()?;
     let mut tx = crate::begin_write(pool).await?;
+    ensure_owner_enabled(&mut tx, scope.owner_user_id).await?;
     let key = sqlx::query_as::<_, (String, bool)>(crate::sq(
         "SELECT role, revoked FROM baitai_api_keys WHERE id = $1",
     ))
@@ -367,5 +385,75 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(listed, ["news"]);
+    }
+
+    fn every_space(owner_user_id: i64) -> SubmitScope<'static> {
+        SubmitScope {
+            owner_user_id,
+            spaces: &[],
+            space_scope: SpaceScope::OwnerReadable,
+            instance_media: true,
+        }
+    }
+
+    async fn keys(pool: &Pool) -> Vec<(String, Option<i64>)> {
+        sqlx::query_as("SELECT key_hash, owner_user_id FROM baitai_api_keys ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_disabled_account_gets_no_submit_key() {
+        let pool = test_database().await;
+        let [ana, bo] = ["ana", "bo"].map(|name| {
+            let pool = pool.clone();
+            async move {
+                crate::users::create(&pool, name, "hash", crate::users::Role::User)
+                    .await
+                    .unwrap()
+            }
+        });
+        let (ana, bo) = (ana.await, bo.await);
+        let id = create_submit(&pool, "ana-key", "k", every_space(ana))
+            .await
+            .unwrap();
+        sqlx::query(crate::sq("UPDATE users SET disabled = TRUE WHERE id = $1"))
+            .bind(bo)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let created = create_submit(&pool, "bo-key", "k", every_space(bo)).await;
+        assert!(created.unwrap_err().to_string().contains("is disabled"));
+        let moved = set_scope(&pool, id, every_space(bo)).await;
+        assert!(moved.unwrap_err().to_string().contains("is disabled"));
+        assert_eq!(keys(&pool).await, [("ana-key".to_string(), Some(ana))]);
+    }
+
+    /// The account is being disabled in a transaction that has not committed.
+    #[tokio::test]
+    async fn a_submit_key_waits_for_a_running_disable_of_its_owner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = crate::test_support::concurrent_pool(tmp.path()).await;
+        let owner = crate::users::create(&pool, "ana", "hash", crate::users::Role::User)
+            .await
+            .unwrap();
+        let mut disable = crate::begin_write(&pool).await.unwrap();
+        sqlx::query("UPDATE users SET disabled = TRUE")
+            .execute(&mut **disable)
+            .await
+            .unwrap();
+        let (created, ()) = tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
+            tokio::join!(
+                create_submit(&pool, "late", "k", every_space(owner)),
+                async { disable.commit().await.unwrap() },
+            )
+        })
+        .await
+        .unwrap();
+        assert!(created.is_err());
+        assert!(keys(&pool).await.is_empty());
+        crate::test_support::cleanup(pool).await;
     }
 }
