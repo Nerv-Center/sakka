@@ -3,6 +3,7 @@ import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MediaEntry } from '@/api/types'
 import { uploadMedia } from '@/api/media'
+import { PartialUploadError } from '@/api/media-upload'
 import { isImageFile } from '@/utils/mediaTypes'
 import { mediaAddress } from '@/utils/mediaPath'
 import { rememberMediaUrls } from '@/composables/useMediaUrls'
@@ -130,17 +131,19 @@ function handleFind(file: MediaEntry) {
   emit('find', file)
 }
 
+function selectUploaded(entries: MediaEntry[]) {
+  if (entries.length > 0 && !props.multiSelect) void select(entries[0]!)
+}
+
 async function handleUpload(event: Event) {
   const input = event.target as HTMLInputElement
   if (!input.files?.length) return
   uploadError.value = ''
   try {
-    const entries = await uploadMedia(input.files, props.space || props.uploadSpace || undefined)
-    if (entries.length > 0 && !props.multiSelect) {
-      void select(entries[0]!)
-    }
+    selectUploaded(await uploadMedia(input.files, props.space || props.uploadSpace || undefined))
   } catch (e: unknown) {
     uploadError.value = toErrorMessage(e, t('editor.mediaBrowser.uploadFailed'))
+    if (e instanceof PartialUploadError) selectUploaded(e.entries)
   } finally {
     // Files stored before a refused one in the same selection are in the list too.
     emit('media-changed')

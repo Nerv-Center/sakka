@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { listAdminMedia, listMediaBackends, listSpaceMediaByName, migrateMedia, setDefaultUploadBackend, uploadMedia } from './media'
 import { HttpError } from './http-error'
 import { MAX_MEDIA_FILE_BYTES } from './media-upload'
+import { filesForTwoRequests, filesOf, refuseSecondUpload } from './media-upload.test-support'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -99,15 +100,6 @@ it.each([
   expect(body.get('expected_default')).toBe(expectedDefault ?? null)
 })
 
-/** Files that say how large they are without having that many bytes. */
-function filesOf(sizes: Record<string, number>): FileList {
-  return Object.entries(sizes).map(([name, size]) => {
-    const file = new File(['a'], name)
-    Object.defineProperty(file, 'size', { value: size })
-    return file
-  }) as unknown as FileList
-}
-
 it('uploadMedia sends nothing when a file is larger than the server stores', async () => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
@@ -129,6 +121,26 @@ it('uploadMedia sends files that are too large together in several requests', as
     .toEqual([['a.mov'], ['b.mov', 'c.mov'], ['d.mov']])
   expect(sent.map(body => [body.get('space'), body.get('backend')])).toEqual(Array(3).fill(['news', 'archive']))
   expect(entries.map(({ name }) => name)).toEqual(['a.mov', 'b.mov', 'c.mov', 'd.mov'])
+})
+
+it('uploadMedia gives the stored files with the error of a later request', async () => {
+  const stored = { name: 'first.png', url: '/media/first.png', size: 1 }
+  const fetch = refuseSecondUpload([stored], 'The upload default changed.', 409)
+  await expect(uploadMedia(filesForTwoRequests())).rejects.toMatchObject({
+    message: '1 of 3 files uploaded. The upload default changed.',
+    entries: [stored],
+    cause: expect.objectContaining({ message: 'The upload default changed.', status: 409 }),
+  })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('uploadMedia gives the stored files when the connection fails later', async () => {
+  const stored = { name: 'first.png', url: '/media/first.png', size: 1 }
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify([stored])))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch')))
+  await expect(uploadMedia(filesForTwoRequests()))
+    .rejects.toMatchObject({ message: '1 of 3 files uploaded. Failed to fetch', entries: [stored] })
 })
 
 it('knows the largest file the server stores', () => {

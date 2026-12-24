@@ -3,7 +3,7 @@ import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { API_BASE, request } from './http-request'
 import { HttpError } from './http-error'
-import { MAX_MEDIA_FILE_BYTES } from './media-upload'
+import { MAX_MEDIA_FILE_BYTES, PartialUploadError } from './media-upload'
 import { removeToken } from '@/utils/auth'
 import { downloadBlob } from '@/utils/download'
 import { validateResponse } from './validate'
@@ -67,8 +67,9 @@ function uploadGroups(files: FileList): File[][] {
 }
 
 /**
- * Uploads the files and returns the entries the server stored. After a failure, files sent before the refused one
- * can be stored.
+ * Uploads the files, in several requests when they are too large for one, and returns the entries the server stored.
+ * If a request fails after another one stored files, the error is a `PartialUploadError` with their entries. Files of
+ * the failed request that came before the refused one can be stored too.
  */
 export async function uploadMedia(
   files: FileList,
@@ -84,7 +85,13 @@ export async function uploadMedia(
     }
   }
   const entries: MediaEntry[] = []
-  for (const group of uploadGroups(files)) entries.push(...await uploadGroup(group, space, backend, expectedDefault))
+  for (const group of uploadGroups(files)) {
+    try {
+      entries.push(...await uploadGroup(group, space, backend, expectedDefault))
+    } catch (cause: unknown) {
+      throw entries.length > 0 ? new PartialUploadError(entries, files.length, cause) : cause
+    }
+  }
   return entries
 }
 

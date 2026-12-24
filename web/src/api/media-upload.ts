@@ -4,6 +4,7 @@ import { Value } from '@sinclair/typebox/value'
 import { API_BASE, expectedUserHeaders, signedOutBy } from './http-request'
 import { HttpError } from './http-error'
 import { validateResponse } from './validate'
+import { toErrorMessage } from '@/utils/error'
 import { MediaEntry as MediaEntrySchema } from './generated'
 import type { ApiError, MediaEntry } from './types'
 
@@ -17,6 +18,14 @@ export class NetworkError extends TypeError {
   constructor() {
     super('Network request failed')
     this.name = 'NetworkError'
+  }
+}
+
+/** An upload in several requests of which a later one failed, as `cause`. `entries` are the files stored before it. */
+export class PartialUploadError extends Error {
+  constructor(readonly entries: MediaEntry[], total: number, cause: unknown) {
+    super(`${entries.length} of ${total} files uploaded. ${toErrorMessage(cause, 'Could not upload the files. Try again.')}`, { cause })
+    this.name = 'PartialUploadError'
   }
 }
 

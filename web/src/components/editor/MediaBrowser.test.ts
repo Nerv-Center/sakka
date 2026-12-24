@@ -3,6 +3,7 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getUploadUsage, uploadMedia } from '@/api/media'
+import { filesForTwoRequests, refuseSecondUpload } from '@/api/media-upload.test-support'
 import { getMediaMetadata } from '@/api/media-metadata'
 import type { MediaEntry, UploadUsage } from '@/api/types'
 import MediaBrowser from './MediaBrowser.vue'
@@ -20,16 +21,16 @@ const usage = (fields: Partial<UploadUsage> = {}): UploadUsage => ({
 const entry = (name: string): MediaEntry => ({ name, url: `/media/${name}`, size: 10, content_type: 'image/png' } as MediaEntry)
 
 const mounted: VueWrapper[] = []
-afterEach(() => { for (const w of mounted.splice(0)) w.unmount() })
+afterEach(() => { for (const w of mounted.splice(0)) w.unmount(); vi.unstubAllGlobals() })
 async function render(space: { space?: string; uploadSpace?: string } = { space: 'blog' }) {
   const w = mount(MediaBrowser, { props: { mediaItems: [entry('blog/cat.png')], loading: false, ...space }, attachTo: document.body })
   mounted.push(w)
   await flushPromises()
   return w
 }
-async function choose(w: VueWrapper) {
+async function choose(w: VueWrapper, files: ArrayLike<File> = [new File(['x'], 'clip.mp4', { type: 'video/mp4' })]) {
   const input = w.get('input[type="file"]')
-  Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })] })
+  Object.defineProperty(input.element, 'files', { configurable: true, value: files })
   await input.trigger('change')
   await flushPromises()
 }
@@ -79,6 +80,17 @@ describe('MediaBrowser upload usage and refusals', () => {
     expect(row(w).isVisible()).toBe(true)
     expect(row(w).find('[role="progressbar"]').exists()).toBe(false)
     expect(banner(w).text()).toContain("Could not upload clip.mp4: the site's upload limit is reached.")
+  })
+
+  it('selects a file stored before a later request failed and shows the error', async () => {
+    const { uploadMedia: send } = await vi.importActual<typeof import('@/api/media')>('@/api/media')
+    vi.mocked(uploadMedia).mockImplementationOnce(send)
+    refuseSecondUpload([entry('blog/first.png')], REFUSAL, 413)
+    const w = await render()
+    await choose(w, filesForTwoRequests())
+    expect(w.emitted('select')).toEqual([['/media/blog/first.png', { alt: '', caption: '' }]])
+    expect(banner(w).text()).toBe(`1 of 3 files uploaded. ${REFUSAL} Dismiss`)
+    expect(w.emitted('media-changed')).toHaveLength(1)
   })
 
   it('falls back to a plain message when the error has none', async () => {
