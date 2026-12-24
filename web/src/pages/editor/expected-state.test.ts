@@ -331,6 +331,33 @@ it('does not put the text of a blocked article on the page that somebody else pu
   expect(server.post).toMatchObject({ title: 'One', draft: false, publish_at: null })
 })
 
+it.each([['public', {}], ['scheduled', { publish_at: later }]])('does not send the text of a private article that is %s to more people than the editor knew', async (_, fields) => {
+  await open('blog', { visibility: 'private', ...fields })
+  server.post.visibility = 'public'
+  await type('One', 'blog')
+  expect([updatePost.mock.calls.length, server.post.title, state.visibility.value, editor.saveState.value]).toEqual([1, 'Due', 'public', 'error'])
+  await save('blog')
+  expect(server.post).toMatchObject({ title: 'One', visibility: 'public' })
+})
+
+it('sends the visibility that the user chose for a private article that somebody else made public', async () => {
+  await open('blog', { visibility: 'private' })
+  server.post.visibility = 'public'
+  state.visibility.value = 'unlisted'
+  await type('One', 'blog')
+  expect([server.post.title, server.post.visibility, editor.saveState.value]).toEqual(['One', 'unlisted', 'saved'])
+})
+
+it('sends a visibility that the user took back after a save without an answer', async () => {
+  await open('blog', { visibility: 'private' })
+  loseAnswer()
+  state.visibility.value = 'public'
+  await type('One', 'blog')
+  state.visibility.value = 'private'
+  await type('Two', 'blog')
+  expect([server.post.title, server.post.visibility, editor.saveState.value]).toEqual(['Two', 'private', 'saved'])
+})
+
 /** The scheduler makes a blocked article a draft when its time passes. */
 it.each([
   ['Update', press], ['Schedule', () => { editor.requestSchedule(); editor.confirmPublish() }],

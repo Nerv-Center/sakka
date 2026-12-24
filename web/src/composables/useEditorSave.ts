@@ -171,11 +171,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       const first = prepared(request)
       try { return await send(first, request) } catch (e: unknown) {
         if (!hasChanged(e) || !stillCurrent()) throw e
-        const known = storedState()
+        const known = storedState(), choseVisibility = isChanged('visibility')
         await readState(space, category, slug)
         if (!stillCurrent()) return
         const now = storedState()
-        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first, known, now)) {
+        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first, known, now, choseVisibility)) {
           throw new Error(changedMessage(e, known, now, opts.savesItself()), { cause: e })
         }
         return await send(prepared(request), request)

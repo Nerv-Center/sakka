@@ -60,15 +60,25 @@ export function prepare(before: EditorForm, { action, newTime }: SaveRequest, bl
 
 type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredState }
 
-/** Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself. */
-export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared, known: PostState, now: PostState): boolean {
+const VISIBILITIES = ['private', 'unlisted', 'public']
+
+/** Whether more people may read the post `now` than one that was `known`. A draft is hidden from all of them. */
+function isMoreVisible(now: PostState, known: PostState): boolean {
+  return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
+}
+
+/**
+ * Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself.
+ * `choseVisibility` says that the user changed the visibility in the form.
+ */
+export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared, known: PostState, now: PostState, choseVisibility: boolean): boolean {
   if (request.isAutomatic) return true
   // A save of the text keeps the block, so a post without it is not what was asked for.
   const asked: PostState = { ...(request.asked ?? sent), isBlocked: known.isBlocked && !endsBlock && !request.asked }
   if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
   // The dialogs of the other buttons show the visibility the post is published with.
   const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && isSameTime(sent.publishAt || null, known.publishAt || null)
-  return isPlain && isSamePublication(now, known)
+  return isPlain && isSamePublication(now, known) && (choseVisibility || !isMoreVisible(now, known))
 }
 
 /** Why a pressed button changed nothing. */

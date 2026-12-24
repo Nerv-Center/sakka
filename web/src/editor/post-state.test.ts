@@ -60,12 +60,19 @@ it('compares times as points in time', () => {
 })
 
 const save: SaveRequest = {}
-type Case = [string, SaveRequest, Partial<PostState>, PostState, PostState, boolean, endsBlock?: boolean]
+type Case = [string, SaveRequest, Partial<PostState>, PostState, PostState, boolean, endsBlock?: boolean, choseVisibility?: boolean]
 it.each<Case>([
   ['Save on a blocked post that somebody published', save, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), false],
   ['Save with a new time for a blocked post that has it by now', save, { publishAt: later }, post({ publishAt: passed, isBlocked: true }), scheduled, true, true],
   ['Publish now on a blocked post that is published by now', { action: 'publish' }, {}, blocked, post(), true, true],
   ['the text before Publish now on a blocked post that is published by now', { asked: post() }, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), true],
+  ...(['private', 'unlisted', 'public'] as const).flatMap((visibility, i, all) => all.map((before, j): Case => [
+    `Save on a post that went from ${before} to ${visibility}`, save, { visibility: before }, post({ visibility: before }), post({ visibility }), i <= j,
+  ])),
+  ['Save on a scheduled post that more people may read by now', save, { publishAt: later, visibility: 'private' }, { ...scheduled, visibility: 'private' }, scheduled, false],
+  ['Save draft on a draft that more people may read by now', { action: 'draft' }, { draft: true, visibility: 'private' }, { ...draft, visibility: 'private' }, draft, true],
+  ['Save with another visibility on a post that more people may read by now', save, { visibility: 'unlisted' }, post({ visibility: 'private' }), post(), true, false, true],
+  ['the automatic save on a post that more people may read by now', { isAutomatic: true }, { visibility: 'private' }, post({ visibility: 'private' }), post(), true],
   ['the automatic save after any change', { isAutomatic: true }, { draft: true }, draft, post(), true],
   ['Save after only the visibility became narrower', save, {}, post(), post({ visibility: 'private' }), true],
   ['Save after the time passed as planned', save, { publishAt: passed }, post({ publishAt: passed }), post(), true],
@@ -76,6 +83,6 @@ it.each<Case>([
   ['Save with the time of the post in another format', save, { publishAt: '2099-01-01T09:30:20.000Z' }, scheduled, post({ publishAt: later, visibility: 'private' }), true],
   ['Publish on a post that is published by now', { action: 'publish' }, {}, draft, post(), true],
   ['Publish on a post with another visibility by now', { action: 'publish' }, { visibility: 'private' }, post({ draft: true, visibility: 'private' }), draft, false],
-])('decides about %s', (_, request, sent, known, now, expected, endsBlock = false) => {
-  expect(maySendAgain(request, { sent: post(sent), endsBlock }, known, now)).toBe(expected)
+])('decides about %s', (_, request, sent, known, now, expected, endsBlock = false, choseVisibility = false) => {
+  expect(maySendAgain(request, { sent: post(sent), endsBlock }, known, now, choseVisibility)).toBe(expected)
 })
