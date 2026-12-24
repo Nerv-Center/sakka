@@ -225,7 +225,19 @@ async fn an_editor_schedule_is_blocked_when_either_account_loses_access() {
     }
 }
 
+/// How many posts, in the trash or not, are marked as blocked.
+async fn marks(pool: &Pool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM posts WHERE access_lost_at IS NOT NULL) \
+         + (SELECT COUNT(*) FROM trashed_post_authors WHERE access_lost_at IS NOT NULL)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// The account that set the time has no role in the space the post was moved to.
+/// It loses nothing there when it gets a role that may not write, or none.
 #[tokio::test]
 async fn a_post_moved_to_another_space_is_blocked_with_the_account() {
     for loss in [Loss::Disabled, Loss::Deleted] {
@@ -255,6 +267,14 @@ async fn a_post_moved_to_another_space_is_blocked_with_the_account() {
                     .await
                     .unwrap();
             }
+            crate::permissions::delete(&pool, scheduler, "other")
+                .await
+                .unwrap();
+            assert_eq!(marks(&pool).await, 0, "no role, trashed: {trashed}");
+            crate::permissions::set(&pool, scheduler, "other", "reader")
+                .await
+                .unwrap();
+            assert_eq!(marks(&pool).await, 0, "a reader, trashed: {trashed}");
             lose(&pool, scheduler, loss).await;
             if trashed {
                 crate::posts::restore(&pool, &moved).await.unwrap();
