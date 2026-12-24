@@ -61,7 +61,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
-  const { isDirty, takeSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
+  const { isDirty: formChanged, takeSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
   const formLoaded = ref(false)
   let active = true
   onBeforeUnmount(() => { active = false })
@@ -372,7 +372,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, unconfirmed, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -380,7 +380,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, blockedTime, stored, limitedEditing, isDirty, error,
+    isEditing, postStatus, blockedTime, stored, limitedEditing, isDirty: formChanged, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {
@@ -392,6 +392,8 @@ export function usePostEditor(onMissing: (message: string) => void) {
       if (isWikiMode.value && effectiveSlug.value) refreshContributors()
     },
   })
+  // After a save without an answer it is not known whether the server has what the form shows.
+  const isDirty = computed(() => formChanged.value || unconfirmed.value)
 
   // The page takes no input while the block ends, which also takes the focus from it.
   let typedIn: Element | null = null

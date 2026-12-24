@@ -1,7 +1,7 @@
-import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, shallowRef, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { createPost, updatePost, deletePost, getPost } from '@/api/client'
-import { HttpError } from '@/api/http-error'
+import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
@@ -56,6 +56,11 @@ async function isGone(space: string, category: string, slug: string): Promise<bo
   }
 }
 
+/** Whether the server refused the request. After any other failure it may have stored the post. */
+function isRefusal(e: unknown): boolean {
+  return e instanceof SignedOutError || (e instanceof HttpError && e.status >= 400 && e.status < 500)
+}
+
 export function useEditorSave(opts: UseEditorSaveOptions) {
   const router = useRouter()
   const { isAdmin } = useAuth()
@@ -64,6 +69,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const releasing = ref(false)
   const busy = computed(() => saving.value || releasing.value)
   const saveFailed = ref(false)
+  /** The form of the last save when it is not known whether the server stored it, or null. */
+  const unconfirmed = shallowRef<EditorForm | null>(null)
   /** A save runs that can close the post to this user, so the page takes no input until it is done. */
   const endingBlock = ref(false)
   const saveState = computed<EditorSaveState>(() => {
@@ -106,8 +113,47 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.stored.value = { ...state }
   }
 
+  /** Reads the state of the post after a save without an answer. False when that fails, or the editor has moved on. */
+  async function readState(last: EditorForm): Promise<boolean> {
+    const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+    saving.value = true
+    saveFailed.value = false
+    opts.error.value = ''
+    opts.draftAutosave.persistDraft()
+    try {
+      const post = await getPost(space, category, slug)
+      if (!isCurrentDocument(space, category, slug)) return false
+      const publishAt = post.publish_at ?? null, stored = opts.stored.value
+      takeState({ draft: post.draft, publishAt, visibility: post.visibility },
+        key => opts[key].value === last[key] && (stored === null || last[key] === stored[key]))
+      opts.blockedTime.value = post.schedule_blocked ? publishAt : null
+      opts.limitedEditing.value = post.limited_editing === true
+      unconfirmed.value = null
+      return true
+    } catch (e: unknown) {
+      if (isCurrentDocument(space, category, slug)) {
+        saveFailed.value = true
+        opts.error.value = toErrorMessage(e, 'Save failed')
+      }
+      return false
+    } finally {
+      if (!disposed) saving.value = false
+    }
+  }
+
   /** `newTime` schedules the post for that time, also when it is the blocked one. */
   async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
+    if (!isReady.value) return
+    if (unconfirmed.value) {
+      const wasDraft = opts.draft.value
+      if (!await readState(unconfirmed.value)) return
+      // The save without an answer took the draft state away, so this one saves only the text.
+      if (action === 'draft' && wasDraft && !opts.draft.value) action = undefined
+    }
+    return send(action, renameTo, newTime)
+  }
+
+  async function send(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
     if (!isReady.value) return
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
@@ -214,6 +260,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       if (stillCurrent()) {
         saveFailed.value = true
         opts.error.value = toErrorMessage(e, 'Save failed')
+        if (editing && !isRefusal(e)) unconfirmed.value = before
       }
     } finally {
       if (!disposed) saving.value = false
@@ -338,7 +385,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving: busy, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving: busy, unconfirmed: computed(() => unconfirmed.value !== null), endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save('draft'), publish: () => save('publish'),
     schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),

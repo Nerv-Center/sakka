@@ -214,3 +214,98 @@ it.each([['Update', () => editor.updatePublished()], ['Schedule', () => { editor
   expect(server.post).toMatchObject({ draft: false, publish_at: later })
   expect(editor.postStatus.value).toBe('scheduled')
 })
+
+describe.each(['blog', 'notes', 'wiki'])('a save in %s that got no answer', space => {
+  /** The server stores the next request, and the answer is lost. */
+  function loseAnswer() {
+    updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+      await server.update(...request)
+      throw new TypeError('Failed to fetch')
+    })
+  }
+
+  it('is followed by one that takes the first back', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    expect([server.post.visibility, editor.saveState.value]).toEqual(['public', 'error'])
+    state.visibility.value = 'private'
+    await flushPromises()
+    expect(editor.isDirty.value).toBe(true)
+    await save(space)
+    expect([server.post.visibility, editor.saveState.value, editor.isDirty.value]).toEqual(['private', 'saved', false])
+  })
+
+  it('is sent again when the server did not store it', async () => {
+    await open(space, { visibility: 'private' })
+    updatePost.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    state.title.value = 'Edited'
+    await flushPromises()
+    await save(space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'public' })
+  })
+
+  it('sends nothing while the post cannot be read, and still knows what the user changed', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    updatePost.mockClear()
+    getPost.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    state.visibility.value = 'private'
+    await flushPromises()
+    await save(space)
+    expect([sent(), editor.saveState.value, editor.error.value]).toEqual([[], 'error', 'Failed to fetch'])
+    editor.updatePublished()
+    await flushPromises()
+    expect(server.post.visibility).toBe('private')
+  })
+
+  it.each([400, 403, 409])('reads nothing again after a refusal with %s', async status => {
+    await open(space)
+    updatePost.mockRejectedValueOnce(new HttpError('Refused', status))
+    for (const title of ['One', 'Two']) {
+      state.title.value = title
+      await flushPromises()
+      await save(space)
+    }
+    expect([getPost.mock.calls.length, server.post.title]).toEqual([1, 'Two'])
+  })
+
+  it.each([['scheduled', { publish_at: later }], ['blocked', { publish_at: passed, schedule_blocked: true }]])('leaves a page that was %s published after Publish now', async (_, fields) => {
+    await open(space, fields)
+    loseAnswer()
+    editor.requestPublish()
+    editor.confirmPublish()
+    await flushPromises()
+    expect(server.post.publish_at).toBeNull()
+    updatePost.mockClear()
+    state.title.value = 'Edited'
+    await flushPromises()
+    await save(space)
+    expect(sent()).toEqual([{ title: 'Edited' }])
+    expect([server.post.publish_at, state.publishAt.value, editor.publishTime.value, editor.scheduleBlocked.value]).toEqual([null, null, null, false])
+  })
+})
+
+it('leaves an article published when its text is saved as a draft after Publish got no answer', async () => {
+  await open('blog', { draft: true })
+  updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+    await server.update(...request)
+    throw new TypeError('Failed to fetch')
+  })
+  editor.requestPublish()
+  editor.confirmPublish()
+  await flushPromises()
+  state.title.value = 'Edited'
+  editor.saveDraft()
+  await flushPromises()
+  expect(server.post).toMatchObject({ title: 'Edited', draft: false })
+  expect(editor.postStatus.value).toBe('published')
+})
