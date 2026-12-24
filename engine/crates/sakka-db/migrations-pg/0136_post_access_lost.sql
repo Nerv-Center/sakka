@@ -61,12 +61,19 @@ WHERE NOT EXISTS (
       AND post.key = trashed_post_authors.reference_key
       AND g.role IN ('author', 'editor', 'space-admin'));
 
+-- A schedule of the new editor needs the access of the account that asked for
+-- it and of the owner of the post, whose id stays when the account is deleted.
 UPDATE post_document_schedules SET state = 'blocked'
-WHERE state = 'waiting'
-  AND NOT EXISTS (
-    SELECT 1 FROM users u
-    JOIN space_permissions g ON g.user_id = u.id
-    JOIN post_document_heads h ON h.space = g.space_slug
-    WHERE u.id = post_document_schedules.requested_by AND u.disabled = FALSE
-      AND h.post_id = post_document_schedules.post_id
-      AND g.role IN ('author', 'editor', 'space-admin'));
+WHERE state = 'waiting' AND EXISTS (
+    SELECT 1 FROM post_document_heads h
+    WHERE h.post_id = post_document_schedules.post_id
+      AND (NOT EXISTS (
+            SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
+            WHERE u.id = post_document_schedules.requested_by AND u.disabled = FALSE
+              AND g.space_slug = h.space
+              AND g.role IN ('author', 'editor', 'space-admin'))
+        OR (h.owner_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
+            WHERE u.id = h.owner_id AND u.disabled = FALSE
+              AND g.space_slug = h.space
+              AND g.role IN ('author', 'editor', 'space-admin')))));

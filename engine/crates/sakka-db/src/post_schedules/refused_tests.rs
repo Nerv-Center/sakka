@@ -319,6 +319,14 @@ async fn a_loss_is_not_recorded_on_a_draft() {
     }
 }
 
+async fn account(pool: &Pool, name: &str) -> i64 {
+    sqlx::query_scalar(sq("SELECT id FROM users WHERE username=$1"))
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 /// Accounts without access before the upgrade: a post already due or without a
 /// time stays public, and one with a later or unreadable time is blocked. A
 /// draft is not.
@@ -366,6 +374,34 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
             .bind(&post).bind(name).bind(author).execute(&mut **tx).await.unwrap();
         sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,0,$4,'waiting')"))
             .bind(&post).bind(LATER).bind(author).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    // The owner of a post of the new editor, and who asked for its schedule.
+    // The id of a deleted owner stays, and a post may have none.
+    for (owner, requester) in [
+        ("disabled", "kept"),
+        ("kept", "disabled"),
+        ("removed", "kept"),
+        ("deleted", "kept"),
+        ("none", "kept"),
+    ] {
+        let post = uuid::Uuid::new_v4().to_string();
+        let slug = format!("{owner}-by-{requester}");
+        let (owner, requester) = (
+            match owner {
+                "deleted" => Some(9999),
+                "none" => None,
+                name => Some(account(&pool, name).await),
+            },
+            account(&pool, requester).await,
+        );
+        let mut tx = crate::begin_write(&pool).await.unwrap();
+        sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at) VALUES($1,'desk','managed',$2,$3,1,0)"))
+            .bind(&post).bind(&slug).bind(owner).execute(&mut **tx).await.unwrap();
+        sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,1,'desk','managed',$2,'raw','hash',$3,0)"))
+            .bind(&post).bind(&slug).bind(requester).execute(&mut **tx).await.unwrap();
+        sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,0,$4,'waiting')"))
+            .bind(&post).bind(LATER).bind(requester).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await.unwrap();
         tx.commit().await.unwrap();
     }
     sqlx::query("UPDATE users SET disabled=TRUE WHERE username='disabled'")
@@ -416,7 +452,17 @@ async fn the_upgrade_blocks_the_later_posts_of_authors_without_access() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(blocked, ["disabled", "removed"]);
+    assert_eq!(
+        blocked,
+        [
+            "deleted-by-kept",
+            "disabled",
+            "disabled-by-kept",
+            "kept-by-disabled",
+            "removed",
+            "removed-by-kept",
+        ]
+    );
     let trashed: Vec<String> = sqlx::query_scalar(
         "SELECT u.username FROM trashed_post_authors t JOIN users u ON u.id=t.author_id \
          WHERE t.access_lost_at IS NOT NULL ORDER BY u.username",
