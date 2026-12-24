@@ -30,10 +30,10 @@ it('listMediaBackends rejects the old array body', async () => {
 
 it('migrateMedia returns the files and reasons when no file was moved', async () => {
   const failed = [
-    { filename: 'a.mov', error: 'read failed: no answer', status: 500 },
+    { filename: 'a.mov', error: 'The file could not be read: access denied', status: 500 },
     { filename: 'b.mov', error: 'Not tried. The storage stopped answering.', status: 500 },
   ]
-  const body = { error: '2 file(s) could not be migrated: read failed: no answer', migrated: 0, skipped: 0, failed }
+  const body = { error: '2 file(s) could not be migrated: The file could not be read: access denied', migrated: 0, skipped: 0, failed }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 500 })))
   await expect(migrateMedia('cold', 'local')).resolves.toEqual({ migrated: 0, skipped: 0, failed })
 })

@@ -644,7 +644,7 @@ describe('MediaSettings', () => {
       const archive = { ...MEDIA.backends[0]!, name: 'archive' }
       vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] })
       vi.mocked(migrateMedia).mockResolvedValue({ migrated: 0, skipped: 0, failed: [
-        { filename: 'a.mov', error: 'read failed: no answer', status: 500 },
+        { filename: 'a.mov', error: 'The file could not be read: access denied', status: 500 },
         { filename: 'b.mov', error: 'Not tried. The storage stopped answering.', status: 500 },
       ] })
       const w = mount(MediaSettings); await flushPromises()
@@ -657,7 +657,7 @@ describe('MediaSettings', () => {
       await start.trigger('click'); await flushPromises()
       const lines = w.findAll('li').filter(line => line.text().includes('.mov'))
       expect(lines.map(line => line.text())).toEqual([
-        'a.mov — read failed: no answer',
+        'a.mov — The file could not be read: access denied',
         'b.mov — Not tried. The storage stopped answering.',
       ])
       expect(start.element.compareDocumentPosition(lines[0]!.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
