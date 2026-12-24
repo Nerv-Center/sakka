@@ -41,6 +41,8 @@ async fn answer_after(
     assert!(!answer.is_finished(), "{path}");
     let answer = working(answer).await.unwrap().unwrap();
     assert!(sent.elapsed() >= Duration::from_secs(limit), "{path}");
+    // The database needs a running clock, here and for the next fixture.
+    tokio::time::resume();
     let (status, body) = read(answer).await;
     assert_nothing_locked(project.path(), &state).await;
     (status, serde_json::from_str(&body).expect(&body))
