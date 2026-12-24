@@ -12,6 +12,25 @@ ALTER TABLE posts ADD COLUMN scheduled_by INTEGER REFERENCES users(id) ON DELETE
 -- An open investigation ends when its post changes. Recording the loss of access,
 -- or the end of the account that set the time, changes nothing in the post.
 DROP TRIGGER investigation_posts_update;
+
+-- Authors without access now lost it now: a time that has passed keeps its
+-- post public, and a later one is blocked. A draft has no schedule.
+UPDATE posts SET access_lost_at = CAST(strftime('%s','now') AS INTEGER)
+WHERE draft = FALSE AND author_id IS NOT NULL
+  AND publish_at IS NOT NULL AND publish_at <> ''
+  AND NOT EXISTS (
+    SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
+    WHERE u.id = posts.author_id AND u.disabled = FALSE
+      AND g.space_slug = posts.space
+      AND g.role IN ('author', 'editor', 'space-admin'));
+
+-- A waiting time belongs to its author until somebody sets another: nobody
+-- recorded who set it, and the author may write in another space than the post
+-- is moved to.
+UPDATE posts SET scheduled_by = author_id
+WHERE draft = FALSE AND author_id IS NOT NULL AND access_lost_at IS NULL
+  AND publish_at IS NOT NULL AND publish_at <> '';
+
 CREATE TRIGGER investigation_posts_update AFTER UPDATE ON posts
 WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
  AND NOT (OLD.scheduled_by IS NOT NULL AND NEW.scheduled_by IS NULL
@@ -38,17 +57,7 @@ INSERT INTO trashed_post_authors_new (reference_key, author_id)
 DROP TABLE trashed_post_authors;
 ALTER TABLE trashed_post_authors_new RENAME TO trashed_post_authors;
 
--- Authors without access now lost it now: a time that has passed keeps its
--- post public, and a later one is blocked. A draft has no schedule.
-UPDATE posts SET access_lost_at = CAST(strftime('%s','now') AS INTEGER)
-WHERE draft = FALSE AND author_id IS NOT NULL
-  AND publish_at IS NOT NULL AND publish_at <> ''
-  AND NOT EXISTS (
-    SELECT 1 FROM users u JOIN space_permissions g ON g.user_id = u.id
-    WHERE u.id = posts.author_id AND u.disabled = FALSE
-      AND g.space_slug = posts.space
-      AND g.role IN ('author', 'editor', 'space-admin'));
-
+-- The same for a post in the trash.
 UPDATE trashed_post_authors SET access_lost_at = CAST(strftime('%s','now') AS INTEGER)
 WHERE NOT EXISTS (
     SELECT 1 FROM users u

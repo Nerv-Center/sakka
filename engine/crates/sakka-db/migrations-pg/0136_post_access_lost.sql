@@ -44,6 +44,7 @@ ALTER TABLE trashed_post_authors
     ADD CONSTRAINT trashed_post_authors_author_id_fkey
         FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE posts DISABLE TRIGGER investigation_posts_revision;
 -- Authors without access now lost it now: a time that has passed keeps its
 -- post public, and a later one is blocked. A draft has no schedule.
 UPDATE posts SET access_lost_at = FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT
@@ -55,6 +56,15 @@ WHERE draft = FALSE AND author_id IS NOT NULL
       AND g.space_slug = posts.space
       AND g.role IN ('author', 'editor', 'space-admin'));
 
+-- A waiting time belongs to its author until somebody sets another: nobody
+-- recorded who set it, and the author may write in another space than the post
+-- is moved to.
+UPDATE posts SET scheduled_by = author_id
+WHERE draft = FALSE AND author_id IS NOT NULL AND access_lost_at IS NULL
+  AND publish_at IS NOT NULL AND publish_at <> '';
+ALTER TABLE posts ENABLE TRIGGER investigation_posts_revision;
+
+-- The same for a post in the trash.
 UPDATE trashed_post_authors SET access_lost_at = FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT
 WHERE NOT EXISTS (
     SELECT 1 FROM users u

@@ -284,3 +284,79 @@ async fn a_post_moved_to_another_space_is_blocked_with_the_account() {
         }
     }
 }
+
+/// Nobody recorded who set the time of a post that waits at the upgrade, so its
+/// author counts, also after the post was moved to a space where the author has
+/// no role. No investigation ends with the upgrade.
+#[tokio::test]
+async fn the_upgrade_names_the_author_of_a_waiting_post() {
+    let pool = crate::test_support::pool_at_version(135).await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('desk','Desk'),('other','Other')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut accounts = Vec::new();
+    for name in ["author", "disabled"] {
+        let id = crate::users::create(&pool, name, "test", crate::users::Role::User)
+            .await
+            .unwrap();
+        crate::permissions::set(&pool, id, "desk", "author")
+            .await
+            .unwrap();
+        accounts.push(id);
+    }
+    sqlx::query("UPDATE users SET disabled=TRUE WHERE username='disabled'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (author, disabled) = (accounts[0], accounts[1]);
+    for (slug, writer, publish_at, draft) in [
+        ("post", Some(author), LATER, false),
+        ("draft", Some(author), LATER, true),
+        ("empty", Some(author), "", false),
+        ("unowned", None, LATER, false),
+        ("blocked", Some(disabled), LATER, false),
+    ] {
+        sqlx::query(sq(
+            "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id,publish_at,draft) \
+             VALUES('desk','general',$1,$1,'2026-01-01',0,$2,$3,$4)",
+        ))
+        .bind(slug)
+        .bind(writer)
+        .bind(publish_at)
+        .bind(draft)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    crate::content_references::backfill(&pool).await.unwrap();
+    let versions = "SELECT key,revision FROM investigation_versions ORDER BY key";
+    let before: Vec<(String, i64)> = sqlx::query_as(versions).fetch_all(&pool).await.unwrap();
+
+    crate::test_support::finish_migrations(&pool).await;
+
+    let after: Vec<(String, i64)> = sqlx::query_as(versions).fetch_all(&pool).await.unwrap();
+    assert_eq!(after, before);
+    let named: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT slug,scheduled_by FROM posts WHERE scheduled_by IS NOT NULL ORDER BY slug",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(named, [("post".to_owned(), author)]);
+
+    let mut moved = row("post", LATER, None);
+    moved.space = "other".into();
+    crate::posts::relocate(&pool, "desk", "general", "post", &moved)
+        .await
+        .unwrap();
+    lose(&pool, author, Loss::Disabled).await;
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT access_lost_at IS NOT NULL FROM posts WHERE space='other' AND slug='post'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(blocked);
+    cleanup(pool).await;
+}
