@@ -77,6 +77,7 @@ pub(super) async fn save_draft(
     payload: UpdatePost,
 ) -> Result<SaveAnswer, ApiError> {
     let location = &document.location;
+    let refused = |error| managed::refuse_write(&state.build_queue, error);
     let envelope = SourceEnvelope::from_draft(&document.document)
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
@@ -101,9 +102,7 @@ pub(super) async fn save_draft(
     }
     // The build publishes what was queued, whatever this save would store.
     if judged.is_pending && payload.changes_state(&fm) {
-        return Err(managed::record_write_error(
-            DocumentError::PublishingInProgress,
-        ));
+        return Err(refused(DocumentError::PublishingInProgress));
     }
     let blocked = document.status.state == PostState::ScheduleBlocked && !knows_publication;
     let payload = &payload.without_expected_of_draft(fm.visibility);
@@ -171,7 +170,7 @@ pub(super) async fn save_draft(
         Err(DocumentError::PublicationChanged) if payload.expected_state.is_some() => {
             return Ok(SaveAnswer::Changed);
         }
-        saved => saved.map_err(managed::record_write_error)?,
+        saved => saved.map_err(refused)?,
     };
     let is_publishing = payload.draft == Some(false);
     if is_publishing {
@@ -190,7 +189,7 @@ pub(super) async fn save_draft(
             },
         )
         .await
-        .map_err(managed::record_write_error)?;
+        .map_err(refused)?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

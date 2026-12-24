@@ -566,7 +566,8 @@ pub async fn update(
             changes.push("slug");
             new_path
         } else if record.is_some() {
-            managed::record_request_edit_in(&mut tx, &location, &content, &auth_user).await?;
+            managed::record_request_edit_in(&state, &mut tx, &location, &content, &auth_user)
+                .await?;
             path.clone()
         } else {
             sakka_db::posts::upsert_in(

@@ -26,6 +26,11 @@ async fn fail_build(state: &AppState, operation: &str) {
         .unwrap();
 }
 
+/// No build starts while the returned value lives, so a queued publication waits.
+fn hold_builds(state: &AppState) -> crate::publication::BuildGeneration {
+    crate::publication::BuildGeneration::begin(&state.output_dir).unwrap()
+}
+
 /// What the answer to publishing a post told.
 fn just_published() -> serde_json::Value {
     serde_json::json!({"draft": false, "publish_at": null, "visibility": "public"})
@@ -69,6 +74,7 @@ async fn assert_publishing(response: Response, case: &serde_json::Value) {
 async fn nothing_but_text_is_saved_while_a_publication_waits() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token, first) = withdrawn(&tmp, "public", "public").await;
+    let _builds = hold_builds(&state);
     let operation = queue(&state, owner, &first).await;
     let changing = |known: serde_json::Value, field: &str, value: serde_json::Value| {
         let mut save = text_from_the_older_editor("Edited", &known);
@@ -195,6 +201,7 @@ async fn an_edit_from_the_list_does_not_bring_back_a_post_that_is_leaving_the_si
     for withdraws in [false, true] {
         let tmp = TempDir::new().unwrap();
         let (state, owner, token, _) = fixture(&tmp, "public", true).await;
+        let _builds = hold_builds(&state);
         let post: String = sqlx::query_scalar("SELECT post_id FROM post_document_heads")
             .fetch_one(&state.pool)
             .await
@@ -250,6 +257,7 @@ async fn an_edit_from_the_list_does_not_bring_back_a_post_that_is_leaving_the_si
 async fn a_public_post_is_not_made_a_draft_while_a_newer_version_waits() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+    let _builds = hold_builds(&state);
     let mut next = first.document.clone();
     next.metadata.title = "Newer".into();
     let head = save(&state, owner, &first, next).await;
@@ -267,4 +275,39 @@ async fn a_public_post_is_not_made_a_draft_while_a_newer_version_waits() {
     fail_build(&state, &operation.id).await;
     let response = quick_edit(&state, &token, withdraw).await;
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// A publication can wait without a build: the worker stops when it cannot open
+/// the output. An edit that is refused for it starts one.
+#[tokio::test]
+async fn an_edit_that_is_refused_for_a_publication_requests_its_build() {
+    for is_public in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, first) = if is_public {
+            fixture(&tmp, "public", true).await
+        } else {
+            withdrawn(&tmp, "public", "public").await
+        };
+        let mut next = first.document.clone();
+        next.metadata.title = "Newer".into();
+        let head = save(&state, owner, &first, next).await;
+        queue(&state, owner, &head).await;
+        let edit = if is_public {
+            serde_json::json!({"title": "Edited"})
+        } else {
+            serde_json::json!({"draft": false})
+        };
+        assert_publishing(quick_edit(&state, &token, edit.clone()).await, &edit).await;
+
+        state.build_queue.idle().await;
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(waiting, 0, "{edit}");
+        let response = quick_edit(&state, &token, edit).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
 }

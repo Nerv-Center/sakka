@@ -94,6 +94,7 @@ pub(super) async fn require_free_address(
 
 /// Record the live copy in the caller's transaction or refuse before any file is written.
 pub(crate) async fn record_request_edit_in(
+    state: &AppState,
     tx: &mut sakka_db::Transaction<'_>,
     location: &sakka_db::post_documents::PostLocation,
     raw: &str,
@@ -108,7 +109,7 @@ pub(crate) async fn record_request_edit_in(
         sakka_db::post_documents::FileEditSource::Request,
     )
     .await
-    .map_err(record_write_error)?
+    .map_err(|error| refuse_write(&state.build_queue, error))?
     {
         sakka_db::post_documents::FileEditOutcome::Recorded { .. }
         | sakka_db::post_documents::FileEditOutcome::Unchanged => Ok(()),
@@ -120,6 +121,21 @@ pub(crate) async fn record_request_edit_in(
             "Managed post requires the document editor",
         )),
     }
+}
+
+/// [`record_write_error`] for a write that is refused. A publication that it is
+/// refused for may wait without a build, and the refused write requests none.
+pub(super) fn refuse_write(
+    queue: &std::sync::Arc<crate::builder::BuildQueue>,
+    error: sakka_db::post_documents::DocumentError,
+) -> ApiError {
+    if matches!(
+        error,
+        sakka_db::post_documents::DocumentError::PublishingInProgress
+    ) {
+        queue.build_background();
+    }
+    record_write_error(error)
 }
 
 pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError) -> ApiError {

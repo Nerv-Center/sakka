@@ -78,7 +78,7 @@ pub(super) async fn restore_snapshot(
         // Mutation admission and durable invalidation precede source writes.
         if managed.is_some() {
             crate::api::posts::managed::record_request_edit_in(
-                &mut tx, &location, &raw, &auth_user,
+                &state, &mut tx, &location, &raw, &auth_user,
             )
             .await?;
         } else {

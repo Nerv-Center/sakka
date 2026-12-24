@@ -152,7 +152,12 @@ pub(crate) async fn move_post_core(
                 | DocumentError::CrossSpaceMove
                 | DocumentError::PublishingInProgress
                 | DocumentError::Conflict),
-            ) => return Ok(Err(refusal)),
+            ) => {
+                if matches!(refusal, DocumentError::PublishingInProgress) {
+                    state.build_queue.build_background();
+                }
+                return Ok(Err(refusal));
+            }
             Ok(error) => return Err(ApiError::from(anyhow::Error::new(error))),
             Err(error) => return Err(ApiError::from(error)),
         }
@@ -279,7 +284,7 @@ pub async fn delete(
                 Ok(operation) => operation,
                 Err(error) => {
                     crate::builder::build_if_changed_since(&queue, &pool, before).await;
-                    return Err(managed::record_write_error(error));
+                    return Err(managed::refuse_write(&queue, error));
                 }
             };
             if matches!(operation.status.as_str(), "queued" | "building") {
