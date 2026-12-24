@@ -1,6 +1,9 @@
-/** Preserve the response status so callers can refresh stale permissions. */
+/**
+ * Preserve the response status so callers can refresh stale permissions. `body` is the JSON of the answer, not
+ * checked against any contract.
+ */
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly body?: unknown) {
     super(message)
     this.name = 'HttpError'
   }

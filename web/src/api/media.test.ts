@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { listAdminMedia, listMediaBackends, listSpaceMediaByName, setDefaultUploadBackend, uploadMedia } from './media'
+import { listAdminMedia, listMediaBackends, listSpaceMediaByName, migrateMedia, setDefaultUploadBackend, uploadMedia } from './media'
 import { HttpError } from './http-error'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -22,6 +22,21 @@ it('listMediaBackends returns the default backend with the names', async () => {
 it('listMediaBackends rejects the old array body', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(['local']))))
   await expect(listMediaBackends()).rejects.toThrow()
+})
+
+it('migrateMedia returns the files and reasons when no file was moved', async () => {
+  const failed = [
+    { filename: 'a.mov', error: 'read failed: no answer', status: 500 },
+    { filename: 'b.mov', error: 'Not tried. The storage stopped answering.', status: 500 },
+  ]
+  const body = { error: '2 file(s) could not be migrated: read failed: no answer', migrated: 0, skipped: 0, failed }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 500 })))
+  await expect(migrateMedia('cold', 'local')).resolves.toEqual({ migrated: 0, skipped: 0, failed })
+})
+
+it('migrateMedia fails with the message of a refusal without files', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Admin access required' }), { status: 403 })))
+  await expect(migrateMedia('cold', 'local')).rejects.toMatchObject({ message: 'Admin access required', status: 403 })
 })
 
 it('setDefaultUploadBackend puts the selected name and returns the media config', async () => {
