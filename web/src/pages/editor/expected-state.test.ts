@@ -216,59 +216,53 @@ describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
   })
 })
 
-describe.each(['blog', 'notes', 'wiki'])('a new address in %s that is refused because the post has changed', space => {
+describe.each(['blog', 'notes', 'wiki'])('a new address in %s', space => {
   const ctrlS = () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true })) }
-  async function rename(title?: string) {
-    await open(space, { publish_at: later })
-    if (title) state.title.value = title
-    server.post.publish_at = other
-    vi.stubGlobal('prompt', () => 'due-soon')
-    await editor.handleRenameSlugFromRail()
-    await flushPromises()
-    expect([server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value]).toEqual(['due', 'error', true, [CHANGED]])
-  }
+  const ways: Array<[string, () => unknown]> = [
+    ['the side bar', () => { vi.stubGlobal('prompt', () => 'due-soon'); return editor.handleRenameSlugFromRail() }],
+    ['the settings', () => {
+      state.slugEditing.value = true
+      state.customSlug.value = 'due-soon'
+      void editor.handleSlugRename('due-soon')
+      state.slugEditing.value = false
+    }],
+  ]
 
-  it.each([['Save', press], ['Ctrl+S', ctrlS]])('goes out with the next press of %s, and only once', async (_, act) => {
+  it.each(ways)('from %s that is refused is over: no later save sends it', async (_, rename) => {
+    await open(space, { publish_at: later })
+    server.post.publish_at = other
     await rename()
+    await flushPromises()
+    expect([server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value.length, editor.isDirty.value]).toEqual(['due', 'error', true, 1, false])
     await vi.advanceTimersByTimeAsync(5000)
     expect(updatePost).toHaveBeenCalledTimes(1)
-    act()
+    ctrlS()
     await flushPromises()
-    expect([server.post.slug, onServer().publish_at, editor.saveState.value, editor.errors.value]).toEqual(['due-soon', other, 'saved', []])
-    server.post.slug = 'due-later'
-    await type('Edited', space)
-    expect([server.post.slug, updatePost.mock.calls.at(-1)![3].slug]).toEqual(['due-later', undefined])
-  })
-
-  it.each([
-    ['the person cancels the next question', async () => { vi.stubGlobal('prompt', () => null); await editor.handleRenameSlugFromRail() }],
-    ['the person closes the message', () => editor.dismissError(CHANGED)],
-  ])('is forgotten when %s', async (_, cancel) => {
-    await rename()
-    await cancel()
-    expect(editor.errors.value).toEqual([])
+    expect([updatePost.mock.calls.length, server.post.slug, onServer().publish_at, editor.saveState.value, editor.errors.value]).toEqual([2, 'due', other, 'saved', []])
     await type('Edited', space)
     expect(server.post).toMatchObject({ title: 'Edited', slug: 'due' })
-  })
-
-  it('is still asked for after another failure', async () => {
     await rename()
-    updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
-    press()
-    await flushPromises()
-    press()
     await flushPromises()
     expect(server.post.slug).toBe('due-soon')
   })
 
-  it('is kept by an automatic save, which does not ask for it', async () => {
-    await rename('One')
-    await vi.advanceTimersByTimeAsync(5000)
-    const saved = space !== 'blog'
-    expect([server.post.title, server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value]).toEqual([saved ? 'One' : 'Due', 'due', 'error', true, [CHANGED]])
+  it.each(ways)('from %s that is taken does not stop the next save', async (_, rename) => {
+    await open(space)
+    updatePost.mockRejectedValueOnce(new HttpError('Slug already exists', 409))
+    await rename()
+    await flushPromises()
+    expect(editor.errors.value).toEqual(['Slug already exists'])
     press()
     await flushPromises()
-    expect(server.post).toMatchObject({ title: 'One', slug: 'due-soon' })
+    expect([server.post.slug, updatePost.mock.calls.at(-1)![3].slug, editor.saveState.value, editor.errors.value]).toEqual(['due', undefined, 'saved', []])
+  })
+
+  it('is not saved while it is only typed', async () => {
+    await open(space)
+    state.slugEditing.value = true
+    state.customSlug.value = 'due-so'
+    await type('Edited', space)
+    expect([server.post.title, server.post.slug, state.customSlug.value]).toEqual(['Edited', 'due', 'due-so'])
   })
 })
 

@@ -373,7 +373,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // --- Save ---
   const {
     saving, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, cancelRename, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
@@ -398,7 +398,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   })
   const errors = computed(() => [...new Set([error.value, autosaveError.value])].filter(message => message !== ''))
   function dismissError(message: string) {
-    if (error.value === message) { cancelRename(); error.value = '' }
+    if (error.value === message) error.value = ''
     if (autosaveError.value === message) autosaveError.value = ''
   }
   // After a save without an answer it is not known whether the server has what the form shows.
@@ -508,7 +508,14 @@ export function usePostEditor(onMissing: (message: string) => void) {
     return refs.size
   })
 
-  function handleSlugRename(newSlug: string) {
+  async function handleSlugRename(newSlug: string) {
+    if (isEditing.value) {
+      // The typed address stays out of the form, so that no other save counts it as a change.
+      customSlug.value = ''
+      slugEditing.value = false
+      if (newSlug) await renameSlug(newSlug)
+      return
+    }
     customSlug.value = newSlug
     slugManuallyEdited.value = true
     if (postStatus.value === 'draft') saveDraft()
@@ -519,7 +526,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   async function handleRenameSlugFromRail() {
     if (renamingFromRail) return
     const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)
-    if (!newSlug || newSlug === slug.value) { cancelRename(); return }
+    if (!newSlug || newSlug === slug.value) return
     if (!isEditing.value) return handleSlugRename(newSlug)
 
     // Keep a rejected prompt answer out of the form and subsequent autosaves.

@@ -261,7 +261,7 @@ it('goes back to the list when the new time hides the page of another author fro
   expect([page.router.currentRoute.value.path, history.state.saved]).toEqual(['/s/wiki/posts', true])
 })
 
-it('publishes under the new address when the waiting text brings another one', async () => {
+it('publishes under the address it has while another one is only typed', async () => {
   const page = await open(blocked)
   const { title, customSlug, slugEditing } = useEditorState()
   title.value = 'Edited'
@@ -270,8 +270,8 @@ it('publishes under the new address when the waiting text brings another one', a
   await flushPromises()
   await page.button('Publish now')!.trigger('click')
   await flushPromises()
-  expect(updatePost.mock.calls.map(([,, slug, data]) => [slug, data.publish_at])).toEqual([['due', passed], ['renamed', '']])
-  expect(page.router.currentRoute.value.path).toContain('/renamed')
+  expect(updatePost.mock.calls.map(([,, slug, data]) => [slug, data.slug, data.publish_at])).toEqual([['due', undefined, passed], ['due', undefined, '']])
+  expect(page.router.currentRoute.value.path).toContain('/due')
 })
 
 describe('an article in the source editor', () => {

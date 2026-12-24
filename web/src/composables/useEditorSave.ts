@@ -82,11 +82,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const releasing = ref(false)
   const busy = computed(() => saving.value || releasing.value)
   const saveFailed = ref(false)
-  const failedByChange = ref(false)
-  /** The address of a rename that was refused because the post had changed. The next pressed save asks for it again. */
-  const newAddress = ref<string | null>(null)
-  /** The last pressed save failed because the post had changed. The next one asks for something else than that one did. */
-  const postChanged = computed(() => saveFailed.value ? failedByChange.value : newAddress.value !== null)
+  /** The last save failed because the post had changed. The next one asks for something else than that one did. */
+  const postChanged = ref(false)
   /** Why the last automatic save failed. */
   const autosaveError = ref('')
   /** A reason in `error` that says the text is not saved, and what is left of it once an automatic save has stored the text. */
@@ -100,7 +97,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const saveState = computed<EditorSaveState>(() => {
     if (opts.loaded?.value === false) return 'loading'
     if (busy.value) return 'saving'
-    if (saveFailed.value || newAddress.value !== null) return 'error'
+    if (saveFailed.value) return 'error'
     return opts.isDirty.value || !opts.isEditing.value ? 'dirty' : 'saved'
   })
   const saveStatus = ref<'idle' | 'saved'>('idle')
@@ -182,11 +179,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const stillCurrent = () => isCurrentDocument(space, category, slug)
     saving.value = true
     saveFailed.value = false
+    postChanged.value = false
     autosaveError.value = ''
     if (!request.isAutomatic) {
       opts.error.value = ''
       unsavedReason = null
-      request = { ...request, renameTo: request.renameTo ?? newAddress.value ?? undefined }
     }
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
@@ -210,8 +207,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     } catch (e: unknown) {
       if (stillCurrent()) {
         saveFailed.value = true
-        failedByChange.value = hasChanged(e)
-        if (request.renameTo && hasChanged(e)) newAddress.value = request.renameTo
+        postChanged.value = hasChanged(e)
         const reasons = hasChanged(e)
           ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`))
           : [toErrorMessage(e, 'Save failed')]
@@ -247,7 +243,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       result = editing
         ? await updatePost(space, category, oldSlug, {
           ...common, summary: sent.summary, license: sent.license ?? '', cover: sent.cover ?? '',
-          slug: request.renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
+          slug: request.renameTo === oldSlug ? undefined : request.renameTo,
           note: sent.versionNote || undefined, date: sent.date,
           draft: sent.draft, publish_at: sent.publishAt ?? '', visibility: sent.visibility,
           expected_state: stored === null ? undefined : {
@@ -284,7 +280,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     // Never overwrite later edits.
     takeState(saved, key => opts[key].value === before[key])
     isUnsure.value = false
-    if (!request.isAutomatic) newAddress.value = null
     if (unsavedReason?.shown === opts.error.value) opts.error.value = unsavedReason.rest
     unsavedReason = null
     Object.assign(sent, saved)
@@ -372,6 +367,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     return !target && !leaving && isCurrentDocument(space, category, slug)
   }
 
+  /** Gives the stored post another address. When that fails it is over: no later save asks for the address. */
   async function renameSlug(newSlug: string) {
     if (!await finishPendingSave()) return
     if (missingReason.value) {
@@ -379,13 +375,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       return
     }
     await save({ ...draftSave(), renameTo: newSlug })
-  }
-
-  /** Forgets the address of a refused rename, and the reason that is shown for it. */
-  function cancelRename() {
-    if (newAddress.value === null) return
-    newAddress.value = null
-    opts.error.value = ''
   }
 
   async function prepareToLeave() {
@@ -453,6 +442,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saving: busy, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save(opts.savesItself() ? {} : { action: 'draft' }), publish: () => save({ action: 'publish' }),
     schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
-    renameSlug, cancelRename, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),
+    renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),
   }
 }
