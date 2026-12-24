@@ -311,3 +311,37 @@ async fn an_edit_that_is_refused_for_a_publication_requests_its_build() {
         assert_eq!(response.status(), StatusCode::OK);
     }
 }
+
+/// The build publishes the settings that were queued. A save of the text leaves
+/// those of the working draft alone and tells its sender nothing new.
+#[tokio::test]
+async fn text_saved_while_a_publication_waits_changes_no_setting() {
+    for (working, time) in [("private", Some(LATER)), ("public", None)] {
+        for visibility in ["public", "private"] {
+            for draft in [false, true] {
+                let tmp = TempDir::new().unwrap();
+                let (state, owner, token, first) = withdrawn(&tmp, "public", "public").await;
+                queue(&state, owner, &first).await;
+                let mut next = first.document.clone();
+                next.metadata.visibility = working.into();
+                next.metadata.publish_at = time.map(Into::into);
+                save(&state, owner, &first, next).await;
+                let known = serde_json::json!({
+                    "draft": draft, "publish_at": null, "visibility": visibility,
+                });
+                let case = format!("{working} {known}");
+                let text = text_from_the_older_editor("Edited", &known);
+                let response = quick_edit(&state, &token, text).await;
+                assert_eq!(response.status(), StatusCode::OK, "{case}");
+                let answer = json(response).await;
+                assert_eq!(answer["draft"], draft, "{case}");
+                assert_eq!(answer["visibility"], visibility, "{case}");
+                assert_eq!(answer.get("publish_at"), None, "{case}");
+                let stored = document(&state, owner, &first.post_id).await.document;
+                assert_eq!(stored.metadata.title, "Edited", "{case}");
+                assert_eq!(stored.metadata.visibility, working, "{case}");
+                assert_eq!(stored.metadata.publish_at.as_deref(), time, "{case}");
+            }
+        }
+    }
+}

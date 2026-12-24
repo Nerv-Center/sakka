@@ -41,6 +41,14 @@ impl ExpectedState {
             && self.visibility == stored.visibility.as_str()
             && self.schedule_blocked == schedule_blocked
     }
+
+    /// Makes the answer to a save name this state. Returns whether it is blocked.
+    pub(super) fn repeat_in(&self, answer: &mut PostInfo) -> bool {
+        answer.draft = self.draft;
+        answer.publish_at = self.publish_at.clone().filter(|time| !time.is_empty());
+        answer.visibility = PostVisibility::from_stored(&self.visibility);
+        self.schedule_blocked
+    }
 }
 
 /// Who saves the post, and why they may.
@@ -96,6 +104,16 @@ impl UpdatePost {
                 .visibility
                 .as_ref()
                 .is_some_and(|sent| sent != visibility)
+    }
+
+    /// The save without the draft state, the time and the visibility.
+    pub(super) fn text_only(self) -> Self {
+        Self {
+            draft: None,
+            publish_at: None,
+            visibility: None,
+            ..self
+        }
     }
 
     /// The save without what the post already has. The time counts as sent when

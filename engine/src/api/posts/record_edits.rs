@@ -94,18 +94,20 @@ pub(super) async fn save_draft(
         .map_err(managed::record_write_error)?,
         live_version: document.live_version,
     };
-    // Between a publication and its build the sender was told that the post is no
-    // draft and not blocked, and the answer to this save tells the same.
-    let knows_publication = !payload.expects_draft();
-    if knows_publication && !judged.is_pending {
+    // Between a publication and its build the sender was told that the post is no draft.
+    if !payload.expects_draft() && !judged.is_pending {
         return Ok(SaveAnswer::Changed);
     }
     // The build publishes what was queued, whatever this save would store.
     if judged.is_pending && payload.changes_state(&fm) {
         return Err(refused(DocumentError::PublishingInProgress));
     }
-    let blocked = document.status.state == PostState::ScheduleBlocked && !knows_publication;
-    let payload = &payload.without_expected_of_draft(fm.visibility);
+    let blocked = document.status.state == PostState::ScheduleBlocked;
+    let payload = &if judged.is_pending {
+        payload.text_only()
+    } else {
+        payload.without_expected_of_draft(fm.visibility)
+    };
     refuse_schedule_change(&document, payload)?;
     let slug = requested_slug(payload, &location.slug)?;
     if slug != location.slug {
@@ -210,8 +212,14 @@ pub(super) async fn save_draft(
         .join(format!("{slug}.typ"));
     let mut info = post_info(slug, &fm);
     info.modified = read_post_mtime(&path);
-    if payload.expected_state.is_some() && !is_publishing {
-        info.draft = !knows_publication;
+    if let Some(known) = &payload.expected_state {
+        if judged.is_pending {
+            let is_blocked = known.repeat_in(&mut info);
+            return Ok(SaveAnswer::stored(info, is_blocked));
+        }
+        if !is_publishing {
+            info.draft = true;
+        }
     }
     let is_blocked = blocked && !is_publishing;
     if is_blocked {
