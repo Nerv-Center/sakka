@@ -34,25 +34,29 @@ pub(super) fn record_source(
 /// Refuse an edit that needs the schedule of the document editor, which these
 /// edits cannot set. Turning the draft off publishes at once, so it is refused
 /// while a time to come holds the post: the one the request names, or the one of
-/// its waiting or blocked schedule. A new time would leave a blocked post blocked.
+/// its waiting or blocked schedule. Any other edit may send back the time the
+/// post has, but would report another one, or none, that it cannot set.
 pub(super) fn refuse_schedule_change(
     document: &PostDocumentState,
     payload: &UpdatePost,
 ) -> Result<(), ApiError> {
     let status = &document.status;
     let requested = payload.publish_at.as_deref();
-    let holds = matches!(
+    let has_schedule = matches!(
         status.state,
         PostState::Scheduled | PostState::ScheduleBlocked
-    ) && still_to_come(status.scheduled_for.as_deref())
-        && requested != Some("");
+    );
+    let holds =
+        has_schedule && still_to_come(status.scheduled_for.as_deref()) && requested != Some("");
     let publishes_early = payload.draft == Some(false) && (holds || still_to_come(requested));
-    let reschedules_blocked = status.state == PostState::ScheduleBlocked
+    let stored = [
+        &document.document.metadata.publish_at,
+        &status.scheduled_for,
+    ];
+    let reschedules = has_schedule
         && payload.draft != Some(false)
-        && requested.is_some_and(|at| {
-            !at.is_empty() && document.document.metadata.publish_at.as_deref() != Some(at)
-        });
-    if publishes_early || reschedules_blocked {
+        && requested.is_some_and(|at| !stored.iter().any(|time| time.as_deref() == Some(at)));
+    if publishes_early || reschedules {
         return Err(ApiError::conflict(
             "Open this post in the editor to publish or schedule it.",
         ));

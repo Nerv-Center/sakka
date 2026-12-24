@@ -395,30 +395,60 @@ async fn turning_the_draft_off_publishes_an_editor_post_only_after_its_time() {
     }
 }
 
-/// Only the editor schedules an editor post, so the post list refuses to give a
-/// blocked one another time. Other changes keep it blocked.
+/// Only the editor schedules an editor post, so the post list refuses to change
+/// or remove the time of one that waits or is blocked. A client may send back
+/// the time it read.
 #[tokio::test]
-async fn a_blocked_editor_post_gets_a_new_time_only_in_the_editor() {
-    let desk = desk().await;
-    let times = [
-        json!({"publish_at": NEW}),
-        json!({"publish_at": PASSED}),
-        json!({"publish_at": NEW, "title": "Renamed"}),
-        json!({"publish_at": NEW, "draft": true}),
-    ];
-    refuses_edits(&desk, &times).await;
-    for change in [
-        json!({"title": "Renamed"}),
-        json!({"draft": true}),
-        json!({"publish_at": ""}),
-    ] {
-        let uri = "/api/spaces/news/general/posts/edited";
-        let edit = put_request(uri, Some(&desk.token), change);
-        request(&desk.state, edit, StatusCode::OK).await;
-        desk.expect("edited", "scheduleBlocked").await;
-        assert_eq!(desk.time("edited").await, seconds(DUE));
+async fn an_editor_post_with_a_schedule_changes_its_time_only_in_the_editor() {
+    for (state, due) in [("scheduleBlocked", DUE), ("scheduled", NEW)] {
+        let desk = desk().await;
+        let uri = format!("/api/post-documents/{}", desk.record.post_id);
+        if state == "scheduled" {
+            let document = desk.get(Some(&desk.token), &uri).await;
+            desk.schedule(document["schedule"]["version"].as_str(), NEW)
+                .await;
+        }
+        desk.expect("edited", state).await;
+        let other = "2098-01-01T00:00:00Z";
+        let times = [
+            json!({"publish_at": other}),
+            json!({"publish_at": PASSED}),
+            json!({"publish_at": ""}),
+            json!({"publish_at": other, "title": "Renamed"}),
+            json!({"publish_at": other, "draft": true}),
+            json!({"publish_at": "", "draft": true}),
+        ];
+        refuses_edits(&desk, &times).await;
+        assert_eq!(due_at(&desk).await, seconds(due), "{state}");
+        let shown = desk.get(Some(&desk.token), &uri).await["status"]["scheduledFor"].clone();
+        for change in [
+            json!({"title": "Renamed"}),
+            json!({"draft": true}),
+            json!({"publish_at": shown, "title": "Sent back"}),
+            json!({"publish_at": shown}),
+        ] {
+            let edit = put_request(
+                "/api/spaces/news/general/posts/edited",
+                Some(&desk.token),
+                change.clone(),
+            );
+            request(&desk.state, edit, StatusCode::OK).await;
+            desk.expect("edited", state).await;
+            assert_eq!(due_at(&desk).await, seconds(due), "{state} {change}");
+        }
+        assert_eq!(publications(&desk).await, 0);
     }
-    assert_eq!(publications(&desk).await, 0);
+}
+
+/// The stored time of the schedule of `edited`.
+async fn due_at(desk: &Desk) -> i64 {
+    let due: String =
+        sqlx::query_scalar("SELECT due_at FROM post_document_schedules WHERE post_id=$1")
+            .bind(&desk.record.post_id)
+            .fetch_one(&desk.state.pool)
+            .await
+            .unwrap();
+    seconds(&due)
 }
 
 /// The same holds for a post that is a draft again in its file and waits for a
