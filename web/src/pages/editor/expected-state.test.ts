@@ -558,7 +558,6 @@ it.each(['notes', 'wiki'])('does not publish a page in %s with another visibilit
 it('does not put the text of a blocked article on the page that somebody else published after its time', async () => {
   const time = new Date(Date.now() + 60_000).toISOString()
   await open('blog', { publish_at: time, schedule_blocked: true })
-  await vi.advanceTimersByTimeAsync(120_000)
   Object.assign(server.post, { publish_at: null, schedule_blocked: undefined })
   await type('One', 'blog')
   expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value]).toEqual([1, 'Due', 'error'])
@@ -763,4 +762,17 @@ it('does not publish again what an administrator published, but saves the text w
   editor.updatePublished()
   await flushPromises()
   expect(server.post).toMatchObject({ title: 'Edited', draft: false })
+})
+
+it.each(['blog', 'notes', 'wiki'])('keeps a changed visibility in %s that is refused while the post is being published', async space => {
+  const busy = 'This post is being published. Try again in a moment.'
+  await open(space)
+  updatePost.mockRejectedValueOnce(new HttpError(busy, 409))
+  state.visibility.value = 'private'
+  await type('One', space)
+  const shown = () => [state.title.value, state.visibility.value, editor.saveState.value, editor.postChanged.value, editor.isDirty.value]
+  expect([server.post.title, ...shown(), editor.errors.value]).toEqual(['Due', 'One', 'private', 'error', false, true, [busy]])
+  press()
+  await flushPromises()
+  expect([server.post.title, server.post.visibility, editor.saveState.value, editor.errors.value]).toEqual(['One', 'private', 'saved', []])
 })
