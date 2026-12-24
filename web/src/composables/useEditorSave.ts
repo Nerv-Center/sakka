@@ -164,6 +164,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.draftAutosave.persistDraft()
   }
 
+  /** A save that asks for a draft takes its publish time away. Posts that save by themselves have no button for that. */
+  const draftSave = (): SaveRequest => opts.postStatus.value === 'draft' && !opts.savesItself() ? { action: 'draft' } : {}
+
   const prepared = (request: SaveRequest) => prepare(readEditorForm(opts), request, opts.blockedTime.value, opts.limitedEditing.value)
 
   /**
@@ -367,7 +370,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
       return
     }
-    await save({ action: opts.postStatus.value === 'draft' ? 'draft' : undefined, renameTo: newSlug })
+    await save({ ...draftSave(), renameTo: newSlug })
   }
 
   async function prepareToLeave() {
@@ -433,7 +436,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
   return {
     saving: busy, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft: () => save({ action: 'draft' }), publish: () => save({ action: 'publish' }),
+    saveDraft: () => save(opts.savesItself() ? {} : { action: 'draft' }), publish: () => save({ action: 'publish' }),
     schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),
   }

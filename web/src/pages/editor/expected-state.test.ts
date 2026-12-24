@@ -34,14 +34,14 @@ beforeEach(() => {
   useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
   updatePost.mockReset().mockImplementation((...request: Parameters<PostServer['update']>) => server.update(...request))
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 async function open(space: string, fields: Record<string, unknown> = {}) {
   server = postServer(fields)
   getPost.mockReset().mockImplementation(server.get)
   const Page = { setup() { editor = usePostEditor(() => {}); return () => null } }
   const router = createRouter({ history: createWebHistory(), routes: [
-    { path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Page }, { path: '/s/:space/posts', component: { render: () => null } },
+    { path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', alias: '/editor/:space/:category/:slug', component: Page }, { path: '/s/:space/posts', component: { render: () => null } },
   ] })
   await router.push(noteRoute(space, 'ideas', 'due'))
   const wrapper = mount(RouterView, { global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -232,6 +232,18 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     Object.assign(server.post, { draft: false, publish_at: other, schedule_blocked: undefined })
     await type('Two', space)
     expect(server.post).toMatchObject({ title: 'Two', draft: false, publish_at: other })
+  })
+
+  it.each([
+    ['Save', () => press()], ['Save after a failed save', async () => { loseRequest(); press(); await flushPromises(); press() }], ['a new address', () => editor.handleSlugRename('due-soon')],
+    ['an address from the side bar', () => { vi.stubGlobal('prompt', () => 'due-soon'); void editor.handleRenameSlugFromRail() }],
+  ])('keeps the time of a draft with %s', async (_, act) => {
+    await open(space, { draft: true, publish_at: later })
+    state.title.value = 'One'
+    await flushPromises()
+    await act()
+    await flushPromises()
+    expect(server.post).toMatchObject({ title: 'One', draft: true, publish_at: later })
   })
 
   it('keeps the time of a draft', async () => {
