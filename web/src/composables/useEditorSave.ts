@@ -98,6 +98,14 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       category === opts.selectedCategory.value && slug === opts.slug.value
   }
 
+  /** Takes what the server has as the stored state, and into the form where `isUnchanged` says that the user changed nothing. */
+  function takeState(state: StoredState, isUnchanged: (key: keyof StoredState) => boolean) {
+    if (isUnchanged('draft')) opts.draft.value = state.draft
+    if (isUnchanged('publishAt')) opts.publishAt.value = state.publishAt
+    if (isUnchanged('visibility')) opts.visibility.value = state.visibility
+    opts.stored.value = { ...state }
+  }
+
   /** `newTime` schedules the post for that time, also when it is the blocked one. */
   async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
     if (!isReady.value) return
@@ -159,11 +167,12 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           parent_category: sent.parentCategory ?? undefined, parent_slug: sent.parentSlug ?? undefined,
         })
       if (!stillCurrent()) return
-      // Only acknowledge submitted fields. Never overwrite later edits.
-      if (opts.draft.value === before.draft) opts.draft.value = sent.draft
-      if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
-      opts.stored.value = { draft: sent.draft, publishAt: sent.publishAt, visibility: sent.visibility }
-      if (endsBlock) {
+      // Somebody else may have changed these since the post was opened. Never overwrite later edits.
+      const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
+      takeState(saved, key => opts[key].value === before[key])
+      Object.assign(sent, saved)
+      const blockEnded = endsBlock || (blockedTime !== null && saved.publishAt !== blockedTime)
+      if (blockEnded) {
         opts.blockedTime.value = null
         opts.limitedEditing.value = false
       }
@@ -191,7 +200,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       } else opts.draftAutosave.clearDraft(oldDraftKey)
       saveStatus.value = 'saved'
       lastSavedAt.value = Date.now()
-      if (endsBlock) {
+      if (blockEnded) {
         if (await isGone(space, category, result.slug)) return { path: `/s/${space}/posts`, state: { saved: true } }
         if (!isCurrentDocument(space, category, result.slug)) return
       }

@@ -11,6 +11,7 @@ import { HttpError } from '@/api/http-error'
 import { useAuth } from '@/composables/useAuth'
 import { useEditorState } from '@/composables/useEditorState'
 import { noteRoute } from '@/utils/note-paths'
+import { postServer, type PostServer } from '@/utils/post-server-test-fixtures'
 import { formatDateTime } from '@/utils/time-format'
 import EditorDocument from './EditorDocument.vue'
 
@@ -29,15 +30,19 @@ const enteredTime = new Date(entered).toISOString()
 const scheduled = { publish_at: later }, blocked = { publish_at: passed, schedule_blocked: true }
 const blockedLater = { publish_at: later, schedule_blocked: true }, administrator = { ...blocked, limited_editing: true }
 
+let server: PostServer
+const answer = (...request: Parameters<PostServer['update']>) => server.update(...request)
+
 beforeEach(() => {
   localStorage.clear()
   useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
-  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  updatePost.mockReset().mockImplementation(answer)
   permission.mockReset().mockResolvedValue({ can_write: true })
 })
 
 async function open(fields: Record<string, unknown>, space = 'wiki') {
-  getPost.mockReset().mockResolvedValue({ slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'unlisted', ...fields })
+  server = postServer({ visibility: 'unlisted', ...fields })
+  getPost.mockReset().mockImplementation(server.get)
   const router = createRouter({ history: createWebHistory(), routes: [
     { path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', alias: '/editor/:space/:category/:slug', component: EditorDocument }, { path: '/s/:space/posts', component: { render: () => null } },
   ] })
@@ -138,7 +143,7 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
     ['Schedule', (page: Page) => page.schedule(entered), { title: 'Due', draft: false, publish_at: enteredTime, reschedule: true }],
   ])('saves waiting text before %s, and sends nothing more when that fails', async (_, act, request) => {
     for (const fields of [scheduled, blocked, { ...blocked, draft: true }]) {
-      updatePost.mockReset().mockRejectedValueOnce(new HttpError('Disk full', 500)).mockResolvedValue({ slug: 'due' })
+      updatePost.mockReset().mockRejectedValueOnce(new HttpError('Disk full', 500)).mockImplementation(answer)
       const page = await open(fields, space)
       const label = page.label()
       const text = { title: 'Edited' }
@@ -177,8 +182,8 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
 
   it('takes no second press while the requests run', async () => {
     const page = await open(blocked, space)
-    const answers: Array<(saved: { slug: string }) => void> = []
-    updatePost.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+    const answers: Array<() => void> = []
+    updatePost.mockImplementation((...request: Parameters<PostServer['update']>) => new Promise(resolve => { answers.push(() => resolve(answer(...request))) }))
     useEditorState().title.value = 'Edited'
     await flushPromises()
     await page.button('Publish now')!.trigger('click')
@@ -187,7 +192,7 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
       await flushPromises()
       expect([off(), answers.length]).toEqual([[true, true], request])
       page.wrapper.getComponent(EditorTabStrip).vm.$emit('publish')
-      answers[request - 1]!({ slug: 'due' })
+      answers[request - 1]!()
     }
     await flushPromises()
     expect([updatePost.mock.calls.length, page.buttons()]).toEqual([2, []])
@@ -195,17 +200,17 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
 
   it('is still published when its writer opens another page meanwhile', async () => {
     const page = await open(blocked, space)
-    const answers: Array<(saved: { slug: string }) => void> = []
-    updatePost.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+    const answers: Array<() => void> = []
+    updatePost.mockImplementation((...request: Parameters<PostServer['update']>) => new Promise(resolve => { answers.push(() => resolve(answer(...request))) }))
     useEditorState().title.value = 'Edited'
     await flushPromises()
     await page.button('Publish now')!.trigger('click')
     const going = page.router.push('/s/other/posts')
     await flushPromises()
-    answers[0]!({ slug: 'due' })
+    answers[0]!()
     await flushPromises()
     expect(page.router.currentRoute.value.path).toBe(`/write/${space}/ideas/due`)
-    answers[1]!({ slug: 'due' })
+    answers[1]!()
     await going
     expect([page.router.currentRoute.value.path, updatePost.mock.calls.length]).toEqual(['/s/other/posts', 2])
   })
@@ -220,7 +225,6 @@ it('goes back to the list when the new time hides the page of another author fro
 
 it('publishes under the new address when the waiting text brings another one', async () => {
   const page = await open(blocked)
-  updatePost.mockResolvedValue({ slug: 'renamed' })
   const { title, customSlug, slugEditing } = useEditorState()
   title.value = 'Edited'
   customSlug.value = 'renamed'

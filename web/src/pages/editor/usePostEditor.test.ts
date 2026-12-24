@@ -8,6 +8,7 @@ import { HttpError } from '@/api/http-error'
 import { useAuth } from '@/composables/useAuth'
 import { useEditorState } from '@/composables/useEditorState'
 import { createsMissingNote, newNoteRoute, noteRoute } from '@/utils/note-paths'
+import { postServer, type PostServer } from '@/utils/post-server-test-fixtures'
 import Badge from '@/components/ui/Badge.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import { usePostEditor } from './usePostEditor'
@@ -61,14 +62,14 @@ it('does not create a note again that was loaded once and is gone after a reload
   expect(history.state.current).toBe(router.currentRoute.value.fullPath)
 })
 
+let server: PostServer
+const answerOf = (...request: Parameters<PostServer['update']>) => server.update(...request)
+
 it('puts the writer back where they typed after the block ended', async () => {
-  const post = {
-    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public',
-    publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true, limited_editing: true,
-  }
-  getPost.mockReset().mockResolvedValue(post)
-  let answer!: (saved: { slug: string }) => void
-  updatePost.mockReset().mockReturnValue(new Promise(resolve => { answer = resolve }))
+  server = postServer({ publish_at: '2026-10-27T09:00:00Z', schedule_blocked: true, limited_editing: true })
+  getPost.mockReset().mockImplementation(server.get)
+  let answer!: () => void
+  updatePost.mockReset().mockImplementation((...request: Parameters<PostServer['update']>) => new Promise(resolve => { answer = () => resolve(answerOf(...request)) }))
   const { editor, wrapper } = await open(noteRoute('blog', 'ideas', 'due'))
   const field = wrapper.get<HTMLInputElement>('input[type="text"]:not([disabled])').element
   editor.publishAt.value = '2100-01-01T09:30:00.000Z'
@@ -78,7 +79,7 @@ it('puts the writer back where they typed after the block ended', async () => {
   expect(editor.endingBlock.value).toBe(true)
   // The browser takes the focus from a part of the page that takes no input.
   field.blur()
-  answer({ slug: 'due' })
+  answer()
   await flushPromises()
   expect(editor.endingBlock.value).toBe(false)
   expect(document.activeElement).toBe(field)
@@ -88,10 +89,9 @@ it.each([
   ['a blocked', true, true], ['a blocked', true, false], ['a scheduled', false, false],
 ])('keeps the last complete time of %s article while the time field is incomplete (blocked %s, draft %s)', async (_, blocked, draft) => {
   const stored = blocked ? '2026-10-27T09:00:00Z' : '2099-01-01T00:00:00Z'
-  getPost.mockReset().mockResolvedValue({
-    slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft, body: 'Text', visibility: 'public', publish_at: stored, schedule_blocked: blocked,
-  })
-  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  server = postServer({ draft, publish_at: stored, schedule_blocked: blocked })
+  getPost.mockReset().mockImplementation(server.get)
+  updatePost.mockReset().mockImplementation(answerOf)
   const { editor, wrapper } = await open(noteRoute('blog', 'ideas', 'due'))
   const input = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
   let incomplete = true
@@ -111,11 +111,12 @@ it.each([
 
 const later = '2099-01-01T00:00:00Z', passed = '2026-10-01T09:00:00Z'
 const stored = (fields: Record<string, unknown>) => ({
-  slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public', publish_at: later, ...fields,
+  slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, body: 'Text', visibility: 'public' as const, publish_at: later, ...fields,
 })
 type Page = Awaited<ReturnType<typeof open>>
 async function load(fields: Record<string, unknown> = {}, space = 'notes') {
-  getPost.mockReset().mockResolvedValue(stored(fields))
+  server = postServer(stored(fields))
+  getPost.mockReset().mockImplementation(server.get)
   return open(noteRoute(space, 'ideas', 'due'))
 }
 const sent = () => updatePost.mock.calls.map(([,,, data]) => [data.draft, data.publish_at])
@@ -135,7 +136,7 @@ async function reopen(page: Page, now: Record<string, unknown>, space?: string) 
 }
 
 describe('a page with a local copy', () => {
-  beforeEach(() => { updatePost.mockReset().mockResolvedValue({ slug: 'due' }); vi.useFakeTimers() })
+  beforeEach(() => { updatePost.mockReset().mockImplementation(answerOf); vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
   const states = [
@@ -188,7 +189,7 @@ describe('a page with a local copy', () => {
 describe('the time field of an article', () => {
   const field = ({ wrapper }: Page) => wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
   const label = ({ wrapper }: Page) => wrapper.getComponent(Badge).text()
-  beforeEach(() => { updatePost.mockReset().mockResolvedValue({ slug: 'due' }); vi.useFakeTimers() })
+  beforeEach(() => { updatePost.mockReset().mockImplementation(answerOf); vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
   it.each([[false, later], [true, passed]])('keeps the post blocked when an administrator empties it and saves (draft %s)', async (draft, time) => {

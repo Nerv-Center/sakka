@@ -7,19 +7,23 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 vi.mock('@/api/client', () => ({
-  createPost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
-  updatePost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
-  getPost: vi.fn().mockResolvedValue({}),
+  createPost: vi.fn((space: string, category: string, data: UpdatePost) => server.update(space, category, 'test-slug', { ...data, slug: 'test-slug' })),
+  updatePost: vi.fn((...request: Parameters<PostServer['update']>) => server.update(...request)),
+  getPost: vi.fn(() => server.get()),
   deletePost: vi.fn().mockResolvedValue(undefined),
 }))
 
 import { useEditorSave } from './useEditorSave'
 import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError } from '@/api/http-error'
+import type { UpdatePost } from '@/api/types'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
+import { postServer, type PostServer } from '@/utils/post-server-test-fixtures'
 
 const isAdmin = ref(true)
+let server = postServer({ slug: 'test-slug' })
+beforeEach(() => { server = postServer({ slug: 'test-slug' }) })
 
 type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 
@@ -170,11 +174,10 @@ describe('useEditorSave', () => {
       const seen: boolean[] = []
       const { opts, editor } = open(false)
       opts.limitedEditing.value = true
-      const look = <T>(answer: T) => async () => { seen.push(editor.endingBlock.value); return answer }
-      vi.mocked(updatePost).mockImplementationOnce(look({ slug: 'test-slug' } as never))
-        .mockImplementationOnce(look({ slug: 'test-slug' } as never))
+      const look = <T extends unknown[], R>(answer: (...request: T) => Promise<R>) => (...request: T) => { seen.push(editor.endingBlock.value); return answer(...request) }
+      vi.mocked(updatePost).mockImplementationOnce(look(server.update)).mockImplementationOnce(look(server.update))
         .mockImplementationOnce(async () => { seen.push(editor.endingBlock.value); throw new Error('offline') })
-      vi.mocked(getPost).mockImplementationOnce(look({} as never))
+      vi.mocked(getPost).mockImplementationOnce(look(server.get))
       await editor.updatePublished()
       expect(seen).toEqual([false])
       opts.publishAt.value = newTime
@@ -332,7 +335,7 @@ describe('useEditorSave', () => {
   it('does not retry a refused note rename when saving the next edit', async () => {
     const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
     const editor = useEditorSave(opts)
-    vi.mocked(updatePost).mockRejectedValueOnce(new Error('Address in use'))
+    vi.mocked(updatePost).mockRejectedValueOnce(new HttpError('Address in use', 409))
 
     await editor.renameSlug('taken')
     expect(updatePost).toHaveBeenCalledWith('blog', 'general', 'test-slug',

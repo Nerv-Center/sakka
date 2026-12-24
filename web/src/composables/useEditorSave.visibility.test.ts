@@ -3,14 +3,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import en from '@/i18n/locales/en.json'
-import type { PostFull } from '@/api/types'
+import type { PostFull, UpdatePost } from '@/api/types'
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
 vi.mock('@/api/client', () => ({
   createPost: vi.fn(),
-  updatePost: vi.fn().mockResolvedValue({ slug: 'members-only' }),
+  updatePost: vi.fn(async (_space: string, _category: string, _slug: string, data: UpdatePost) => ({ ...privatePost, draft: data.draft ?? false })),
   deletePost: vi.fn(),
 }))
 

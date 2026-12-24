@@ -5,9 +5,11 @@ import { createI18n } from 'vue-i18n'
 import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
+import type { PostFull } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useEditorState } from '@/composables/useEditorState'
 import { noteRoute } from '@/utils/note-paths'
+import { postServer, type PostServer } from '@/utils/post-server-test-fixtures'
 import { usePostEditor } from './usePostEditor'
 
 const { getPost, updatePost, createPost } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createPost: vi.fn() }))
@@ -23,17 +25,19 @@ enableAutoUnmount(afterEach)
 const later = '2099-01-01T09:30:00Z', other = '2099-02-02T09:30:00Z', passed = '2026-10-01T09:30:00Z'
 const state = useEditorState()
 let editor: ReturnType<typeof usePostEditor>
+let server: PostServer
 
 beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers()
   useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
-  updatePost.mockReset().mockResolvedValue({ slug: 'due' })
+  updatePost.mockReset().mockImplementation((...request: Parameters<PostServer['update']>) => server.update(...request))
 })
 afterEach(() => { vi.useRealTimers() })
 
 async function open(space: string, fields: Record<string, unknown> = {}) {
-  getPost.mockReset().mockResolvedValue({ slug: 'due', title: 'Due', date: '2026-10-27', tags: [], draft: false, publish_at: null, body: 'Text', visibility: 'public', ...fields })
+  server = postServer(fields)
+  getPost.mockReset().mockImplementation(server.get)
   const Page = { setup() { editor = usePostEditor(() => {}); return () => null } }
   const router = createRouter({ history: createWebHistory(), routes: [
     { path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Page }, { path: '/s/:space/posts', component: { render: () => null } },
@@ -89,16 +93,40 @@ describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
     expect(sent()).toEqual([{ title: 'Edited', visibility: 'private' }, { title: 'Edited again' }])
   })
 
-  it('compares with what it sent, not with the answer', async () => {
-    await open(space)
-    updatePost.mockResolvedValue({ slug: 'due', visibility: 'private', draft: true, publish_at: later })
-    for (const [title, visibility] of [['One', 'unlisted'], ['Two', 'unlisted'], ['Three', 'public']] as const) {
+  it.each<[string, Record<string, unknown>, Partial<PostFull>]>([
+    ['published', { draft: true }, { draft: false }], ['made a draft', {}, { draft: true }],
+    ['made private and scheduled', {}, { visibility: 'private', publish_at: later }],
+  ])('shows after a save that somebody else has %s it, and does not undo that', async (_, before, now) => {
+    await open(space, before)
+    Object.assign(server.post, now)
+    for (const title of ['One', 'Two']) {
       state.title.value = title
-      state.visibility.value = visibility
       await flushPromises()
       await save(space)
+      expect([state.draft.value, state.visibility.value, state.publishAt.value]).toEqual([server.post.draft, server.post.visibility, server.post.publish_at ?? null])
+      expect(editor.isDirty.value).toBe(false)
     }
-    expect(sent()).toEqual([{ title: 'One', visibility: 'unlisted' }, { title: 'Two' }, { title: 'Three', visibility: 'public' }])
+    expect(sent()).toEqual([{ title: 'One' }, { title: 'Two' }])
+    expect(server.post).toMatchObject({ draft: false, ...now })
+    state.visibility.value = 'unlisted'
+    await flushPromises()
+    await save(space)
+    expect(sent()[2]).toEqual({ title: 'Two', visibility: 'unlisted' })
+  })
+
+  it('keeps what the user changes while the save runs', async () => {
+    await open(space)
+    updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+      state.visibility.value = 'private'
+      return server.update(...request)
+    })
+    state.title.value = 'One'
+    await flushPromises()
+    await save(space)
+    state.title.value = 'Two'
+    await flushPromises()
+    await save(space)
+    expect([state.visibility.value, server.post.visibility]).toEqual(['private', 'private'])
   })
 
   /** Leaves an unsaved copy of the post as `before`, and opens the post as it is `now`. */
