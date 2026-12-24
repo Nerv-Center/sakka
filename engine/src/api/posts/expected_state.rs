@@ -1,9 +1,11 @@
 //! What a save says the post was when its sender last read it.
 //!
 //! The draft state, publication time, visibility and block of a post change
-//! without the sender: other tabs, administrators, the scheduler. The save is
-//! stored only while they are still what the sender knows. These checks read
-//! the post and store nothing.
+//! without the sender: other tabs, administrators, the scheduler. A save of a
+//! file post, or of a public post of the document store, is stored only while
+//! they are still what the sender knows. For any other post of the document
+//! store only the draft state is compared, see [`ExpectedState`]. These checks
+//! read the post and store nothing.
 use crate::api::ApiError;
 use crate::api::access::{PostAccess, tells_of_block};
 use crate::api::posts::{Frontmatter, PostInfo, UpdatePost};

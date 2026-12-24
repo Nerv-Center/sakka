@@ -100,3 +100,22 @@ async fn a_post_that_was_never_public_is_published_as_visible_as_its_draft() {
         assert_eq!(queued_visibility(&state).await, visibility);
     }
 }
+
+/// A time that the sender names counts as sent when it turns the draft off, also
+/// when the post had that time before.
+#[tokio::test]
+async fn turning_the_draft_of_a_record_off_keeps_the_time_that_is_sent() {
+    const PASSED: &str = "2026-01-01T00:00:00Z";
+    for (sent, expected) in [(PASSED, Some(PASSED)), ("", None)] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, first) = withdrawn(&tmp, "public", "public").await;
+        let save = serde_json::json!({
+            "draft": false, "publish_at": sent, "visibility": "public",
+            "expected_state": {"draft": true, "publish_at": PASSED, "visibility": "public"},
+        });
+        let response = quick_edit(&state, &token, save).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let head = document(&state, owner, &first.post_id).await;
+        assert_eq!(head.document.metadata.publish_at.as_deref(), expected);
+    }
+}

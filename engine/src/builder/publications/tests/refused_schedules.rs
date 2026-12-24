@@ -614,6 +614,7 @@ async fn the_author_saves_what_reading_a_withdrawn_post_shows() {
     body["publish_at"] = "".into();
     let (status, answer) = send(&author_token, "PUT", body).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer.get("schedule_blocked"), None);
     assert_eq!(publications().await, before + 1);
     sakka_db::test_support::cleanup(site.pool).await;
 }
