@@ -101,7 +101,8 @@ it.each([
   if (draft) editor.saveDraft()
   else editor.updatePublished()
   await flushPromises()
-  expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft, publish_at: stored }))
+  expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'ideas', 'due', expect.objectContaining({ title: 'Edited' }))
+  expect([updatePost.mock.calls[0]![3].draft, updatePost.mock.calls[0]![3].publish_at]).toEqual([undefined, undefined])
 
   incomplete = false
   await input.setValue('')
@@ -156,7 +157,8 @@ describe('a page with a local copy', () => {
       expect([again.editor.title.value, useEditorState().draft.value, again.editor.publishAt.value]).toEqual(['Edited', kept.draft, kept.publish_at])
       expect(again.editor.scheduleBlocked.value).toBe('schedule_blocked' in state)
       await vi.advanceTimersByTimeAsync(5000)
-      expect(updatePost).toHaveBeenCalledExactlyOnceWith(space, 'ideas', 'due', expect.objectContaining({ title: 'Edited', draft: kept.draft, publish_at: kept.publish_at ?? '' }))
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith(space, 'ideas', 'due', expect.objectContaining({ title: 'Edited' }))
+      expect(sent()).toEqual([[undefined, undefined]])
       expect(again.editor.scheduleBlocked.value).toBe('schedule_blocked' in state)
     })
 
@@ -173,9 +175,10 @@ describe('a page with a local copy', () => {
     expect(localStorage).toHaveLength(0)
   })
 
-  it('keeps the time of the copy in an article, which is saved only by a button', async () => {
-    const page = await load({}, 'blog')
+  it('keeps the time that was changed in the copy of an article, which is saved only by a button', async () => {
+    const page = await load({ publish_at: null }, 'blog')
     page.editor.title.value = 'Edited'
+    page.editor.publishAt.value = later
     const again = await reopen(page, { publish_at: null }, 'blog')
     await vi.advanceTimersByTimeAsync(60_000)
     expect([again.editor.title.value, again.editor.publishAt.value, sent()]).toEqual(['Edited', later, []])
@@ -197,7 +200,7 @@ describe('the time field of an article', () => {
     if (draft) page.editor.saveDraft()
     else page.editor.updatePublished()
     await vi.advanceTimersByTimeAsync(0)
-    expect(sent()).toEqual([[draft, time]])
+    expect(sent()).toEqual([[undefined, undefined]])
     expect(label(page)).toBe(before)
   })
 

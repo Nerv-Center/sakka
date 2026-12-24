@@ -308,7 +308,7 @@ describe('useEditorSave', () => {
 
     expect(updatePost).toHaveBeenCalledTimes(2)
     expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
-      expect.objectContaining({ slug: 'new-slug', draft: true }))
+      expect.objectContaining({ slug: 'new-slug' }))
   })
 
   it('drops a pending rename when the writer leaves during autosave', async () => {

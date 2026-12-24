@@ -59,7 +59,7 @@ describe('a private post opened in the editor', () => {
     vi.clearAllMocks()
   })
 
-  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('is sent as private by %s', async action => {
+  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('stays private after %s, which does not send its visibility', async action => {
     const { state, panel, editor } = openPrivatePost()
     await flushPromises()
 
@@ -67,8 +67,7 @@ describe('a private post opened in the editor', () => {
 
     expect(state.visibility.value).toBe('private')
     expect(updatePost).toHaveBeenCalledOnce()
-    expect(updatePost).toHaveBeenCalledWith('blog', 'notes', 'members-only',
-      expect.objectContaining({ visibility: 'private' }))
+    expect(vi.mocked(updatePost).mock.calls[0]![3].visibility).toBeUndefined()
     panel.unmount()
   })
 })

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ref } from 'vue'
 import { useDraftAutosave } from './useDraftAutosave'
+import type { StoredState } from './useEditorState'
 import { applyEditorForm, readEditorForm } from '@/editor/editor-form'
 
 function makeFields(overrides: Record<string, unknown> = {}) {
@@ -17,6 +18,7 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     selectedSpace: ref(''),
     selectedCategory: ref(''),
     isNew: ref(true),
+    stored: ref<StoredState | null>(null),
     limitedEditing: ref(false),
     isPublic: () => false,
     savesItself: () => false,
@@ -64,7 +66,7 @@ describe('useDraftAutosave', () => {
   })
 
   it.each(['opened', 'restored'])('takes only what may be changed from a copy that is %s for a post changed in part', (way) => {
-    const fields = makeFields({ slug: ref('due'), selectedSpace: ref('home'), selectedCategory: ref('general'), isNew: ref(false), draft: ref(false) })
+    const fields = makeFields({ slug: ref('due'), selectedSpace: ref('home'), selectedCategory: ref('general'), isNew: ref(false), draft: ref(false), stored: ref({ draft: false, publishAt: null, visibility: 'public' }) })
     const autosave = useDraftAutosave(fields, { accountId: 'tester' })
     const stored = readEditorForm(fields)
     const copy = {

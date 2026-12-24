@@ -23,7 +23,7 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   postStatus: ComputedRef<string>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
-  /** The draft state and publish time the server has. */
+  /** What this editor loaded or last saved; a save sends these fields only when they differ from it. */
   stored: Ref<StoredState | null>
   /** Whether the user may change only a part of the post; that ends with the block. */
   limitedEditing: Ref<boolean>
@@ -121,6 +121,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const endsBlock = blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime)
     // An administrator may still open the post of another author once it is published.
     const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
+    const stored = opts.stored.value
+    const draftChanged = stored === null || action === 'publish' || action === 'schedule' || sent.draft !== stored.draft
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
@@ -135,7 +137,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     try {
       const common = {
         byline: sent.byline, title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
-        draft: sent.draft, body: sent.body, visibility: sent.visibility,
+        body: sent.body,
         sticky: sent.sticky, license: sent.license ?? undefined, cover: sent.cover ?? undefined,
       }
       const result = editing
@@ -143,20 +145,24 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           ...common, summary: sent.summary, license: sent.license ?? '', cover: sent.cover ?? '',
           slug: renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
           note: sent.versionNote || undefined, date: sent.date,
-          publish_at: sent.publishAt ?? '', reschedule: newTime === undefined ? undefined : true,
+          visibility: sent.visibility === stored?.visibility ? undefined : sent.visibility,
+          draft: draftChanged ? sent.draft : undefined,
+          // Without a time the server publishes a post that is no draft any more at once.
+          publish_at: (draftChanged && !sent.draft) || sent.publishAt !== stored?.publishAt ? sent.publishAt ?? '' : undefined,
+          reschedule: newTime === undefined ? undefined : true,
           parent_category: sent.parentCategory ?? '', parent_slug: sent.parentSlug ?? '',
         })
         : await createPost(space, category, {
           ...common, slug: sent.slugManuallyEdited ? effectiveSlug : undefined,
           date: sent.date || undefined,
-          publish_at: sent.publishAt ?? undefined,
+          publish_at: sent.publishAt ?? undefined, draft: sent.draft, visibility: sent.visibility,
           parent_category: sent.parentCategory ?? undefined, parent_slug: sent.parentSlug ?? undefined,
         })
       if (!stillCurrent()) return
       // Only acknowledge submitted fields. Never overwrite later edits.
       if (opts.draft.value === before.draft) opts.draft.value = sent.draft
       if (opts.publishAt.value === before.publishAt) opts.publishAt.value = sent.publishAt
-      opts.stored.value = { draft: sent.draft, publishAt: sent.publishAt }
+      opts.stored.value = { draft: sent.draft, publishAt: sent.publishAt, visibility: sent.visibility }
       if (endsBlock) {
         opts.blockedTime.value = null
         opts.limitedEditing.value = false

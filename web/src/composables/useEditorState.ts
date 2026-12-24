@@ -1,11 +1,12 @@
 import { ref, computed, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import type { PostStatus } from '@/api/generated'
+import type { EditorForm } from '@/editor/editor-form'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
 import { editorKindOf } from '@/utils/editor-kind'
 import { postStatus as postStateOf, type PostState } from '@/utils/post-status'
 
-export interface StoredState { draft: boolean; publishAt: string | null }
+export type StoredState = Pick<EditorForm, 'draft' | 'publishAt' | 'visibility'>
 /** The states of a post in the editor. A blocked schedule is told apart by `scheduleBlocked`. */
 export type EditorPostStatus = Exclude<PostState, 'scheduleBlocked'>
 
@@ -28,7 +29,7 @@ const versionNote = ref('')
 const publishAt = ref<string | null>(null)
 /** The stored publish time that does not publish the post, or null. */
 const blockedTime = ref<string | null>(null)
-/** The draft state and publish time the server has, or null for a new post. */
+/** Draft state, publish time and visibility as this editor loaded or last saved them, or null for a new post. */
 const stored = ref<StoredState | null>(null)
 /** Whether the user may change only the title, the text, the publish time and the draft state. */
 const limitedEditing = ref(false)
@@ -56,7 +57,7 @@ function savesItself(): boolean {
   return editorKindOf(selectedSpace.value, allSpaces.value) !== 'blog'
 }
 
-function stateOf(post: StoredState): EditorPostStatus {
+function stateOf(post: Omit<StoredState, 'visibility'>): EditorPostStatus {
   return postStateOf({ draft: post.draft, publish_at: post.publishAt }) as EditorPostStatus
 }
 
@@ -119,9 +120,9 @@ export function useEditorState() {
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
     blockedTime.value = post.schedule_blocked ? publishAt.value : null
-    stored.value = { draft: post.draft, publishAt: publishAt.value }
     limitedEditing.value = post.limited_editing === true
     visibility.value = post.visibility ?? 'public'
+    stored.value = { draft: post.draft, publishAt: publishAt.value, visibility: visibility.value }
     sticky.value = post.sticky ?? false
     parentCategory.value = post.parent_category ?? null
     parentSlug.value = post.parent_slug ?? null

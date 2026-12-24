@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import type { StoredState } from './useEditorState'
 import { applyEditorForm, readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 
 type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags' | 'summary' | 'draft'> & {
@@ -6,12 +7,16 @@ type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags
   category?: string
   serverHash: string
   timestamp: number
+  /** What the server had when the copy was made. Copies of new posts and older copies have none. */
+  base?: StoredState
 }
 interface DraftFields extends EditorFormRefs {
   slug: Ref<string>
   selectedSpace: Ref<string>
   selectedCategory: Ref<string>
   isNew: Ref<boolean>
+  /** Draft state, publish time and visibility as the editor loaded or last saved them. */
+  stored: Ref<StoredState | null>
   /** Whether the user may change only a part of the post. */
   limitedEditing: Ref<boolean>
   /** Whether readers see the post now, as the server has it. */
@@ -30,12 +35,18 @@ function simpleHash(str: string): string {
   for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0
   return h.toString(36)
 }
+function validBase(value: unknown): value is StoredState {
+  if (!value || typeof value !== 'object') return false
+  const { draft, publishAt, visibility } = value as Record<string, unknown>
+  return typeof draft === 'boolean' && typeof visibility === 'string' && (publishAt === null || typeof publishAt === 'string')
+}
 function validDraft(value: unknown, fields: EditorFormRefs): value is DraftData {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const data = value as Record<string, unknown>
   if (typeof data.serverHash !== 'string' || typeof data.timestamp !== 'number') return false
   for (const key of ['title', 'body', 'summary']) if (typeof data[key] !== 'string') return false
   if (typeof data.draft !== 'boolean' || !Array.isArray(data.tags) || !data.tags.every(t => typeof t === 'string')) return false
+  if (data.base !== undefined && !validBase(data.base)) return false
   const nullable = new Set(['publishAt', 'parentCategory', 'parentSlug', 'license', 'cover'])
   for (const [key, initial] of Object.entries(readEditorForm(fields))) {
     if (!(key in data) || key === 'tags') continue
@@ -68,7 +79,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     cancelPending()
     const key = draftKey()
     if (!key) return false
-    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now() }
+    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now(), base: fields.stored.value ?? undefined }
     if (!fields.slug.value) { data.space = fields.selectedSpace.value; data.category = fields.selectedCategory.value }
     const copy = JSON.stringify(data)
     try { localStorage.setItem(key, copy); ownCopy = copy; return true }
@@ -79,14 +90,20 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     draftTimer = setTimeout(persistDraft, opts.intervalMs?.value ?? 2000)
   }
   /**
-   * The copy as the form takes it. Where posts save by themselves, only the buttons and the server change whether and
-   * when a post is public, so it keeps its draft state and its time. Elsewhere a copy does not take a public post away
-   * from its readers, and does not publish a draft: the server may have it as one because a save got no answer.
+   * The copy as the form takes it. Of visibility, draft state and time it brings only what the user had changed: the
+   * rest may be older than what the server has. Where posts save by themselves, only the buttons and the server change
+   * whether and when a post is public, so it keeps its draft state and its time. Elsewhere a copy does not take a public
+   * post away from its readers, and does not publish a draft: the server may have it as one because a save got no answer.
    */
   function takenFrom(data: DraftData): DraftData {
     if (fields.isNew.value) return data
-    if (fields.savesItself()) return { ...data, draft: fields.draft.value, publishAt: fields.publishAt.value }
-    return { ...data, draft: !fields.isPublic() && (fields.draft.value || data.draft) }
+    const changed = (key: keyof StoredState) => data.base !== undefined && data[key] !== data.base[key]
+    const taken = { ...data, visibility: changed('visibility') ? data.visibility : fields.visibility.value }
+    if (fields.savesItself()) return { ...taken, draft: fields.draft.value, publishAt: fields.publishAt.value }
+    return {
+      ...taken, draft: !fields.isPublic() && (fields.draft.value || (changed('draft') && data.draft)),
+      publishAt: changed('publishAt') ? data.publishAt : fields.publishAt.value,
+    }
   }
   /** Puts the copy into the form, without the fields that the user may no longer change. */
   function applyCopy(data: DraftData) {
