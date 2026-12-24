@@ -270,12 +270,13 @@ async fn previews_play_media_from_the_configured_storages_only() {
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
     let site = "title = 'Site'\nbase_url = 'https://example.com'\n";
     let storage =
-        "[media.backends.cold]\ntype = 's3'\npublic_url = 'https://s3.example.com/bucket'\n";
-    for (config, sources) in [
-        (site.to_owned(), None),
+        "[media.backends.cold]\ntype = 's3'\npublic_url = 'http://10.0.0.5:9000/bucket'\n";
+    for (config, images, media) in [
+        (site.to_owned(), "img-src 'self' data: https:", None),
         (
             format!("{site}{storage}"),
-            Some("media-src 'self' https://s3.example.com/bucket/"),
+            "img-src 'self' data: https: http://10.0.0.5:9000/bucket/",
+            Some("media-src 'self' http://10.0.0.5:9000/bucket/"),
         ),
     ] {
         std::fs::write(tmp.path().join("sakka.toml"), config).unwrap();
@@ -288,10 +289,12 @@ async fn previews_play_media_from_the_configured_storages_only() {
         let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
             .to_str()
             .unwrap();
-        let directive = csp
-            .split("; ")
-            .find(|directive| directive.starts_with("media-src"));
-        assert_eq!(directive, sources, "{csp}");
+        let directive = |name: &str| {
+            csp.split("; ")
+                .find(|directive| directive.starts_with(name))
+        };
+        assert_eq!(directive("img-src"), Some(images), "{csp}");
+        assert_eq!(directive("media-src"), media, "{csp}");
         assert!(csp.contains("sandbox allow-scripts;"), "{csp}");
     }
 }

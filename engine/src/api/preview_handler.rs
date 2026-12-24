@@ -387,11 +387,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
          frame-src 'self' https://www.youtube-nocookie.com; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
     );
-    let csp = if storages.is_empty() {
-        csp
-    } else {
-        format!("{csp}; media-src 'self'{storages}")
-    };
+    let csp = crate::serve::media_sources::with_storages(&csp, storages);
     // Origin isolation for EVERY preview, generic included. A nonce authorizes
     // script execution but does not isolate origin: without sandbox, a stored
     // preview script runs same-origin with the visitor's authority.
