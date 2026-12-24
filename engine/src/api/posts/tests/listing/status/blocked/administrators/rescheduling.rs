@@ -237,6 +237,39 @@ async fn a_time_that_has_passed_schedules_nothing() {
     }
 }
 
+/// The file holds a text that is no time, and the request sends it back as it is.
+#[tokio::test]
+async fn a_text_that_is_no_time_schedules_nothing() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    for space in SPACES {
+        let path = format!("content/{space}/general/blocked.typ");
+        let path = house.state.project_dir.join(path);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains(DUE));
+        std::fs::write(&path, raw.replace(DUE, "soon")).unwrap();
+        sqlx::query("UPDATE posts SET publish_at='soon' WHERE slug='blocked' AND space=$1")
+            .bind(space)
+            .execute(&house.state.pool)
+            .await
+            .unwrap();
+        let uri = uri(space, "blocked");
+        let refused = house
+            .save(
+                &token,
+                &uri,
+                schedule("blocked", "soon"),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        assert_eq!(
+            refused["error"],
+            sakka_content::content::publish_at::INVALID_PUBLISH_AT
+        );
+        assert_eq!(house.get(&token, &uri).await["schedule_blocked"], true);
+    }
+}
+
 /// On a page that waits for its time, `reschedule` only sets the time.
 #[tokio::test]
 async fn an_author_gives_a_waiting_page_another_time() {
