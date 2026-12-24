@@ -1,5 +1,5 @@
 //! Receives a multipart upload at the client's pace.
-//! Every wait for the client ends after [`UPLOAD_IDLE_TIMEOUT`] without a
+//! Every wait for the client ends after [`BODY_IDLE_TIMEOUT`] without a
 //! byte, or when the server shuts down. File bytes go to a temporary file, so
 //! a slow upload holds a few hundred KB of memory. Nothing here takes a
 //! processing slot, a storage lock or a database connection.
@@ -7,7 +7,6 @@
 use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use axum::body::{Body, BodyDataStream, Bytes};
 use axum::extract::multipart::{Field, Multipart, MultipartError};
@@ -19,6 +18,8 @@ use tokio_stream::Stream;
 
 use crate::api::ApiError;
 use crate::api::media::MAX_FILE_SIZE;
+use crate::api::rest_of_body::stopped;
+use crate::api::web_config::BODY_IDLE_TIMEOUT;
 
 mod file;
 #[cfg(test)]
@@ -27,8 +28,6 @@ mod tests;
 pub(super) use file::ReceivedFile;
 pub(crate) use file::remove_leftovers;
 
-/// How long an upload may go without sending a byte.
-pub(crate) const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How many file bytes are collected before they are written.
 const WRITE_BYTES: usize = 256 * 1024;
 /// The longest value of a text field.
@@ -88,13 +87,6 @@ impl Stream for PacedBody {
     }
 }
 
-/// Ends when `stopping` turns true, which it does when the server shuts down.
-pub(super) async fn stopped(mut stopping: watch::Receiver<bool>) {
-    if stopping.wait_for(|stop| *stop).await.is_err() {
-        std::future::pending::<()>().await;
-    }
-}
-
 pub(super) fn shutting_down() -> ApiError {
     ApiError::service_unavailable("The server is shutting down. Try again.")
 }
@@ -115,7 +107,7 @@ impl Pace {
         lock(&self.arrivals).unparsed = 0;
         let mut stopped = pin!(stopped(self.stopping.clone()));
         let mut parse = pin!(parse);
-        let mut deadline = started + UPLOAD_IDLE_TIMEOUT;
+        let mut deadline = started + BODY_IDLE_TIMEOUT;
         loop {
             tokio::select! {
                 biased;
@@ -130,7 +122,7 @@ impl Pace {
                 }
                 () = &mut stopped => return Err(shutting_down()),
                 () = sleep_until(deadline) => {
-                    deadline = lock(&self.arrivals).last.max(started) + UPLOAD_IDLE_TIMEOUT;
+                    deadline = lock(&self.arrivals).last.max(started) + BODY_IDLE_TIMEOUT;
                     if deadline <= Instant::now() {
                         // Not 408: browsers send the whole upload again on it.
                         return Err(ApiError::bad_request(

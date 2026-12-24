@@ -5,6 +5,7 @@ use crate::hang_guard::ending;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use tokio_stream::StreamExt;
 
 const FRAME: usize = 64 * 1024;
@@ -86,8 +87,8 @@ async fn a_stalled_text_field_ends_after_the_idle_limit() {
     let error = ending(part.text()).await.unwrap_err();
     assert_eq!(error.status(), StatusCode::BAD_REQUEST);
     assert_eq!(error.1, "The upload stopped sending data. Try again.");
-    assert!(started.elapsed() >= UPLOAD_IDLE_TIMEOUT);
-    assert!(started.elapsed() < UPLOAD_IDLE_TIMEOUT + Duration::from_secs(1));
+    assert!(started.elapsed() >= BODY_IDLE_TIMEOUT);
+    assert!(started.elapsed() < BODY_IDLE_TIMEOUT + Duration::from_secs(1));
 }
 
 /// Time the server spends on a file is not counted against the client.
@@ -96,10 +97,10 @@ async fn the_idle_limit_starts_again_after_the_servers_own_work() {
     let head = tokio_stream::once(Ok::<_, std::io::Error>(Bytes::from_static(TEXT.as_bytes())));
     let (mut form, _stop) = open(Body::from_stream(head.chain(tokio_stream::pending()))).await;
     let part = form.next_part().await.unwrap().unwrap();
-    tokio::time::sleep(UPLOAD_IDLE_TIMEOUT * 2).await;
+    tokio::time::sleep(BODY_IDLE_TIMEOUT * 2).await;
     let waiting = Instant::now();
     assert!(ending(part.text()).await.is_err());
-    assert!(waiting.elapsed() >= UPLOAD_IDLE_TIMEOUT);
+    assert!(waiting.elapsed() >= BODY_IDLE_TIMEOUT);
 }
 
 #[tokio::test(start_paused = true)]

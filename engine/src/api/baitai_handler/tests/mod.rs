@@ -118,4 +118,5 @@ mod authorization;
 mod blender;
 mod diagnostics;
 mod image;
+mod refused_output;
 mod video;

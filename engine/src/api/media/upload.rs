@@ -4,6 +4,7 @@
 
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::*;
+use crate::api::rest_of_body::stopped;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -28,7 +29,7 @@ mod security_tests;
 pub(crate) use receive::remove_leftovers as remove_unfinished_uploads;
 
 use placement::{Destinations, Placement};
-use receive::{Form, ReceivedFile, shutting_down, stopped};
+use receive::{Form, ReceivedFile, shutting_down};
 
 /// How long checking one received file may take, and each lookup before it.
 /// Storing it has no limit here, because a write given up here would still go

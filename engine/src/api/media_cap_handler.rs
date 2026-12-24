@@ -93,7 +93,10 @@ async fn put_cap(
         return Err(ApiError::forbidden("capability does not permit writing"));
     }
     let bound = prove_capability(&state, &p, presented_claim(request.headers())).await?;
-    store_output(state, bound, p, request).await?;
+    super::rest_of_body::read_on(&state, request, |request| {
+        store_output(state.clone(), bound, p, request)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -450,6 +453,7 @@ mod tests {
 
     mod canceled_job;
     mod output_lock;
+    mod refused_output;
 
     fn now() -> u64 {
         std::time::SystemTime::now()

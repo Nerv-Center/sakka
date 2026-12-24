@@ -6,7 +6,7 @@ use crate::api::{
     web_host::SakkaWebHost,
 };
 use kiban::{
-    axum::{Router, http::Method},
+    axum::{Router, http::Method, middleware::from_fn_with_state},
     limits::{RateLimit, RouteQuota},
     policy::{AccessRequirement, RouteSpec},
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, protect},
@@ -17,8 +17,11 @@ pub(crate) const ROUTE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How large the whole request of a media upload may be.
 pub(crate) const UPLOAD_BODY_BYTES: usize = 55 * 1024 * 1024;
 /// How long a media upload may run. It ends earlier once the client stops
-/// sending, see `media::upload::receive::UPLOAD_IDLE_TIMEOUT`.
+/// sending, see [`BODY_IDLE_TIMEOUT`].
 pub(crate) const UPLOAD_ROUTE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How long a request body that is received piece by piece may go without a
+/// byte.
+pub(crate) const BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a request that moves, deletes or reads stored files may run. S3
 /// storage ends each request by itself, and a batch stops at the first one
 /// without an answer, so this is only above the longest batch that goes on.
@@ -117,6 +120,10 @@ pub(super) fn protect_api(
     write_limit: Option<RateLimit>,
 ) -> ProtectedApp {
     let specs = route_specs();
+    let routes = routes.layer(from_fn_with_state(
+        state.clone(),
+        crate::api::rest_of_body::read_on_signed_in,
+    ));
     let mut services = services(state);
     services.maintenance = maintenance;
     if let Some(limit) = write_limit {

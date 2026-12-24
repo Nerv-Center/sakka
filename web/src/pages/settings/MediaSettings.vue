@@ -625,7 +625,7 @@ async function runMigration() {
             <p :class="migrateResult.failed.length ? 'text-admin-warning-text' : 'text-admin-success-text'">
               {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}<template v-if="migrateResult.failed.length">, {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}</template>
             </p>
-            <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
+            <ul v-if="migrateResult.failed.length" class="mt-2 mb-0 space-y-1 list-none p-0">
               <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-admin-warning-text">
                 <span class="font-mono">{{ f.filename }}</span> — {{ f.error }}
               </li>
