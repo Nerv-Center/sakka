@@ -79,7 +79,7 @@ const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value
 
 /** Whether the schedule is blocked: true until the form has another time, or none, which an administrator cannot save. */
 const scheduleBlocked = computed(() => blockedTime.value !== null &&
-  (publishAt.value === blockedTime.value || (!publishAt.value && limitedEditing.value && savesItself())))
+  (publishAt.value === blockedTime.value || (!publishAt.value && limitedEditing.value)))
 
 // Slug helpers
 function clientSlugify(s: string): string {

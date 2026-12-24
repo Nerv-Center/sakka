@@ -905,7 +905,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
     postId, summary, publishAt, date,
     wordCount, postStatus, scheduleBlocked, handleDuplicate, attachmentsCount,
-    historyEntries, canSave, missingReason, isDirty, saving, endingBlock, limitedEditing,
+    historyEntries, canSave, missingReason, isDirty, saving, endingBlock, limitedEditing, blockedTime,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
     handleSelectionFormat, error, pendingDraft,

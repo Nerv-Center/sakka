@@ -202,7 +202,7 @@ describe('useEditorSave', () => {
         const { opts, editor } = open(false)
         opts.limitedEditing.value = true
         opts.publishAt.value = entered
-        const saving = editor.updatePublished()
+        const saving = entered ? editor.updatePublished() : editor.publish()
         expect([editor.saving.value, editor.endingBlock.value]).toEqual([true, false])
         await saving
         expect(opts.blockedTime.value).toBeNull()
@@ -280,10 +280,10 @@ describe('useEditorSave', () => {
       expect(getPost).not.toHaveBeenCalled()
     })
 
-    it('changes nothing about a blocked page whose time an administrator removes', async () => {
+    it.each([['page', true], ['article', false]])('changes nothing about a blocked %s whose time an administrator removes', async (_, live) => {
       const { opts, editor } = open(false)
       opts.limitedEditing.value = true
-      opts.isLiveMode.value = true
+      opts.isLiveMode.value = live
       opts.publishAt.value = null
       await editor.updatePublished()
       expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))

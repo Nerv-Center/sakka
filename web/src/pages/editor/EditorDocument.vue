@@ -46,6 +46,7 @@ const {
   saveState,
   endingBlock,
   limitedEditing,
+  blockedTime,
   showPreview,
   showRightRail,
   activeTab,
@@ -309,7 +310,7 @@ const { relative } = useUiDates()
       :published-at="publishAt || date"
       :word-count="wordCount"
       :status="postStatus"
-      :blocked-time="scheduleBlocked ? publishAt : null"
+      :blocked-time="scheduleBlocked ? blockedTime : null"
       :limited="limitedEditing"
       @update:title="title = $event"
       @update:summary="summary = $event"

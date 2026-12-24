@@ -365,6 +365,20 @@ describe('a page that loses its publication time', () => {
     expect(page.editor.postStatus.value).toBe('draft')
   })
 
+  it('keeps an article blocked when an administrator empties the field and saves', async () => {
+    const time = '2099-10-01T09:00:00Z'
+    const page = await load({ publish_at: time, schedule_blocked: true, limited_editing: true }, 'blog')
+    const label = () => page.wrapper.getComponent(Badge).text()
+    const before = label()
+    expect(before).toContain('Schedule blocked')
+    await empty(page)
+    expect(label()).toBe(before)
+    page.editor.updatePublished()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toEqual([[false, time]])
+    expect(label()).toBe(before)
+  })
+
   it.each([false, true])('keeps saying Schedule blocked to an administrator who empties the field (draft %s)', async (draft) => {
     const time = '2026-10-01T09:00:00Z'
     const page = await load({ publish_at: time, schedule_blocked: true, limited_editing: true, draft })

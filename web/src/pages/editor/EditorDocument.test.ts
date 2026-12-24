@@ -145,7 +145,7 @@ it('gives the manuscript head the time of a blocked schedule only', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const publishAt = '2026-12-26T09:00:00Z'
   const blockedTime = (blocked: boolean) => {
-    const wrapper = mountLayout('pinned', 'right', { publishAt: ref(publishAt), scheduleBlocked: ref(blocked) })
+    const wrapper = mountLayout('pinned', 'right', { publishAt: ref(null), blockedTime: ref(publishAt), scheduleBlocked: ref(blocked) })
     return wrapper.getComponent(ManuscriptHead).props('blockedTime')
   }
   expect([blockedTime(true), blockedTime(false)]).toEqual([publishAt, null])

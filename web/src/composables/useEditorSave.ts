@@ -127,7 +127,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     // An administrator could not open the draft of another author without its blocked time.
     const staysBlocked = blockedTime !== null && (action === 'draft'
       ? opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime)
-      : action === undefined && opts.limitedEditing.value && opts.isLiveMode.value && time === null)
+      : action === undefined && opts.limitedEditing.value && time === null)
     if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
     const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
