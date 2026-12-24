@@ -55,3 +55,48 @@ async fn an_unknown_visibility_is_refused_also_when_the_sender_names_it_as_known
     let head = document(&state, owner, &first.post_id).await;
     assert_eq!(head.draft_revision, first.draft_revision);
 }
+
+/// The list of posts shows the visibility of the live copy, and its quick edit
+/// sends the draft state alone.
+#[tokio::test]
+async fn publishing_from_the_list_makes_no_post_more_visible_than_it_shows() {
+    for (live, working, sent, expected) in [
+        ("private", "public", None, "private"),
+        ("public", "private", None, "private"),
+        ("unlisted", "public", None, "unlisted"),
+        ("private", "public", Some("public"), "public"),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let (state, _, token, _) = withdrawn(&tmp, live, working).await;
+        let mut save = serde_json::json!({"draft": false});
+        if let Some(sent) = sent {
+            save["visibility"] = sent.into();
+        }
+        let response = quick_edit(&state, &token, save).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            json(response).await["visibility"],
+            expected,
+            "{live} {working}"
+        );
+        assert_eq!(
+            queued_visibility(&state).await,
+            expected,
+            "{live} {working}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_post_that_was_never_public_is_published_as_visible_as_its_draft() {
+    for visibility in ["public", "private"] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+        let mut next = first.document.clone();
+        next.metadata.visibility = visibility.into();
+        save(&state, owner, &first, next).await;
+        let response = quick_edit(&state, &token, serde_json::json!({"draft": false})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(queued_visibility(&state).await, visibility);
+    }
+}
