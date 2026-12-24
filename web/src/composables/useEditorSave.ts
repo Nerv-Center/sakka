@@ -4,6 +4,7 @@ import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
+import { changedMessage, maySendAgain, prepare, type PostState, type SaveRequest } from '@/editor/post-state'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
@@ -13,19 +14,6 @@ import type { StoredState } from './useEditorState'
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
 /** What the form lacks before it can be saved. */
 export type MissingReason = 'title' | 'space' | 'category' | 'slug' | 'date'
-
-interface SaveRequest {
-  action?: 'draft' | 'publish' | 'schedule'
-  renameTo?: string
-  /** Schedules the post for this time, also when it is the blocked one. */
-  newTime?: string
-  /** The editor saves by itself, without a button. */
-  isAutomatic?: boolean
-  /** The state that the pressed button asks for, when this request only saves the text before that. */
-  asked?: StoredState
-}
-
-type PostState = StoredState & { isBlocked: boolean }
 
 interface UseEditorSaveOptions extends EditorFormRefs {
   loaded?: Ref<boolean>
@@ -56,22 +44,6 @@ interface UseEditorSaveOptions extends EditorFormRefs {
     persistDraft: () => boolean
   }
   reloadHistory: () => void
-}
-
-/** Whether both times are in the same minute. The time field shows no seconds. */
-function isSameMinute(a: string, b: string): boolean {
-  const minute = (time: string) => Math.floor(Date.parse(time) / 60_000)
-  return a === b || minute(a) === minute(b)
-}
-
-/** The time that decides when the post is public. One that has passed counts as none: the scheduler removes it. */
-function dueTime({ draft, publishAt, isBlocked }: PostState): string | null {
-  const isOver = !draft && !isBlocked && publishAt !== null && new Date(publishAt) <= new Date()
-  return isOver ? null : publishAt || null
-}
-
-function isSamePublication(a: PostState, b: PostState): boolean {
-  return a.draft === b.draft && a.isBlocked === b.isBlocked && dueTime(a) === dueTime(b)
 }
 
 /** Whether the server stored nothing because the post is not what the request expected. */
@@ -180,27 +152,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.draftAutosave.persistDraft()
   }
 
-  /** What the request makes of the form as it is now. */
-  function prepare({ action, newTime }: SaveRequest) {
-    const before = readEditorForm(opts)
-    const sent = { ...before, tags: [...before.tags] }
-    const blockedTime = opts.blockedTime.value
-    // The time of a blocked post says when to publish it, also after the server made it a draft.
-    const time = blockedTime === null ? null : before.publishAt
-    const hasOldTime = blockedTime !== null && time !== null && isSameMinute(time, blockedTime)
-    const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
-    if (action) sent.draft = action === 'draft'
-    // A blocked draft leaves that state only for a time still to come, or for none. Any other time is not saved.
-    // An administrator could not open the draft of another author without its blocked time.
-    const staysBlocked = blockedTime !== null && (action === 'draft'
-      ? opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime)
-      : action === undefined && opts.limitedEditing.value && time === null)
-    // The time field shows no seconds, so an unchanged time keeps its stored text.
-    if (newTime !== undefined) sent.publishAt = before.publishAt && isSameMinute(newTime, before.publishAt) ? before.publishAt : newTime
-    else if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
-    else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
-    return { before, sent, endsBlock: blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime) }
-  }
+  const prepared = (request: SaveRequest) => prepare(readEditorForm(opts), request, opts.blockedTime.value, opts.limitedEditing.value)
 
   /**
    * Saves the post, which must have the state this editor knows. When it has another one by now, the save is carried out
@@ -216,7 +168,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
     try {
-      const first = prepare(request)
+      const first = prepared(request)
       try { return await send(first, request) } catch (e: unknown) {
         if (!hasChanged(e) || !stillCurrent()) throw e
         const known = storedState()
@@ -224,9 +176,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         if (!stillCurrent()) return
         const now = storedState()
         if (!known || !now || missingReason.value !== null || !maySendAgain(request, first.sent, known, now)) {
-          throw new Error(changedMessage(e, known, now), { cause: e })
+          throw new Error(changedMessage(e, known, now, opts.savesItself()), { cause: e })
         }
-        return await send(prepare(request), request)
+        return await send(prepared(request), request)
       }
     } catch (e: unknown) {
       if (stillCurrent()) {
@@ -236,22 +188,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     } finally {
       if (!disposed) saving.value = false
     }
-  }
-
-  /** Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself. */
-  function maySendAgain(request: SaveRequest, sent: StoredState, known: PostState, now: PostState): boolean {
-    if (request.isAutomatic) return true
-    const asked: PostState = { ...(request.asked ?? sent), isBlocked: false }
-    if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
-    // The dialogs of the other buttons show the visibility the post is published with.
-    const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && (sent.publishAt || null) === (known.publishAt || null)
-    return isPlain && isSamePublication(now, known)
-  }
-
-  /** Why a pressed button changed nothing. */
-  function changedMessage(e: HttpError, known: PostState | null, now: PostState | null): string {
-    const wasPublished = known?.draft && now && !now.draft && !now.isBlocked && dueTime(now) === null
-    return wasPublished && !opts.savesItself() ? i18n.global.t('editor.publishedMeanwhile') : e.message
   }
 
   async function send({ before, sent, endsBlock }: ReturnType<typeof prepare>, request: SaveRequest): Promise<RouteLocationRaw | undefined> {

@@ -1,0 +1,70 @@
+/** Decides, without a server or a form on screen, what a save asks for and whether it may go out again after the post changed. */
+import i18n from '@/i18n'
+import type { HttpError } from '@/api/http-error'
+import type { StoredState } from '@/composables/useEditorState'
+import type { EditorForm } from './editor-form'
+
+export interface SaveRequest {
+  action?: 'draft' | 'publish' | 'schedule'
+  renameTo?: string
+  /** Schedules the post for this time, also when it is the blocked one. */
+  newTime?: string
+  /** The editor saves by itself, without a button. */
+  isAutomatic?: boolean
+  /** The state that the pressed button asks for, when this request only saves the text before that. */
+  asked?: StoredState
+}
+
+export type PostState = StoredState & { isBlocked: boolean }
+
+/** Whether both times are in the same minute. The time field shows no seconds. */
+export function isSameMinute(a: string, b: string): boolean {
+  const minute = (time: string) => Math.floor(Date.parse(time) / 60_000)
+  return a === b || minute(a) === minute(b)
+}
+
+/** The time that decides when the post is public. One that has passed counts as none: the scheduler removes it. */
+export function dueTime({ draft, publishAt, isBlocked }: PostState): string | null {
+  const isOver = !draft && !isBlocked && publishAt !== null && new Date(publishAt) <= new Date()
+  return isOver ? null : publishAt || null
+}
+
+export function isSamePublication(a: PostState, b: PostState): boolean {
+  return a.draft === b.draft && a.isBlocked === b.isBlocked && dueTime(a) === dueTime(b)
+}
+
+/** What the request makes of the form `before`. */
+export function prepare(before: EditorForm, { action, newTime }: SaveRequest, blockedTime: string | null, limitedEditing: boolean) {
+  const sent = { ...before, tags: [...before.tags] }
+  // The time of a blocked post says when to publish it, also after the server made it a draft.
+  const time = blockedTime === null ? null : before.publishAt
+  const hasOldTime = blockedTime !== null && time !== null && isSameMinute(time, blockedTime)
+  const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
+  if (action) sent.draft = action === 'draft'
+  // A blocked draft leaves that state only for a time still to come, or for none. Any other time is not saved.
+  // An administrator could not open the draft of another author without its blocked time.
+  const staysBlocked = blockedTime !== null && (action === 'draft'
+    ? limitedEditing || (before.draft && time !== null && !hasNewTime)
+    : action === undefined && limitedEditing && time === null)
+  // The time field shows no seconds, so an unchanged time keeps its stored text.
+  if (newTime !== undefined) sent.publishAt = before.publishAt && isSameMinute(newTime, before.publishAt) ? before.publishAt : newTime
+  else if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
+  else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
+  return { before, sent, endsBlock: blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime) }
+}
+
+/** Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself. */
+export function maySendAgain(request: SaveRequest, sent: StoredState, known: PostState, now: PostState): boolean {
+  if (request.isAutomatic) return true
+  const asked: PostState = { ...(request.asked ?? sent), isBlocked: false }
+  if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
+  // The dialogs of the other buttons show the visibility the post is published with.
+  const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && (sent.publishAt || null) === (known.publishAt || null)
+  return isPlain && isSamePublication(now, known)
+}
+
+/** Why a pressed button changed nothing. */
+export function changedMessage(e: HttpError, known: PostState | null, now: PostState | null, savesItself: boolean): string {
+  const wasPublished = known?.draft && now && !now.draft && !now.isBlocked && dueTime(now) === null
+  return wasPublished && !savesItself ? i18n.global.t('editor.publishedMeanwhile') : e.message
+}
