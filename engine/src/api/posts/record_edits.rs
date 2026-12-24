@@ -2,14 +2,14 @@
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::posts::{
-    PostInfo, UpdatePost, managed,
+    SaveAnswer, UpdatePost, managed,
     mutations::{apply_update, requested_slug, validate_parent_assignment},
     post_info,
     publish_time::still_to_come,
     read_post_mtime,
 };
 use crate::serve::AppState;
-use axum::{Json, http::HeaderMap};
+use axum::http::HeaderMap;
 use sakka_content::content::{
     frontmatter::Frontmatter,
     source_envelope::{PostEditableMetadata, SourceEnvelope},
@@ -74,16 +74,9 @@ pub(super) async fn save_draft(
     user: &AuthUser,
     headers: &HeaderMap,
     document: PostDocumentState,
-    payload: &UpdatePost,
-) -> Result<Json<PostInfo>, ApiError> {
-    refuse_schedule_change(&document, payload)?;
+    payload: UpdatePost,
+) -> Result<SaveAnswer, ApiError> {
     let location = &document.location;
-    let slug = requested_slug(payload, &location.slug)?;
-    if slug != location.slug {
-        return Err(ApiError::conflict(
-            "Managed post requires the document editor",
-        ));
-    }
     let envelope = SourceEnvelope::from_draft(&document.document)
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
@@ -91,6 +84,19 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
+    // The save below names the draft revision this was read with.
+    let blocked = document.status.state == PostState::ScheduleBlocked;
+    if !payload.expects_state(&fm, blocked) {
+        return Ok(SaveAnswer::Changed);
+    }
+    let payload = &payload.without_expected();
+    refuse_schedule_change(&document, payload)?;
+    let slug = requested_slug(payload, &location.slug)?;
+    if slug != location.slug {
+        return Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        ));
+    }
     crate::api::access::require_cover_allowed(
         state,
         user,
@@ -178,5 +184,5 @@ pub(super) async fn save_draft(
         .join(format!("{slug}.typ"));
     let mut info = post_info(slug, &fm);
     info.modified = read_post_mtime(&path);
-    Ok(Json(info))
+    Ok(SaveAnswer::stored(info, blocked && !is_publishing))
 }

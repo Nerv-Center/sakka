@@ -38,6 +38,8 @@ mod publish_time;
 pub(crate) use publish_time::sets_time;
 mod record_edits;
 pub use mutations::{create, update};
+pub(crate) mod expected_state;
+pub use expected_state::{ExpectedState, SaveAnswer};
 mod lifecycle;
 pub(crate) use lifecycle::move_post_core;
 mod mirror_head;

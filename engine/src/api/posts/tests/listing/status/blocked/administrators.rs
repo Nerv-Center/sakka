@@ -2,6 +2,7 @@
 //! other authors in their lists, and no other posts that are not public.
 use super::*;
 
+mod expected_state;
 mod opening;
 mod rescheduling;
 

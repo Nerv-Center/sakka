@@ -34,7 +34,7 @@ pub(crate) use refused_posts::RefusedPosts;
 pub(crate) use space_scope::{Need, SpaceScope};
 pub(crate) use visible_post::{
     EditorPost, PostAccess, PostFacts, Purpose, VisiblePost, access_to, post_hidden,
-    require_post_in_view, require_post_visible,
+    require_post_in_view, require_post_visible, tells_of_block,
 };
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 //! readers have no version of it. A new schedule replaces both.
 
 use crate::post_documents::PostLocation;
-use crate::{Pool, sq};
+use crate::{Db, Pool, sq};
 
 /// What [`managed_time`] reads beside the document head `h`: its live version
 /// `v`, the index row `lp` of its live copy and its open schedule `sch`.
@@ -64,12 +64,12 @@ const ADMINISTRATOR: &str = "EXISTS(SELECT 1 FROM users administrator \
 
 /// Whether `user` is told when the file post at `location` is blocked: its
 /// author, and a site administrator who may write in its space.
-pub async fn told_when_blocked(
-    pool: &Pool,
+pub async fn told_when_blocked<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
     user: i64,
     location: &PostLocation,
 ) -> anyhow::Result<bool> {
-    holds(pool, user, location, &told()).await
+    holds(executor, user, location, &told()).await
 }
 
 /// Whether `user` may open the blocked post at `location` as an administrator.
@@ -84,8 +84,8 @@ pub async fn blocked_for_administrator(
 
 /// Whether `condition` is true of the user `q.user_id` and the `posts` row `p`
 /// at `location`.
-async fn holds(
-    pool: &Pool,
+async fn holds<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
     user: i64,
     location: &PostLocation,
     condition: &str,
@@ -99,7 +99,7 @@ async fn holds(
         .bind(&location.space)
         .bind(&location.category)
         .bind(&location.slug)
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await?;
     Ok(found > 0)
 }

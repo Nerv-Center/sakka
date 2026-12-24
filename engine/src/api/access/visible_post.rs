@@ -258,14 +258,15 @@ async fn locate(
         return Err(post_hidden());
     };
     let schedule_blocked = match (&parsed, user) {
-        _ if access == PostAccess::Blocked => true,
-        (Ok((frontmatter, _)), Some(user))
-            if matches!(access, PostAccess::Author | PostAccess::DraftShare) =>
-        {
-            let location = post_location(space, category, slug);
-            refuses(state, &location, frontmatter.publish_at.as_deref()).await?
-                && sakka_db::post_documents::told_when_blocked(&state.pool, user.id, &location)
-                    .await?
+        (Ok((frontmatter, _)), Some(user)) if frontmatter.publish_at.is_some() => {
+            tells_of_block(
+                &mut *state.pool.acquire().await?,
+                user.id,
+                access,
+                &post_location(space, category, slug),
+                frontmatter.publish_at.as_deref(),
+            )
+            .await?
         }
         _ => false,
     };
@@ -276,6 +277,26 @@ async fn locate(
         author_id,
         source,
     })
+}
+
+/// Whether to tell `user`, who may see the post for the reason `access`, that
+/// `publish_at`, the publication time in its source, does not publish it.
+pub(crate) async fn tells_of_block(
+    conn: &mut sakka_db::content_references::Connection,
+    user: i64,
+    access: PostAccess,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    let may_be_told = matches!(
+        access,
+        PostAccess::Blocked | PostAccess::Author | PostAccess::DraftShare
+    );
+    if !may_be_told || !refuses_in(&mut *conn, location, publish_at).await? {
+        return Ok(false);
+    }
+    Ok(access == PostAccess::Blocked
+        || sakka_db::post_documents::told_when_blocked(&mut *conn, user, location).await?)
 }
 
 /// Whether `user` may open the post as an administrator because `publish_at`,
@@ -315,7 +336,19 @@ async fn refuses(
     if publish_at.is_none_or(str::is_empty) {
         return Ok(false);
     }
-    let refused = sakka_db::post_schedules::refused_schedule_at(&state.pool, location).await?;
+    refuses_in(&mut *state.pool.acquire().await?, location, publish_at).await
+}
+
+/// [`refuses`] on a connection of the caller.
+async fn refuses_in(
+    conn: &mut sakka_db::content_references::Connection,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    if publish_at.is_none_or(str::is_empty) {
+        return Ok(false);
+    }
+    let refused = sakka_db::post_schedules::refused_schedule_at(conn, location).await?;
     Ok(refused.refuses(location, publish_at))
 }
 

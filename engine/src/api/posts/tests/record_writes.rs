@@ -578,3 +578,60 @@ async fn publishing_a_record_whose_publish_row_fails_queues_nothing() {
         "(queued publications, audit rows)"
     );
 }
+
+/// The older editor sends the draft state, the time and the visibility with
+/// every save of the text, and names them as the state it knows.
+fn text_from_the_older_editor(title: &str) -> serde_json::Value {
+    serde_json::json!({
+        "title": title, "draft": false, "publish_at": "", "visibility": "public",
+        "expected_state": {"draft": false, "publish_at": null, "visibility": "public"},
+    })
+}
+
+#[tokio::test]
+async fn text_from_the_older_editor_publishes_no_draft_of_a_record() {
+    for published in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, first) = fixture(&tmp, "public", published).await;
+        let before = (publications(&state).await, audit_actions(&state).await);
+        if published {
+            let mut next = first.document.clone();
+            next.metadata.title = "Draft title".into();
+            save(&state, owner, &first, next).await;
+        }
+        let response = quick_edit(&state, &token, text_from_the_older_editor("Edited")).await;
+        assert_eq!(response.status(), StatusCode::OK, "published: {published}");
+        assert_eq!(publications(&state).await, before.0);
+        let mut expected = before.1;
+        expected.push(sakka_db::audit::actions::POST_UPDATE.to_owned());
+        assert_eq!(audit_actions(&state).await, expected);
+        let head = document(&state, owner, &first.post_id).await;
+        assert_eq!(head.live_version.is_some(), published);
+        let title = if published { "Draft title" } else { "Edited" };
+        assert_eq!(head.document.metadata.title, title);
+        if published {
+            let (raw, _, _) = live(&state, &first.post_id).await;
+            assert!(raw.contains("Edited") && !raw.contains("Draft title"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_record_in_another_state_than_expected_is_not_changed() {
+    for published in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, first) = fixture(&tmp, "public", published).await;
+        let before = document(&state, owner, &first.post_id).await;
+        let mut save = text_from_the_older_editor("Edited");
+        save["expected_state"]["visibility"] = "unlisted".into();
+        let response = quick_edit(&state, &token, save).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(json(response).await["code"], "post_changed");
+        let after = document(&state, owner, &first.post_id).await;
+        assert_eq!(after.draft_revision, before.draft_revision);
+        assert_eq!(
+            after.document.metadata.title,
+            before.document.metadata.title
+        );
+    }
+}

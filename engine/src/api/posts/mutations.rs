@@ -1,4 +1,5 @@
 //! Authenticated post creation and editing, including parent validation and indexing.
+use super::expected_state::{Sender, is_told};
 use super::publish_time::{requested_publish_at, requests_schedule, sets_time, still_to_come};
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
@@ -321,7 +322,7 @@ pub async fn update(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
     Json(payload): Json<UpdatePost>,
-) -> Result<Json<PostInfo>, ApiError> {
+) -> Result<SaveAnswer, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
@@ -340,7 +341,7 @@ pub async fn update(
                     live: false,
                 } => {
                     return super::record_edits::save_draft(
-                        &state, &auth_user, &headers, *document, &payload,
+                        &state, &auth_user, &headers, *document, payload,
                     )
                     .await;
                 }
@@ -355,7 +356,7 @@ pub async fn update(
         // No other edit runs beside this one, so what they may open now holds until
         // the edit is stored. The post may have changed while this one waited.
         let access = if author_id == Some(auth_user.id) {
-            None
+            Some(crate::api::access::PostAccess::Author)
         } else {
             crate::api::access::require_post_in_view(
                 &state,
@@ -404,6 +405,24 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
+        let location = sakka_db::post_documents::PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
+        let sender = Sender {
+            user: auth_user.id,
+            access,
+        };
+        // Before the limits below, which would name another reason for a change
+        // that somebody else made.
+        if !payload
+            .expects(&mut *state.pool.acquire().await?, sender, &location, &fm)
+            .await?
+        {
+            return Ok(SaveAnswer::Changed);
+        }
+        let payload = payload.without_expected();
         if access == Some(crate::api::access::PostAccess::Blocked)
             && (requested_slug(&payload, &slug)? != slug || changes_other_fields(&fm, &payload)?)
         {
@@ -430,11 +449,6 @@ pub async fn update(
         if reschedules && fm.draft {
             return Err(ApiError::bad_request("A draft cannot be scheduled."));
         }
-        let location = sakka_db::post_documents::PostLocation {
-            space: space.clone(),
-            category: category.clone(),
-            slug: slug.clone(),
-        };
         // A blocked post that was made a draft in its file keeps its time and
         // stays blocked when the draft is turned off before that time.
         if payload.publish_at.is_none()
@@ -506,6 +520,8 @@ pub async fn update(
             .join(&space)
             .join(&category);
 
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("post-save", &auth_user.username).await;
         let mut tx = crate::api::begin_content_write(
             &state.pool,
             &headers,
@@ -515,6 +531,13 @@ pub async fn update(
             Some((&category, &slug)),
         )
         .await?;
+        // The scheduler or a loss of access may have changed the post since.
+        if payload.expected_state.is_some() {
+            let (stored, _) = parse_frontmatter(&tokio::fs::read_to_string(&path).await?)?;
+            if !payload.expects(&mut tx, sender, &location, &stored).await? {
+                return Ok(SaveAnswer::Changed);
+            }
+        }
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
@@ -654,11 +677,13 @@ pub async fn update(
         // The file's effective path may have changed due to slug rename — recompute
         // before reading mtime so we always look at the current location.
         let final_path = cat_dir.join(format!("{}.typ", new_slug));
+        let schedule_blocked =
+            is_told(&mut *state.pool.acquire().await?, sender, &saved_at, &fm).await?;
         let mut info = post_info(new_slug, &fm);
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         info.modified = read_post_mtime(&final_path);
-        Ok(Json(info))
+        Ok(SaveAnswer::stored(info, schedule_blocked))
     })
     .await
 }

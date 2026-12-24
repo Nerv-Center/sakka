@@ -142,6 +142,8 @@ pub struct UpdatePost {
     pub(super) parent_slug: Option<String>,
     pub(super) license: Option<String>,
     pub(super) cover: Option<String>,
+    /// Store nothing when the post is something else by now.
+    pub(super) expected_state: Option<ExpectedState>,
 }
 
 #[derive(Deserialize, Default)]
