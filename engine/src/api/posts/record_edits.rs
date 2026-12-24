@@ -139,9 +139,11 @@ pub(super) async fn save_draft(
         action,
         detail: None,
     };
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("record-save", &user.username).await;
     // The draft save and the publication commit separately, so each writes
     // its own row with its change.
-    let saved = post_documents::save_document_once_audited(
+    let saved = match post_documents::save_document_once_audited(
         &state.pool,
         credential.actor(),
         &document.post_id,
@@ -156,9 +158,16 @@ pub(super) async fn save_draft(
         Some(audit(sakka_db::audit::actions::POST_UPDATE)),
     )
     .await
-    .map_err(managed::record_write_error)?;
+    {
+        // Somebody else saved a newer working draft since it was read above.
+        Err(DocumentError::Conflict) if payload.expected_state.is_some() => {
+            return Ok(SaveAnswer::Changed);
+        }
+        saved => saved.map_err(managed::record_write_error)?,
+    };
     let is_publishing = payload.draft == Some(false);
     if is_publishing {
+        // The text is stored by now, so a conflict here is not a changed post.
         let operation = sakka_db::publications::posts::enqueue_post_with(
             &state.pool,
             credential.actor(),
