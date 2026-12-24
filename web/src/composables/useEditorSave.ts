@@ -86,7 +86,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const postChanged = ref(false)
   /** Why the last automatic save failed. */
   const autosaveError = ref('')
-  /** A reason in `error` that says the text is not saved, and what is left of it once an automatic save has stored the text. */
+  /** A reason in `error` that says something is not saved, and what is left of it once a save has stored that. */
   let unsavedReason: { shown: string, rest: string } | null = null
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
@@ -209,13 +209,15 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         saveFailed.value = true
         postChanged.value = hasChanged(e)
         const reasons = hasChanged(e)
-          ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`))
+          ? refusal(request, known, now, opts.savesItself(), opts.isDirty.value || isUnsure.value).map(key => i18n.global.t(`editor.${key}`))
           : [toErrorMessage(e, 'Save failed')]
-        if (request.isAutomatic) autosaveError.value = reasons[0]!
+        const message = reasons.join(' ')
+        if (request.isAutomatic) autosaveError.value = message
         else {
-          opts.error.value = reasons.join(' ')
+          opts.error.value = message
           const onlySaves = !request.asked && !request.renameTo && (!request.action || request.action === 'draft')
-          if (onlySaves || reasons.length > 1) unsavedReason = { shown: opts.error.value, rest: onlySaves ? '' : reasons[0]! }
+          if (hasChanged(e)) unsavedReason = { shown: message, rest: reasons[0]! }
+          else if (onlySaves) unsavedReason = { shown: message, rest: '' }
         }
       }
     } finally {

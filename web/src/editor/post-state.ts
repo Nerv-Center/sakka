@@ -83,13 +83,18 @@ function isPublic(state: PostState): boolean {
   return !state.draft && !state.isBlocked && dueTime(state) === null && state.visibility === 'public'
 }
 
-export type Refusal = 'publishedMeanwhile' | 'changedMeanwhile' | 'notPublishedMeanwhile' | 'notScheduledMeanwhile' | 'changesNotSaved'
+export type Refusal = 'publishedMeanwhile' | 'publishedNotScheduled' | 'publishedNotRenamed' |
+  'changedMeanwhile' | 'notPublishedMeanwhile' | 'notScheduledMeanwhile' | 'notRenamedMeanwhile' | 'changesNotSaved'
 
-/** Why a request changed nothing when the post had changed from `known` to `now`: the sentences to show, by their keys. */
-export function refusal({ action, asked }: SaveRequest, known: PostState | null, now: PostState | null, savesItself: boolean): Refusal[] {
-  const pressed = asked?.action ?? action
-  if (pressed === 'publish' || pressed === 'schedule') {
-    return [pressed === 'publish' ? 'notPublishedMeanwhile' : 'notScheduledMeanwhile', ...(asked ? ['changesNotSaved' as const] : [])]
-  }
-  return [known && now && !savesItself && !isPublic(known) && isPublic(now) ? 'publishedMeanwhile' : 'changedMeanwhile']
+/** Why a request changed nothing when the post had changed from `known` to `now`, by the keys of the sentences to show. */
+export function refusal(request: SaveRequest, known: PostState | null, now: PostState | null, savesItself: boolean, isUnsaved: boolean): Refusal[] {
+  const pressed = request.renameTo !== undefined ? 'rename' : request.asked?.action ?? request.action
+  const isPublicNow = known !== null && now !== null && !isPublic(known) && isPublic(now)
+  const isArticle = isPublicNow && !savesItself
+  let changed: Refusal
+  if (pressed === 'schedule') changed = isArticle ? 'publishedNotScheduled' : 'notScheduledMeanwhile'
+  else if (pressed === 'rename') changed = isArticle ? 'publishedNotRenamed' : 'notRenamedMeanwhile'
+  else if (isArticle) changed = 'publishedMeanwhile'
+  else changed = pressed === 'publish' && !isPublicNow ? 'notPublishedMeanwhile' : 'changedMeanwhile'
+  return isUnsaved ? [changed, 'changesNotSaved'] : [changed]
 }

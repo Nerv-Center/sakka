@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorForm } from './editor-form'
 import { dueTime, isSamePublication, maySendAgain, refusal, prepare, type PostState, type SaveRequest } from './post-state'
 
@@ -89,23 +89,38 @@ it.each<Case>([
   expect(maySendAgain(request, { sent: post(sent), endsBlock }, known, now, choseVisibility)).toBe(expected)
 })
 
-const unlisted = post({ visibility: 'unlisted' }), hidden = post({ visibility: 'private' })
-it.each<[string, SaveRequest, PostState | null, PostState | null, string[]]>([
-  ...([['a draft', draft], ['a scheduled article', scheduled], ['a blocked article', blocked], ['an unlisted article', unlisted], ['a private article', hidden]] as const)
-    .map(([name, known]): [string, SaveRequest, PostState, PostState, string[]] => [`Save on ${name} that is public now`, save, known, post(), ['publishedMeanwhile']]),
-  ['Save draft on a draft that is public now', { action: 'draft' }, draft, post(), ['publishedMeanwhile']],
-  ['Save on a draft that is unlisted now', save, draft, unlisted, ['changedMeanwhile']],
-  ['Save on a draft that is scheduled now', save, draft, scheduled, ['changedMeanwhile']],
-  ['Save on a public article that is a draft now', save, post(), draft, ['changedMeanwhile']],
-  ['Save on a post that could not be read again', save, null, null, ['changedMeanwhile']],
-  ['Publish', { action: 'publish' }, draft, scheduled, ['notPublishedMeanwhile']],
-  ['Schedule', { action: 'schedule' }, draft, post(), ['notScheduledMeanwhile']],
-  ['the text before Publish now', { asked: { ...post(), action: 'publish' } }, scheduled, draft, ['notPublishedMeanwhile', 'changesNotSaved']],
-  ['the text before Schedule', { asked: { ...scheduled, action: 'schedule' } }, scheduled, draft, ['notScheduledMeanwhile', 'changesNotSaved']],
-])('names %s when it is refused', (_, request, known, now, expected) => {
-  expect(refusal(request, known, now, false)).toEqual(expected)
-})
+const unlisted = post({ visibility: 'unlisted' }), hidden = post({ visibility: 'private' }), hiddenDraft = post({ draft: true, visibility: 'private' })
+const publish: SaveRequest = { action: 'publish' }, schedule: SaveRequest = { action: 'schedule' }, rename: SaveRequest = { renameTo: 'due-soon' }
+const textBeforePublish: SaveRequest = { asked: { ...post(), action: 'publish' } }, textBeforeSchedule: SaveRequest = { asked: { ...scheduled, action: 'schedule' } }
+describe.each([[false, []], [true, ['changesNotSaved']]])('a refused request, with unsaved changes: %s,', (isUnsaved, unsaved) => {
+  const wasHidden = [['a draft', draft], ['a private draft', hiddenDraft], ['a scheduled post', scheduled], ['a blocked post', blocked], ['an unlisted post', unlisted], ['a private post', hidden], ['a private post whose time has passed', post({ publishAt: passed, visibility: 'private' })]] as const
+  it.each<[string, SaveRequest, string, string]>([
+    ['Save', save, 'publishedMeanwhile', 'changedMeanwhile'],
+    ['Save draft', { action: 'draft' }, 'publishedMeanwhile', 'changedMeanwhile'],
+    ['Publish', publish, 'publishedMeanwhile', 'changedMeanwhile'],
+    ['the text before Publish now', textBeforePublish, 'publishedMeanwhile', 'changedMeanwhile'],
+    ['Schedule', schedule, 'publishedNotScheduled', 'notScheduledMeanwhile'],
+    ['the text before Schedule', textBeforeSchedule, 'publishedNotScheduled', 'notScheduledMeanwhile'],
+    ['a new slug', rename, 'publishedNotRenamed', 'notRenamedMeanwhile'],
+    ['a new slug of a draft', { ...rename, action: 'draft' }, 'publishedNotRenamed', 'notRenamedMeanwhile'],
+  ])('names %s on a post that is public now', (_, request, article, page) => {
+    for (const [name, known] of wasHidden) {
+      expect([name, refusal(request, known, post(), false, isUnsaved), refusal(request, known, post(), true, isUnsaved)]).toEqual([name, [article, ...unsaved], [page, ...unsaved]])
+    }
+  })
 
-it('does not call a page an article', () => {
-  expect(refusal(save, draft, post(), true)).toEqual(['changedMeanwhile'])
+  it.each<[string, SaveRequest, string]>([
+    ['Save', save, 'changedMeanwhile'], ['Save draft', { action: 'draft' }, 'changedMeanwhile'],
+    ['Publish', publish, 'notPublishedMeanwhile'], ['the text before Publish now', textBeforePublish, 'notPublishedMeanwhile'],
+    ['Schedule', schedule, 'notScheduledMeanwhile'], ['the text before Schedule', textBeforeSchedule, 'notScheduledMeanwhile'],
+    ['a new slug', rename, 'notRenamedMeanwhile'],
+  ])('names %s after any other change', (_, request, expected) => {
+    const changes: Array<[string, PostState | null, PostState | null]> = [
+      ['draft to unlisted', draft, unlisted], ['draft to scheduled', draft, scheduled], ['private to unlisted', hidden, unlisted],
+      ['private to scheduled', hidden, scheduled], ['scheduled to blocked', scheduled, blocked], ['public to draft', post(), draft], ['not read again', null, null],
+    ]
+    for (const [name, known, now] of changes) {
+      for (const savesItself of [false, true]) expect([name, refusal(request, known, now, savesItself, isUnsaved)]).toEqual([name, [expected, ...unsaved]])
+    }
+  })
 })

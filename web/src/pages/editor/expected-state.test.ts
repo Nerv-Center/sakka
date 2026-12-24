@@ -75,9 +75,12 @@ function loseAnswer() {
 const loseRequest = () => { updatePost.mockRejectedValueOnce(new TypeError('Failed to fetch')) }
 const form = () => ({ draft: state.draft.value, publish_at: state.publishAt.value, visibility: state.visibility.value })
 const onServer = () => ({ draft: server.post.draft, publish_at: server.post.publish_at ?? null, visibility: server.post.visibility })
-const PUBLISHED = 'This article has been published in the meantime. Your changes are not saved yet.'
+const UNSAVED = 'Your changes are not saved yet.'
+const IS_PUBLIC = 'This article has been published in the meantime.', PUBLISHED = `${IS_PUBLIC} ${UNSAVED}`
+const CHANGED_ONLY = 'The post has changed in the meantime.'
 const NOT_PUBLISHED = 'The post has changed in the meantime and was not published.'
 const NOT_SCHEDULED = 'The post has changed in the meantime and was not scheduled.'
+const NOT_RENAMED = 'The post has changed in the meantime and its slug was not renamed.'
 
 describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
   it.each([
@@ -233,7 +236,7 @@ describe.each(['blog', 'notes', 'wiki'])('a new address in %s', space => {
     server.post.publish_at = other
     await rename()
     await flushPromises()
-    expect([server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value.length, editor.isDirty.value]).toEqual(['due', 'error', true, 1, false])
+    expect([server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value, editor.isDirty.value]).toEqual(['due', 'error', true, [NOT_RENAMED], false])
     await vi.advanceTimersByTimeAsync(5000)
     expect(updatePost).toHaveBeenCalledTimes(1)
     ctrlS()
@@ -363,6 +366,29 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['Two', 'saved', ['Post author access required']])
   })
 
+  it('still says that the post changed once the automatic save has stored the text of a refused Save', async () => {
+    await open(space, { publish_at: later })
+    server.post.publish_at = other
+    state.title.value = 'One'
+    await flushPromises()
+    press()
+    await flushPromises()
+    expect([server.post.title, editor.errors.value]).toEqual(['Due', [`${CHANGED_ONLY} ${UNSAVED}`]])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['One', 'saved', [CHANGED_ONLY]])
+  })
+
+  it.each([
+    ['Publish now', () => editor.requestPublish(), CHANGED_ONLY], ['Schedule', () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }, NOT_SCHEDULED],
+    ['a new slug', () => editor.handleSlugRename('due-soon'), NOT_RENAMED],
+  ])('is not called an article when it is public now and %s was refused', async (_, act, message) => {
+    await open(space, { publish_at: later, visibility: 'private' })
+    Object.assign(server.post, { publish_at: null, visibility: 'public' })
+    await act()
+    await flushPromises()
+    expect([updatePost.mock.calls.length, editor.errors.value]).toEqual([1, [message]])
+  })
+
   it('drops the reason of a failed Save once the automatic save has stored the text', async () => {
     await open(space)
     updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
@@ -408,6 +434,36 @@ it.each([['without a time', null], ['with a time, which goes', later]])('makes a
   editor.saveDraft()
   await flushPromises()
   expect(onServer()).toEqual({ draft: true, publish_at: null, visibility: 'public' })
+})
+
+describe.each([['a private draft', { draft: true, visibility: 'private' }], ['a private article with a time', { publish_at: later, visibility: 'private' }]])('%s that somebody else made public', (_, before) => {
+  it.each([
+    ['Publish', () => { editor.requestPublish(); editor.confirmPublish() }, IS_PUBLIC],
+    ['Schedule', () => { editor.requestSchedule(); editor.confirmPublish() }, 'This article has been published in the meantime and was not scheduled.'],
+    ['a new slug', () => editor.handleSlugRename('due-soon'), 'This article has been published in the meantime and its slug was not renamed.'],
+  ])('says so after %s, and what of the form is not saved', async (_, act, message) => {
+    for (const title of ['Due', 'One']) {
+      await open('blog', before)
+      updatePost.mockClear()
+      state.title.value = title
+      await flushPromises()
+      Object.assign(server.post, { draft: false, publish_at: null, visibility: 'public' })
+      await act()
+      await flushPromises()
+      expect([updatePost.mock.calls.length, server.post.title, server.post.slug, editor.errors.value]).toEqual([1, 'Due', 'due', [title === 'One' ? `${message} ${UNSAVED}` : message]])
+    }
+  })
+})
+
+it('says that the text may not be saved when an earlier save got no answer', async () => {
+  await open('blog')
+  loseRequest()
+  press()
+  await flushPromises()
+  server.post.draft = true
+  press()
+  await flushPromises()
+  expect(editor.errors.value).toEqual([CHANGED])
 })
 
 it('does not publish an article with another visibility than the dialog showed', async () => {
