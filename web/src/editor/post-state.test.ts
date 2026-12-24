@@ -75,6 +75,8 @@ it.each<Case>([
   ['the automatic save on a post that more people may read by now', { isAutomatic: true }, { visibility: 'private' }, post({ visibility: 'private' }), post(), true],
   ['the automatic save after any change', { isAutomatic: true }, { draft: true }, draft, post(), true],
   ['Save after only the visibility became narrower', save, {}, post(), post({ visibility: 'private' }), true],
+  ['Schedule on a post that fewer people may read by now', { action: 'schedule', newTime: later }, { publishAt: later }, scheduled, { ...scheduled, visibility: 'private' }, false],
+  ['the text before Publish now on a draft that fewer people may read by now', { asked: { ...post(), action: 'publish' } }, { draft: true }, draft, { ...draft, visibility: 'private' }, false],
   ['Save after the time passed as planned', save, { publishAt: passed }, post({ publishAt: passed }), post(), true],
   ['Save draft after somebody published the draft', { action: 'draft' }, draft, draft, post(), false],
   ['Save after somebody made the post a draft', save, {}, post(), draft, false],
