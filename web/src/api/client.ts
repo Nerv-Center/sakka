@@ -1,7 +1,7 @@
 import { API_BASE, request } from './http-request'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
-  CategoryInfo, CreateCategory, UpdateCategory, MovePost,
+  MovePost,
   PostInfo, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
   TrashedPost,
@@ -75,8 +75,6 @@ import {
   PostInfo as PostInfoSchema,
   BacklinkRef as BacklinkRefSchema,
   ContributorsResponse as ContributorsResponseSchema,
-  CategoryInfo as CategoryInfoSchema,
-  CategoryDeleteResponse as CategoryDeleteResponseSchema,
   TrashedPost as TrashedPostSchema,
   TagInfo as TagInfoSchema,
   StatsResponse as StatsResponseSchema,
@@ -232,45 +230,7 @@ export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
 
 // --- Categories ---
 
-export function listCategories(space: string): Promise<CategoryInfo[]> {
-  return request(`/spaces/${e(space)}/categories`, {}, Type.Array(CategoryInfoSchema))
-}
-
-export function createCategory(
-  space: string,
-  data: CreateCategory,
-): Promise<CategoryInfo> {
-  return request(`/spaces/${e(space)}/categories`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  }, CategoryInfoSchema)
-}
-
-export function updateCategory(
-  space: string,
-  slug: string,
-  data: UpdateCategory,
-): Promise<CategoryInfo> {
-  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  }, CategoryInfoSchema)
-}
-
-export function deleteCategory(
-  space: string,
-  slug: string,
-  payload?: {
-    selected_posts?: string[]
-    target_space?: string
-    target_category?: string
-  },
-): Promise<{ deleted: string; moved_to_target: number; moved_to_general: number }> {
-  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
-    method: 'DELETE',
-    body: JSON.stringify(payload ?? {}),
-  }, CategoryDeleteResponseSchema)
-}
+export { listCategories, createCategory, updateCategory, deleteCategory } from './categories'
 
 // --- Posts ---
 
