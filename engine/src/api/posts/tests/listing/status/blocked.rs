@@ -327,9 +327,8 @@ async fn publishing_an_editor_post_ends_its_blocked_schedule() {
     assert_eq!(state, "cancelled");
 }
 
-/// Turning off the draft of `edited` with each of `changes` is refused and
-/// changes nothing.
-async fn refuses_to_publish_early(desk: &Desk, changes: &[Value]) {
+/// Each of `changes` to `edited` is refused and changes nothing.
+async fn refuses_edits(desk: &Desk, changes: &[Value]) {
     let publications_before = publications(desk).await;
     let document = format!("/api/post-documents/{}", desk.record.post_id);
     let before = desk.get(Some(&desk.token), &document).await;
@@ -379,7 +378,7 @@ async fn turning_the_draft_off_publishes_an_editor_post_only_after_its_time() {
                 desk.schedule(Some(version), NEW).await;
             }
             desk.expect("edited", state).await;
-            refuses_to_publish_early(&desk, &early).await;
+            refuses_edits(&desk, &early).await;
             if change.get("publish_at").is_none() {
                 sqlx::query("UPDATE post_document_schedules SET due_at=$1 WHERE post_id=$2")
                     .bind(PASSED)
@@ -394,6 +393,32 @@ async fn turning_the_draft_off_publishes_an_editor_post_only_after_its_time() {
             assert_eq!(publications(&desk).await, 1, "{state} {change}");
         }
     }
+}
+
+/// Only the editor schedules an editor post, so the post list refuses to give a
+/// blocked one another time. Other changes keep it blocked.
+#[tokio::test]
+async fn a_blocked_editor_post_gets_a_new_time_only_in_the_editor() {
+    let desk = desk().await;
+    let times = [
+        json!({"publish_at": NEW}),
+        json!({"publish_at": PASSED}),
+        json!({"publish_at": NEW, "title": "Renamed"}),
+        json!({"publish_at": NEW, "draft": true}),
+    ];
+    refuses_edits(&desk, &times).await;
+    for change in [
+        json!({"title": "Renamed"}),
+        json!({"draft": true}),
+        json!({"publish_at": ""}),
+    ] {
+        let uri = "/api/spaces/news/general/posts/edited";
+        let edit = put_request(uri, Some(&desk.token), change);
+        request(&desk.state, edit, StatusCode::OK).await;
+        desk.expect("edited", "scheduleBlocked").await;
+        assert_eq!(desk.time("edited").await, seconds(DUE));
+    }
+    assert_eq!(publications(&desk).await, 0);
 }
 
 /// The same holds for a post that is a draft again in its file and waits for a
@@ -418,7 +443,7 @@ async fn turning_the_draft_off_keeps_the_new_time_of_an_unpublished_editor_post(
     desk.schedule(document["schedule"]["version"].as_str(), NEW)
         .await;
     desk.expect("edited", "scheduled").await;
-    refuses_to_publish_early(&desk, &[json!({"draft": false})]).await;
+    refuses_edits(&desk, &[json!({"draft": false})]).await;
 }
 
 /// A post readers have a version of stays published when a later schedule of

@@ -31,10 +31,11 @@ pub(super) fn record_source(
         .map_err(managed::record_write_error)
 }
 
-/// Refuse to turn off the draft of a post while a time to come holds it: the
-/// one the request names, or the one of its waiting or blocked schedule. These
-/// edits publish at once and cannot keep that time.
-pub(super) fn refuse_early_publication(
+/// Refuse an edit that needs the schedule of the document editor, which these
+/// edits cannot set. Turning the draft off publishes at once, so it is refused
+/// while a time to come holds the post: the one the request names, or the one of
+/// its waiting or blocked schedule. A new time would leave a blocked post blocked.
+pub(super) fn refuse_schedule_change(
     document: &PostDocumentState,
     payload: &UpdatePost,
 ) -> Result<(), ApiError> {
@@ -45,7 +46,13 @@ pub(super) fn refuse_early_publication(
         PostState::Scheduled | PostState::ScheduleBlocked
     ) && still_to_come(status.scheduled_for.as_deref())
         && requested != Some("");
-    if payload.draft == Some(false) && (holds || still_to_come(requested)) {
+    let publishes_early = payload.draft == Some(false) && (holds || still_to_come(requested));
+    let reschedules_blocked = status.state == PostState::ScheduleBlocked
+        && payload.draft != Some(false)
+        && requested.is_some_and(|at| {
+            !at.is_empty() && document.document.metadata.publish_at.as_deref() != Some(at)
+        });
+    if publishes_early || reschedules_blocked {
         return Err(ApiError::conflict(
             "Open this post in the editor to publish or schedule it.",
         ));
@@ -60,7 +67,7 @@ pub(super) async fn save_draft(
     document: PostDocumentState,
     payload: &UpdatePost,
 ) -> Result<Json<PostInfo>, ApiError> {
-    refuse_early_publication(&document, payload)?;
+    refuse_schedule_change(&document, payload)?;
     let location = &document.location;
     let slug = requested_slug(payload, &location.slug)?;
     if slug != location.slug {

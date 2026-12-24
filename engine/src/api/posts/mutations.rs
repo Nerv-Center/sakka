@@ -429,7 +429,7 @@ pub async fn update(
         if fm.draft
             && let Some(document) = &record
         {
-            super::record_edits::refuse_early_publication(document, &payload)?;
+            super::record_edits::refuse_schedule_change(document, &payload)?;
         }
         let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
