@@ -9,7 +9,8 @@ use axum::{
 };
 use sakka_content::content::graph::ContentGraph;
 use sakka_db::post_documents::{
-    DocumentReader, ManagementPost, PostLocation, PostState, file_status, list_management_posts,
+    DocumentReader, ManagementPost, PostDocumentState, PostLocation, PostState, file_status,
+    get_document, list_management_posts,
 };
 use std::path::{Path, PathBuf};
 
@@ -464,6 +465,94 @@ async fn a_tick_that_fails_after_a_withdrawal_leaves_the_site_open() {
     sakka_db::test_support::cleanup(site.pool).await;
 }
 
+impl Site {
+    async fn session(&self, user: i64) -> String {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&self.pool, &token, user, 604_800)
+            .await
+            .unwrap();
+        token
+    }
+
+    async fn state(&self) -> std::sync::Arc<crate::serve::AppState> {
+        let state = crate::serve::test_app_state(self.project(), self.pool.clone()).await;
+        std::sync::Arc::new(state)
+    }
+
+    async fn publications(&self) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='post'")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// The managed post `refused` as its author reads it in the document store.
+    async fn document(&self) -> PostDocumentState {
+        let post: String =
+            sqlx::query_scalar("SELECT post_id FROM post_document_heads WHERE slug='refused'")
+                .fetch_one(&self.pool)
+                .await
+                .unwrap();
+        get_document(&self.pool, &DocumentReader::new(self.leaver), &post)
+            .await
+            .unwrap()
+    }
+}
+
+/// Sends a request for the post `refused`.
+async fn request(
+    state: &std::sync::Arc<crate::serve::AppState>,
+    token: &str,
+    method: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri("/spaces/news/articles/posts/refused")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let router = crate::api::router(state.clone());
+    let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+/// The author publishes a post whose schedule was blocked, and saves the text
+/// before the build is done. The answer names neither a draft nor a block.
+#[tokio::test]
+async fn text_saved_after_a_blocked_post_is_published_names_no_block() {
+    let site = Site::new(Kind::Managed).await;
+    site.lose_before_due(Cause::RoleRemoved).await;
+    site.tick(&site.queue()).await;
+    build(site.project(), &site.pool).await;
+    site.give_access().await;
+    let document = site.document().await;
+    assert_eq!(document.status.state, PostState::ScheduleBlocked);
+    let author = sakka_db::test_support::writer(&site.pool, site.leaver).await;
+    sakka_db::publications::posts::enqueue_post(
+        &site.pool,
+        author.grant(),
+        &document.post_id,
+        &document.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let text = serde_json::json!({
+        "title": "Edited", "draft": false, "publish_at": "", "visibility": "public",
+        "expected_state": {"draft": false, "publish_at": null, "visibility": "public"},
+    });
+    let token = site.session(site.leaver).await;
+    let (status, answer) = request(&site.state().await, &token, "PUT", text).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["draft"], false);
+    assert_eq!(answer.get("schedule_blocked"), None);
+    sakka_db::test_support::cleanup(site.pool).await;
+}
+
 /// The time of a managed post passed after its author lost access. With the role
 /// back, the author saves with the state that reading the post tells, first the
 /// text alone and then to publish it. An administrator saves the text before
@@ -480,35 +569,13 @@ async fn the_author_saves_what_reading_a_withdrawn_post_shows() {
     sakka_db::permissions::set(&site.pool, admin, "news", "editor")
         .await
         .unwrap();
-    let (author_token, admin_token) = (sakka_auth::generate_token(), sakka_auth::generate_token());
-    for (token, user) in [(&author_token, site.leaver), (&admin_token, admin)] {
-        sakka_db::sessions::create(&site.pool, token, user, 604_800)
-            .await
-            .unwrap();
-    }
-    let state =
-        std::sync::Arc::new(crate::serve::test_app_state(site.project(), site.pool.clone()).await);
+    let author_token = site.session(site.leaver).await;
+    let admin_token = site.session(admin).await;
+    let state = site.state().await;
     let send = async |token: &str, method: &str, body: serde_json::Value| {
-        let request = Request::builder()
-            .method(method)
-            .uri("/spaces/news/articles/posts/refused")
-            .header("content-type", "application/json")
-            .header("authorization", format!("Bearer {token}"))
-            .body(Body::from(body.to_string()))
-            .unwrap();
-        let router = crate::api::router(state.clone());
-        let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-        let answer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        (status, answer)
+        request(&state, token, method, body).await
     };
-    let publications = async || -> i64 {
-        sqlx::query_scalar("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='post'")
-            .fetch_one(&site.pool)
-            .await
-            .unwrap()
-    };
+    let publications = || site.publications();
 
     let before = publications().await;
     let (status, _) = send(&admin_token, "GET", serde_json::json!({})).await;

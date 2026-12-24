@@ -84,15 +84,17 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
-    // Between a publication and its build the sender was told that the post is no draft.
-    if !payload.expects_draft()
+    // Between a publication and its build the sender was told that the post is no
+    // draft and not blocked, and the answer to this save tells the same.
+    let knows_publication = !payload.expects_draft();
+    if knows_publication
         && !post_documents::publishing_in(&mut *state.pool.acquire().await?, &document.post_id)
             .await
             .map_err(managed::record_write_error)?
     {
         return Ok(SaveAnswer::Changed);
     }
-    let blocked = document.status.state == PostState::ScheduleBlocked;
+    let blocked = document.status.state == PostState::ScheduleBlocked && !knows_publication;
     let payload = &payload.without_expected_of_draft(fm.visibility);
     refuse_schedule_change(&document, payload)?;
     let slug = requested_slug(payload, &location.slug)?;
@@ -193,7 +195,7 @@ pub(super) async fn save_draft(
     let mut info = post_info(slug, &fm);
     info.modified = read_post_mtime(&path);
     if payload.expected_state.is_some() && !is_publishing {
-        info.draft = true;
+        info.draft = !knows_publication;
     }
     Ok(SaveAnswer::stored(info, blocked && !is_publishing))
 }

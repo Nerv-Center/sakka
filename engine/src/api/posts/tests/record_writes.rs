@@ -15,6 +15,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod pending;
+
 async fn create_record(
     state: &AppState,
     owner: i64,
@@ -676,6 +678,8 @@ async fn withdrawn(
     }
     let response = quick_edit(&state, &token, serde_json::json!({"draft": true})).await;
     assert_eq!(response.status(), StatusCode::OK);
+    // The edit requests a build, which would take what a test queues next.
+    state.build_queue.idle().await;
     let head = document(&state, owner, &head.post_id).await;
     assert_eq!(head.document.metadata.visibility, working);
     (state, owner, token, head)
@@ -862,7 +866,7 @@ async fn text_saved_while_the_publication_waits_for_its_build_is_stored() {
         let text = text_from_the_older_editor(title, &known);
         let response = quick_edit(&state, &token, text).await;
         assert_eq!(response.status(), StatusCode::OK, "{title}");
-        assert_eq!(json(response).await["draft"], true);
+        assert_eq!(json(response).await["draft"], false);
         let head = document(&state, owner, &first.post_id).await;
         assert_eq!(head.document.metadata.title, title);
         assert_eq!(publications(&state).await, 1);
