@@ -36,7 +36,7 @@ afterEach(() => vi.unstubAllGlobals())
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(uploadMedia).mockReset()
-  vi.mocked(getMediaConfig).mockResolvedValue(initialConfig)
+  vi.mocked(getMediaConfig).mockReset().mockResolvedValue(initialConfig)
   vi.mocked(listAdminMedia).mockResolvedValue([])
   vi.mocked(listSpaces).mockResolvedValue([])
   vi.mocked(getUploadUsage).mockResolvedValue(usage(1.2 * GB))
