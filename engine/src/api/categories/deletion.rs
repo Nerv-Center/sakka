@@ -161,6 +161,14 @@ pub async fn delete(
         selected
     };
     crate::api::mutation::run(state.clone(), move |operation| async move {
+        // The delete holds the project write gate from here on, in a task of
+        // its own: dropping the request does not stop it.
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "categories::deletion::delete",
+            &auth_user.username,
+        )
+        .await;
         if sakka_db::category_deletions::unended(&state.pool, &space, &slug)
             .await?
             .is_some()
