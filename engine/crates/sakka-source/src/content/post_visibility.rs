@@ -33,10 +33,16 @@ impl PostVisibility {
 
     /// The one of both that fewer people can read.
     pub fn narrower(self, other: Self) -> Self {
-        let mut closed_first = Self::ALL.into_iter().rev();
-        closed_first
-            .find(|value| [self, other].contains(value))
-            .unwrap_or(self)
+        let closedness = |value| match value {
+            Self::Public => 0,
+            Self::Unlisted => 1,
+            Self::Private => 2,
+        };
+        if closedness(other) > closedness(self) {
+            other
+        } else {
+            self
+        }
     }
 
     /// The lowercase name stored in files, the posts index and API responses.
