@@ -6,6 +6,7 @@ import {
   getPostHistory, getSettings, createCategory,
   getMySpacePermission,
 } from '@/api/client'
+import { destinationCategories } from '@/api/categories'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -675,7 +676,7 @@ export function usePostEditor() {
     try {
       await createCategory(space, { name: 'Daily' })
       const result = await listCategories(space)
-      if (active) categories.value = result
+      if (active) categories.value = destinationCategories(result, selectedCategory.value)
     } catch {
       // Either already exists or failed — let the save surface any real error
     }
@@ -695,7 +696,7 @@ export function usePostEditor() {
       if (selectedSpace.value) {
         const loadedCategories = await listCategories(selectedSpace.value)
         if (!active) return
-        categories.value = loadedCategories
+        categories.value = destinationCategories(loadedCategories, selectedCategory.value)
       }
 
       if (paramSpace && paramCategory && paramSlug) {
@@ -778,7 +779,7 @@ export function usePostEditor() {
     try {
       const loadedCategories = await listCategories(sb)
       if (!active || selectedSpace.value !== sb) return
-      categories.value = loadedCategories
+      categories.value = destinationCategories(loadedCategories, selectedCategory.value)
       if (!categories.value.some(c => c.slug === selectedCategory.value)) {
         selectedCategory.value = ''
       }

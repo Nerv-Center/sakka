@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CategoryInfo, PostEntry, PostInfo, SpaceInfo } from '@/api/types'
 import { listCategories } from '@/api/client'
+import { destinationCategories } from '@/api/categories'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './ui/BaseModal.vue'
@@ -55,7 +56,7 @@ const loadingCategories = ref(false)
 async function loadCategories(spaceSlug: string) {
   loadingCategories.value = true
   try {
-    const cats = await listCategories(spaceSlug)
+    const cats = destinationCategories(await listCategories(spaceSlug))
     // Exclude the category being deleted (if same space)
     targetCategories.value = spaceSlug === props.currentSpace
       ? cats.filter(c => c.slug !== props.category.slug)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -11,6 +11,9 @@ import {
   listUsers, getThemeAssignments,
   listGitRemotes,
 } from '@/api/client'
+import type { CategoryDeletion } from '@/api/generated'
+import { useCategoryDeletions } from '@/composables/useCategoryDeletions'
+import CategoryDeletionStatus from '@/components/CategoryDeletionStatus.vue'
 import { listMediaBackends } from '@/api/media'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
@@ -32,7 +35,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const roleLabel = useRoleLabel()
 const route = useRoute()
 const router = useRouter()
@@ -75,6 +78,66 @@ const deletingCategory = ref<CategoryInfo | null>(null)
 const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
+
+// --- Category deletes ---
+const deletions = useCategoryDeletions(slug, handleDeleteFinished)
+/** The category whose Stop, Resume or Keep request is on its way. */
+const deletionBusy = ref<string | null>(null)
+const notices = ref<{ id: number, text: string }[]>([])
+/** Names by slug: a category can leave the list before its delete is seen to have finished. */
+const categoryNames = new Map<string, string>()
+watch(categories, list => list.forEach(c => categoryNames.set(c.slug, c.name)))
+
+function formatCount(n: number): string {
+  return new Intl.NumberFormat(locale.value).format(n)
+}
+
+function postCountLabel(cat: CategoryInfo): string {
+  const deletion = deletions.forCategory(cat.slug)
+  const n = deletion ? deletion.remaining : cat.post_count
+  return t('pages.spaceEditorPage.postCount', { n: formatCount(n) }, n)
+}
+
+async function reloadCategories() {
+  try {
+    categories.value = await listCategories(slug)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e)
+  }
+}
+
+function handleDeleteFinished(d: CategoryDeletion) {
+  const name = categories.value.find(c => c.slug === d.category)?.name ?? categoryNames.get(d.category) ?? d.category
+  const parts = [t('categoryDeletion.deleted', { name })]
+  if (d.moved_to_target > 0) {
+    parts.push(t('categoryDeletion.movedToTarget', {
+      n: formatCount(d.moved_to_target),
+      category: d.target_category_name ?? d.target_category,
+      space: d.target_space_name ?? d.target_space,
+    }, d.moved_to_target))
+  }
+  if (d.moved_to_general > 0) {
+    parts.push(t('categoryDeletion.movedToGeneral', { n: formatCount(d.moved_to_general) }, d.moved_to_general))
+  }
+  notices.value.push({ id: d.id, text: parts.join(' ') })
+  categories.value = categories.value.filter(c => c.slug !== d.category)
+  void reloadCategories()
+}
+
+async function handleDeletionAction(action: 'stop' | 'resume' | 'keep', category: string) {
+  deletionBusy.value = category
+  error.value = ''
+  try {
+    await deletions[action](category)
+    if (action === 'keep') await reloadCategories()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e)
+    // The delete may have changed elsewhere; show its current state.
+    await deletions.load().catch(() => {})
+  } finally {
+    deletionBusy.value = null
+  }
+}
 
 // --- Permissions ---
 const permissions = ref<PermissionEntry[]>([])
@@ -169,6 +232,7 @@ const { loading } = usePageLoad(async () => {
     loadPermissions(),
     listMediaBackends(),
     listGitRemotes(),
+    deletions.load(),
   ])
   space.value = spaceData
   spaceName.value = spaceData.name
@@ -299,10 +363,14 @@ async function handleDeleteEmpty() {
   deleteLoading.value = true
   error.value = ''
   try {
-    await deleteCategory(slug, confirmDeleteEmpty.value.slug)
-    categories.value = categories.value.filter(
-      c => c.slug !== confirmDeleteEmpty.value!.slug,
-    )
+    const result = await deleteCategory(slug, confirmDeleteEmpty.value.slug)
+    if ('deletion' in result) {
+      deletions.add(result.deletion)
+    } else {
+      categories.value = categories.value.filter(
+        c => c.slug !== confirmDeleteEmpty.value!.slug,
+      )
+    }
     confirmDeleteEmpty.value = null
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not delete category. Try again.')
@@ -325,6 +393,12 @@ async function handleDeleteCategory(
       target_space: targetSpace,
       target_category: targetCategory,
     })
+    if ('deletion' in result) {
+      deletions.add(result.deletion)
+      deletingCategory.value = null
+      deletingPosts.value = []
+      return
+    }
     categories.value = categories.value.filter(
       c => c.slug !== deletingCategory.value!.slug,
     )
@@ -522,18 +596,42 @@ async function handleDeleteCategory(
             </button>
           </div>
 
+          <!-- Finished deletes -->
+          <div
+            v-for="notice in notices"
+            :key="notice.id"
+            data-testid="category-deleted-notice"
+            class="flex items-center gap-2 mb-2.5 px-2.5 py-2 rounded-md border border-solid border-admin-border text-[13px] text-admin-success-text"
+          >
+            <div class="i-carbon-checkmark shrink-0 text-sm" aria-hidden="true"></div>
+            <span class="min-w-0">{{ notice.text }}</span>
+            <button
+              type="button"
+              class="ml-auto shrink-0 text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
+              :title="t('categoryDeletion.dismiss')"
+              :aria-label="t('categoryDeletion.dismiss')"
+              @click="notices = notices.filter(n => n.id !== notice.id)"
+            >
+              <div class="i-carbon-close block text-xs"></div>
+            </button>
+          </div>
+
           <!-- Category list -->
           <EmptyState v-if="categories.length === 0 && !showNewCategory" compact>{{ t('pages.spaceEditorPage.noCategoriesYet') }}</EmptyState>
           <div v-else class="divide-y divide-admin-border">
             <div
               v-for="cat in categories"
               :key="cat.slug"
+              :data-testid="`category-row-${cat.slug}`"
               class="py-2 flex items-center gap-2"
+              :class="{ 'flex-wrap': deletions.forCategory(cat.slug) }"
             >
               <!-- Color dot -->
               <button
                 type="button"
                 class="cat-color-swatch"
+                :class="{ 'opacity-45': deletions.forCategory(cat.slug) }"
+                :disabled="!!deletions.forCategory(cat.slug)"
                 :style="{ background: cat.color || '#d1d5db' }"
                 :title="t('pages.spaceEditorPage.titleCategoryColor')"
                 @click="openColorPickerAt(cat, $event)"
@@ -543,6 +641,8 @@ async function handleDeleteCategory(
               <div class="relative">
                 <button
                   class="cat-icon-btn"
+                  :class="{ 'opacity-45': deletions.forCategory(cat.slug) }"
+                  :disabled="!!deletions.forCategory(cat.slug)"
                   :title="t('pages.spaceEditorPage.titleSetIcon')"
                   @click="openIconPicker(cat)"
                 >
@@ -550,7 +650,7 @@ async function handleDeleteCategory(
                   <div v-else class="i-carbon-image text-xs text-admin-muted"></div>
                 </button>
                 <button
-                  v-if="cat.icon"
+                  v-if="cat.icon && !deletions.forCategory(cat.slug)"
                   class="cat-icon-remove"
                   :title="t('pages.spaceEditorPage.titleRemoveIcon')"
                   @click="clearIcon(cat)"
@@ -571,7 +671,8 @@ async function handleDeleteCategory(
                 </template>
                 <template v-else>
                   <button
-                    class="text-sm text-admin-fg hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
+                    class="text-sm text-admin-fg enabled:hover:text-admin-accent bg-transparent border-none cursor-pointer disabled:cursor-default p-0 transition-colors text-left"
+                    :disabled="!!deletions.forCategory(cat.slug)"
                     :title="t('pages.spaceEditorPage.titleClickToRename')"
                     @click="startRename(cat)"
                   >
@@ -583,18 +684,28 @@ async function handleDeleteCategory(
 
               <!-- Post count -->
               <span class="text-xs text-admin-muted whitespace-nowrap">
-                {{ t('pages.spaceEditorPage.postCount', { n: cat.post_count }, cat.post_count) }}
+                {{ postCountLabel(cat) }}
               </span>
 
               <!-- Delete (hidden for "general") -->
               <button
-                v-if="cat.slug !== 'general'"
+                v-if="cat.slug !== 'general' && !deletions.forCategory(cat.slug)"
                 class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-danger-soft transition-colors"
                 :title="t('pages.spaceEditorPage.titleDeleteCategory')"
                 @click="startDelete(cat)"
               >
                 <div class="i-carbon-trash-can block text-sm"></div>
               </button>
+
+              <!-- Progress of this category's delete -->
+              <CategoryDeletionStatus
+                v-if="deletions.forCategory(cat.slug)"
+                :deletion="deletions.forCategory(cat.slug)!"
+                :busy="deletionBusy === cat.slug"
+                @stop="handleDeletionAction('stop', cat.slug)"
+                @resume="handleDeletionAction('resume', cat.slug)"
+                @keep="handleDeletionAction('keep', cat.slug)"
+              />
             </div>
           </div>
         </SectionCard>
@@ -702,7 +813,10 @@ async function handleDeleteCategory(
   overflow: hidden;
   transition: border-color 0.15s;
 }
-.cat-icon-btn:hover {
+.cat-icon-btn:disabled {
+  cursor: default;
+}
+.cat-icon-btn:enabled:hover {
   border-color: var(--admin-accent);
   border-style: solid;
 }
@@ -743,7 +857,10 @@ async function handleDeleteCategory(
   flex-shrink: 0;
   transition: border-color 0.15s;
 }
-.cat-color-swatch:hover {
+.cat-color-swatch:disabled {
+  cursor: default;
+}
+.cat-color-swatch:enabled:hover {
   border-color: var(--admin-accent);
 }
 </style>

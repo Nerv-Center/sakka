@@ -230,7 +230,10 @@ export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
 
 // --- Categories ---
 
-export { listCategories, createCategory, updateCategory, deleteCategory } from './categories'
+export {
+  listCategories, createCategory, updateCategory, deleteCategory,
+  listCategoryDeletions, stopCategoryDeletion, resumeCategoryDeletion, keepCategory,
+} from './categories'
 
 // --- Posts ---
 

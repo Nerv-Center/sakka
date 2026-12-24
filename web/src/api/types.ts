@@ -95,14 +95,7 @@ export interface SpaceSettingsUpdate {
 
 // --- Categories ---
 
-export interface CategoryInfo {
-  slug: string
-  name: string
-  description?: string | null
-  icon?: string | null
-  color?: string | null
-  post_count: number
-}
+export type CategoryInfo = import('./generated').CategoryInfo
 
 export interface CreateCategory {
   name: string

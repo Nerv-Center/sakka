@@ -1,0 +1,24 @@
+{
+  "running": "Deleting: {moved} of {total} post moved | Deleting: {moved} of {total} posts moved",
+  "finishing": "Deleting: finishing up",
+  "waiting": "Waiting for a post that is being published",
+  "stopped": "Delete stopped: {moved} of {total} post moved | Delete stopped: {moved} of {total} posts moved",
+  "stop": "Stop",
+  "resume": "Resume delete",
+  "keep": "Keep category",
+  "reasons": {
+    "stopped_by": "Stopped by {name}.",
+    "lost_access": "{name} can no longer edit this space.",
+    "publishing": "A post in this category was being published for 5 minutes.",
+    "address_in_use": "Post “{slug}” already exists in the category it would move to.",
+    "cross_space": "Post “{slug}” cannot move to another space.",
+    "unmatched_file": "Move or remove “{slug}.typ” before deleting this category.",
+    "not_a_post": "Move non-post files out of the category before deleting it.",
+    "target_missing": "The category “{slug}” no longer exists.",
+    "server_error": "The server could not move a post. Check the server log."
+  },
+  "deleted": "Deleted “{name}”.",
+  "movedToGeneral": "{n} post moved to General. | {n} posts moved to General.",
+  "movedToTarget": "{n} post moved to “{category}” in {space}. | {n} posts moved to “{category}” in {space}.",
+  "dismiss": "Dismiss"
+}

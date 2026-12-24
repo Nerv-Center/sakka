@@ -2,6 +2,7 @@
 import { computed, markRaw, onBeforeUnmount, ref, shallowRef, watch, type Component } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import { getMySpacePermission, getSettings, getSpace, listCategories, listSpaces } from '../../api/client'
+import { destinationCategories } from '../../api/categories'
 import { resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
 import { useAuth } from '../../composables/useAuth'
 import { useLocale } from '../../composables/useLocale'
@@ -44,7 +45,8 @@ async function load() {
     const [items, permission, settings] = await Promise.all([listCategories(space.slug), getMySpacePermission(space.slug), getSettings()])
     if (epoch !== generation) return
     if (!permission.can_write) throw new Error('You do not have permission to edit articles in this space.')
-    categories.value = items; category.value = String(route.params.category ?? '') || items[0]?.slug || ''
+    const open = String(route.params.category ?? '')
+    categories.value = destinationCategories(items, open); category.value = open || categories.value[0]?.slug || ''
     // The post page formats its dates with the site's locale.
     useLocale().setSiteConfig(settings.config)
     defaultLicense.value = resolveLicense(null, space, settings.config).name

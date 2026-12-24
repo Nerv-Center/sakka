@@ -4,7 +4,10 @@ import { request } from './http-request'
 import {
   CategoryInfo as CategoryInfoSchema,
   CategoryDeleteResponse as CategoryDeleteResponseSchema,
+  CategoryDeletion as CategoryDeletionSchema,
+  CategoryDeletionStarted as CategoryDeletionStartedSchema,
 } from './generated'
+import type { CategoryDeleteResponse, CategoryDeletion, CategoryDeletionStarted } from './generated'
 import type { CategoryInfo, CreateCategory, UpdateCategory } from './types'
 
 const e = encodeURIComponent
@@ -44,9 +47,26 @@ export function deleteCategory(
     target_space?: string
     target_category?: string
   },
-): Promise<{ deleted: string; moved_to_target: number; moved_to_general: number }> {
+): Promise<CategoryDeleteResponse | CategoryDeletionStarted> {
   return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
     method: 'DELETE',
     body: JSON.stringify(payload ?? {}),
-  }, CategoryDeleteResponseSchema)
+  }, Type.Union([CategoryDeleteResponseSchema, CategoryDeletionStartedSchema]))
+}
+
+export function listCategoryDeletions(space: string): Promise<CategoryDeletion[]> {
+  return request(`/spaces/${e(space)}/category-deletions`, {}, Type.Array(CategoryDeletionSchema))
+}
+
+function deletionAction(space: string, slug: string, action: 'stop' | 'resume' | 'keep'): Promise<CategoryDeletion> {
+  return request(`/spaces/${e(space)}/categories/${e(slug)}/deletion/${action}`, { method: 'POST' }, CategoryDeletionSchema)
+}
+
+export const stopCategoryDeletion = (space: string, slug: string) => deletionAction(space, slug, 'stop')
+export const resumeCategoryDeletion = (space: string, slug: string) => deletionAction(space, slug, 'resume')
+export const keepCategory = (space: string, slug: string) => deletionAction(space, slug, 'keep')
+
+/** The categories a post can be put in: those being deleted are left out, except `keep`. */
+export function destinationCategories(categories: CategoryInfo[], keep?: string): CategoryInfo[] {
+  return categories.filter(c => !c.deleting || c.slug === keep)
 }
