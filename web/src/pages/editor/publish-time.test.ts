@@ -95,6 +95,17 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
     expect([page.label(), page.buttons()]).toEqual([[], []])
   })
 
+  it('that is scheduled loses the label and the buttons at its time while it is open', async () => {
+    vi.useFakeTimers()
+    try {
+      const time = new Date(Date.now() + 60_000).toISOString()
+      const page = await open({ publish_at: time }, space)
+      expect([page.label(), page.buttons()]).toEqual([scheduledLabel(time), ['Schedule', 'Publish now']])
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect([page.label(), page.buttons()]).toEqual([[], []])
+    } finally { vi.useRealTimers() }
+  })
+
   it('names the page, its space and its visibility in the dialog and closes it without a request', async () => {
     const page = await open(scheduled, space)
     await page.button('Schedule')!.trigger('click')

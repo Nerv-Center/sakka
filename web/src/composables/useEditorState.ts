@@ -1,10 +1,11 @@
-import { ref, computed, shallowRef } from 'vue'
+import { ref, computed, effectScope, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import type { PostStatus } from '@/api/generated'
 import type { EditorForm } from '@/editor/editor-form'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
 import { editorKindOf } from '@/utils/editor-kind'
 import { postStatus as postStateOf, type PostState } from '@/utils/post-status'
+import { usePublicationClock } from './usePublicationClock'
 
 export type StoredState = Pick<EditorForm, 'draft' | 'publishAt' | 'visibility'>
 /** The states of a post in the editor. A blocked schedule is told apart by `scheduleBlocked`. */
@@ -57,8 +58,14 @@ function savesItself(): boolean {
   return editorKindOf(selectedSpace.value, allSpaces.value) !== 'blog'
 }
 
+/** Moves on at the stored publish time and at the one in the form. It lives as long as the state above. */
+const publicationNow = effectScope(true).run(() => usePublicationClock(() => [
+  { draft: draft.value, publish_at: publishAt.value },
+  ...(stored.value === null ? [] : [{ draft: stored.value.draft, publish_at: stored.value.publishAt }]),
+]))!
+
 function stateOf(post: Omit<StoredState, 'visibility'>): EditorPostStatus {
-  return postStateOf({ draft: post.draft, publish_at: post.publishAt }) as EditorPostStatus
+  return postStateOf({ draft: post.draft, publish_at: post.publishAt }, Math.max(publicationNow.value, Date.now())) as EditorPostStatus
 }
 
 /** Whether readers see the post now, as the server has it. A stored time that cannot be read hides it too. */
