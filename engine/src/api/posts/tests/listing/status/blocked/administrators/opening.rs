@@ -205,6 +205,38 @@ async fn an_administrator_gets_only_the_text_of_a_blocked_post() {
     }
 }
 
+/// The editor shows which pages link to the open page. Whoever may not open the
+/// page gets the answer for a missing one.
+#[tokio::test]
+async fn an_administrator_gets_the_links_to_a_blocked_page_they_may_open() {
+    let house = house().await;
+    crate::api::posts::tests::listing::create_minimal_site_config(&house.state.project_dir);
+    for (site, role, opens) in GROUPS {
+        let name = format!("{site:?}-{}", role.unwrap_or("none")).to_lowercase();
+        let token = house.user(&name, site, role).await;
+        for space in SPACES {
+            for (slug, found) in [("blocked", opens), ("orphan", opens), ("waiting", false)] {
+                let mut answers = Vec::new();
+                for slug in [slug, "no-such-post"] {
+                    let uri = format!("/api/spaces/{space}/posts/{slug}/backlinks");
+                    let expected = if found && slug != "no-such-post" {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::NOT_FOUND
+                    };
+                    let links = get_request(&uri, Some(&token));
+                    answers.push(request(&house.state, links, expected).await);
+                }
+                if found {
+                    assert_eq!(answers[0], json!([]), "{name} {space}/{slug}");
+                } else {
+                    assert_eq!(answers[0], answers[1], "{name} {space}/{slug}");
+                }
+            }
+        }
+    }
+}
+
 /// The editor sends all fields with each save. A value that differs from the
 /// stored one in another field than those of the text and the schedule refuses
 /// the whole save.

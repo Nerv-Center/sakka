@@ -7,8 +7,8 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    EditorPost, PostAccess, PostFacts, RefusedPosts, access_to, discoverable_post_keys_in_space,
-    post_hidden, require_space_read,
+    EditorPost, PostAccess, PostFacts, Purpose, RefusedPosts, access_to,
+    discoverable_post_keys_in_space, post_hidden, require_post_in_view, require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
@@ -592,9 +592,20 @@ pub async fn list_backlinks(
                 target.frontmatter.publish_at.as_deref(),
             ),
     };
+    // The editor asks for the links of each page it opens, also of a blocked one.
     if access_to(&state, Some(&auth_user), &target_facts, None)
         .await?
         .is_none()
+        && require_post_in_view(
+            &state,
+            &auth_user,
+            &space_slug,
+            &target_category.slug,
+            &post_slug,
+            Purpose::Edit,
+        )
+        .await?
+            != Some(PostAccess::Blocked)
     {
         return Err(post_hidden());
     }
