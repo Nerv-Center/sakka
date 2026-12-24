@@ -4,8 +4,9 @@
 -- publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at INTEGER;
 
--- The account that set or confirmed publish_at. Empty without a time, and for
--- a time that came from a file or with the instance token.
+-- The account that made publish_at count: it set or confirmed the time, or
+-- turned the draft off while the time was still to come. Empty without a time,
+-- for a draft, and for a time that came from a file or with the instance token.
 ALTER TABLE posts ADD COLUMN scheduled_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 
 -- An open investigation ends when its post changes. Recording the loss of access,
@@ -14,7 +15,7 @@ DROP TRIGGER investigation_posts_update;
 CREATE TRIGGER investigation_posts_update AFTER UPDATE ON posts
 WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
  AND NOT (OLD.scheduled_by IS NOT NULL AND NEW.scheduled_by IS NULL
-          AND OLD.publish_at IS NEW.publish_at) BEGIN
+          AND OLD.publish_at IS NEW.publish_at AND OLD.draft = NEW.draft) BEGIN
     INSERT INTO investigation_versions(key,revision) SELECT 'post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug,1 WHERE ('post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug) <> ('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug)
     ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
     INSERT INTO investigation_versions(key,revision) VALUES('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug,1)

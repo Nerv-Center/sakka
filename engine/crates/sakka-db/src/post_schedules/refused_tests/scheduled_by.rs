@@ -100,6 +100,40 @@ async fn the_account_is_kept_as_long_as_the_time() {
     cleanup(pool).await;
 }
 
+/// A draft waits for no time. The mark of a blocked post stays, and an open
+/// investigation of the post ends like with every other edit.
+#[tokio::test]
+async fn a_draft_names_no_account() {
+    for by_scheduler in [false, true] {
+        let (pool, _, scheduler) = scheduled_by_another(LATER).await;
+        lose(&pool, scheduler, Loss::Disabled).await;
+        assert_eq!(scheduled_by(&pool).await, Some(scheduler));
+        let revision =
+            "SELECT revision FROM investigation_versions WHERE key='post:desk/general/post'";
+        let before: i64 = sqlx::query_scalar(revision).fetch_one(&pool).await.unwrap();
+        if by_scheduler {
+            let mut tx = crate::begin_write(&pool).await.unwrap();
+            block_file_post(&mut tx, "desk", "general", "post")
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        } else {
+            let mut draft = row("post", LATER, None);
+            draft.draft = true;
+            crate::posts::upsert(&pool, &draft).await.unwrap();
+        }
+        assert_eq!(
+            scheduled_by(&pool).await,
+            None,
+            "by the scheduler: {by_scheduler}"
+        );
+        assert!(is_blocked(&pool).await);
+        let after: i64 = sqlx::query_scalar(revision).fetch_one(&pool).await.unwrap();
+        assert!(after > before, "by the scheduler: {by_scheduler}");
+        cleanup(pool).await;
+    }
+}
+
 #[tokio::test]
 async fn the_account_follows_the_post_to_a_new_address() {
     let (pool, _, scheduler) = scheduled_by_another(LATER).await;

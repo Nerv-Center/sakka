@@ -459,7 +459,7 @@ fn by_address(rows: Vec<(String, String, String, String)>) -> RefusedSchedules {
         .collect()
 }
 /// Mark the indexed file post a draft because its publication time is refused.
-/// The caller writes its file as a draft too.
+/// A draft names no account. The caller writes its file as a draft too.
 pub async fn block_file_post(
     tx: &mut Tx<'_>,
     space: &str,
@@ -467,7 +467,7 @@ pub async fn block_file_post(
     slug: &str,
 ) -> anyhow::Result<()> {
     sqlx::query(sq(
-        "UPDATE posts SET draft=TRUE WHERE space=$1 AND category=$2 AND slug=$3",
+        "UPDATE posts SET draft=TRUE,scheduled_by=NULL WHERE space=$1 AND category=$2 AND slug=$3",
     ))
     .bind(space)
     .bind(category)

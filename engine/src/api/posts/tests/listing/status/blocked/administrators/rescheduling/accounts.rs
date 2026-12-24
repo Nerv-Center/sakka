@@ -151,6 +151,46 @@ async fn a_time_names_the_account_that_set_it() {
     assert_eq!(scheduled_by(state, "wiki", "blocked").await, None);
 }
 
+/// A draft waits for no time, so its time names nobody. Whoever turns the draft
+/// off while the time is still to come makes it count.
+#[tokio::test]
+async fn a_draft_names_nobody_until_it_is_scheduled() {
+    const PASSED: &str = "2020-01-01T00:00:00Z";
+    let house = house().await;
+    let state = &house.state;
+    grant_space_role(&state.pool, house.author, "wiki", "author").await;
+    let author = Some("author".to_owned());
+    let mut page = form("fresh", DUE);
+    page["slug"] = json!("fresh");
+    page["draft"] = json!(true);
+    let create = crate::api::rbac_http_test::post_request(
+        "/api/spaces/wiki/general/posts",
+        Some(&house.author_token),
+        page,
+    );
+    request(state, create, StatusCode::OK).await;
+    assert_eq!(scheduled_by(state, "wiki", "fresh").await, None);
+    for (body, expected) in [
+        (json!({"draft": false, "publish_at": DUE}), author.clone()),
+        (json!({"draft": true}), None),
+        (json!({"publish_at": NEW}), None),
+        (json!({"draft": false, "publish_at": NEW}), author.clone()),
+        (json!({"draft": true, "publish_at": DUE}), None),
+        (json!({"publish_at": PASSED}), None),
+        (json!({"draft": false, "publish_at": PASSED}), None),
+    ] {
+        let uri = uri("wiki", "fresh");
+        house
+            .save(&house.author_token, &uri, body.clone(), StatusCode::OK)
+            .await;
+        assert_eq!(
+            scheduled_by(state, "wiki", "fresh").await,
+            expected,
+            "{body}"
+        );
+    }
+}
+
 /// The same for a post of the new editor, whose schedule names the account that
 /// asked for it: its author is disabled, an administrator schedules it again and
 /// is disabled, and the author, enabled again, schedules it.

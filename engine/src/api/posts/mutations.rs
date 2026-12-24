@@ -32,10 +32,17 @@ pub(super) fn still_to_come(publish_at: Option<&str>) -> bool {
     })
 }
 
-/// Whether the change from `previous` to `next` gives a post a time.
-pub(crate) fn sets_time(previous: Option<&str>, next: Option<&str>) -> bool {
-    let next = next.filter(|at| !at.is_empty());
-    next.is_some() && next != previous
+/// Whether the change from `previous`, or a new post, makes the time of `next`
+/// count: it gives a post that is no draft that time, or turns the draft off
+/// while the time is still to come.
+pub(crate) fn sets_time(previous: Option<&Frontmatter>, next: &Frontmatter) -> bool {
+    let time = next.publish_at.as_deref().filter(|at| !at.is_empty());
+    if next.draft || time.is_none() {
+        return false;
+    }
+    previous.is_none_or(|previous| {
+        previous.publish_at.as_deref() != time || previous.draft && still_to_come(time)
+    })
 }
 
 /// Whether the request schedules the post for the time it names.
@@ -290,7 +297,7 @@ pub async fn create(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
-        if sets_time(None, fm.publish_at.as_deref()) {
+        if sets_time(None, &fm) {
             let location = sakka_db::post_documents::PostLocation {
                 space: space.clone(),
                 category: category.clone(),
@@ -618,7 +625,7 @@ pub async fn update(
         if drafts || reschedules {
             forget_refusal_in(&mut tx, &saved_at).await?;
         }
-        if reschedules || sets_time(previous.publish_at.as_deref(), fm.publish_at.as_deref()) {
+        if reschedules || sets_time(Some(&previous), &fm) {
             set_scheduled_by_in(&mut tx, &saved_at, auth_user.account_id()).await?;
         }
         // A blocked post is not public and never becomes so by itself, so the

@@ -569,7 +569,7 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
     //
     // access_lost_at blocks one publication time and scheduled_by names who set
-    // it, so a new time clears both.
+    // it, so a new time clears both. A draft waits for no time and names nobody.
     let (date_sort_seconds, date_sort_nanos) = sakka_content::publication_date::sort_key(&row.date);
     sqlx::query(
         crate::sq("INSERT INTO posts
@@ -589,6 +589,7 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
            access_lost_at  = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
                                   THEN posts.access_lost_at ELSE NULL END,
            scheduled_by    = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
+                                       AND NOT excluded.draft
                                   THEN posts.scheduled_by ELSE NULL END,
            publish_at      = excluded.publish_at,
            content_type    = excluded.content_type,

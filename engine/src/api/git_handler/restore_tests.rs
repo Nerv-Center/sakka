@@ -577,7 +577,8 @@ async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
 }
 
 /// A version that brings another publication time names who restored it as the
-/// account that set the time. One with the same time does not.
+/// account that set the time. One with the same time does so only when the post
+/// is a draft, and a draft version names nobody.
 #[tokio::test]
 async fn a_restored_time_names_the_account_that_restored_it() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -611,18 +612,23 @@ async fn a_restored_time_names_the_account_that_restored_it() {
         .execute(&state.pool)
         .await
         .unwrap();
-    let version = sakka_git::commit_to_codename(
-        tmp.path(),
-        "fixture",
-        &["content/timed/general/held.typ"],
-        "Scheduled version",
-    )
-    .unwrap()
-    .unwrap()
-    .to_string();
+    let scheduled = std::fs::read_to_string(&path).unwrap();
+    let draft = scheduled.replace("draft = false", "draft = true");
+    assert_ne!(draft, scheduled);
+    let mut versions = Vec::new();
+    for source in [&draft, &scheduled] {
+        std::fs::write(&path, source).unwrap();
+        let version = sakka_git::commit_to_codename(
+            tmp.path(),
+            "fixture",
+            &["content/timed/general/held.typ"],
+            "Scheduled version",
+        );
+        versions.push(version.unwrap().unwrap().to_string());
+    }
     std::fs::write(&path, &current).unwrap();
     let mut accounts = Vec::new();
-    for _ in 0..2 {
+    for version in [1, 1, 0, 1] {
         let _ = restore(
             State(state.clone()),
             Extension(AuthUser {
@@ -635,7 +641,7 @@ async fn a_restored_time_names_the_account_that_restored_it() {
                 space: "timed".into(),
                 category: "general".into(),
                 slug: "held".into(),
-                version_id: version.clone(),
+                version_id: versions[version].clone(),
             }),
         )
         .await
@@ -651,5 +657,5 @@ async fn a_restored_time_names_the_account_that_restored_it() {
             .await
             .unwrap();
     }
-    assert_eq!(accounts, [Some(actor), None]);
+    assert_eq!(accounts, [Some(actor), None, None, Some(actor)]);
 }

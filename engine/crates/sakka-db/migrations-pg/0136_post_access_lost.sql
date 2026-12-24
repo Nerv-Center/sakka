@@ -4,8 +4,9 @@
 -- publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at BIGINT;
 
--- The account that set or confirmed publish_at. Empty without a time, and for
--- a time that came from a file or with the instance token.
+-- The account that made publish_at count: it set or confirmed the time, or
+-- turned the draft off while the time was still to come. Empty without a time,
+-- for a draft, and for a time that came from a file or with the instance token.
 ALTER TABLE posts ADD COLUMN scheduled_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
 
 -- An open investigation ends when its post changes. Recording the loss of access,
@@ -15,7 +16,7 @@ BEGIN
     IF TG_OP = 'UPDATE' THEN
         IF (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
            OR (OLD.scheduled_by IS NOT NULL AND NEW.scheduled_by IS NULL
-               AND OLD.publish_at IS NOT DISTINCT FROM NEW.publish_at) THEN
+               AND OLD.publish_at IS NOT DISTINCT FROM NEW.publish_at AND OLD.draft = NEW.draft) THEN
             RETURN NULL;
         END IF;
     END IF;
