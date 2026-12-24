@@ -5,6 +5,7 @@ import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import { useUiDates } from '@/composables/useUiDates'
+import { localTimeValue } from '@/utils/publication-date'
 import Badge from '@/components/ui/Badge.vue'
 import { statusVariant } from '@/utils/post-status'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -44,16 +45,8 @@ const statusBadgeVariant = computed(() => {
   return statusVariant(['scheduled', 'published', 'invalidPublishAt'].includes(postStatus.value) ? postStatus.value : 'draft')
 })
 
-// Convert UTC RFC3339 to local datetime-local input value
 const localPublishAt = computed({
-  get() {
-    if (!publishAt.value) return ''
-    const d = new Date(publishAt.value)
-    if (isNaN(d.getTime())) return ''
-    // Format as YYYY-MM-DDTHH:MM for datetime-local input
-    const pad = (n: number, digits = 2) => n.toString().padStart(digits, '0')
-    return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  },
+  get() { return localTimeValue(publishAt.value) },
   set(val: string) {
     if (!val) {
       publishAt.value = null

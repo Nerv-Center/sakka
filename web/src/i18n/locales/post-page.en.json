@@ -214,6 +214,8 @@
     "note": "Version note (optional)",
     "publish": "Publish",
     "scheduleTitle": "Schedule article",
+    "schedulePage": "Schedule page",
+    "scheduleNote": "Schedule note",
     "untitled": "Untitled article",
     "space": "Space",
     "visibility": "Visibility",

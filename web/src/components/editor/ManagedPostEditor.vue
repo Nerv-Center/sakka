@@ -26,7 +26,6 @@ import { countWords } from '../../utils/word-count'
 import { downloadBlob } from '../../utils/download'
 import { toErrorMessage } from '../../utils/error'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
-import { visibilityKey } from './visibility-name'
 import { HttpError } from '../../api/http-error'
 import { expectSignedInUser, keepPageOpenWhenSignedOut } from '../../api/http-request'
 import WritingEditor from './WritingEditor.vue'
@@ -41,6 +40,7 @@ import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import PostPageHeader from './PostPageHeader.vue'
 import LiveComparisonDialog from './LiveComparisonDialog.vue'
 import PublishDialog from './PublishDialog.vue'
+import ScheduleDialog from './ScheduleDialog.vue'
 import ConfirmModal from '../ui/ConfirmModal.vue'
 
 /**
@@ -146,8 +146,6 @@ function failureText(failure: OwnerFailure) {
   return failure.code === 'unconfirmed' || failure.code === 'transport' || failure.code === 'signed_out' ? '' : say(ownerKeys[failure.code], failure.detail)
 }
 function actionFailureText(failure: ActionFailure) { return failure.code === 'live_changed' ? '' : say(actionKeys[failure.code], failure.detail) }
-/** The visibility's name; a value the page does not know shows as stored. */
-function visibilityName(value: string) { const key = visibilityKey(value); return key ? t(key) : value }
 function noticeText(value: ActionNotice) {
   if (value.action === 'schedule') return value.state === 'scheduled' ? t('notice.schedule.scheduled', { dueAt: formatDateTime(value.dueAt, dateLocale.value) }) : t('notice.schedule.cancelled')
   const state = value.state.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase())
@@ -716,12 +714,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value && !signedOut" :post-id="owner.saved.value.postId" :space="space" :schedule="owner.saved.value.schedule" :busy="blocked" @close="closeModal" @restore="restore" />
     <PublishDialog v-if="modal === 'publish'" :title="published ? t('publish.changesTitle') : t('publish.publishTitle')" :post-title="document?.metadata.title || t('publish.untitled')"
       :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="publishHeld" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />
-    <ManagedEditorDialog v-if="modal === 'schedule'" :title="t('publish.scheduleTitle')" :close-label="t('dialog.close', { title: t('publish.scheduleTitle').toLowerCase() })" @close="closeModal">
-      <p class="publish-article-title">{{ document?.metadata.title || t('publish.untitled') }}</p>
-      <dl><div><dt>{{ t('publish.space') }}</dt><dd>{{ spaceName }}</dd></div><div><dt>{{ t('publish.visibility') }}</dt><dd>{{ visibilityName(document?.metadata.visibility ?? '') }}</dd></div><div><dt>{{ t('publish.when') }}</dt><dd>{{ t('publish.scheduledTime') }}</dd></div></dl>
-      <label>{{ t('publish.time') }}<input v-model="dueAt" type="datetime-local" required></label>
-      <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="publishHeld || !dueAt" @click="schedule">{{ t('publish.schedule') }}</button></div>
-    </ManagedEditorDialog>
+    <ScheduleDialog v-if="modal === 'schedule'" v-model="dueAt" kind="article" :post-title="document?.metadata.title ?? ''" :space="spaceName" :visibility="document?.metadata.visibility ?? ''" :busy="publishHeld" @close="closeModal" @schedule="schedule" />
     <ConfirmModal v-if="modal === 'unpublish'" :title="t('unpublish.title')" :message="t('unpublish.message')" :confirm-label="t('unpublish.confirm')" :cancel-label="t('publish.cancel')" variant="danger" :loading="blocked" @cancel="closeModal" @confirm="unpublish" />
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ formatDateTime(binding.snapshot.fetchedAt, dateLocale) }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />

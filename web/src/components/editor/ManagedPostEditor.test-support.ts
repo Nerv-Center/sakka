@@ -52,7 +52,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, emits: ['close'], setup(props, { slots, emit }) {
   return () => h('div', { class: 'stub-dialog' }, [slots.heading?.({ titleId: 'dialog-title' }) ?? h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
 } })
-const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false, ReasonButton: false, ButtonTooltip: false, teleport: false, PublishDialog: false }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ScheduleDialog: false, ManagedEditorNotice: false, PostPageHeader: false, ReasonButton: false, ButtonTooltip: false, teleport: false, PublishDialog: false }
 export const wrappers: VueWrapper[] = []
 afterEach(() => { editorStub.composing = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); api.movePostDocument.mockClear(); api.getPostDocument.mockClear(); api.publishPostDocument.mockReset(); api.unpublishPostDocument.mockReset(); api.discardPostDraft.mockReset(); api.getLiveComparison.mockReset(); api.getPostVersions.mockReset() })
 /**
