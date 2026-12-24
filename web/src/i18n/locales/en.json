@@ -3178,7 +3178,8 @@
       "deleteCategoryEmptyMsg": "This category is empty. It will be permanently deleted.",
       "delete": "Delete",
       "themeOptionSiteDefault": "Instance default ({value})",
-      "backendOptionSiteDefault": "Instance default ({value})"
+      "backendOptionSiteDefault": "Instance default ({value})",
+      "backendOptionSiteDefaultUnnamed": "Instance default"
     },
     "remixEditorPage": {
       "topBarTitle": "Remix: {filename}",

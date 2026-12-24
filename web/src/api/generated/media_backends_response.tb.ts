@@ -26,9 +26,29 @@ export const MediaBackendsResponse = /* @__PURE__ */ (() => (Type.Object(
     default_backend: Type.String({
       description: "The name of the instance default backend.",
     }),
+    private_upload_backend: Type.Union([
+      Type.String({
+        description:
+          "The storage of a file that is uploaded to a private space when nothing\nnames another. `None` when that storage is not available.",
+      }),
+      Type.Null({
+        description:
+          "The storage of a file that is uploaded to a private space when nothing\nnames another. `None` when that storage is not available.",
+      }),
+    ]),
     s3_backends: Type.Array(Type.String(), {
       description: "Which of `backends` are S3 storages.",
     }),
+    upload_backend: Type.Union([
+      Type.String({
+        description:
+          "The storage of a file that is uploaded to a public space when nothing\nnames another. `None` when that storage is not available.",
+      }),
+      Type.Null({
+        description:
+          "The storage of a file that is uploaded to a public space when nothing\nnames another. `None` when that storage is not available.",
+      }),
+    ]),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",

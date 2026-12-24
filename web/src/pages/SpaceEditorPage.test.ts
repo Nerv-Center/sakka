@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.mocked(listUsers).mockResolvedValue([])
   vi.mocked(getThemeAssignments).mockResolvedValue([])
   vi.mocked(listGitRemotes).mockResolvedValue([])
-  vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
+  vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', upload_backend: 'local', private_upload_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
 })
 
 // The locale files are compiled when they are imported, so a message in `en`
@@ -84,13 +84,29 @@ describe('space editor instance defaults', () => {
   })
 
   it('marks an S3 instance default', async () => {
-    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'bunny', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
+    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'bunny', upload_backend: 'bunny', private_upload_backend: 'local', backends: ['bunny', 'local'], s3_backends: ['bunny'] })
     const select = storageSelect(await render())!
     expect(select.props('placeholder')).toBe('Instance default (bunny (S3))')
   })
 
+  it.each([
+    ['both storages', 'bunny', 'local', 'Instance default (bunny (S3))', 'Instance default (local)'],
+    ['no private storage', 'bunny', null, 'Instance default (bunny (S3))', 'Instance default'],
+    ['no public storage', null, 'local', 'Instance default', 'Instance default (local)'],
+  ])('names the storage an upload goes to for the chosen visibility: %s', async (_, upload, privateUpload, open, closed) => {
+    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', upload_backend: upload, private_upload_backend: privateUpload, backends: ['bunny', 'local'], s3_backends: ['bunny'] })
+    const wrapper = await render()
+    const select = storageSelect(wrapper)!
+    const visibility = wrapper.findAll('select').find(element => element.element.value === 'public')!
+    for (const [value, label] of [['public', open], ['private', closed], ['unlisted', open]] as const) {
+      await visibility.setValue(value)
+      expect(select.props('placeholder'), value).toBe(label)
+      expect((select.props('options') as { name: string }[])[0]!.name, value).toBe(label)
+    }
+  })
+
   it('hides the media section when there is a single backend', async () => {
-    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', backends: ['local'], s3_backends: [] })
+    vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', upload_backend: 'local', private_upload_backend: 'local', backends: ['local'], s3_backends: [] })
     const wrapper = await render()
     expect(wrapper.text()).not.toContain(t('pages.spaceEditorPage.labelStorageBackend'))
   })
