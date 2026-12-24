@@ -223,6 +223,7 @@
     "now": "Now",
     "scheduledTime": "Scheduled time",
     "time": "Publication time",
+    "timePassed": "This time has passed. Choose a later time.",
     "publicNote": "Your article will be visible to everyone.",
     "unlistedNote": "Anyone with the address can read this article.",
     "privateNote": "Only people with access can read this article.",
