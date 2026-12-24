@@ -20,6 +20,7 @@
     "disabled": "Disabled"
   },
   "editor": {
+    "publishedMeanwhile": "This article has been published in the meantime. Your changes are not saved yet.",
     "rail": {
       "back": "Back",
       "preview": "Toggle preview",

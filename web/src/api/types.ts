@@ -162,6 +162,12 @@ export interface ContributorsResponse {
   last_editor:  Contributor | null
 }
 
+/** A post as a save left it. */
+export interface SavedPost extends PostInfo {
+  /** As in `PostFull`. */
+  schedule_blocked?: boolean
+}
+
 export interface PostEntry extends PostInfo {
   space: string
   category: string
@@ -223,6 +229,8 @@ export interface UpdatePost {
   parent_slug?: string | null
   license?: string
   cover?: string
+  /** What the post is as far as the sender knows. When it is something else, nothing is stored. */
+  expected_state?: { draft: boolean; publish_at: string; visibility: string; schedule_blocked: boolean }
 }
 
 // --- Trash ---

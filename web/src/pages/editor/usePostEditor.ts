@@ -55,9 +55,9 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postId,
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, stored, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, unconfirmed, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
-    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime, init: initState, loadPost, reset: resetState,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime, init: initState, loadPost, reset: resetState, savesItself,
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
@@ -372,15 +372,15 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, unconfirmed, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saving, isUnsure, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, blockedTime, stored, limitedEditing, isDirty: formChanged, error,
+    isEditing, postStatus, blockedTime, stored, unconfirmed, limitedEditing, savesItself, isDirty: formChanged, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {
@@ -393,7 +393,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     },
   })
   // After a save without an answer it is not known whether the server has what the form shows.
-  const isDirty = computed(() => formChanged.value || unconfirmed.value)
+  const isDirty = computed(() => formChanged.value || isUnsure.value)
 
   // The page takes no input while the block ends, which also takes the focus from it.
   let typedIn: Element | null = null
@@ -413,9 +413,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     isLiveMode,
     isDirty,
     saving,
-    postStatus,
-    saveDraft,
-    updatePublished,
+    save: saveAutomatically,
     intervalMs: autosaveIntervalMs,
   })
 

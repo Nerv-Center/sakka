@@ -102,7 +102,7 @@ it.each([
   else editor.updatePublished()
   await flushPromises()
   expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'ideas', 'due', expect.objectContaining({ title: 'Edited' }))
-  expect([updatePost.mock.calls[0]![3].draft, updatePost.mock.calls[0]![3].publish_at]).toEqual([undefined, undefined])
+  expect([updatePost.mock.calls[0]![3].draft, updatePost.mock.calls[0]![3].publish_at]).toEqual([draft, stored])
 
   incomplete = false
   await input.setValue('')
@@ -159,7 +159,7 @@ describe('a page with a local copy', () => {
       expect(again.editor.scheduleBlocked.value).toBe('schedule_blocked' in state)
       await vi.advanceTimersByTimeAsync(5000)
       expect(updatePost).toHaveBeenCalledExactlyOnceWith(space, 'ideas', 'due', expect.objectContaining({ title: 'Edited' }))
-      expect(sent()).toEqual([[undefined, undefined]])
+      expect(sent()).toEqual([[kept.draft, kept.publish_at ?? '']])
       expect(again.editor.scheduleBlocked.value).toBe('schedule_blocked' in state)
     })
 
@@ -201,7 +201,7 @@ describe('the time field of an article', () => {
     if (draft) page.editor.saveDraft()
     else page.editor.updatePublished()
     await vi.advanceTimersByTimeAsync(0)
-    expect(sent()).toEqual([[undefined, undefined]])
+    expect(sent()).toEqual([[draft, time]])
     expect(label(page)).toBe(before)
   })
 

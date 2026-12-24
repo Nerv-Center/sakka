@@ -43,7 +43,7 @@ function openPrivatePost() {
     slugManuallyEdited: state.slugManuallyEdited,
     selectedSpace: state.selectedSpace, selectedCategory: state.selectedCategory,
     effectiveSlug: state.effectiveSlug, isEditing: state.isEditing, postStatus: state.postStatus,
-    blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, stored: state.stored,
+    blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, stored: state.stored, unconfirmed: state.unconfirmed, savesItself: state.savesItself,
     isDirty: ref(false), error: ref(''),
     takeSnapshot: vi.fn(), resetBaseline: vi.fn(),
     draftAutosave: {
@@ -59,7 +59,7 @@ describe('a private post opened in the editor', () => {
     vi.clearAllMocks()
   })
 
-  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('stays private after %s, which does not send its visibility', async action => {
+  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('stays private after %s', async action => {
     const { state, panel, editor } = openPrivatePost()
     await flushPromises()
 
@@ -67,7 +67,7 @@ describe('a private post opened in the editor', () => {
 
     expect(state.visibility.value).toBe('private')
     expect(updatePost).toHaveBeenCalledOnce()
-    expect(vi.mocked(updatePost).mock.calls[0]![3].visibility).toBeUndefined()
+    expect(vi.mocked(updatePost).mock.calls[0]![3].visibility).toBe('private')
     panel.unmount()
   })
 })

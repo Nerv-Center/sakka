@@ -7,11 +7,25 @@ import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/e
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
+import type { SavedPost } from '@/api/types'
 import type { StoredState } from './useEditorState'
 
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
 /** What the form lacks before it can be saved. */
 export type MissingReason = 'title' | 'space' | 'category' | 'slug' | 'date'
+
+interface SaveRequest {
+  action?: 'draft' | 'publish' | 'schedule'
+  renameTo?: string
+  /** Schedules the post for this time, also when it is the blocked one. */
+  newTime?: string
+  /** The editor saves by itself, without a button. */
+  isAutomatic?: boolean
+  /** The state that the pressed button asks for, when this request only saves the text before that. */
+  asked?: StoredState
+}
+
+type PostState = StoredState & { isBlocked: boolean }
 
 interface UseEditorSaveOptions extends EditorFormRefs {
   loaded?: Ref<boolean>
@@ -23,8 +37,12 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   postStatus: ComputedRef<string>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
-  /** What this editor loaded or last saved; a save sends these fields only when they differ from it. */
+  /** What the server had when this editor last heard from it. A save is stored only while that is still so. */
   stored: Ref<StoredState | null>
+  /** What the form had in the saves without an answer since then. */
+  unconfirmed: Ref<StoredState[]>
+  /** Whether posts in the space save without a button. */
+  savesItself: () => boolean
   /** Whether the user may change only a part of the post; that ends with the block. */
   limitedEditing: Ref<boolean>
   isDirty: Ref<boolean>
@@ -44,6 +62,25 @@ interface UseEditorSaveOptions extends EditorFormRefs {
 function isSameMinute(a: string, b: string): boolean {
   const minute = (time: string) => Math.floor(Date.parse(time) / 60_000)
   return a === b || minute(a) === minute(b)
+}
+
+/** The time that decides when the post is public. One that has passed counts as none: the scheduler removes it. */
+function dueTime({ draft, publishAt, isBlocked }: PostState): string | null {
+  const isOver = !draft && !isBlocked && publishAt !== null && new Date(publishAt) <= new Date()
+  return isOver ? null : publishAt || null
+}
+
+function isSamePublication(a: PostState, b: PostState): boolean {
+  return a.draft === b.draft && a.isBlocked === b.isBlocked && dueTime(a) === dueTime(b)
+}
+
+/** Whether the server stored nothing because the post is not what the request expected. */
+function hasChanged(e: unknown): e is HttpError {
+  return e instanceof HttpError && e.status === 409 && e.code === 'post_changed'
+}
+
+function postList(space: string): RouteLocationRaw {
+  return { path: `/s/${space}/posts`, state: { saved: true } }
 }
 
 /** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
@@ -69,8 +106,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const releasing = ref(false)
   const busy = computed(() => saving.value || releasing.value)
   const saveFailed = ref(false)
-  /** The form of the last save when it is not known whether the server stored it, or null. */
-  const unconfirmed = shallowRef<EditorForm | null>(null)
+  /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
+  const isUnsure = ref(false)
+  /** The form of a save without an answer that may have closed the post to this administrator, or null. */
+  const closing = shallowRef<EditorForm | null>(null)
   /** A save runs that can close the post to this user, so the page takes no input until it is done. */
   const endingBlock = ref(false)
   const saveState = computed<EditorSaveState>(() => {
@@ -105,56 +144,44 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       category === opts.selectedCategory.value && slug === opts.slug.value
   }
 
-  /** Takes what the server has as the stored state, and into the form where `isUnchanged` says that the user changed nothing. */
+  function storedState(): PostState | null {
+    return opts.stored.value && { ...opts.stored.value, isBlocked: opts.blockedTime.value !== null }
+  }
+
+  /**
+   * Whether the user changed the field since the server's state was last known. A save without an answer may have changed
+   * it there, so a form that has gone back to the last known state is a change too.
+   */
+  function isChanged(key: keyof StoredState): boolean {
+    return [opts.stored.value, ...opts.unconfirmed.value].some(known => known !== null && opts[key].value !== known[key])
+  }
+
+  /** Takes what the server has as the stored state, and into the form where the user changed nothing. */
   function takeState(state: StoredState, isUnchanged: (key: keyof StoredState) => boolean) {
     if (isUnchanged('draft')) opts.draft.value = state.draft
     if (isUnchanged('publishAt')) opts.publishAt.value = state.publishAt
     if (isUnchanged('visibility')) opts.visibility.value = state.visibility
     opts.stored.value = { ...state }
+    opts.unconfirmed.value = []
+    closing.value = null
   }
 
-  /** Reads the state of the post after a save without an answer. False when that fails, or the editor has moved on. */
-  async function readState(last: EditorForm): Promise<boolean> {
-    const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
-    saving.value = true
-    saveFailed.value = false
-    opts.error.value = ''
+  /** Reads the state of a post that is not what the last request expected. */
+  async function readState(space: string, category: string, slug: string) {
+    const post = await getPost(space, category, slug)
+    if (!isCurrentDocument(space, category, slug)) return
+    const publishAt = post.publish_at ?? null
+    const changed = { draft: isChanged('draft'), publishAt: isChanged('publishAt'), visibility: isChanged('visibility') }
+    // A new time says that the post is to be published then, which a draft is not.
+    if (changed.publishAt && opts.publishAt.value && !opts.draft.value) changed.draft = true
+    takeState({ draft: post.draft, publishAt, visibility: post.visibility }, key => !changed[key])
+    opts.blockedTime.value = post.schedule_blocked ? publishAt : null
+    opts.limitedEditing.value = post.limited_editing === true
     opts.draftAutosave.persistDraft()
-    try {
-      const post = await getPost(space, category, slug)
-      if (!isCurrentDocument(space, category, slug)) return false
-      const publishAt = post.publish_at ?? null, stored = opts.stored.value
-      takeState({ draft: post.draft, publishAt, visibility: post.visibility },
-        key => opts[key].value === last[key] && (stored === null || last[key] === stored[key]))
-      opts.blockedTime.value = post.schedule_blocked ? publishAt : null
-      opts.limitedEditing.value = post.limited_editing === true
-      unconfirmed.value = null
-      return true
-    } catch (e: unknown) {
-      if (isCurrentDocument(space, category, slug)) {
-        saveFailed.value = true
-        opts.error.value = toErrorMessage(e, 'Save failed')
-      }
-      return false
-    } finally {
-      if (!disposed) saving.value = false
-    }
   }
 
-  /** `newTime` schedules the post for that time, also when it is the blocked one. */
-  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
-    if (!isReady.value) return
-    if (unconfirmed.value) {
-      const wasDraft = opts.draft.value
-      if (!await readState(unconfirmed.value)) return
-      // The save without an answer took the draft state away, so this one saves only the text.
-      if (action === 'draft' && wasDraft && !opts.draft.value) action = undefined
-    }
-    return send(action, renameTo, newTime)
-  }
-
-  async function send(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
-    if (!isReady.value) return
+  /** What the request makes of the form as it is now. */
+  function prepare({ action, newTime }: SaveRequest) {
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
     const blockedTime = opts.blockedTime.value
@@ -172,40 +199,88 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (newTime !== undefined) sent.publishAt = before.publishAt && isSameMinute(newTime, before.publishAt) ? before.publishAt : newTime
     else if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
-    const endsBlock = blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime)
-    // An administrator may still open the post of another author once it is published.
-    const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
-    const stored = opts.stored.value
-    const timeChanged = sent.publishAt !== stored?.publishAt
-    // The server may have made the post a draft meanwhile, and a draft is not published at its time.
-    const sendsDraft = stored === null || action === 'publish' || action === 'schedule' || sent.draft !== stored.draft || (timeChanged && sent.publishAt !== null)
-    const space = opts.selectedSpace.value, category = opts.selectedCategory.value
-    const oldSlug = opts.slug.value, editing = opts.isEditing.value
-    const effectiveSlug = opts.effectiveSlug.value
-    const oldDraftKey = opts.draftAutosave.draftKey()
+    return { before, sent, endsBlock: blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime) }
+  }
+
+  /**
+   * Saves the post, which must have the state this editor knows. When it has another one by now, the save is carried out
+   * all the same if that changes nothing the user has not seen; otherwise it fails, and the form shows the new state.
+   */
+  async function doSave(request: SaveRequest = {}): Promise<RouteLocationRaw | undefined> {
+    if (!isReady.value) return
+    const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+    const stillCurrent = () => isCurrentDocument(space, category, slug)
     saving.value = true
-    endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
-    const stillCurrent = () => isCurrentDocument(space, category, oldSlug)
     try {
-      const common = {
-        byline: sent.byline, title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
-        body: sent.body,
-        sticky: sent.sticky, license: sent.license ?? undefined, cover: sent.cover ?? undefined,
+      const first = prepare(request)
+      try { return await send(first, request) } catch (e: unknown) {
+        if (!hasChanged(e) || !stillCurrent()) throw e
+        const known = storedState()
+        await readState(space, category, slug)
+        if (!stillCurrent()) return
+        const now = storedState()
+        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first.sent, known, now)) {
+          throw new Error(changedMessage(e, known, now), { cause: e })
+        }
+        return await send(prepare(request), request)
       }
-      const result = editing
+    } catch (e: unknown) {
+      if (stillCurrent()) {
+        saveFailed.value = true
+        opts.error.value = toErrorMessage(e, 'Save failed')
+      }
+    } finally {
+      if (!disposed) saving.value = false
+    }
+  }
+
+  /** Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself. */
+  function maySendAgain(request: SaveRequest, sent: StoredState, known: PostState, now: PostState): boolean {
+    if (request.isAutomatic) return true
+    const asked: PostState = { ...(request.asked ?? sent), isBlocked: false }
+    if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
+    // The dialogs of the other buttons show the visibility the post is published with.
+    const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && (sent.publishAt || null) === (known.publishAt || null)
+    return isPlain && isSamePublication(now, known)
+  }
+
+  /** Why a pressed button changed nothing. */
+  function changedMessage(e: HttpError, known: PostState | null, now: PostState | null): string {
+    const wasPublished = known?.draft && now && !now.draft && !now.isBlocked && dueTime(now) === null
+    return wasPublished && !opts.savesItself() ? i18n.global.t('editor.publishedMeanwhile') : e.message
+  }
+
+  async function send({ before, sent, endsBlock }: ReturnType<typeof prepare>, request: SaveRequest): Promise<RouteLocationRaw | undefined> {
+    const stored = storedState(), wasBlocked = opts.blockedTime.value !== null
+    // An administrator may still open the post of another author once it is published.
+    const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
+    const space = opts.selectedSpace.value, category = opts.selectedCategory.value
+    const oldSlug = opts.slug.value, editing = opts.isEditing.value
+    const effectiveSlug = opts.effectiveSlug.value
+    const oldDraftKey = opts.draftAutosave.draftKey()
+    const mayClose = endsBlock && opts.limitedEditing.value
+    endingBlock.value = mayClose && !publishes
+    const common = {
+      byline: sent.byline, title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
+      body: sent.body,
+      sticky: sent.sticky, license: sent.license ?? undefined, cover: sent.cover ?? undefined,
+    }
+    let result: SavedPost
+    try {
+      result = editing
         ? await updatePost(space, category, oldSlug, {
           ...common, summary: sent.summary, license: sent.license ?? '', cover: sent.cover ?? '',
-          slug: renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
+          slug: request.renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
           note: sent.versionNote || undefined, date: sent.date,
-          visibility: sent.visibility === stored?.visibility ? undefined : sent.visibility,
-          draft: sendsDraft ? sent.draft : undefined,
-          // Without a time the server publishes a post that is no draft any more at once.
-          publish_at: (sendsDraft && !sent.draft) || timeChanged ? sent.publishAt ?? '' : undefined,
-          reschedule: newTime === undefined ? undefined : true,
+          draft: sent.draft, publish_at: sent.publishAt ?? '', visibility: sent.visibility,
+          expected_state: stored === null ? undefined : {
+            draft: stored.draft, publish_at: stored.publishAt ?? '', visibility: stored.visibility, schedule_blocked: stored.isBlocked,
+          },
+          reschedule: request.newTime === undefined ? undefined : true,
           parent_category: sent.parentCategory ?? '', parent_slug: sent.parentSlug ?? '',
         })
         : await createPost(space, category, {
@@ -214,70 +289,79 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           publish_at: sent.publishAt ?? undefined, draft: sent.draft, visibility: sent.visibility,
           parent_category: sent.parentCategory ?? undefined, parent_slug: sent.parentSlug ?? undefined,
         })
-      if (!stillCurrent()) return
-      // Somebody else may have changed these since the post was opened. Never overwrite later edits.
-      const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
-      takeState(saved, key => opts[key].value === before[key])
-      Object.assign(sent, saved)
-      const blockEnded = endsBlock || (blockedTime !== null && saved.publishAt !== blockedTime)
-      if (blockEnded) {
-        opts.blockedTime.value = null
-        opts.limitedEditing.value = false
-      }
-      if (opts.versionNote.value === sent.versionNote) opts.versionNote.value = ''
-      sent.versionNote = ''
-      if (!editing || result.slug !== oldSlug) {
-        opts.slug.value = result.slug
-        if (opts.customSlug.value === before.customSlug) {
-          opts.customSlug.value = ''
-          opts.slugEditing.value = false
-          opts.slugManuallyEdited.value = false
-        }
-        sent.customSlug = ''
-        sent.slugEditing = false
-        sent.slugManuallyEdited = false
-      }
-      opts.takeSnapshot(sent)
-      opts.draftAutosave.setServerHash(sent.title, sent.body, sent)
-      opts.resetBaseline(sent.body)
-      if (opts.isDirty.value) {
-        // Write the new-key copy first when a create/rename changes identity.
-        if (opts.draftAutosave.persistDraft() && oldDraftKey !== opts.draftAutosave.draftKey()) {
-          opts.draftAutosave.clearDraft(oldDraftKey)
-        }
-      } else opts.draftAutosave.clearDraft(oldDraftKey)
-      saveStatus.value = 'saved'
-      lastSavedAt.value = Date.now()
-      if (blockEnded) {
-        if (await isGone(space, category, result.slug)) return { path: `/s/${space}/posts`, state: { saved: true } }
-        if (!isCurrentDocument(space, category, result.slug)) return
-      }
-      opts.reloadHistory()
-      if (!editing || result.slug !== oldSlug) {
-        return `/editor/${space}/${category}/${result.slug}`
-      }
     } catch (e: unknown) {
-      if (stillCurrent()) {
-        saveFailed.value = true
-        opts.error.value = toErrorMessage(e, 'Save failed')
-        if (editing && !isRefusal(e)) unconfirmed.value = before
+      if (!editing || !isCurrentDocument(space, category, oldSlug)) throw e
+      if (!isRefusal(e)) {
+        isUnsure.value = true
+        const { draft, publishAt, visibility } = before
+        if (!opts.unconfirmed.value.some(known => known.draft === draft && known.publishAt === publishAt && known.visibility === visibility)) {
+          opts.unconfirmed.value = [...opts.unconfirmed.value, { draft, publishAt, visibility }]
+        }
+        if (mayClose) closing.value = before
+      } else if (e instanceof HttpError && e.status === 404 && closing.value && JSON.stringify(closing.value) === JSON.stringify(before)) {
+        // The save without an answer ended the block, which closed the post to this administrator.
+        closing.value = null
+        isUnsure.value = false
+        opts.takeSnapshot(before)
+        opts.draftAutosave.clearDraft(oldDraftKey)
+        return postList(space)
       }
-    } finally {
-      if (!disposed) saving.value = false
+      throw e
+    }
+    if (!isCurrentDocument(space, category, oldSlug)) return
+    const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
+    // Never overwrite later edits.
+    takeState(saved, key => opts[key].value === before[key])
+    isUnsure.value = false
+    Object.assign(sent, saved)
+    const blockEnded = wasBlocked && !result.schedule_blocked
+    opts.blockedTime.value = result.schedule_blocked ? saved.publishAt : null
+    if (blockEnded) opts.limitedEditing.value = false
+    if (opts.versionNote.value === sent.versionNote) opts.versionNote.value = ''
+    sent.versionNote = ''
+    if (!editing || result.slug !== oldSlug) {
+      opts.slug.value = result.slug
+      if (opts.customSlug.value === before.customSlug) {
+        opts.customSlug.value = ''
+        opts.slugEditing.value = false
+        opts.slugManuallyEdited.value = false
+      }
+      sent.customSlug = ''
+      sent.slugEditing = false
+      sent.slugManuallyEdited = false
+    }
+    opts.takeSnapshot(sent)
+    opts.draftAutosave.setServerHash(sent.title, sent.body, sent)
+    opts.resetBaseline(sent.body)
+    if (opts.isDirty.value) {
+      // Write the new-key copy first when a create/rename changes identity.
+      if (opts.draftAutosave.persistDraft() && oldDraftKey !== opts.draftAutosave.draftKey()) {
+        opts.draftAutosave.clearDraft(oldDraftKey)
+      }
+    } else opts.draftAutosave.clearDraft(oldDraftKey)
+    saveStatus.value = 'saved'
+    lastSavedAt.value = Date.now()
+    if (blockEnded) {
+      if (await isGone(space, category, result.slug)) return postList(space)
+      if (!isCurrentDocument(space, category, result.slug)) return
+    }
+    opts.reloadHistory()
+    if (!editing || result.slug !== oldSlug) {
+      return `/editor/${space}/${category}/${result.slug}`
     }
   }
 
-  async function save(action?: 'draft' | 'publish' | 'schedule', renameTo?: string) {
+  async function save(request?: SaveRequest) {
     if (pendingSave || pendingRelease) return
     leaving = false
     try {
-      const target = await run(action, renameTo)
+      const target = await run(request)
       if (target && !leaving && !disposed) await router.replace(target)
     } finally { endingBlock.value = false }
   }
 
-  async function run(...request: Parameters<typeof doSave>) {
-    pendingSave = doSave(...request)
+  async function run(request?: SaveRequest) {
+    pendingSave = doSave(request)
     try { return await pendingSave } finally { pendingSave = null }
   }
 
@@ -294,11 +378,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       while (pendingSave) await pendingSave
       const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
       if (opts.isDirty.value) {
-        target = await run(opts.postStatus.value === 'draft' ? 'draft' : undefined)
-        // A target says that this save gave the post another slug.
-        if (saveFailed.value || !isCurrentDocument(space, category, target ? opts.slug.value : slug)) return
+        target = await run({ asked: { draft: false, publishAt: time ?? null, visibility: opts.visibility.value } })
+        // A path says that this save gave the post another slug, and any other target that it closed the post.
+        if (saveFailed.value || (target && typeof target !== 'string') || !isCurrentDocument(space, category, target ? opts.slug.value : slug)) return
       }
-      target = await run(action, undefined, time) ?? target
+      target = await run({ action, newTime: time }) ?? target
     })()
     try { await pendingRelease } finally { pendingRelease = null; releasing.value = false }
     // Leaving the page waits for `pendingRelease`, so this comes after it.
@@ -320,7 +404,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
       return
     }
-    await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
+    await save({ action: opts.postStatus.value === 'draft' ? 'draft' : undefined, renameTo: newSlug })
   }
 
   async function prepareToLeave() {
@@ -385,9 +469,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving: busy, unconfirmed: computed(() => unconfirmed.value !== null), endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft: () => save('draft'), publish: () => save('publish'),
-    schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
+    saving: busy, isUnsure, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saveDraft: () => save({ action: 'draft' }), publish: () => save({ action: 'publish' }),
+    schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),
   }
 }

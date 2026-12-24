@@ -32,6 +32,8 @@ const publishAt = ref<string | null>(null)
 const blockedTime = ref<string | null>(null)
 /** Draft state, publish time and visibility as this editor loaded or last saved them, or null for a new post. */
 const stored = ref<StoredState | null>(null)
+/** What the form had in each save since then that got no answer. */
+const unconfirmed = ref<StoredState[]>([])
 /** Whether the user may change only the title, the text, the publish time and the draft state. */
 const limitedEditing = ref(false)
 const visibility = ref('public')
@@ -130,6 +132,7 @@ export function useEditorState() {
     limitedEditing.value = post.limited_editing === true
     visibility.value = post.visibility ?? 'public'
     stored.value = { draft: post.draft, publishAt: publishAt.value, visibility: visibility.value }
+    unconfirmed.value = []
     sticky.value = post.sticky ?? false
     parentCategory.value = post.parent_category ?? null
     parentSlug.value = post.parent_slug ?? null
@@ -157,6 +160,7 @@ export function useEditorState() {
     publishAt.value = null
     blockedTime.value = null
     stored.value = null
+    unconfirmed.value = []
     limitedEditing.value = false
     visibility.value = 'public'
     sticky.value = false
@@ -176,7 +180,7 @@ export function useEditorState() {
     // Form state
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, stored, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, unconfirmed, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)

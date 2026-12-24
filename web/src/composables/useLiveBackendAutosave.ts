@@ -7,14 +7,10 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  * Ctrl+S to actually flush changes to the backend — `useDraftAutosave` only
  * persists to localStorage. This composable closes that gap: every doc /
  * frontmatter change in live mode reschedules a single trailing-edge debounce
- * that calls the appropriate save function once typing has paused.
+ * that saves once typing has paused.
  *
  * Blog mode is unaffected — the user still drives backend saves via the
  * Save / Publish buttons or Ctrl+S, and the debounced timer simply never fires.
- *
- * The save function is chosen at fire time based on `postStatus`:
- *   - 'draft'  → `saveDraft()`   (creates the post or updates the draft)
- *   - else     → `updatePublished()` (updates an already-live post in place)
  *
  * Guards:
  *   - Skip when not in live mode (the user is on a blog space).
@@ -29,12 +25,8 @@ export interface UseLiveBackendAutosaveOptions {
   isDirty: Ref<boolean>
   /** Reactive: whether a save is currently in flight to the backend. */
   saving: Ref<boolean>
-  /** Reactive: post status — drives saveDraft vs updatePublished. */
-  postStatus: Ref<'draft' | 'scheduled' | 'published' | string>
-  /** Save the post as a draft (creates or updates with draft=true semantics). */
-  saveDraft: () => void
-  /** Update an already-published post in place. */
-  updatePublished: () => void
+  /** Creates the post, or saves its text and leaves its draft state and publish time as they are. */
+  save: () => void
   /** Reactive debounce delay (ms). Same source as the local-draft autosave so
    *  the two cadences stay in lock-step. */
   intervalMs: Ref<number>
@@ -70,11 +62,7 @@ export function useLiveBackendAutosave(
       schedule()
       return
     }
-    if (opts.postStatus.value === 'draft') {
-      opts.saveDraft()
-    } else {
-      opts.updatePublished()
-    }
+    opts.save()
   }
 
   function schedule() {

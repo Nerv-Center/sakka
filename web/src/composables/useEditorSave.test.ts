@@ -55,6 +55,8 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     blockedTime: ref(null),
     limitedEditing: ref(false),
     stored: ref(null),
+    unconfirmed: ref([]),
+    savesItself: () => false,
     error: ref(''),
     isDirty: ref(false),
     takeSnapshot: vi.fn(),
@@ -111,6 +113,7 @@ describe('useEditorSave', () => {
 
   it('ends the blocked schedule only with a save that sends another time', async () => {
     const time = '2026-12-26T09:00:00Z'
+    server = postServer({ slug: 'test-slug', publish_at: time, schedule_blocked: true })
     const blockedTime = ref<string | null>(time), publishAt = ref<string | null>(time)
     const editor = useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), blockedTime, publishAt }))
     await editor.updatePublished()
@@ -127,6 +130,7 @@ describe('useEditorSave', () => {
     const time = '2026-12-26T09:00:00Z', newTime = '2100-01-01T09:00:00Z'
     const missing = new HttpError('Post not found', 404)
     function open(isDraft: boolean) {
+      server = postServer({ slug: 'test-slug', draft: isDraft, publish_at: time, schedule_blocked: true })
       const opts = makeOpts({
         slug: ref('test-slug'), isEditing: computed(() => true),
         draft: ref(isDraft), blockedTime: ref<string | null>(time), publishAt: ref<string | null>(time),
@@ -175,9 +179,9 @@ describe('useEditorSave', () => {
       const { opts, editor } = open(false)
       opts.limitedEditing.value = true
       const look = <T extends unknown[], R>(answer: (...request: T) => Promise<R>) => (...request: T) => { seen.push(editor.endingBlock.value); return answer(...request) }
-      vi.mocked(updatePost).mockImplementationOnce(look(server.update)).mockImplementationOnce(look(server.update))
+      vi.mocked(updatePost).mockImplementationOnce(look((...request) => server.update(...request))).mockImplementationOnce(look((...request) => server.update(...request)))
         .mockImplementationOnce(async () => { seen.push(editor.endingBlock.value); throw new Error('offline') })
-      vi.mocked(getPost).mockImplementationOnce(look(server.get))
+      vi.mocked(getPost).mockImplementationOnce(look(() => server.get()))
       await editor.updatePublished()
       expect(seen).toEqual([false])
       opts.publishAt.value = newTime

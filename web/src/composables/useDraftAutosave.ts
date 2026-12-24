@@ -9,6 +9,8 @@ type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags
   timestamp: number
   /** What the server had when the copy was made. Copies of new posts and older copies have none. */
   base?: StoredState
+  /** What the form had in the saves since then that got no answer. */
+  unconfirmed?: StoredState[]
 }
 interface DraftFields extends EditorFormRefs {
   slug: Ref<string>
@@ -17,6 +19,8 @@ interface DraftFields extends EditorFormRefs {
   isNew: Ref<boolean>
   /** Draft state, publish time and visibility as the editor loaded or last saved them. */
   stored: Ref<StoredState | null>
+  /** What the form had in each save since then that got no answer. */
+  unconfirmed: Ref<StoredState[]>
   /** Whether the user may change only a part of the post. */
   limitedEditing: Ref<boolean>
   /** Whether readers see the post now, as the server has it. */
@@ -47,6 +51,7 @@ function validDraft(value: unknown, fields: EditorFormRefs): value is DraftData 
   for (const key of ['title', 'body', 'summary']) if (typeof data[key] !== 'string') return false
   if (typeof data.draft !== 'boolean' || !Array.isArray(data.tags) || !data.tags.every(t => typeof t === 'string')) return false
   if (data.base !== undefined && !validBase(data.base)) return false
+  if (data.unconfirmed !== undefined && !(Array.isArray(data.unconfirmed) && data.unconfirmed.every(validBase))) return false
   const nullable = new Set(['publishAt', 'parentCategory', 'parentSlug', 'license', 'cover'])
   for (const [key, initial] of Object.entries(readEditorForm(fields))) {
     if (!(key in data) || key === 'tags') continue
@@ -79,7 +84,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     cancelPending()
     const key = draftKey()
     if (!key) return false
-    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now(), base: fields.stored.value ?? undefined }
+    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now(), base: fields.stored.value ?? undefined, unconfirmed: fields.unconfirmed.value }
     if (!fields.slug.value) { data.space = fields.selectedSpace.value; data.category = fields.selectedCategory.value }
     const copy = JSON.stringify(data)
     try { localStorage.setItem(key, copy); ownCopy = copy; return true }
@@ -97,7 +102,8 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
    */
   function takenFrom(data: DraftData): DraftData {
     if (fields.isNew.value) return data
-    const changed = (key: keyof StoredState) => data.base !== undefined && data[key] !== data.base[key]
+    const changed = (key: keyof StoredState) => data.base !== undefined &&
+      [data.base, ...data.unconfirmed ?? []].some(known => data[key] !== known[key])
     const taken = { ...data, visibility: changed('visibility') ? data.visibility : fields.visibility.value }
     if (fields.savesItself()) return { ...taken, draft: fields.draft.value, publishAt: fields.publishAt.value }
     return {

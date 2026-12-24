@@ -2,7 +2,7 @@ import { API_BASE, request } from './http-request'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
-  PostInfo, CreatePost, UpdatePost, BacklinkRef,
+  PostInfo, SavedPost, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
   TrashedPost,
   TagInfo,
@@ -73,6 +73,7 @@ import {
   DeletedId as DeletedIdSchema,
   PostEntry as PostEntrySchema, type PostEntry,
   PostInfo as PostInfoSchema,
+  SavedPost as SavedPostSchema,
   BacklinkRef as BacklinkRefSchema,
   ContributorsResponse as ContributorsResponseSchema,
   CategoryInfo as CategoryInfoSchema,
@@ -417,11 +418,11 @@ export function updatePost(
   category: string,
   slug: string,
   data: UpdatePost,
-): Promise<PostInfo> {
+): Promise<SavedPost> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  }, PostInfoSchema)
+  }, SavedPostSchema)
 }
 
 export function deletePost(

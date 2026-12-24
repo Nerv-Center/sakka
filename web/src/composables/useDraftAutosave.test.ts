@@ -19,6 +19,7 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     selectedCategory: ref(''),
     isNew: ref(true),
     stored: ref<StoredState | null>(null),
+    unconfirmed: ref<StoredState[]>([]),
     limitedEditing: ref(false),
     isPublic: () => false,
     savesItself: () => false,

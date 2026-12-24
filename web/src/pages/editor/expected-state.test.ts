@@ -1,0 +1,462 @@
+/** A save names the draft state, time and visibility that the editor knows, and the server stores it only while the post has them. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { createRouter, createWebHistory, RouterView } from 'vue-router'
+import en from '@/i18n/locales/en.json'
+import { HttpError } from '@/api/http-error'
+import type { PostFull } from '@/api/types'
+import { useAuth } from '@/composables/useAuth'
+import { useEditorState } from '@/composables/useEditorState'
+import { noteRoute } from '@/utils/note-paths'
+import { CHANGED, postServer, type PostServer } from '@/utils/post-server-test-fixtures'
+import { usePostEditor } from './usePostEditor'
+
+const { getPost, updatePost, createPost } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createPost: vi.fn() }))
+vi.mock('@/api/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/client')>(),
+  getPost, updatePost, createPost, getMySpacePermission: async () => ({ can_write: true }),
+  listSpaces: async () => ['blog', 'notes', 'wiki'].map(slug => ({ slug, name: slug, space_type: slug })),
+  listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
+  getPostHistory: async () => [], getPostContributors: async () => ({ contributors: [], last_editor: null }), getSettings: async () => null,
+}))
+enableAutoUnmount(afterEach)
+
+const later = '2099-01-01T09:30:00Z', other = '2099-02-02T09:30:00Z', passed = '2026-10-01T09:30:00Z'
+const state = useEditorState()
+let editor: ReturnType<typeof usePostEditor>
+let server: PostServer
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.useFakeTimers()
+  useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
+  updatePost.mockReset().mockImplementation((...request: Parameters<PostServer['update']>) => server.update(...request))
+})
+afterEach(() => { vi.useRealTimers() })
+
+async function open(space: string, fields: Record<string, unknown> = {}) {
+  server = postServer(fields)
+  getPost.mockReset().mockImplementation(server.get)
+  const Page = { setup() { editor = usePostEditor(() => {}); return () => null } }
+  const router = createRouter({ history: createWebHistory(), routes: [
+    { path: '/', component: { render: () => null } }, { path: '/write/:space/:category/:slug', component: Page }, { path: '/s/:space/posts', component: { render: () => null } },
+  ] })
+  await router.push(noteRoute(space, 'ideas', 'due'))
+  const wrapper = mount(RouterView, { global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+  await flushPromises()
+  return wrapper
+}
+
+/** Saves the way the space does: an article by its button, everything else by itself. */
+async function save(space: string) {
+  if (space === 'blog') press()
+  await vi.advanceTimersByTimeAsync(5000)
+}
+/** The button that saves the text, which Retry and Ctrl+S are too. */
+function press() {
+  if (editor.postStatus.value === 'draft') editor.saveDraft()
+  else editor.updatePublished()
+}
+async function type(title: string, space: string) {
+  state.title.value = title
+  await flushPromises()
+  await save(space)
+}
+/** The server stores the next request, and the answer is lost. */
+function loseAnswer() {
+  updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+    await server.update(...request)
+    throw new TypeError('Failed to fetch')
+  })
+}
+/** The next request does not reach the server. */
+const loseRequest = () => { updatePost.mockRejectedValueOnce(new TypeError('Failed to fetch')) }
+const form = () => ({ draft: state.draft.value, publish_at: state.publishAt.value, visibility: state.visibility.value })
+const onServer = () => ({ draft: server.post.draft, publish_at: server.post.publish_at ?? null, visibility: server.post.visibility })
+const PUBLISHED = 'This article has been published in the meantime. Your changes are not saved yet.'
+
+describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
+  it.each([
+    ['public', {}], ['private', { visibility: 'private' }], ['scheduled', { publish_at: later }], ['public since its time', { publish_at: passed }],
+    ['a draft', { draft: true }], ['blocked', { publish_at: passed, schedule_blocked: true }], ['a blocked draft', { publish_at: passed, schedule_blocked: true, draft: true }],
+    ['blocked and of another author', { publish_at: passed, schedule_blocked: true, limited_editing: true }],
+  ])('that is %s keeps its state when only its text changed', async (_, fields) => {
+    await open(space, fields)
+    const before = { publish_at: null, ...server.post }
+    for (const title of ['Edited', 'Edited again']) {
+      await type(title, space)
+      expect(server.post).toEqual({ ...before, title })
+    }
+    const { draft, visibility } = before, publish_at = before.publish_at ?? ''
+    expect(updatePost.mock.calls.map(call => call[3])).toEqual(Array(2).fill(expect.objectContaining({
+      draft, visibility, publish_at, expected_state: { draft, visibility, publish_at, schedule_blocked: before.schedule_blocked === true },
+    })))
+  })
+
+  it('gets a changed visibility after a save that failed', async () => {
+    await open(space)
+    updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
+    state.visibility.value = 'private'
+    await flushPromises()
+    await save(space)
+    expect(server.post.visibility).toBe('public')
+    await type('Edited', space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'private' })
+  })
+
+  const changes: Array<[string, Record<string, unknown>, Partial<PostFull>, string]> = [
+    ['published', { draft: true }, { draft: false }, PUBLISHED], ['made a draft', {}, { draft: true }, CHANGED],
+    ['made private and scheduled', {}, { visibility: 'private', publish_at: later }, CHANGED], ['blocked', { publish_at: later }, { schedule_blocked: true }, CHANGED],
+  ]
+  it.each(changes)('that somebody else has %s keeps that when its text is saved', async (_, before, now, message) => {
+    await open(space, before)
+    Object.assign(server.post, now)
+    const changed = onServer()
+    await type('One', space)
+    expect([form(), onServer(), editor.scheduleBlocked.value]).toEqual([changed, changed, server.post.schedule_blocked === true])
+    if (space === 'blog') {
+      expect([server.post.title, state.title.value, editor.saveState.value, editor.error.value]).toEqual(['Due', 'One', 'error', message])
+      await save(space)
+    }
+    expect([server.post.title, onServer(), editor.saveState.value, editor.isDirty.value]).toEqual(['One', changed, 'saved', false])
+  })
+
+  it('that somebody else made private is saved at once, and stays private', async () => {
+    await open(space)
+    server.post.visibility = 'private'
+    await type('One', space)
+    expect(server.post).toMatchObject({ title: 'One', visibility: 'private' })
+    expect([state.visibility.value, editor.saveState.value]).toEqual(['private', 'saved'])
+  })
+
+  it('that was published at its time while it was open is saved at once', async () => {
+    const time = new Date(Date.now() + 60_000).toISOString()
+    await open(space, { publish_at: time })
+    await vi.advanceTimersByTimeAsync(60_000)
+    server.post.publish_at = null
+    await type('One', space)
+    expect([server.post.title, onServer().publish_at, editor.saveState.value]).toEqual(['One', null, 'saved'])
+  })
+
+  it('keeps what the user changes while the save runs', async () => {
+    await open(space)
+    updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+      state.visibility.value = 'private'
+      return server.update(...request)
+    })
+    await type('One', space)
+    await type('Two', space)
+    expect([state.visibility.value, server.post.visibility]).toEqual(['private', 'private'])
+  })
+
+  /** Leaves an unsaved copy of the post as `before`, and opens the post as it is `now`. */
+  async function reopen(before: Record<string, unknown>, change: () => unknown, now: Record<string, unknown>) {
+    const wrapper = await open(space, before)
+    state.title.value = 'Edited'
+    await change()
+    await flushPromises()
+    window.dispatchEvent(new Event('pagehide'))
+    const copy = { ...localStorage }
+    wrapper.unmount()
+    await flushPromises()
+    localStorage.clear()
+    updatePost.mockClear()
+    for (const [key, value] of Object.entries(copy)) localStorage.setItem(key, value)
+    await open(space, now)
+    editor.draftAutosave.restoreDraft()
+    await flushPromises()
+  }
+
+  it.each<[Record<string, string>, Record<string, string>]>([
+    [{}, { visibility: 'private' }], [{ visibility: 'private' }, {}], [{ publish_at: later }, { publish_at: other }], [{}, { publish_at: later }],
+  ])('does not send what a local copy of %j has when the post is %j now', async (before, now) => {
+    await reopen(before, () => {}, now)
+    expect([state.title.value, state.visibility.value, state.publishAt.value]).toEqual(['Edited', now.visibility ?? 'public', now.publish_at ?? null])
+    await save(space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'public', publish_at: null, ...now })
+  })
+
+  it('sends the visibility that was changed in a local copy', async () => {
+    await reopen({}, () => { state.visibility.value = 'private' }, { body: 'Text of somebody else' })
+    await save(space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'private' })
+  })
+
+  it('brings back a visibility that the user had taken back after a save without an answer', async () => {
+    let before!: PostServer
+    await reopen({ visibility: 'private' }, async () => {
+      before = server
+      loseAnswer()
+      state.visibility.value = 'public'
+      await flushPromises()
+      await save(space)
+      state.visibility.value = 'private'
+    }, { visibility: 'public' })
+    expect([before.post.visibility, state.visibility.value]).toEqual(['public', 'private'])
+    await save(space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'private' })
+  })
+
+  it('takes neither visibility nor time from a copy that does not say what they were before', async () => {
+    await reopen({}, () => {}, {})
+    const key = Object.keys({ ...localStorage })[0]!
+    const { base: _, ...copy } = JSON.parse(localStorage.getItem(key)!)
+    localStorage.setItem(key, JSON.stringify({ ...copy, visibility: 'private', publishAt: later }))
+    await open(space)
+    editor.draftAutosave.restoreDraft()
+    expect([state.title.value, state.visibility.value, state.publishAt.value]).toEqual(['Edited', 'public', null])
+  })
+})
+
+describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
+  /** Its time passes while it is open. The account that set the time lost access, so the scheduler makes it a draft. */
+  async function openAndBlock() {
+    await open(space, { publish_at: later })
+    Object.assign(server.post, { draft: true, publish_at: later, schedule_blocked: true })
+    await type('One', space)
+    expect([server.post.title, editor.publishTime.value?.state]).toEqual(['One', 'scheduleBlocked'])
+  }
+
+  it('keeps the time and the block that it did not know', async () => {
+    await openAndBlock()
+    await type('Two', space)
+    expect(server.post).toMatchObject({ title: 'Two', draft: true, publish_at: later, schedule_blocked: true })
+  })
+
+  it('is not published by itself when an administrator has scheduled it again', async () => {
+    await openAndBlock()
+    Object.assign(server.post, { draft: false, publish_at: other, schedule_blocked: undefined })
+    await type('Two', space)
+    expect(server.post).toMatchObject({ title: 'Two', draft: false, publish_at: other })
+  })
+
+  it('keeps the time of a draft', async () => {
+    await open(space, { draft: true, publish_at: later })
+    await type('One', space)
+    expect(server.post).toMatchObject({ title: 'One', draft: true, publish_at: later })
+  })
+
+  it('fails when the post changes again before the second request, and then saves by itself', async () => {
+    await open(space)
+    server.post.visibility = 'private'
+    updatePost.mockImplementationOnce(server.update).mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+      server.post.visibility = 'unlisted'
+      return server.update(...request)
+    })
+    state.title.value = 'One'
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(500)
+    expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value, editor.error.value]).toEqual([2, 'Due', 'error', CHANGED])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(server.post).toMatchObject({ title: 'One', visibility: 'unlisted' })
+  })
+
+  it.each([['requestPublish', () => editor.requestPublish()], ['scheduleFor', () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }]])('sends nothing after %s when the text was refused before it', async (_, act) => {
+    await open(space, { publish_at: later })
+    server.post.draft = true
+    state.title.value = 'One'
+    await flushPromises()
+    act()
+    await flushPromises()
+    expect([updatePost.mock.calls.length, server.post.title, server.post.draft, server.post.publish_at]).toEqual([1, 'Due', true, later])
+    expect([editor.saveState.value, editor.error.value]).toEqual(['error', CHANGED])
+  })
+})
+
+/** Without a time in the request, the server publishes a draft at once. */
+it.each([['requestSchedule', later], ['requestPublish', null]] as const)('sends draft state and time after %s', async (action, time) => {
+  await open('blog', { draft: true, publish_at: later })
+  editor[action]()
+  editor.confirmPublish()
+  await flushPromises()
+  expect(onServer()).toEqual({ draft: false, publish_at: time, visibility: 'public' })
+})
+
+it.each([['without a time', null], ['with a time, which goes', later]])('makes an article %s a draft', async (_, publish_at) => {
+  await open('blog', { publish_at })
+  editor.saveDraft()
+  await flushPromises()
+  expect(onServer()).toEqual({ draft: true, publish_at: null, visibility: 'public' })
+})
+
+it('does not publish an article with another visibility than the dialog showed', async () => {
+  await open('blog', { draft: true, visibility: 'private' })
+  editor.requestPublish()
+  server.post.visibility = 'public'
+  editor.confirmPublish()
+  await flushPromises()
+  expect(onServer()).toEqual({ draft: true, publish_at: null, visibility: 'public' })
+  expect([state.visibility.value, editor.error.value]).toEqual(['public', CHANGED])
+})
+
+it('does not schedule an article again with another visibility than the dialog showed', async () => {
+  await open('blog', { publish_at: later, visibility: 'private' })
+  editor.requestSchedule()
+  server.post.visibility = 'public'
+  editor.confirmPublish()
+  await flushPromises()
+  expect([updatePost.mock.calls.length, state.visibility.value, editor.error.value]).toEqual([1, 'public', CHANGED])
+})
+
+it.each(['notes', 'wiki'])('does not publish a page in %s with another visibility than it showed', async space => {
+  await open(space, { publish_at: later, visibility: 'private' })
+  state.title.value = 'One'
+  await flushPromises()
+  server.post.visibility = 'public'
+  editor.requestPublish()
+  await flushPromises()
+  expect([updatePost.mock.calls.length, server.post.title, onServer()]).toEqual([1, 'Due', { draft: false, publish_at: later, visibility: 'public' }])
+  expect([state.visibility.value, editor.error.value]).toEqual(['public', CHANGED])
+})
+
+/** The scheduler makes a blocked article a draft when its time passes. */
+it.each([
+  ['Update', press], ['Schedule', () => { editor.requestSchedule(); editor.confirmPublish() }],
+  ['Update, the first of which did not arrive,', async () => { loseRequest(); press(); await flushPromises(); server.post.draft = true; press() }],
+])('keeps the new time of an article that the server made a draft, for a second press of %s', async (_, act) => {
+  await open('blog', { publish_at: passed, schedule_blocked: true })
+  if (act !== press) server.post.draft = false
+  state.publishAt.value = later
+  await flushPromises()
+  server.post.draft = true
+  await act()
+  await flushPromises()
+  expect(server.post).toMatchObject({ draft: true, publish_at: passed, schedule_blocked: true })
+  expect([editor.saveState.value, state.publishAt.value]).toEqual(['error', later])
+  press()
+  await flushPromises()
+  expect(onServer()).toEqual({ draft: false, publish_at: later, visibility: 'public' })
+  expect([editor.saveState.value, editor.postStatus.value]).toEqual(['saved', 'scheduled'])
+})
+
+describe.each(['blog', 'notes', 'wiki'])('a save in %s that got no answer', space => {
+  it('is followed by one that takes the first back', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    expect([server.post.visibility, editor.saveState.value]).toEqual(['public', 'error'])
+    state.visibility.value = 'private'
+    await flushPromises()
+    expect(editor.isDirty.value).toBe(true)
+    await save(space)
+    expect([server.post.visibility, editor.saveState.value, editor.isDirty.value]).toEqual(['private', 'saved', false])
+  })
+
+  it('is followed by one that takes the first back after a second that did not arrive', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    loseRequest()
+    state.visibility.value = 'private'
+    await flushPromises()
+    await save(space)
+    await type('Edited', space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'private' })
+  })
+
+  it('is sent again when the server did not store it', async () => {
+    await open(space, { visibility: 'private' })
+    loseRequest()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    await type('Edited', space)
+    expect(server.post).toMatchObject({ title: 'Edited', visibility: 'public' })
+  })
+
+  it('changes nothing while the post cannot be read, and still knows what the user changed', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    getPost.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    state.visibility.value = 'private'
+    await flushPromises()
+    await save(space)
+    expect([server.post.visibility, editor.saveState.value, editor.error.value]).toEqual(['public', 'error', 'Failed to fetch'])
+    press()
+    await flushPromises()
+    expect(server.post.visibility).toBe('private')
+  })
+
+  it.each([400, 403, 409])('reads nothing again after a refusal with %s', async status => {
+    await open(space)
+    updatePost.mockRejectedValueOnce(new HttpError('Refused', status))
+    await type('One', space)
+    await type('Two', space)
+    expect([getPost.mock.calls.length, server.post.title]).toEqual([1, 'Two'])
+  })
+
+  it.each([['scheduled', { publish_at: later }], ['blocked', { publish_at: passed, schedule_blocked: true }]])('leaves a post that was %s published when Publish now is pressed again', async (_, fields) => {
+    await open(space, fields)
+    for (const press of [1, 2]) {
+      if (press === 1) loseAnswer()
+      editor.requestPublish()
+      if (space === 'blog') editor.confirmPublish()
+      await flushPromises()
+      expect([press, onServer(), editor.saveState.value]).toEqual([press, { draft: false, publish_at: null, visibility: 'public' }, press === 1 ? 'error' : 'saved'])
+    }
+    expect([form(), editor.publishTime.value, editor.scheduleBlocked.value]).toEqual([onServer(), null, false])
+  })
+
+  it('leaves it published when its text is saved after Publish now', async () => {
+    await open(space, { publish_at: later })
+    loseAnswer()
+    editor.requestPublish()
+    if (space === 'blog') editor.confirmPublish()
+    await flushPromises()
+    await type('Edited', space)
+    if (space === 'blog') await save(space)
+    expect(server.post).toMatchObject({ title: 'Edited', draft: false, publish_at: null })
+  })
+})
+
+describe('an administrator who scheduled the page of another author and got no answer', () => {
+  async function scheduleWithoutAnswer() {
+    await open('wiki', { publish_at: passed, schedule_blocked: true, limited_editing: true })
+    loseAnswer()
+    editor.scheduleTime.value = '2099-05-05T10:00'
+    editor.confirmSchedule()
+    await flushPromises()
+    expect([editor.saveState.value, server.post.publish_at]).toEqual(['error', new Date('2099-05-05T10:00').toISOString()])
+    const hidden = new HttpError('Post not found', 404)
+    getPost.mockRejectedValue(hidden)
+    updatePost.mockReset().mockRejectedValue(hidden)
+  }
+
+  it.each([['Retry', () => press()], ['Schedule', () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }]])('goes back to the list with %s', async (_, act) => {
+    await scheduleWithoutAnswer()
+    act()
+    await flushPromises()
+    expect([window.location.pathname, history.state.saved, updatePost.mock.calls.length]).toEqual(['/s/wiki/posts', true, 1])
+    expect({ ...localStorage }).toEqual({})
+  })
+
+  it('keeps text that was typed since', async () => {
+    await scheduleWithoutAnswer()
+    await type('Edited', 'wiki')
+    expect([editor.error.value, state.title.value, editor.isDirty.value]).toEqual(['Post not found', 'Edited', true])
+    expect(window.location.pathname).toContain('/write/wiki')
+  })
+})
+
+it('does not publish again what an administrator published, but saves the text with the next press', async () => {
+  await open('blog', { draft: true })
+  loseAnswer()
+  editor.requestPublish()
+  editor.confirmPublish()
+  await flushPromises()
+  state.title.value = 'Edited'
+  editor.saveDraft()
+  await flushPromises()
+  expect([server.post.title, server.post.draft, editor.postStatus.value, editor.error.value]).toEqual(['Due', false, 'published', PUBLISHED])
+  editor.updatePublished()
+  await flushPromises()
+  expect(server.post).toMatchObject({ title: 'Edited', draft: false })
+})

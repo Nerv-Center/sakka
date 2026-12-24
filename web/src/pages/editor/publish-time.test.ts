@@ -157,7 +157,7 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
       updatePost.mockReset().mockRejectedValueOnce(new HttpError('Disk full', 500)).mockImplementation(answer)
       const page = await open(fields, space)
       const label = page.label()
-      const text = { title: 'Edited' }
+      const text = { title: 'Edited', draft: server.post.draft, publish_at: server.post.publish_at }
       useEditorState().title.value = 'Edited'
       await flushPromises()
       await act(page)
@@ -188,7 +188,7 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
     useEditorState().title.value = 'Edited'
     page.wrapper.getComponent(EditorTabStrip).vm.$emit('update')
     await flushPromises()
-    expect(sent()).toEqual([{ title: 'Edited' }])
+    expect(sent()).toEqual([{ title: 'Edited', draft: false, publish_at: passed }])
   })
 
   it('takes no second press while the requests run', async () => {
@@ -243,7 +243,7 @@ it('publishes under the new address when the waiting text brings another one', a
   await flushPromises()
   await page.button('Publish now')!.trigger('click')
   await flushPromises()
-  expect(updatePost.mock.calls.map(([,, slug, data]) => [slug, data.publish_at])).toEqual([['due', undefined], ['renamed', '']])
+  expect(updatePost.mock.calls.map(([,, slug, data]) => [slug, data.publish_at])).toEqual([['due', passed], ['renamed', '']])
   expect(page.router.currentRoute.value.path).toContain('/renamed')
 })
 
@@ -266,7 +266,7 @@ describe('an article in the source editor', () => {
     expect(updatePost).not.toHaveBeenCalled()
     page.wrapper.getComponent(PublishConfirmModal).vm.$emit('confirm')
     await flushPromises()
-    expect(sent()).toEqual([{ title: 'Edited' }, { ...publishRequest, title: 'Edited' }])
+    expect(sent()).toEqual([{ title: 'Edited', draft: false, publish_at: passed }, { ...publishRequest, title: 'Edited' }])
     expect([useEditorState().scheduleBlocked.value, page.buttons()]).toEqual([false, ['Save']])
   })
 })
