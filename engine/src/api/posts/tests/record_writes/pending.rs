@@ -171,3 +171,88 @@ async fn a_publication_that_starts_or_ends_while_a_save_waits_is_seen() {
         }
     }
 }
+
+/// Whether readers have a public version of the post, and how its row lists it.
+async fn listed(state: &AppState, post: &str) -> (i64, bool, String) {
+    let retired =
+        sqlx::query_scalar("SELECT COUNT(*) FROM post_public_retirements WHERE post_id=$1")
+            .bind(post)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    let (draft, visibility) =
+        sqlx::query_as("SELECT draft,visibility FROM posts WHERE space='news' AND slug='entry'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    (retired, draft, visibility)
+}
+
+/// A post that is made private or withdrawn leaves the site before the build. An
+/// edit of its live copy would bring it back, for good when the build fails.
+#[tokio::test]
+async fn an_edit_from_the_list_does_not_bring_back_a_post_that_is_leaving_the_site() {
+    for withdraws in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner, token, _) = fixture(&tmp, "public", true).await;
+        let post: String = sqlx::query_scalar("SELECT post_id FROM post_document_heads")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        let head = document(&state, owner, &post).await;
+        let operation = if withdraws {
+            let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+            sakka_db::publications::posts::enqueue_unpublish_audited(
+                &state.pool,
+                actor.grant(),
+                &post,
+                head.live_version.unwrap(),
+                &uuid::Uuid::new_v4().to_string(),
+                None,
+            )
+            .await
+            .unwrap()
+        } else {
+            let mut next = head.document.clone();
+            next.metadata.visibility = "private".into();
+            let head = save(&state, owner, &head, next).await;
+            queue(&state, owner, &head).await
+        };
+        let leaving = listed(&state, &post).await;
+        assert_eq!(leaving.0, 1, "withdraws: {withdraws}");
+        let source = live(&state, &post).await;
+
+        let edit = serde_json::json!({"title": "Edited"});
+        let response = quick_edit(&state, &token, edit.clone()).await;
+        assert_eq!(listed(&state, &post).await, leaving, "{withdraws}");
+        assert_publishing(response, &edit).await;
+        assert_eq!(live(&state, &post).await, source);
+
+        fail_build(&state, &operation.id).await;
+        assert_eq!(listed(&state, &post).await, leaving, "{withdraws}");
+    }
+}
+
+/// The build would make the post public again.
+#[tokio::test]
+async fn a_public_post_is_not_made_a_draft_while_a_newer_version_waits() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+    let mut next = first.document.clone();
+    next.metadata.title = "Newer".into();
+    let head = save(&state, owner, &first, next).await;
+    let operation = queue(&state, owner, &head).await;
+    let source = live(&state, &first.post_id).await;
+    let file = tmp.path().join("content/news/general/entry.typ");
+    let text = std::fs::read_to_string(&file).unwrap();
+
+    let withdraw = serde_json::json!({"draft": true});
+    let response = quick_edit(&state, &token, withdraw.clone()).await;
+    assert_publishing(response, &withdraw).await;
+    assert_eq!(live(&state, &first.post_id).await, source);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+
+    fail_build(&state, &operation.id).await;
+    let response = quick_edit(&state, &token, withdraw).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}

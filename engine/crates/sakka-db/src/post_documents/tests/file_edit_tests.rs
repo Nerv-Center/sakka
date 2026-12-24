@@ -552,3 +552,62 @@ async fn a_file_matching_a_queued_capture_is_unchanged() {
     assert_eq!(versions(&p, &first.post_id).await, 1);
     cleanup(p).await;
 }
+
+/// The queued version replaces the edit, or a build that fails leaves it public
+/// after the post was withdrawn.
+#[tokio::test]
+async fn a_requested_edit_waits_until_a_publication_is_over() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let old = live(&p, &first.post_id).await;
+    let mut next = first.document.clone();
+    next.body = "Newer".into();
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", next, None)
+        .await
+        .unwrap();
+    let request = uuid::Uuid::new_v4().to_string();
+    let queued = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &saved.draft_revision,
+        &request,
+    )
+    .await
+    .unwrap();
+    let queued: PublishedPostInput = serde_json::from_str(&queued.snapshot_json).unwrap();
+    let edit = changed(&old, "Edited");
+    for (raw, source, expected) in [
+        (edit.as_str(), FileEditSource::Request, None),
+        (
+            old.envelope.raw(),
+            FileEditSource::Request,
+            Some(FileEditOutcome::Unchanged),
+        ),
+        (
+            queued.envelope.raw(),
+            FileEditSource::Request,
+            Some(FileEditOutcome::Unchanged),
+        ),
+        (
+            edit.as_str(),
+            FileEditSource::Watcher,
+            Some(FileEditOutcome::Recorded {
+                version: 2,
+                draft_followed: false,
+            }),
+        ),
+    ] {
+        let mut tx = crate::begin_write(&p).await.unwrap();
+        let now = sakka_content::dates::now_seconds();
+        let outcome = record_file_edit_in(&mut tx, &old.location, raw, None, now, source).await;
+        match expected {
+            Some(expected) => assert_eq!(outcome.unwrap(), expected),
+            None => assert!(
+                matches!(outcome, Err(DocumentError::PublishingInProgress)),
+                "got {outcome:?}"
+            ),
+        }
+    }
+    cleanup(p).await;
+}

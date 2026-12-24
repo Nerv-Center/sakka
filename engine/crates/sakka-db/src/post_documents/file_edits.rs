@@ -158,6 +158,9 @@ pub async fn record_file_edit_in(
             return Ok(FileEditOutcome::Unchanged);
         }
     }
+    if source == FileEditSource::Request && publishing_in(tx, post).await? {
+        return Err(DocumentError::PublishingInProgress);
+    }
     if source == FileEditSource::Watcher
         && crate::post_exports::contains_source_in(tx, post, raw)
             .await
