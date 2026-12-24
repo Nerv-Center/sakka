@@ -60,6 +60,7 @@ it('compares times as points in time', () => {
 })
 
 const save: SaveRequest = {}
+const blockedDraft = post({ draft: true, publishAt: passed, isBlocked: true })
 type Case = [string, SaveRequest, Partial<PostState>, PostState, PostState, boolean, endsBlock?: boolean, choseVisibility?: boolean]
 it.each<Case>([
   ['Save on a blocked post that somebody published', save, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), false],
@@ -83,6 +84,15 @@ it.each<Case>([
   ['Save after somebody gave another time', save, { publishAt: later }, scheduled, post({ publishAt: other }), false],
   ['Save after the schedule was blocked', save, { publishAt: later }, scheduled, blocked, false],
   ['Save with the time of the post in another format', save, { publishAt: '2099-01-01T09:30:20.000Z' }, scheduled, post({ publishAt: later, visibility: 'private' }), true],
+  ['Save on a blocked post that is published by now, before its time', save, { publishAt: later }, blocked, post(), false],
+  ['Save on a blocked draft that is published by now', save, { draft: true, publishAt: passed }, blockedDraft, post(), false],
+  ['Save on a blocked draft that is scheduled again by now', save, { draft: true, publishAt: passed }, blockedDraft, scheduled, false],
+  ['Save on a blocked post that more people may read by now', save, { publishAt: later, visibility: 'private' }, { ...blocked, visibility: 'private' }, blocked, false],
+  ['Save on a private post that is public since its time', save, { publishAt: passed, visibility: 'private' }, post({ publishAt: passed, visibility: 'private' }), post(), false],
+  ['Save with a new time for a blocked post that has another time by now', save, { publishAt: later }, post({ publishAt: passed, isBlocked: true }), post({ publishAt: other }), false, true],
+  ['Save with a new time for a post that is still blocked', save, { publishAt: later }, post({ publishAt: passed, isBlocked: true }), post({ publishAt: passed, isBlocked: true, visibility: 'private' }), false, true],
+  ['Save draft on a post that is a draft by now', { action: 'draft' }, { draft: true }, post(), draft, true],
+  ['the text before Schedule on a post that has that time by now', { asked: { ...scheduled, action: 'schedule' } }, { publishAt: other }, post({ publishAt: other }), scheduled, true],
   ['Publish on a post that is published by now', { action: 'publish' }, {}, draft, post(), true],
   ['Publish on a post with another visibility by now', { action: 'publish' }, { visibility: 'private' }, post({ draft: true, visibility: 'private' }), draft, false],
 ])('decides about %s', (_, request, sent, known, now, expected, endsBlock = false, choseVisibility = false) => {
