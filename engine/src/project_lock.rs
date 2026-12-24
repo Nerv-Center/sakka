@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(all(feature = "serve", target_os = "linux"))]
 pub(crate) mod linux;
@@ -12,6 +13,10 @@ pub(crate) mod windows;
 
 pub(crate) const STORE: &str = ".sakka-mutations";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
+/// How often a process waiting for another process's project lock tries it again.
+pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
+/// How long a CLI command waits for a server's project write to end.
+const SOURCE_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     let metadata = match fs::symlink_metadata(path) {
@@ -118,12 +123,25 @@ pub(crate) fn open(project: &Path) -> Result<File> {
         .open(path)?)
 }
 
-/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
-pub(crate) fn source(project: &Path) -> Result<File> {
+fn source_within(project: &Path, wait: Duration) -> Result<File> {
     let project = project.canonicalize()?;
     let file = open(&project)?;
-    fs2::FileExt::try_lock_exclusive(&file)
-        .context("A project write or recovery is active. Retry when it finishes.")?;
+    let started = Instant::now();
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&file) {
+            Ok(()) => break,
+            Err(error)
+                if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+                    && started.elapsed() < wait =>
+            {
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(error) => {
+                return Err(error)
+                    .context("A project write or recovery is active. Retry when it finishes.");
+            }
+        }
+    }
     let root = project.join(STORE);
     let operations = root.join("operations");
     let has_operations = if let Some(metadata) = ordinary(&operations)? {
@@ -166,3 +184,12 @@ pub(crate) fn source(project: &Path) -> Result<File> {
     }
     Ok(file)
 }
+
+/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
+/// Waits up to 10 seconds for a server's project write to end.
+pub(crate) fn source(project: &Path) -> Result<File> {
+    source_within(project, SOURCE_LOCK_WAIT)
+}
+
+#[cfg(test)]
+mod tests;

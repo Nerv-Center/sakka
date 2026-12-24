@@ -15,8 +15,9 @@ use sakka_db::category_deletions::Deletion;
 use sakka_db::post_documents::{self, CreateDocumentRequest, PostDocumentState};
 #[cfg(feature = "sqlite")]
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -636,6 +637,55 @@ async fn a_trash_collision_stops_the_delete() {
     assert_eq!(stopped.state, "stopped");
     assert_eq!(stopped.stop_reason.as_deref(), Some("address_in_use"));
     assert_eq!(stopped.stop_detail.as_deref(), Some("entry"));
+}
+
+#[tokio::test]
+async fn child_process_takes_the_project_lock() {
+    let Ok(dir) = std::env::var("SAKKA_TEST_LOCK_DIR") else {
+        return;
+    };
+    let started = Instant::now();
+    let file = crate::project_lock::source(Path::new(&dir)).expect("the project lock");
+    eprintln!("lock after {:?}", started.elapsed());
+    drop(file);
+}
+
+#[tokio::test]
+async fn another_process_takes_the_project_lock_while_a_delete_runs() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _owner, token) = setup_without_entry(&tmp, 2_000).await;
+    step::set_test_limits(&state.project_dir, BatchLimits::DEFAULT);
+    delete_category(&state, &token, "articles").await;
+    let runner = tokio::spawn(super::drive(
+        state.clone(),
+        Duration::from_millis(200),
+        Duration::from_secs(2),
+    ));
+    assert_eq!(job(&state, "articles").await.state, "running");
+
+    let module = module_path!()
+        .split_once("::")
+        .map_or(module_path!(), |(_, path)| path);
+    let test = format!("{module}::child_process_takes_the_project_lock");
+    let output = tokio::time::timeout(
+        Duration::from_secs(60),
+        tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([test.as_str(), "--exact", "--test-threads=1", "--nocapture"])
+            .env("SAKKA_TEST_LOCK_DIR", &state.project_dir)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "child stdout and stderr:\n{stdout}{stderr}"
+    );
+    eprintln!("{stderr}");
+    assert_eq!(job(&state, "articles").await.state, "running");
+    runner.abort();
 }
 
 #[cfg(feature = "sqlite")]
