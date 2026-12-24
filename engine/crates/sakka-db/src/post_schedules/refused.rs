@@ -58,8 +58,8 @@ pub(crate) async fn block_scheduled_in(
     Ok(())
 }
 
-/// Drop the record of the post at `location`, which a person makes a draft. A
-/// draft has no schedule to block.
+/// Drop the record of the post at `location`, which somebody who may
+/// change all of it makes a draft. That draft has no schedule to block.
 pub async fn forget_refusal_in(tx: &mut Tx<'_>, location: &PostLocation) -> anyhow::Result<()> {
     sqlx::query(sq(
         "UPDATE posts SET access_lost_at=NULL WHERE space=$1 AND category=$2 AND slug=$3",

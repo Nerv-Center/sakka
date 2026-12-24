@@ -572,7 +572,9 @@ pub async fn update(
             slug: new_slug.clone(),
             ..location
         };
-        if changes.contains(&"unpublish") {
+        // Without the block an administrator could not find the draft again.
+        if changes.contains(&"unpublish") && access != Some(crate::api::access::PostAccess::Blocked)
+        {
             forget_refusal_in(&mut tx, &saved_at).await?;
         }
         // A blocked post is not public and never becomes so by itself, so the

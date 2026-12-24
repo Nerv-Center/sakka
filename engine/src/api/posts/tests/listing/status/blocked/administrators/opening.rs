@@ -320,6 +320,31 @@ async fn an_administrator_is_told_which_posts_they_may_change_only_in_part() {
     assert_eq!(limited, ["blog/blocked", "notes/blocked"]);
 }
 
+/// The author decides whether a draft ends the block. A draft an administrator
+/// makes keeps its time, so that they still find it.
+#[tokio::test]
+async fn a_blocked_post_stays_blocked_when_an_administrator_makes_it_a_draft() {
+    for edit in [
+        json!({"draft": true}),
+        json!({"draft": true, "publish_at": DUE}),
+    ] {
+        let house = house().await;
+        let token = house.user("admin", Role::Admin, Some("editor")).await;
+        for space in SPACES {
+            for slug in ["blocked", "orphan"] {
+                let uri = uri(space, slug);
+                house.put(&token, &uri, edit.clone(), StatusCode::OK).await;
+                let post = house.get(&token, &uri).await;
+                assert_eq!(post["draft"], true);
+                assert_eq!(post["publish_at"], DUE);
+                assert_eq!(post["schedule_blocked"], true);
+                assert_eq!(post["limited_editing"], true);
+            }
+        }
+        assert_eq!(house.listed(&token).await, all_blocked(), "{edit}");
+    }
+}
+
 #[tokio::test]
 async fn a_new_time_gives_the_post_back_to_its_author() {
     let house = house().await;
