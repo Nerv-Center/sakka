@@ -123,6 +123,10 @@ describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
       await save(space)
     }
     expect([server.post.title, onServer(), editor.saveState.value, editor.isDirty.value]).toEqual(['One', changed, 'saved', false])
+    state.visibility.value = 'unlisted'
+    await flushPromises()
+    await save(space)
+    expect([onServer(), editor.saveState.value]).toEqual([{ ...changed, visibility: 'unlisted' }, 'saved'])
   })
 
   it('that somebody else made private is saved at once, and stays private', async () => {
@@ -394,6 +398,15 @@ it.each([['requestSchedule', later], ['requestPublish', null]] as const)('sends 
   editor.confirmPublish()
   await flushPromises()
   expect(onServer()).toEqual({ draft: false, publish_at: time, visibility: 'public' })
+})
+
+it('gives a scheduled article a new time, which it keeps when its text is saved', async () => {
+  await open('blog', { publish_at: later })
+  state.publishAt.value = other
+  await flushPromises()
+  await save('blog')
+  await type('Edited', 'blog')
+  expect([server.post.title, onServer(), updatePost.mock.calls.length]).toEqual(['Edited', { draft: false, publish_at: other, visibility: 'public' }, 2])
 })
 
 it.each([['without a time', null], ['with a time, which goes', later]])('makes an article %s a draft', async (_, publish_at) => {
