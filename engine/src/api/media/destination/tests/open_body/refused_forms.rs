@@ -74,6 +74,9 @@ async fn an_upload_over_the_request_limit_is_too_large_with_and_without_its_size
 
     let (status, body) = read(working(upload.answer).await.unwrap()).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
-    assert!(body.contains("Upload too large (max 55 MB)"), "{body}");
+    assert!(
+        body.contains("Upload too large (max 50 MB per file)"),
+        "{body}"
+    );
     assert_nothing_left(project.path(), &state, "rest.pdf").await;
 }

@@ -19,7 +19,6 @@ use tokio_stream::Stream;
 
 use crate::api::ApiError;
 use crate::api::media::MAX_FILE_SIZE;
-use crate::api::web_config::UPLOAD_BODY_BYTES;
 
 mod file;
 #[cfg(test)]
@@ -158,8 +157,8 @@ fn refused_form(error: MultipartError) -> ApiError {
             .any(|error| error.is::<http_body_util::LengthLimitError>());
     if too_large {
         ApiError::payload_too_large(format!(
-            "Upload too large (max {} MB)",
-            UPLOAD_BODY_BYTES / 1024 / 1024
+            "Upload too large (max {} MB per file)",
+            MAX_FILE_SIZE / 1024 / 1024
         ))
     } else if error.status() == StatusCode::BAD_REQUEST {
         ApiError::bad_request(format!("Failed to read upload: {error}"))

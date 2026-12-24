@@ -3,6 +3,7 @@ import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { API_BASE, request } from './http-request'
 import { HttpError } from './http-error'
+import { MAX_MEDIA_FILE_BYTES } from './media-upload'
 import { removeToken } from '@/utils/auth'
 import { downloadBlob } from '@/utils/download'
 import { validateResponse } from './validate'
@@ -50,8 +51,45 @@ export function listMediaBackends(): Promise<MediaBackendsResponse> {
   return request('/media/backends', {}, MediaBackendsResponseSchema)
 }
 
+/** The files in groups that stay below the size of one request, in their order. */
+function uploadGroups(files: FileList): File[][] {
+  let group: File[] = [], bytes = 0
+  const groups = [group]
+  for (const file of files) {
+    if (group.length > 0 && bytes + file.size > MAX_MEDIA_FILE_BYTES) {
+      groups.push(group = [])
+      bytes = 0
+    }
+    group.push(file)
+    bytes += file.size
+  }
+  return groups
+}
+
+/**
+ * Uploads the files and returns the entries the server stored. After a failure, files sent before the refused one
+ * can be stored.
+ */
 export async function uploadMedia(
   files: FileList,
+  space?: string,
+  backend?: string,
+  expectedDefault?: string,
+): Promise<MediaEntry[]> {
+  // The server stops reading a body that is too large, and the browser then reports only a network error.
+  for (const file of files) {
+    if (file.size > MAX_MEDIA_FILE_BYTES) {
+      const limit = MAX_MEDIA_FILE_BYTES / 1024 / 1024
+      throw new HttpError(`File '${file.name}' exceeds maximum size of ${limit} MB`, 413)
+    }
+  }
+  const entries: MediaEntry[] = []
+  for (const group of uploadGroups(files)) entries.push(...await uploadGroup(group, space, backend, expectedDefault))
+  return entries
+}
+
+async function uploadGroup(
+  files: File[],
   space?: string,
   backend?: string,
   expectedDefault?: string,
