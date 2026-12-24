@@ -355,19 +355,13 @@ pub async fn update(
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
         // No other edit runs beside this one, so what they may open now holds until
         // the edit is stored. The post may have changed while this one waited.
-        let access = if author_id == Some(auth_user.id) {
-            Some(crate::api::access::PostAccess::Author)
-        } else {
-            crate::api::access::require_post_in_view(
-                &state,
-                &auth_user,
-                &space,
-                &category,
-                &slug,
-                crate::api::access::Purpose::Edit,
-            )
-            .await?
+        let location = sakka_db::post_documents::PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
         };
+        let sender = Sender::of(&state, &auth_user, &location, author_id).await?;
+        let access = sender.access;
         require_owner_or_admin(&auth_user, author_id)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
 
@@ -404,15 +398,6 @@ pub async fn update(
                 envelope.body().to_owned(),
             ),
             None => parse_frontmatter(&raw)?,
-        };
-        let location = sakka_db::post_documents::PostLocation {
-            space: space.clone(),
-            category: category.clone(),
-            slug: slug.clone(),
-        };
-        let sender = Sender {
-            user: auth_user.id,
-            access,
         };
         // Before the limits below, which would name another reason for a change
         // that somebody else made.

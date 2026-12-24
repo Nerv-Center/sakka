@@ -2,7 +2,9 @@
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::posts::{
-    SaveAnswer, UpdatePost, managed,
+    SaveAnswer, UpdatePost,
+    expected_state::read_record,
+    managed,
     mutations::{apply_update, requested_slug, validate_parent_assignment},
     post_info,
     publish_time::still_to_come,
@@ -84,9 +86,16 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
-    // The save below names the draft revision this was read with.
-    let blocked = document.status.state == PostState::ScheduleBlocked;
-    if !payload.expects_state(&fm, blocked) {
+    let (live, blocked) = read_record(state, user, &document).await?;
+    let is_expected = match &live {
+        Some(live) => payload.expects_state(live, blocked),
+        None => {
+            let mut stored = fm.clone();
+            stored.draft = true;
+            payload.expects_state(&stored, blocked)
+        }
+    };
+    if !is_expected {
         return Ok(SaveAnswer::Changed);
     }
     let payload = &payload.without_expected();
@@ -184,5 +193,12 @@ pub(super) async fn save_draft(
         .join(format!("{slug}.typ"));
     let mut info = post_info(slug, &fm);
     info.modified = read_post_mtime(&path);
+    if payload.expected_state.is_some() && !is_publishing {
+        info.draft = true;
+        if let Some(live) = live {
+            info.publish_at = live.publish_at;
+            info.visibility = live.visibility;
+        }
+    }
     Ok(SaveAnswer::stored(info, blocked && !is_publishing))
 }

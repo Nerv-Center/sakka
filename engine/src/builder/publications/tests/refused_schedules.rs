@@ -463,3 +463,70 @@ async fn a_tick_that_fails_after_a_withdrawal_leaves_the_site_open() {
     site.assert_shown(false, "after the next build").await;
     sakka_db::test_support::cleanup(site.pool).await;
 }
+
+/// The time of a managed post passed after its author lost access. With the role
+/// back, the author saves with the state that reading the post tells, first the
+/// text alone and then to publish it.
+#[tokio::test]
+async fn the_author_saves_what_reading_a_withdrawn_post_shows() {
+    let site = Site::new(Kind::Managed).await;
+    site.lose_before_due(Cause::RoleRemoved).await;
+    site.tick(&site.queue()).await;
+    build(site.project(), &site.pool).await;
+    site.give_access().await;
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&site.pool, &token, site.leaver, 604_800)
+        .await
+        .unwrap();
+    let state =
+        std::sync::Arc::new(crate::serve::test_app_state(site.project(), site.pool.clone()).await);
+    let send = async |method: &str, body: serde_json::Value| {
+        let request = Request::builder()
+            .method(method)
+            .uri("/spaces/news/articles/posts/refused")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let router = crate::api::router(state.clone());
+        let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let answer: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        (status, answer)
+    };
+    let publications = async || -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='post'")
+            .fetch_one(&site.pool)
+            .await
+            .unwrap()
+    };
+
+    let (status, post) = send("GET", serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{post}");
+    let known = serde_json::json!({
+        "draft": post["draft"], "publish_at": post["publish_at"],
+        "visibility": post["visibility"], "schedule_blocked": post["schedule_blocked"],
+    });
+    let expected = serde_json::json!({
+        "draft": true, "publish_at": "2020-01-01T00:00:00Z",
+        "visibility": "public", "schedule_blocked": true,
+    });
+    assert_eq!(known, expected);
+    let before = publications().await;
+    let mut body = serde_json::json!({
+        "title": "Edited", "draft": true, "publish_at": known["publish_at"],
+        "visibility": "public", "expected_state": known,
+    });
+    let (status, answer) = send("PUT", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["schedule_blocked"], true);
+    assert_eq!(publications().await, before);
+
+    body["draft"] = false.into();
+    body["publish_at"] = "".into();
+    let (status, answer) = send("PUT", body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(publications().await, before + 1);
+    sakka_db::test_support::cleanup(site.pool).await;
+}

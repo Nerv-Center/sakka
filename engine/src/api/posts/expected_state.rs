@@ -5,16 +5,23 @@
 //! stored only while they are still what the sender knows. These checks read
 //! the post and store nothing.
 use crate::api::ApiError;
-use crate::api::access::{PostAccess, tells_of_block};
-use crate::api::posts::{Frontmatter, PostInfo, UpdatePost};
+use crate::api::access::{PostAccess, Purpose, require_post_in_view, tells_of_block};
+use crate::api::auth::AuthUser;
+use crate::api::posts::{Frontmatter, PostInfo, UpdatePost, parse_frontmatter, read_public_source};
+use crate::serve::AppState;
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use sakka_db::post_documents::PostLocation;
+use sakka_db::post_documents::{PostDocumentState, PostLocation, PostState};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
+/// The state that reading the post tells, or the answer to a save that named one
+/// before. A post of the document store that was never public cannot be read: it
+/// is a draft here, whatever `draft` its own text has, with the time and the
+/// visibility of its working draft.
 #[derive(Clone, Deserialize)]
 pub struct ExpectedState {
     draft: bool,
@@ -41,6 +48,55 @@ impl ExpectedState {
 pub(super) struct Sender {
     pub(super) user: i64,
     pub(super) access: Option<PostAccess>,
+}
+
+impl Sender {
+    /// `user` as the reader of the post at `location` that `author_id` wrote.
+    pub(super) async fn of(
+        state: &Arc<AppState>,
+        user: &AuthUser,
+        location: &PostLocation,
+        author_id: Option<i64>,
+    ) -> Result<Self, ApiError> {
+        let access = if author_id == Some(user.id) {
+            Some(PostAccess::Author)
+        } else {
+            let PostLocation {
+                space,
+                category,
+                slug,
+            } = location;
+            require_post_in_view(state, user, space, category, slug, Purpose::Edit).await?
+        };
+        Ok(Self {
+            user: user.id,
+            access,
+        })
+    }
+}
+
+/// What reading the record `document`, which is not public, tells `user`: the
+/// settings of its live copy, or `None` for a record that was never public and
+/// cannot be read, and whether its schedule is blocked.
+pub(super) async fn read_record(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    document: &PostDocumentState,
+) -> Result<(Option<Frontmatter>, bool), ApiError> {
+    let location = &document.location;
+    let PostLocation {
+        space,
+        category,
+        slug,
+    } = location;
+    let Some((raw, _)) = read_public_source(state, space, category, slug).await? else {
+        return Ok((None, document.status.state == PostState::ScheduleBlocked));
+    };
+    let (live, _) = parse_frontmatter(&raw)?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
+    let sender = Sender::of(state, user, location, author_id).await?;
+    let blocked = is_told(&mut *state.pool.acquire().await?, sender, location, &live).await?;
+    Ok((Some(live), blocked))
 }
 
 impl UpdatePost {
