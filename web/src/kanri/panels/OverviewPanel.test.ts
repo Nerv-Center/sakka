@@ -58,7 +58,7 @@ describe('space overview recent posts', () => {
       post('published'),
       post('went-live', { publish_at: '2020-01-01T00:00:00Z' }),
     ])
-    expect(wrapper.findAllComponents(Badge).every(badge => badge.props('dot') === true)).toBe(true)
+    expect(wrapper.findAllComponents({ name: 'StatCard' }).find(card => card.props('label') === 'Drafts')!.get('.text-2xl').classes()).toContain('text-admin-fg')
     expect(wrapper.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([
       ['draft', 'Draft'],
       ['scheduled', 'Scheduled'],

@@ -92,6 +92,11 @@ describe('ManuscriptHead — shell', () => {
     expect(dateline).toContain('1,247')
   })
 
+  it.each([['draft', '--admin-muted'], ['published', '--admin-muted'], ['scheduled', '--admin-accent-text'], ['invalidPublishAt', '--admin-warning-text']] as const)('draws the status %s in %s', (status, token) => {
+    const w = mount(ManuscriptHead, { props: makeProps({ status }), global: { plugins: [i18n] } })
+    expect(w.get('.status').attributes('style')).toContain(`var(${token})`)
+  })
+
   it('shows Schedule blocked with the time in place of the status', () => {
     const unreadable = mount(ManuscriptHead, { props: makeProps({ status: 'invalidPublishAt' }), global: { plugins: [i18n] } })
     expect(unreadable.get('.status').text()).toBe('INVALID PUBLISH TIME')

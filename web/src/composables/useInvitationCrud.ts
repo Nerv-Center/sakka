@@ -134,7 +134,7 @@ export function useInvitationCrud(t: InvitationsTranslate, scope: Ref<SpaceInfo 
   }
 
   function statusVariant(inv: InvitationEntry): string {
-    if (inv.use_count >= inv.max_uses) return 'published'
+    if (inv.use_count >= inv.max_uses) return 'success'
     if (inv.expires_at * 1000 <= Date.now()) return 'unlisted'
     return 'indigo'
   }

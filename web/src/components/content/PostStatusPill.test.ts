@@ -63,6 +63,7 @@ it('adds the Changes not published segment while the draft differs', async () =>
   const wrapper = mountPill(status({ draftDiffers: true }), true)
   expect(wrapper.get('.status-pill').text()).toBe('Published Changes not published')
   expect(wrapper.get('.status-pill .changes').text()).toBe('Changes not published')
+  expect(badges(wrapper)).toEqual([['published', 'Published'], ['warning', 'Changes not published']])
   const trigger = wrapper.get('button')
   expect(trigger.attributes('aria-haspopup')).toBe('dialog')
   expect(trigger.attributes('title')).toBe('Publication status')
@@ -101,7 +102,7 @@ it('shows Published and Changes not published as two badges unless interactive',
   const wrapper = mountPill(status({ draftDiffers: true }))
   expect(wrapper.find('button').exists()).toBe(false)
   expect(wrapper.find('.status-pill').exists()).toBe(false)
-  expect(badges(wrapper)).toEqual([['published', 'Published'], ['draft', 'Changes not published']])
+  expect(badges(wrapper)).toEqual([['published', 'Published'], ['warning', 'Changes not published']])
 })
 
 it('shows only the Published badge unless interactive when the draft matches', () => {

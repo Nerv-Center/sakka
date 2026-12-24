@@ -52,11 +52,17 @@ describe('DashboardBody post counts', () => {
     })
   })
 
+  it('shows the numbers of published posts and drafts in the normal text colour', () => {
+    const cards = render([post('draft', { draft: true }), post('published')]).findAllComponents({ name: 'StatCard' })
+    for (const label of ['Published', 'Drafts']) {
+      expect(cards.find(card => card.props('label') === label)!.get('.text-2xl').classes(), label).toContain('text-admin-fg')
+    }
+  })
+
   it('labels a scheduled post in the recent list as Scheduled', () => {
     const w = render([post('scheduled', { publish_at: '2099-01-01T00:00:00Z' })])
     const badge = w.getComponent(Badge)
     expect(badge.props('variant')).toBe('scheduled')
-    expect(badge.props('dot')).toBe(true)
     expect(badge.text()).toBe('Scheduled')
   })
 

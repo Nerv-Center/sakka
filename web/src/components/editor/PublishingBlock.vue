@@ -73,7 +73,7 @@ const localPublishAt = computed({
   <template v-if="props.zone === 'header'">
     <div class="flex items-center gap-3">
       <!-- Read-only status badge -->
-      <Badge dot :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
+      <Badge :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
 
       <input
         v-if="isEditing"
@@ -101,7 +101,7 @@ const localPublishAt = computed({
       <!-- Status (read-only badge) -->
       <div>
         <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.status') }}</label>
-        <Badge dot :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
+        <Badge :variant="statusBadgeVariant">{{ statusLabel }}</Badge>
       </div>
 
       <!-- Publish date (editable) -->

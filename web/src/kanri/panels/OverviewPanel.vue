@@ -76,7 +76,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <div class="ov">
       <div class="stats">
         <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
-        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-admin-warning-text" />
+        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" />
         <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
       </div>
 
@@ -95,7 +95,7 @@ function handleNewPostConfirm(space: string, category: string) {
             <span class="row-title">{{ p.title || p.slug }}</span>
             <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
           </span>
-          <Badge dot :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
+          <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
         </button>
       </section>
 

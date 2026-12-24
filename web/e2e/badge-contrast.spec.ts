@@ -13,6 +13,7 @@ const FIREWALL_LOG_IP = '198.51.100.73'
 const HONEYPOT_IP = '198.51.100.74'
 const POSTS = [
   { slug: 'contrast-draft', title: 'Contrast draft', settings: { draft: true } },
+  { slug: 'contrast-published', title: 'Contrast published', settings: { draft: false } },
   { slug: 'contrast-scheduled', title: 'Contrast scheduled', settings: { draft: false, publish_at: '2099-01-01T00:00:00Z' } },
   { slug: 'contrast-private', title: 'Contrast private', settings: { draft: false, visibility: 'private' } },
   { slug: 'contrast-unlisted', title: 'Contrast unlisted', settings: { draft: false, visibility: 'unlisted' } },
@@ -37,7 +38,7 @@ const SCREENS: { name: string; visit: (page: Page, theme: AdminTheme, measure: M
     async visit(page, theme, measure) {
       await open(page, '/_kanri/posts', theme)
       await expect(page.getByRole('link', { name: 'Contrast unlisted' })).toBeVisible({ timeout: 10_000 })
-      for (const variant of ['draft', 'scheduled', 'private', 'unlisted']) {
+      for (const variant of ['published', 'draft', 'scheduled', 'private', 'unlisted']) {
         await expect(page.locator(`.badge--${variant}`).first()).toBeVisible()
       }
       await measure(page.locator(BADGES))

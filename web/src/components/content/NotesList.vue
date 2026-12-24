@@ -52,8 +52,8 @@ const sorted = computed(() =>
             {{ post.summary }}
           </div>
         </button>
-        <Badge v-if="postStatus(post) === 'scheduleBlocked'" dot :variant="statusVariant('scheduleBlocked')" class="shrink-0">{{ scheduleBlockedLabel() }}</Badge>
-        <Badge v-else-if="post.draft" dot variant="draft" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
+        <Badge v-if="postStatus(post) === 'scheduleBlocked'" :variant="statusVariant('scheduleBlocked')" class="shrink-0">{{ scheduleBlockedLabel() }}</Badge>
+        <Badge v-else-if="post.draft" variant="draft" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
             class="text-admin-muted enabled:hover:text-admin-accent-text bg-transparent border-none cursor-pointer p-1 rounded enabled:hover:bg-admin-accent-soft transition-colors disabled:opacity-50 disabled:cursor-default"

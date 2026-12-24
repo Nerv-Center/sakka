@@ -9,9 +9,8 @@ import Badge from '../ui/Badge.vue'
 import PostStatusSegments from './PostStatusSegments.vue'
 
 /**
- * A post's publication state. In a list a published post shows a Published badge, with a second badge while its saved
- * draft differs from the live post. With `interactive` (the editor) it is one pill with a second segment, which opens
- * what is live and the draft actions.
+ * A post's publication state. A published post says Published, with a label beside it while its saved draft differs from the live
+ * post. With `interactive` (the editor) both open what is live and the draft actions.
  */
 const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean }>(), { interactive: false, busy: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
@@ -46,15 +45,15 @@ const opens = computed(() => props.interactive && (!!props.status.live || props.
     </AnchoredPanel>
     <PostStatusSegments v-else-if="interactive" :changes="status.draftDiffers" />
     <template v-else>
-      <Badge variant="published" dot>{{ t('postStatus.published') }}</Badge>
-      <Badge v-if="status.draftDiffers" variant="draft" dot>{{ t('postStatus.changes') }}</Badge>
+      <Badge variant="published">{{ t('postStatus.published') }}</Badge>
+      <Badge v-if="status.draftDiffers" variant="warning">{{ t('postStatus.changes') }}</Badge>
     </template>
   </template>
-  <Badge v-else-if="status.state === 'invalidPublishAt'" variant="warning" dot :title="t('postStatus.storedValue', { value: status.invalidPublishAt ?? '' })">{{ t('postStatus.invalidPublishAt') }}</Badge>
-  <Badge v-else-if="status.state === 'scheduleBlocked'" variant="warning" dot>{{ scheduleBlockedLabel(status.scheduledFor) }}</Badge>
-  <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
+  <Badge v-else-if="status.state === 'invalidPublishAt'" variant="warning" :title="t('postStatus.storedValue', { value: status.invalidPublishAt ?? '' })">{{ t('postStatus.invalidPublishAt') }}</Badge>
+  <Badge v-else-if="status.state === 'scheduleBlocked'" variant="warning">{{ scheduleBlockedLabel(status.scheduledFor) }}</Badge>
+  <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled">{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
   <!-- A state this page does not know shows no pill rather than a wrong one. -->
-  <Badge v-else-if="status.state === 'draft' || status.state === 'scheduled'" variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
+  <Badge v-else-if="status.state === 'draft' || status.state === 'scheduled'" variant="draft">{{ t('postStatus.draft') }}</Badge>
 </template>
 
 <style scoped>

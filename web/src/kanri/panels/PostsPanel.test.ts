@@ -292,7 +292,11 @@ describe('PostsPanel Schedule blocked filter', () => {
     expect(rowTitles(wrapper).sort()).toEqual(['A title', 'Z title'])
     expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('2 of 2 posts')
     const pill = wrapper.getComponent(FilterPill)
-    expect([pill.props('color'), pill.text()]).toEqual(['draft', expect.stringContaining('Schedule blocked')])
+    expect([pill.props('color'), pill.text()]).toEqual(['warning', expect.stringContaining('Schedule blocked')])
+    for (const [status, color] of [['invalidPublishAt', 'warning'], ['scheduled', 'scheduled'], ['draft', 'gray'], ['published', 'gray']]) {
+      await choose(wrapper, status!)
+      expect(wrapper.getComponent(FilterPill).props('color'), status).toBe(color)
+    }
 
     await choose(wrapper, '')
     expect(rowTitles(wrapper).sort()).toEqual(['A title', 'B title', 'C title'])

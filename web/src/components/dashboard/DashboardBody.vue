@@ -72,9 +72,9 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
     <!-- Stats -->
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8" :class="cardColumns">
       <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
-      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-admin-success-text" />
+      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" />
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
-      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-admin-warning-text" />
+      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" />
       <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-text" />
       <StatCard v-if="blockedCount !== null && blockedCount > 0" :label="scheduleBlockedLabel()" :value="blockedCount" value-class="text-admin-warning-text" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
@@ -107,7 +107,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
                 <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
                 <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
               </div>
-              <Badge v-if="knownState(post)" dot :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
+              <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
                 {{ statusLabels[knownState(post)!] }}
               </Badge>
               <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>

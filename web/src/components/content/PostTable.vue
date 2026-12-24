@@ -357,7 +357,7 @@ onMounted(() => { if (props.tree) expandAll() })
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
                     <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" />
-                    <Badge v-else dot :variant="statusVariant(postStatus(post, publicationNow))" :title="statusTitle(post)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <Badge v-else :variant="statusVariant(postStatus(post, publicationNow))" :title="statusTitle(post)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
                     <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>

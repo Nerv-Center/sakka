@@ -54,8 +54,8 @@ const statusLabel = computed(() => {
 })
 const statusColor = computed(() => props.blockedTime ? 'var(--admin-warning-text)' : ({
   draft: 'var(--admin-muted)',
-  scheduled: 'var(--admin-warning)',
-  published: 'var(--admin-success-text)',
+  scheduled: 'var(--admin-accent-text)',
+  published: 'var(--admin-muted)',
   invalidPublishAt: 'var(--admin-warning-text)',
 }[props.status]))
 

@@ -53,17 +53,17 @@ describe('status badge', () => {
     state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status), scheduleBlocked: ref(false) }
     const wrapper = mount(PublishingBlock, { props: { zone } })
     const badge = wrapper.getComponent(Badge)
-    return { wrapper, variant: badge.props('variant'), dot: badge.props('dot'), text: badge.text() }
+    return { wrapper, variant: badge.props('variant'), text: badge.text() }
   }
   it.each([
     ['scheduled', 'scheduled', 'editor.publishingBlock.statusScheduled'],
     ['draft', 'draft', 'editor.publishingBlock.statusDraft'],
     ['published', 'published', 'editor.publishingBlock.statusPublished'],
     ['somethingNew', 'draft', 'editor.publishingBlock.statusDraft'],
-  ])('draws %s as the %s badge with a dot', (status, variant, text) => {
+  ])('draws %s as the %s badge', (status, variant, text) => {
     for (const zone of ['header', 'panel'] as const) {
       const result = badgeFor(status, zone)
-      expect([result.variant, result.dot, result.text]).toEqual([variant, true, text])
+      expect([result.variant, result.text]).toEqual([variant, text])
       result.wrapper.unmount()
     }
   })

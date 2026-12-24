@@ -159,7 +159,7 @@ describe('PostTable interactions', () => {
     const w = render(undefined, { posts: [live] })
     const status = w.get('tbody .status-cell')
     const badges = w.findAllComponents(Badge).filter(b => status.element.contains(b.element)).map(b => [b.props('variant'), b.text()])
-    expect(badges).toEqual([['published', 'Published'], ['draft', 'Changes not published']])
+    expect(badges).toEqual([['published', 'Published'], ['warning', 'Changes not published']])
     expect(status.find('.status-pill').exists()).toBe(false)
     expect(status.find('button').exists()).toBe(false)
   })
