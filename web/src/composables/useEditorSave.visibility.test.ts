@@ -45,7 +45,7 @@ function openPrivatePost() {
     effectiveSlug: state.effectiveSlug, isEditing: state.isEditing, postStatus: state.postStatus,
     blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, stored: state.stored, unconfirmed: state.unconfirmed, savesItself: state.savesItself,
     isDirty: ref(false), error: ref(''),
-    takeSnapshot: vi.fn(), resetBaseline: vi.fn(),
+    takeSnapshot: vi.fn(), snapshotState: vi.fn(), resetBaseline: vi.fn(),
     draftAutosave: {
       draftKey: () => 'key', setServerHash: vi.fn(), clearDraft: vi.fn(), persistDraft: () => true,
     },

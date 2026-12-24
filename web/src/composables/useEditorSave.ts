@@ -34,8 +34,11 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   /** Whether the user may change only a part of the post; that ends with the block. */
   limitedEditing: Ref<boolean>
   isDirty: Ref<boolean>
+  /** Why the last pressed button did nothing, and errors outside of saving. Automatic saves leave it alone. */
   error: Ref<string>
   takeSnapshot: (saved: EditorForm) => void
+  /** Compares the form with this state from now on, and with the last snapshot in all other fields. */
+  snapshotState: (state: StoredState) => void
   resetBaseline: (body: string) => void
   draftAutosave: {
     draftKey: () => string
@@ -80,6 +83,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const saveFailed = ref(false)
   /** The last save failed because the post had changed. The next one asks for something else than that one did. */
   const postChanged = ref(false)
+  /** Why the last automatic save failed. */
+  const autosaveError = ref('')
+  /** A reason in `error` that says the text is not saved, and what is left of it once an automatic save has stored the text. */
+  let unsavedReason: { shown: string, rest: string } | null = null
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -148,7 +155,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const changed = { draft: isChanged('draft'), publishAt: isChanged('publishAt'), visibility: isChanged('visibility') }
     // A new time says that the post is to be published then, which a draft is not.
     if (changed.publishAt && opts.publishAt.value && !opts.draft.value) changed.draft = true
-    takeState({ draft: post.draft, publishAt, visibility: post.visibility }, key => !changed[key])
+    const state = { draft: post.draft, publishAt, visibility: post.visibility }
+    takeState(state, key => !changed[key])
+    opts.snapshotState(state)
     opts.blockedTime.value = post.schedule_blocked ? publishAt : null
     opts.limitedEditing.value = post.limited_editing === true
     opts.draftAutosave.persistDraft()
@@ -167,7 +176,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saving.value = true
     saveFailed.value = false
     postChanged.value = false
-    opts.error.value = ''
+    autosaveError.value = ''
+    if (!request.isAutomatic) { opts.error.value = ''; unsavedReason = null }
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
     let known: PostState | null = null, now: PostState | null = null
@@ -191,9 +201,15 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       if (stillCurrent()) {
         saveFailed.value = true
         postChanged.value = hasChanged(e)
-        opts.error.value = hasChanged(e)
-          ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`)).join(' ')
-          : toErrorMessage(e, 'Save failed')
+        const reasons = hasChanged(e)
+          ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`))
+          : [toErrorMessage(e, 'Save failed')]
+        if (request.isAutomatic) autosaveError.value = reasons[0]!
+        else {
+          opts.error.value = reasons.join(' ')
+          const onlySaves = !request.asked && !request.renameTo && (!request.action || request.action === 'draft')
+          if (onlySaves || reasons.length > 1) unsavedReason = { shown: opts.error.value, rest: onlySaves ? '' : reasons[0]! }
+        }
       }
     } finally {
       if (!disposed) saving.value = false
@@ -259,6 +275,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     // Never overwrite later edits.
     takeState(saved, key => opts[key].value === before[key])
     isUnsure.value = false
+    if (unsavedReason?.shown === opts.error.value) opts.error.value = unsavedReason.rest
+    unsavedReason = null
     Object.assign(sent, saved)
     const blockEnded = wasBlocked && !result.schedule_blocked
     opts.blockedTime.value = result.schedule_blocked ? saved.publishAt : null
@@ -415,7 +433,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving: busy, isUnsure, endingBlock, saveState, postChanged, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving: busy, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save({ action: 'draft' }), publish: () => save({ action: 'publish' }),
     schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),

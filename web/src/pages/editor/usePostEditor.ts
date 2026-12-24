@@ -61,7 +61,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
-  const { isDirty: formChanged, takeSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
+  const { isDirty: formChanged, takeSnapshot, editSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
   const formLoaded = ref(false)
   let active = true
   onBeforeUnmount(() => { active = false })
@@ -372,7 +372,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, isUnsure, endingBlock, saveState, postChanged, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -382,6 +382,10 @@ export function usePostEditor(onMissing: (message: string) => void) {
     selectedSpace, selectedCategory, effectiveSlug,
     isEditing, postStatus, blockedTime, stored, unconfirmed, limitedEditing, savesItself, isDirty: formChanged, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
+    snapshotState(state) {
+      const fields = Object.keys(readEditorForm(es))
+      editSnapshot((value, index) => fields[index]! in state ? state[fields[index] as keyof typeof state] : value)
+    },
     draftAutosave,
     reloadHistory() {
       loadHistory()
@@ -392,6 +396,11 @@ export function usePostEditor(onMissing: (message: string) => void) {
       if (isWikiMode.value && effectiveSlug.value) refreshContributors()
     },
   })
+  const errors = computed(() => [...new Set([error.value, autosaveError.value])].filter(message => message !== ''))
+  function dismissError(message: string) {
+    if (error.value === message) error.value = ''
+    if (autosaveError.value === message) autosaveError.value = ''
+  }
   // After a save without an answer it is not known whether the server has what the form shows.
   const isDirty = computed(() => formChanged.value || isUnsure.value)
 
@@ -921,7 +930,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     historyEntries, canSave, missingReason, isDirty, saving, endingBlock, limitedEditing, blockedTime,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
-    handleSelectionFormat, error, pendingDraft,
+    handleSelectionFormat, error, errors, dismissError, pendingDraft,
     draftAutosave, compilePreview, exitFocus, previewLayout, isCompactEditor,
     previewTabActive, splitRatio, onEditorDragEnter, onEditorDragLeave,
     onEditorDragOver, onEditorDrop, splitDragging, draggingFile,

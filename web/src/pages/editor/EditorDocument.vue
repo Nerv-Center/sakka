@@ -109,7 +109,8 @@ const {
   requestSchedule,
   handleInsertSnippet,
   handleSelectionFormat,
-  error,
+  errors,
+  dismissError,
   pendingDraft,
   draftAutosave,
   compilePreview,
@@ -360,7 +361,9 @@ const { relative } = useUiDates()
       </template>
     </EditorTabStrip>
 
-    <EditorErrorBar v-if="error && activeTab !== 'editor'" :message="error" @dismiss="error = ''" />
+    <template v-if="activeTab !== 'editor'">
+      <EditorErrorBar v-for="message in errors" :key="message" :message="message" @dismiss="dismissError(message)" />
+    </template>
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
          across tab switches; otherwise the EditorView loses its parent node and
@@ -381,7 +384,7 @@ const { relative } = useUiDates()
     </EditorTab>
 
     <!-- Error -->
-    <EditorErrorBar v-if="error" :message="error" @dismiss="error = ''" />
+    <EditorErrorBar v-for="message in errors" :key="message" :message="message" @dismiss="dismissError(message)" />
 
     <!-- Draft recovery banner -->
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">

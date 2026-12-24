@@ -59,7 +59,7 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     savesItself: () => false,
     error: ref(''),
     isDirty: ref(false),
-    takeSnapshot: vi.fn(),
+    takeSnapshot: vi.fn(), snapshotState: vi.fn(),
     resetBaseline: vi.fn(),
     draftAutosave: {
       persistDraft: vi.fn().mockReturnValue(true),

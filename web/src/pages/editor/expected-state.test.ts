@@ -250,7 +250,7 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     state.title.value = 'One'
     await flushPromises()
     await vi.advanceTimersByTimeAsync(500)
-    expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value, editor.error.value]).toEqual([2, 'Due', 'error', CHANGED])
+    expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value, editor.errors.value]).toEqual([2, 'Due', 'error', [CHANGED]])
     await vi.advanceTimersByTimeAsync(5000)
     expect(server.post).toMatchObject({ title: 'One', visibility: 'unlisted' })
   })
@@ -265,7 +265,48 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     act()
     await flushPromises()
     expect([updatePost.mock.calls.length, server.post.title, server.post.draft, server.post.publish_at]).toEqual([1, 'Due', true, later])
-    expect([editor.saveState.value, editor.error.value]).toEqual(['error', `${message} Your changes are not saved yet.`])
+    expect([editor.saveState.value, editor.errors.value]).toEqual(['error', [`${message} Your changes are not saved yet.`]])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([server.post.title, server.post.draft, editor.saveState.value, editor.errors.value]).toEqual(['One', true, 'saved', [message]])
+    editor.updatePublished()
+    await flushPromises()
+    expect(editor.errors.value).toEqual([])
+  })
+
+  it('keeps the reason of a refused Publish now, and saves nothing by itself when nothing was typed', async () => {
+    await open(space, { publish_at: later })
+    server.post.publish_at = other
+    editor.requestPublish()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([updatePost.mock.calls.length, onServer().publish_at, state.publishAt.value, editor.isDirty.value]).toEqual([1, other, other, false])
+    expect(editor.errors.value).toEqual([NOT_PUBLISHED])
+    editor.requestPublish()
+    await flushPromises()
+    expect([onServer(), editor.saveState.value, editor.errors.value]).toEqual([{ draft: false, publish_at: null, visibility: 'public' }, 'saved', []])
+  })
+
+  it('keeps the reason of a refused Publish now while the automatic save fails and then works', async () => {
+    await open(space, { publish_at: later })
+    updatePost.mockRejectedValueOnce(new HttpError('Post author access required', 403)).mockRejectedValueOnce(new HttpError('Disk full', 500))
+    editor.requestPublish()
+    await flushPromises()
+    await type('One', space)
+    expect([editor.saveState.value, editor.errors.value]).toEqual(['error', ['Post author access required', 'Disk full']])
+    await type('Two', space)
+    expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['Two', 'saved', ['Post author access required']])
+  })
+
+  it('drops the reason of a failed Save once the automatic save has stored the text', async () => {
+    await open(space)
+    updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
+    state.title.value = 'One'
+    await flushPromises()
+    press()
+    await flushPromises()
+    expect(editor.errors.value).toEqual(['Disk full'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['One', 'saved', []])
   })
 })
 
@@ -310,7 +351,7 @@ it('does not schedule an article again with another visibility than the dialog s
   server.post.visibility = 'public'
   editor.confirmPublish()
   await flushPromises()
-  expect([updatePost.mock.calls.length, state.visibility.value, editor.error.value]).toEqual([1, 'public', NOT_SCHEDULED])
+  expect([updatePost.mock.calls.length, state.visibility.value, editor.error.value, editor.isDirty.value]).toEqual([1, 'public', NOT_SCHEDULED, false])
 })
 
 it.each(['notes', 'wiki'])('does not publish a page in %s with another visibility than it showed', async space => {
@@ -438,7 +479,7 @@ describe.each(['blog', 'notes', 'wiki'])('a save in %s that got no answer', spac
     state.visibility.value = 'private'
     await flushPromises()
     await save(space)
-    expect([server.post.visibility, editor.saveState.value, editor.error.value]).toEqual(['public', 'error', 'Failed to fetch'])
+    expect([server.post.visibility, editor.saveState.value, editor.errors.value]).toEqual(['public', 'error', ['Failed to fetch']])
     press()
     await flushPromises()
     expect(server.post.visibility).toBe('private')
@@ -500,7 +541,7 @@ describe('an administrator who scheduled the page of another author and got no a
   it('keeps text that was typed since', async () => {
     await scheduleWithoutAnswer()
     await type('Edited', 'wiki')
-    expect([editor.error.value, state.title.value, editor.isDirty.value]).toEqual(['Post not found', 'Edited', true])
+    expect([editor.errors.value.at(-1), state.title.value, editor.isDirty.value]).toEqual(['Post not found', 'Edited', true])
     expect(window.location.pathname).toContain('/write/wiki')
   })
 })
