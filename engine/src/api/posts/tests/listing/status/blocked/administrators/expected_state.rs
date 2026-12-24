@@ -263,3 +263,34 @@ async fn the_answer_says_whether_the_post_is_still_blocked() {
         assert_eq!(saved.get("schedule_blocked"), None);
     }
 }
+
+/// The author loses access right after the save is stored. The answer names the
+/// state that was stored, and the next save learns of the change.
+#[tokio::test]
+async fn the_answer_names_the_state_the_save_stored() {
+    let house = house().await;
+    let pool = &house.state.pool;
+    grant_space_role(pool, house.author, "blog", "author").await;
+    let trigger = if cfg!(feature = "postgres") {
+        "CREATE FUNCTION lose_access() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN UPDATE posts SET access_lost_at=1; RETURN NEW; END; $$; \
+         CREATE TRIGGER lose_access AFTER INSERT ON post_contributors \
+         FOR EACH ROW EXECUTE FUNCTION lose_access();"
+    } else {
+        "CREATE TRIGGER lose_access AFTER INSERT ON post_contributors \
+         BEGIN UPDATE posts SET access_lost_at=1; END;"
+    };
+    sqlx::raw_sql(trigger).execute(pool).await.unwrap();
+    let uri = uri("blog", "draft");
+    let known = json!({"draft": true, "publish_at": DUE, "visibility": "public"});
+    let mut body = save_text(&known);
+    body["draft"] = json!(false);
+    let (status, saved) = house.send(&house.author_token, &uri, &body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved.get("schedule_blocked"), None);
+
+    let known = json!({"draft": false, "publish_at": DUE, "visibility": "public"});
+    let text = save_text(&known);
+    let (status, _) = house.send(&house.author_token, &uri, &text).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}

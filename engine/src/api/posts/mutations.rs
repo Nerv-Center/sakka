@@ -629,6 +629,7 @@ pub async fn update(
             None,
         )
         .await?;
+        let schedule_blocked = is_told(&mut tx, sender, &saved_at, &fm).await?;
         operation.finish(tx.commit().await).await?;
 
         record_contributor(&state, &auth_user, &space, &category, &new_slug).await;
@@ -677,8 +678,6 @@ pub async fn update(
         // The file's effective path may have changed due to slug rename — recompute
         // before reading mtime so we always look at the current location.
         let final_path = cat_dir.join(format!("{}.typ", new_slug));
-        let schedule_blocked =
-            is_told(&mut *state.pool.acquire().await?, sender, &saved_at, &fm).await?;
         let mut info = post_info(new_slug, &fm);
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
