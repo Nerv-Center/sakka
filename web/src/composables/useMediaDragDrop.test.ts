@@ -59,7 +59,7 @@ describe('useMediaDragDrop', () => {
     const { onEditorDrop } = useMediaDragDrop(shallowRef<EditorView | null>(view as unknown as EditorView), shallowRef('blog'), onUploaded, undefined, onUploadError)
     await onEditorDrop(drop(filesForTwoRequests()))
     expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ changes: { from: 4, insert: '#media("blog/first.png")' } }))
-    expect(onUploadError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: '1 of 3 files uploaded. The disk is full.' }))
+    expect(onUploadError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'At least 1 of 3 files uploaded. The disk is full.' }))
     expect(onUploaded).toHaveBeenCalledTimes(1)
   })
 })

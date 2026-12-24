@@ -127,7 +127,7 @@ it('uploadMedia gives the stored files with the error of a later request', async
   const stored = { name: 'first.png', url: '/media/first.png', size: 1 }
   const fetch = refuseSecondUpload([stored], 'The upload default changed.', 409)
   await expect(uploadMedia(filesForTwoRequests())).rejects.toMatchObject({
-    message: '1 of 3 files uploaded. The upload default changed.',
+    message: 'At least 1 of 3 files uploaded. The upload default changed.',
     entries: [stored],
     cause: expect.objectContaining({ message: 'The upload default changed.', status: 409 }),
   })
@@ -140,7 +140,7 @@ it('uploadMedia gives the stored files when the connection fails later', async (
     .mockResolvedValueOnce(new Response(JSON.stringify([stored])))
     .mockRejectedValueOnce(new TypeError('Failed to fetch')))
   await expect(uploadMedia(filesForTwoRequests()))
-    .rejects.toMatchObject({ message: '1 of 3 files uploaded. Failed to fetch', entries: [stored] })
+    .rejects.toMatchObject({ message: 'At least 1 of 3 files uploaded. Failed to fetch', entries: [stored] })
 })
 
 it('knows the largest file the server stores', () => {

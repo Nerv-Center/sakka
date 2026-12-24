@@ -89,7 +89,7 @@ describe('MediaBrowser upload usage and refusals', () => {
     const w = await render()
     await choose(w, filesForTwoRequests())
     expect(w.emitted('select')).toBeUndefined()
-    expect(banner(w).text()).toBe(`1 of 3 files uploaded. ${REFUSAL} Dismiss`)
+    expect(banner(w).text()).toBe(`At least 1 of 3 files uploaded. ${REFUSAL} Dismiss`)
     expect(w.emitted('media-changed')).toHaveLength(1)
   })
 

@@ -24,7 +24,7 @@ export class NetworkError extends TypeError {
 /** An upload in several requests of which a later one failed, as `cause`. `entries` are the files stored before it. */
 export class PartialUploadError extends Error {
   constructor(readonly entries: MediaEntry[], total: number, cause: unknown) {
-    super(`${entries.length} of ${total} files uploaded. ${toErrorMessage(cause, 'Could not upload the files. Try again.')}`, { cause })
+    super(`At least ${entries.length} of ${total} files uploaded. ${toErrorMessage(cause, 'Could not upload the files. Try again.')}`, { cause })
     this.name = 'PartialUploadError'
   }
 }

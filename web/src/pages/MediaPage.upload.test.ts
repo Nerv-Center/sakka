@@ -353,7 +353,7 @@ describe('MediaPage upload backend', () => {
     vi.mocked(listAdminMedia).mockResolvedValue([{ ...existingFile, filename: 'first.png', url: '/media/first.png' }])
     await wrapper.trigger('drop', { dataTransfer: { files: filesForTwoRequests() } })
     await flushPromises()
-    expect(wrapper.text()).toContain('1 of 3 files uploaded. The upload default changed.')
+    expect(wrapper.text()).toContain('At least 1 of 3 files uploaded. The upload default changed.')
     expect(wrapper.text()).toContain('first.png')
     expect(panel(wrapper)!.text()).toContain('Default storage changed. Check the backend and choose your files again.')
   })
