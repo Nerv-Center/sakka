@@ -169,7 +169,7 @@ it('reads the status again after a new time, a cancelled time and a publish that
   const blocked = postFixture()
   blocked.schedule = { version: '3', savedRevision: '1', state: 'blocked', dueAt: '2026-11-01T12:00:00Z', operationId: null }
   blocked.status = { ...blocked.status, state: 'scheduleBlocked', scheduledFor: '2026-11-01T12:00:00Z' }
-  const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null }), status = vi.fn(() => new Promise<never>(() => {}))
+  const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null }), status = vi.fn().mockResolvedValue({ id: 'operation', status: 'succeeded', revision: 1, details: null })
   const schedule = vi.fn().mockResolvedValue({ ...blocked.schedule, version: '4', state: 'waiting' }), cancel = vi.fn().mockResolvedValue({ ...blocked.schedule, version: '4', state: 'cancelled' })
   for (const [run, state] of [['schedule', 'scheduled'], ['cancelSchedule', 'draft'], ['publish', 'draft']] as const) {
     const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: blocked, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
@@ -177,6 +177,11 @@ it('reads the status again after a new time, a cancelled time and a publish that
     const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { gate: openGate, publish, status, schedule, cancel }, { onSucceeded })
     await (run === 'schedule' ? actions.schedule('2026-12-01T12:00:00Z') : actions[run]())
     await vi.advanceTimersByTimeAsync(0)
+    if (run === 'publish') {
+      expect(onSucceeded).not.toHaveBeenCalled()
+      expect(owner.saved.value?.status?.state).toBe('scheduleBlocked')
+      await vi.advanceTimersByTimeAsync(2000)
+    }
     expect(onSucceeded, run).toHaveBeenCalledExactlyOnceWith(ids.post)
     expect(owner.saved.value?.status?.state).toBe(state)
     expect(actions.failure.value).toBeNull()

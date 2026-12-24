@@ -96,8 +96,6 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
           : (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options))
         if (disposed) return
         trackPublication(flight, result)
-        // A publish ends a blocked schedule when it is accepted, before the post is public.
-        if (flight.kind === 'publish' && result.status !== 'succeeded' && owner.saved.value?.status?.state === 'scheduleBlocked') void refreshStatus(flight.postId)
       } else {
         const result = await gate(() => (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId))
         if (disposed) return
