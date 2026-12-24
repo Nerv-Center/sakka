@@ -21,7 +21,7 @@ type PendingAction = { kind: 'publish'; postId: string; revision: string; reques
   | { kind: 'unpublish'; postId: string; requestId: string; expectedLiveVersion: number }
   | { kind: 'schedule'; postId: string; revision: string; requestId: string; dueAt: string; scheduleVersion: string | null }
 type Publication = Exclude<PendingAction, { kind: 'schedule' }>
-/** `onSucceeded` runs once a publication or an unpublish succeeds, so the host can reload the post's status. */
+/** `onSucceeded` runs when a publication, an unpublish or a schedule has changed the post, so the host can reload its status. */
 export type ActionHooks = { onSucceeded?(postId: string): Promise<void> }
 /** Every request passes `transport.gate`. */
 export function createDocumentActions(owner: VisualPostDocument, location: () => SaveCreationContext,
@@ -96,11 +96,14 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
           : (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options))
         if (disposed) return
         trackPublication(flight, result)
+        // A publish ends a blocked schedule when it is accepted, before the post is public.
+        if (flight.kind === 'publish' && result.status !== 'succeeded' && owner.saved.value?.status?.state === 'scheduleBlocked') void refreshStatus(flight.postId)
       } else {
         const result = await gate(() => (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId))
         if (disposed) return
         if (owner.saved.value?.postId === flight.postId) owner.saved.value = { ...owner.saved.value, schedule: result }
         notice.value = { action: 'schedule', state: 'scheduled', dueAt: result.dueAt }
+        void refreshStatus(flight.postId)
       }
       pending.value = undefined
     } catch (reason) {
@@ -151,7 +154,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     try {
       const version = saved.schedule.version
       const schedule = await gate(() => (transport.cancel ?? cancelPostSchedule)(saved.postId, version))
-      if (!disposed && owner.saved.value?.postId === saved.postId) { owner.saved.value = { ...owner.saved.value, schedule }; notice.value = { action: 'schedule', state: 'cancelled' } }
+      if (!disposed && owner.saved.value?.postId === saved.postId) { owner.saved.value = { ...owner.saved.value, schedule }; notice.value = { action: 'schedule', state: 'cancelled' }; void refreshStatus(saved.postId) }
     } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
     finally { busy.value = false }
   }
