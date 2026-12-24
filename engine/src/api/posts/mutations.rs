@@ -465,6 +465,9 @@ pub async fn update(
         }
         let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
+        if reschedules && fm.draft {
+            return Err(ApiError::bad_request("A draft cannot be scheduled."));
+        }
         let location = sakka_db::post_documents::PostLocation {
             space: space.clone(),
             category: category.clone(),

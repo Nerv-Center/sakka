@@ -162,6 +162,59 @@ async fn a_new_schedule_needs_a_time_and_a_post_that_is_no_draft() {
     }
 }
 
+/// The scheduler makes a blocked page a draft when its time passes, and an
+/// administrator can. A request that leaves out the draft state would keep it.
+#[tokio::test]
+async fn a_blocked_draft_is_scheduled_only_when_the_draft_is_turned_off() {
+    for space in SPACES {
+        let house = house().await;
+        let token = house.user("admin", Role::Admin, Some("editor")).await;
+        let uri = uri(space, "blocked");
+        house
+            .save(&token, &uri, json!({"draft": true}), StatusCode::OK)
+            .await;
+        let path = format!("content/{space}/general/blocked.typ");
+        let path = house.state.project_dir.join(path);
+        let before = std::fs::read_to_string(&path).unwrap();
+        for time in [DUE, NEW] {
+            let body = json!({"reschedule": true, "publish_at": time});
+            house
+                .save(&token, &uri, body, StatusCode::BAD_REQUEST)
+                .await;
+            let post = house.get(&token, &uri).await;
+            assert_eq!(post["schedule_blocked"], true);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+
+        house
+            .save(
+                &token,
+                &uri,
+                json!({"reschedule": true, "publish_at": DUE, "draft": false}),
+                StatusCode::OK,
+            )
+            .await;
+        grant_space_role(&house.state.pool, house.author, space, "author").await;
+        house.assert_state(space, "blocked", "scheduled").await;
+    }
+}
+
+/// Whoever cannot see the page gets the same answer as for one that does not exist.
+#[tokio::test]
+async fn a_refused_schedule_of_a_blocked_draft_tells_nobody_about_it() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    let second = house.user("second", Role::User, Some("author")).await;
+    let page = uri("wiki", "blocked");
+    house
+        .save(&token, &page, json!({"draft": true}), StatusCode::OK)
+        .await;
+    for uri in [page, uri("wiki", "missing")] {
+        let body = json!({"reschedule": true, "publish_at": NEW});
+        house.save(&second, &uri, body, StatusCode::NOT_FOUND).await;
+    }
+}
+
 /// On a page that waits for its time, `reschedule` only sets the time.
 #[tokio::test]
 async fn an_author_gives_a_waiting_page_another_time() {
