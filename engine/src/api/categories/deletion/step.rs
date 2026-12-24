@@ -55,6 +55,35 @@ pub(crate) fn set_test_limits(project: &Path, limits: BatchLimits) {
         .insert(project.to_owned(), limits);
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TestExit {
+    AfterMoves,
+    AfterCommit,
+}
+
+#[cfg(test)]
+static TEST_EXIT: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (i64, TestExit, bool)>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+pub(crate) fn set_test_exit(project: &Path, moved_at_least: i64, when: TestExit) {
+    TEST_EXIT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .insert(project.to_owned(), (moved_at_least, when, false));
+}
+
+#[cfg(test)]
+pub(crate) fn test_exit_due(project: &Path) -> bool {
+    TEST_EXIT
+        .get()
+        .and_then(|values| values.lock().unwrap().get(project).map(|value| value.2))
+        .unwrap_or(false)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StopReason {
     Publishing,
@@ -439,6 +468,28 @@ pub(crate) async fn run(
     }
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(tx).await?;
+    }
+    #[cfg(test)]
+    if let Some((threshold, when, due)) = TEST_EXIT
+        .get()
+        .and_then(|values| values.lock().unwrap().get(&state.project_dir).copied())
+        && !due
+        && job.moved_to_general + job.moved_to_target + moved_to_general + moved_to_target
+            >= threshold
+    {
+        match when {
+            TestExit::AfterMoves => std::process::exit(91),
+            TestExit::AfterCommit => {
+                TEST_EXIT
+                    .get()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .get_mut(&state.project_dir)
+                    .unwrap()
+                    .2 = true;
+            }
+        }
     }
     let moved = moved_to_general + moved_to_target;
     let posts_done = page.finished && !more_fileless && !byte_stopped && !time_stopped;

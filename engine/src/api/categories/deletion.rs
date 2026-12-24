@@ -24,6 +24,8 @@ pub(crate) use scan::FOLDER_ENTRIES_READ;
 #[cfg(test)]
 mod control_tests;
 #[cfg(test)]
+mod crash_tests;
+#[cfg(test)]
 mod runner_tests;
 
 async fn check_posts(

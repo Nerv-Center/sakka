@@ -26,6 +26,10 @@ async fn finish_batch(
 ) -> Result<bool, ApiError> {
     let commit = tx.commit().await;
     let commit_error = commit.as_ref().err().map(ToString::to_string);
+    #[cfg(test)]
+    if commit.is_ok() && step::test_exit_due(&state.project_dir) {
+        std::process::exit(92);
+    }
     match operation.finish(commit).await {
         Ok(()) => Ok(true),
         Err(error) => {

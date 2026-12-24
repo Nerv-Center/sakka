@@ -59,7 +59,12 @@ async fn setup_without_entry(tmp: &TempDir, posts: usize) -> (Arc<AppState>, i64
     (state, owner, token)
 }
 
-fn json_request(method: &str, uri: &str, token: &str, body: serde_json::Value) -> Request<Body> {
+pub(super) fn json_request(
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: serde_json::Value,
+) -> Request<Body> {
     Request::builder()
         .method(method)
         .uri(uri)
@@ -108,7 +113,7 @@ async fn create_category(state: &Arc<AppState>, token: &str, name: &str) {
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
 }
 
-async fn job(state: &Arc<AppState>, category: &str) -> Deletion {
+pub(super) async fn job(state: &Arc<AppState>, category: &str) -> Deletion {
     sqlx::query_as::<_, Deletion>(
         "SELECT * FROM category_deletions WHERE space='news' AND category=$1 ORDER BY id DESC LIMIT 1",
     )
@@ -118,7 +123,7 @@ async fn job(state: &Arc<AppState>, category: &str) -> Deletion {
     .unwrap()
 }
 
-fn files(path: &std::path::Path) -> Vec<String> {
+pub(super) fn files(path: &std::path::Path) -> Vec<String> {
     let mut names = std::fs::read_dir(path)
         .map(|entries| {
             entries
@@ -134,7 +139,7 @@ fn files(path: &std::path::Path) -> Vec<String> {
     names
 }
 
-fn content_dir(state: &AppState, space: &str, category: &str) -> std::path::PathBuf {
+pub(super) fn content_dir(state: &AppState, space: &str, category: &str) -> std::path::PathBuf {
     state.project_dir.join("content").join(space).join(category)
 }
 
