@@ -190,3 +190,43 @@ async fn an_editor_schedule_is_blocked_when_either_account_loses_access() {
         }
     }
 }
+
+/// The account that set the time has no role in the space the post was moved to.
+#[tokio::test]
+async fn a_post_moved_to_another_space_is_blocked_with_the_account() {
+    for loss in [Loss::Disabled, Loss::Deleted] {
+        for trashed in [false, true] {
+            let (pool, author, scheduler) = scheduled_by_another(LATER).await;
+            sqlx::query("INSERT INTO spaces(slug,name) VALUES('other','Other')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            crate::content_references::backfill(&pool).await.unwrap();
+            crate::permissions::set(&pool, author, "other", "author")
+                .await
+                .unwrap();
+            let mut moved = row("post", LATER, None);
+            moved.space = "other".into();
+            crate::posts::relocate(&pool, "desk", "general", "post", &moved)
+                .await
+                .unwrap();
+            // The other space does not count for a role lost in the first one.
+            crate::permissions::set(&pool, scheduler, "desk", "reader")
+                .await
+                .unwrap();
+            assert!(!is_blocked(&pool).await);
+
+            if trashed {
+                crate::posts::trash(&pool, "other", "general", "post")
+                    .await
+                    .unwrap();
+            }
+            lose(&pool, scheduler, loss).await;
+            if trashed {
+                crate::posts::restore(&pool, &moved).await.unwrap();
+            }
+            assert!(is_blocked(&pool).await, "{loss:?}, trashed: {trashed}");
+            cleanup(pool).await;
+        }
+    }
+}

@@ -13,10 +13,12 @@ use crate::post_schedules::Tx;
 use crate::{Db, Pool, content_references, reach, sq};
 
 /// Block the scheduled posts that `user` wrote or set the time of, in `space`
-/// or everywhere, before the caller takes the user's access. Only a space where
-/// the enabled account holds a write role now can lose it, so a post that got a
-/// new time after an earlier loss keeps it. A post whose time has passed stays
-/// public and is not changed, and a draft has no schedule to block.
+/// or everywhere, before the caller takes the user's access. An author can lose
+/// access only to a space where the enabled account holds a write role now, so a
+/// post that got a new time after an earlier loss keeps it. A new time names
+/// another account, so whoever set the current one needs no role, which a post
+/// moved to another space may lack. A post whose time has passed stays public
+/// and is not changed, and a draft has no schedule to block.
 /// The caller holds the publication queue, so no scheduler publishes one of
 /// them at the same time.
 pub(crate) async fn block_scheduled_in(
@@ -26,16 +28,17 @@ pub(crate) async fn block_scheduled_in(
 ) -> Result<(), sqlx::Error> {
     let now = sakka_content::dates::now_seconds();
     let posts = format!(
-        "UPDATE posts SET access_lost_at=$1 WHERE (author_id=$2 OR scheduled_by=$2) AND access_lost_at IS NULL \
-         AND draft=FALSE AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3) AND {writes}",
+        "UPDATE posts SET access_lost_at=$1 WHERE ((author_id=$2 AND {writes}) OR scheduled_by=$2) \
+         AND access_lost_at IS NULL AND draft=FALSE AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3)",
         due = reach::due_by("posts.publish_at", now),
         writes = reach::may_write("$2", "posts.space"),
     );
     let trashed = format!(
-        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE (author_id=$2 OR scheduled_by=$2) AND access_lost_at IS NULL \
+        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE access_lost_at IS NULL \
          AND reference_key IN (SELECT post.key FROM content_references post \
          JOIN content_references home ON home.key=post.owner_key WHERE home.kind='space' \
-         AND (CAST($3 AS TEXT) IS NULL OR home.slug=$3) AND {})",
+         AND (CAST($3 AS TEXT) IS NULL OR home.slug=$3) \
+         AND ((trashed_post_authors.author_id=$2 AND {}) OR trashed_post_authors.scheduled_by=$2))",
         reach::may_write("$2", "home.slug"),
     );
     for sql in [posts, trashed] {
