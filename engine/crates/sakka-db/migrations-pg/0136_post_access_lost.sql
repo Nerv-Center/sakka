@@ -32,12 +32,15 @@ BEGIN
 END; $$;
 
 -- A trashed post keeps both for its restore, the mark also when its author's
--- account is deleted meanwhile.
+-- account is deleted meanwhile. An ordinary draft gets no mark in the trash; for
+-- a post that is there already nobody knows, so draft is empty and the restore
+-- decides it from the file.
 ALTER TABLE trashed_post_authors
     DROP CONSTRAINT trashed_post_authors_author_id_fkey,
     ALTER COLUMN author_id DROP NOT NULL,
     ADD COLUMN access_lost_at BIGINT,
     ADD COLUMN scheduled_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN draft BOOLEAN,
     ADD CONSTRAINT trashed_post_authors_author_id_fkey
         FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
 

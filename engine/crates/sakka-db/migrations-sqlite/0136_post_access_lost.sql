@@ -23,12 +23,15 @@ WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
 END;
 
 -- A trashed post keeps both for its restore, the mark also when its author's
--- account is deleted meanwhile.
+-- account is deleted meanwhile. An ordinary draft gets no mark in the trash; for
+-- a post that is there already nobody knows, so draft is empty and the restore
+-- decides it from the file.
 CREATE TABLE trashed_post_authors_new (
     reference_key  TEXT PRIMARY KEY NOT NULL,
     author_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
     access_lost_at INTEGER,
-    scheduled_by   INTEGER REFERENCES users(id) ON DELETE SET NULL
+    scheduled_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    draft          BOOLEAN
 );
 INSERT INTO trashed_post_authors_new (reference_key, author_id)
     SELECT reference_key, author_id FROM trashed_post_authors;

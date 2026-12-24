@@ -18,7 +18,8 @@ use crate::{Db, Pool, content_references, reach, sq};
 /// post that got a new time after an earlier loss keeps it. A new time names
 /// another account, so whoever set the current one needs no role, which a post
 /// moved to another space may lack. A post whose time has passed stays public
-/// and is not changed, and a draft has no schedule to block.
+/// and is not changed, and a draft has no schedule to block. Whether a post
+/// trashed before the trash kept that is a draft is decided when it comes back.
 /// The caller holds the publication queue, so no scheduler publishes one of
 /// them at the same time.
 pub(crate) async fn block_scheduled_in(
@@ -34,7 +35,7 @@ pub(crate) async fn block_scheduled_in(
         writes = reach::may_write("$2", "posts.space"),
     );
     let trashed = format!(
-        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE access_lost_at IS NULL \
+        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE access_lost_at IS NULL AND draft IS NOT TRUE \
          AND reference_key IN (SELECT post.key FROM content_references post \
          JOIN content_references home ON home.key=post.owner_key WHERE home.kind='space' \
          AND (CAST($3 AS TEXT) IS NULL OR home.slug=$3) \

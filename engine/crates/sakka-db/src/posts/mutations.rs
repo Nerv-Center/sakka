@@ -101,9 +101,10 @@ pub(crate) async fn remove_row_in(
     Ok(())
 }
 
-/// Keep the author of the post row at this address, who set its time and when
-/// one of them lost access under the post's reference key, replacing what was
-/// kept for that key before, so a restore from the trash can give all back.
+/// Keep the author of the post row at this address, who set its time, when one
+/// of them lost access and whether it is a draft under the post's reference key,
+/// replacing what was kept for that key before, so a restore from the trash can
+/// give all back.
 async fn save_trashed_author_in(
     conn: &mut Connection,
     key: &str,
@@ -113,7 +114,7 @@ async fn save_trashed_author_in(
 ) -> Result<()> {
     forget_trashed_author_in(&mut *conn, key).await?;
     sqlx::query(sq(
-        "INSERT INTO trashed_post_authors (reference_key, author_id, access_lost_at, scheduled_by) SELECT $1, author_id, access_lost_at, scheduled_by FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND (author_id IS NOT NULL OR access_lost_at IS NOT NULL OR scheduled_by IS NOT NULL)",
+        "INSERT INTO trashed_post_authors (reference_key, author_id, access_lost_at, scheduled_by, draft) SELECT $1, author_id, access_lost_at, scheduled_by, draft FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND (author_id IS NOT NULL OR access_lost_at IS NOT NULL OR scheduled_by IS NOT NULL)",
     ))
     .bind(key)
     .bind(space)
@@ -130,13 +131,15 @@ struct TrashedAuthor {
     author_id: Option<i64>,
     access_lost_at: Option<i64>,
     scheduled_by: Option<i64>,
+    /// Empty for a post trashed before the trash kept it.
+    draft: Option<bool>,
 }
 
 /// Take what [`save_trashed_author_in`] kept for this reference key, removing
 /// the kept row.
 async fn take_trashed_author_in(conn: &mut Connection, key: &str) -> Result<TrashedAuthor> {
     let kept = sqlx::query_as(sq(
-        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id, access_lost_at, scheduled_by",
+        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id, access_lost_at, scheduled_by, draft",
     ))
     .bind(key)
     .fetch_optional(&mut *conn)
@@ -235,6 +238,11 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
         saved = take_trashed_author_in(&mut *conn, &record.key).await?;
     }
+    // Nobody knew whether this post was a draft, so it was marked like a
+    // scheduled one. Its file says it is an ordinary draft.
+    if saved.draft.is_none() && row.draft {
+        saved.access_lost_at = None;
+    }
     let row = PostRow {
         author_id: row.author_id.or(saved.author_id),
         ..row.clone()
@@ -245,7 +253,7 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
             "UPDATE posts SET access_lost_at=$1,scheduled_by=$2 WHERE space=$3 AND category=$4 AND slug=$5",
         ))
         .bind(saved.access_lost_at)
-        .bind(saved.scheduled_by)
+        .bind(saved.scheduled_by.filter(|_| !row.draft))
         .bind(&row.space)
         .bind(&row.category)
         .bind(&row.slug)
