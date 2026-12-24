@@ -964,20 +964,13 @@ async fn a_public_record_in_another_state_than_expected_is_not_changed() {
     );
 }
 
-/// A record that was never public is a draft, whatever its own text says: a
-/// save that takes it for a published post is refused, and turning the draft
-/// off publishes it.
+/// A record that was never public is a draft, whatever its own text says, and
+/// turning the draft off publishes it.
 #[tokio::test]
 async fn turning_the_draft_off_publishes_a_record_that_was_never_public() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token, first) = fixture(&tmp, "public", false).await;
     assert!(!first.document.metadata.draft);
-    let mut known = never_public();
-    known["draft"] = false.into();
-    let text = text_from_the_older_editor("Edited", &known);
-    assert_changed(quick_edit(&state, &token, text).await).await;
-    assert_eq!(publications(&state).await, 0);
-
     let text = text_from_the_older_editor("Edited", &never_public());
     let answer = json(quick_edit(&state, &token, text).await).await;
     let mut publish = text_from_the_older_editor("Edited", &state_in(&answer));

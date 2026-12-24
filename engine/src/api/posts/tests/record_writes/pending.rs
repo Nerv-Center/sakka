@@ -345,3 +345,44 @@ async fn text_saved_while_a_publication_waits_changes_no_setting() {
         }
     }
 }
+
+/// Nothing of the post was ever public, and reading it finds nothing, so its
+/// sender cannot learn otherwise that it is a draft again.
+#[tokio::test]
+async fn text_is_saved_after_the_first_publication_failed() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+    let operation = queue(&state, owner, &first).await;
+    fail_build(&state, &operation.id).await;
+    assert_eq!(read_state(&state, &token).await, None);
+    let text = text_from_the_older_editor("Edited", &just_published());
+    for (field, value) in [
+        ("draft", true.into()),
+        ("publish_at", LATER.into()),
+        ("visibility", serde_json::Value::from("private")),
+    ] {
+        let mut save = text.clone();
+        save[field] = value;
+        assert_changed(quick_edit(&state, &token, save).await).await;
+    }
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(head.draft_revision, first.draft_revision);
+
+    let before = publications(&state).await;
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let answer = json(response).await;
+    assert_eq!(
+        (&answer["draft"], &answer["visibility"]),
+        (&true.into(), &"public".into())
+    );
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(head.document.metadata.title, "Edited");
+    assert_eq!(publications(&state).await, before);
+
+    let mut publish = text_from_the_older_editor("Edited", &never_public());
+    publish["draft"] = false.into();
+    let response = quick_edit(&state, &token, publish).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json(response).await["draft"], false);
+}

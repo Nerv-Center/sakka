@@ -94,16 +94,20 @@ pub(super) async fn save_draft(
         .map_err(managed::record_write_error)?,
         live_version: document.live_version,
     };
-    // Between a publication and its build the sender was told that the post is no draft.
-    if !payload.expects_draft() && !judged.is_pending {
-        return Ok(SaveAnswer::Changed);
-    }
+    let changes_state = payload.changes_state(&fm);
     // The build publishes what was queued, whatever this save would store.
-    if judged.is_pending && payload.changes_state(&fm) {
+    if judged.is_pending && changes_state {
         return Err(refused(DocumentError::PublishingInProgress));
     }
+    // Between a publication and its build the sender was told that the post is no
+    // draft. After a first publication that failed only the answer to a save can
+    // say otherwise, because reading finds no post.
+    let misses_failure = !payload.expects_draft() && !judged.is_pending;
+    if misses_failure && (changes_state || judged.live_version.is_some()) {
+        return Ok(SaveAnswer::Changed);
+    }
     let blocked = document.status.state == PostState::ScheduleBlocked;
-    let payload = &if judged.is_pending {
+    let payload = &if judged.is_pending || misses_failure {
         payload.text_only()
     } else {
         payload.without_expected_of_draft(fm.visibility)
