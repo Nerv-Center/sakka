@@ -315,7 +315,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
       schedulePreview()
     },
     onSave() {
-      if (!isEditing.value || isDirty.value) {
+      if (!isEditing.value || needsSave.value) {
         if (postStatus.value === 'draft') saveDraft()
         else updatePublished()
       }
@@ -373,7 +373,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // --- Save ---
   const {
     saving, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, cancelRename, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
@@ -398,11 +398,13 @@ export function usePostEditor(onMissing: (message: string) => void) {
   })
   const errors = computed(() => [...new Set([error.value, autosaveError.value])].filter(message => message !== ''))
   function dismissError(message: string) {
-    if (error.value === message) error.value = ''
+    if (error.value === message) { cancelRename(); error.value = '' }
     if (autosaveError.value === message) autosaveError.value = ''
   }
   // After a save without an answer it is not known whether the server has what the form shows.
   const isDirty = computed(() => formChanged.value || isUnsure.value)
+
+  const needsSave = computed(() => isDirty.value || saveState.value === 'error')
 
   // The page takes no input while the block ends, which also takes the focus from it.
   let typedIn: Element | null = null
@@ -517,7 +519,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   async function handleRenameSlugFromRail() {
     if (renamingFromRail) return
     const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)
-    if (!newSlug || newSlug === slug.value) return
+    if (!newSlug || newSlug === slug.value) { cancelRename(); return }
     if (!isEditing.value) return handleSlugRename(newSlug)
 
     // Keep a rejected prompt answer out of the form and subsequent autosaves.
@@ -640,7 +642,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Keyboard shortcuts ---
   useEditorKeybindings({
-    isEditing, isDirty, postStatus,
+    isEditing, isDirty: needsSave, postStatus,
     showPreview, focusMode,
     saveDraft, updatePublished,
   })

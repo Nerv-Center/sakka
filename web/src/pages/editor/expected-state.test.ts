@@ -212,6 +212,62 @@ describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
   })
 })
 
+describe.each(['blog', 'notes', 'wiki'])('a new address in %s that is refused because the post has changed', space => {
+  const ctrlS = () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true })) }
+  async function rename(title?: string) {
+    await open(space, { publish_at: later })
+    if (title) state.title.value = title
+    server.post.publish_at = other
+    vi.stubGlobal('prompt', () => 'due-soon')
+    await editor.handleRenameSlugFromRail()
+    await flushPromises()
+    expect([server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value]).toEqual(['due', 'error', true, [CHANGED]])
+  }
+
+  it.each([['Save', press], ['Ctrl+S', ctrlS]])('goes out with the next press of %s, and only once', async (_, act) => {
+    await rename()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).toHaveBeenCalledTimes(1)
+    act()
+    await flushPromises()
+    expect([server.post.slug, onServer().publish_at, editor.saveState.value, editor.errors.value]).toEqual(['due-soon', other, 'saved', []])
+    server.post.slug = 'due-later'
+    await type('Edited', space)
+    expect([server.post.slug, updatePost.mock.calls.at(-1)![3].slug]).toEqual(['due-later', undefined])
+  })
+
+  it.each([
+    ['the person cancels the next question', async () => { vi.stubGlobal('prompt', () => null); await editor.handleRenameSlugFromRail() }],
+    ['the person closes the message', () => editor.dismissError(CHANGED)],
+  ])('is forgotten when %s', async (_, cancel) => {
+    await rename()
+    await cancel()
+    expect(editor.errors.value).toEqual([])
+    await type('Edited', space)
+    expect(server.post).toMatchObject({ title: 'Edited', slug: 'due' })
+  })
+
+  it('is still asked for after another failure', async () => {
+    await rename()
+    updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
+    press()
+    await flushPromises()
+    press()
+    await flushPromises()
+    expect(server.post.slug).toBe('due-soon')
+  })
+
+  it('is kept by an automatic save, which does not ask for it', async () => {
+    await rename('One')
+    await vi.advanceTimersByTimeAsync(5000)
+    const saved = space !== 'blog'
+    expect([server.post.title, server.post.slug, editor.saveState.value, editor.postChanged.value, editor.errors.value]).toEqual([saved ? 'One' : 'Due', 'due', 'error', true, [CHANGED]])
+    press()
+    await flushPromises()
+    expect(server.post).toMatchObject({ title: 'One', slug: 'due-soon' })
+  })
+})
+
 describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
   /** Its time passes while it is open. The account that set the time lost access, so the scheduler makes it a draft. */
   async function openAndBlock() {
