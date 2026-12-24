@@ -60,7 +60,7 @@ type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredSt
 
 const VISIBILITIES = ['private', 'unlisted', 'public']
 
-/** Whether more people may read the post `now` than one that was `known`. A draft is hidden from all of them. */
+/** Whether the post `now` is no draft, and is or will be readable by more people than with the visibility that was `known`. */
 function isMoreVisible(now: PostState, known: PostState): boolean {
   return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
