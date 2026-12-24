@@ -10,6 +10,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useEditorState } from '@/composables/useEditorState'
 import { noteRoute } from '@/utils/note-paths'
 import { CHANGED, postServer, type PostServer } from '@/utils/post-server-test-fixtures'
+import { localTimeValue } from '@/utils/publication-date'
 import { usePostEditor } from './usePostEditor'
 
 const { getPost, updatePost, createPost } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createPost: vi.fn() }))
@@ -262,6 +263,15 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     expect([updatePost.mock.calls.length, server.post.title, server.post.draft, server.post.publish_at]).toEqual([1, 'Due', true, later])
     expect([editor.saveState.value, editor.error.value]).toEqual(['error', CHANGED])
   })
+})
+
+it('takes a page that somebody else scheduled for the same time as scheduled', async () => {
+  await open('wiki', { publish_at: later })
+  server.post.publish_at = '2099-05-05T10:00:00Z'
+  editor.scheduleTime.value = localTimeValue('2099-05-05T10:00:00Z')
+  editor.confirmSchedule()
+  await flushPromises()
+  expect([server.post.publish_at, editor.saveState.value, editor.error.value]).toEqual(['2099-05-05T10:00:00Z', 'saved', ''])
 })
 
 /** Without a time in the request, the server publishes a draft at once. */

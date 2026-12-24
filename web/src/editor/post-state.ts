@@ -29,8 +29,13 @@ export function dueTime({ draft, publishAt, isBlocked }: PostState): string | nu
   return isOver ? null : publishAt || null
 }
 
+/** Whether both are the same point in time, or both none. */
+function isSameTime(a: string | null, b: string | null): boolean {
+  return a === b || (a !== null && b !== null && Date.parse(a) === Date.parse(b))
+}
+
 export function isSamePublication(a: PostState, b: PostState): boolean {
-  return a.draft === b.draft && a.isBlocked === b.isBlocked && dueTime(a) === dueTime(b)
+  return a.draft === b.draft && a.isBlocked === b.isBlocked && isSameTime(dueTime(a), dueTime(b))
 }
 
 /** What the request makes of the form `before`. */
@@ -62,7 +67,7 @@ export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared
   const asked: PostState = { ...(request.asked ?? sent), isBlocked: known.isBlocked && !endsBlock && !request.asked }
   if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
   // The dialogs of the other buttons show the visibility the post is published with.
-  const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && (sent.publishAt || null) === (known.publishAt || null)
+  const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && isSameTime(sent.publishAt || null, known.publishAt || null)
   return isPlain && isSamePublication(now, known)
 }
 

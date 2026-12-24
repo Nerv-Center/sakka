@@ -53,6 +53,12 @@ it.each<[string, Partial<EditorForm>, SaveRequest, string | null, boolean, Sent]
   expect(sent.tags).not.toBe(before.tags)
 })
 
+it('compares times as points in time', () => {
+  for (const same of ['2099-01-01T09:30:20.000Z', '2099-01-01T10:30:20+01:00']) expect(isSamePublication(scheduled, post({ publishAt: same }))).toBe(true)
+  expect(isSamePublication(scheduled, post({ publishAt: '2099-01-01T09:30:00Z' }))).toBe(false)
+  expect([isSamePublication(post({ publishAt: 'soon' }), post({ publishAt: 'later' })), isSamePublication(post({ publishAt: 'soon' }), post({ publishAt: 'soon' }))]).toEqual([false, true])
+})
+
 const save: SaveRequest = {}
 type Case = [string, SaveRequest, Partial<PostState>, PostState, PostState, boolean, endsBlock?: boolean]
 it.each<Case>([
@@ -67,6 +73,7 @@ it.each<Case>([
   ['Save after somebody made the post a draft', save, {}, post(), draft, false],
   ['Save after somebody gave another time', save, { publishAt: later }, scheduled, post({ publishAt: other }), false],
   ['Save after the schedule was blocked', save, { publishAt: later }, scheduled, blocked, false],
+  ['Save with the time of the post in another format', save, { publishAt: '2099-01-01T09:30:20.000Z' }, scheduled, post({ publishAt: later, visibility: 'private' }), true],
   ['Publish on a post that is published by now', { action: 'publish' }, {}, draft, post(), true],
   ['Publish on a post with another visibility by now', { action: 'publish' }, { visibility: 'private' }, post({ draft: true, visibility: 'private' }), draft, false],
 ])('decides about %s', (_, request, sent, known, now, expected, endsBlock = false) => {
