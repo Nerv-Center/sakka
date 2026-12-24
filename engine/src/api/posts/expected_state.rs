@@ -96,10 +96,9 @@ impl UpdatePost {
                 .is_some_and(|sent| sent != visibility)
     }
 
-    /// The save without what the sender knows the post to have. When the draft
-    /// state changes, time and visibility count as sent. A draft that is turned
-    /// off without a time is published at once, and it gets the visibility that
-    /// the sender knows: the stored working draft may have another one.
+    /// The save without what the post already has. The time counts as sent when
+    /// the draft state changes: a draft that is turned off without one is
+    /// published at once.
     pub(super) fn without_expected(mut self) -> Self {
         let Some(expected) = &self.expected_state else {
             return self;
@@ -107,13 +106,8 @@ impl UpdatePost {
         if self.draft == Some(expected.draft) {
             self.draft = None;
         }
-        if self.draft.is_some() {
-            let known = &expected.visibility;
-            self.visibility.get_or_insert_with(|| known.clone());
-            return self;
-        }
         let time = expected.publish_at.as_deref().unwrap_or_default();
-        if self.publish_at.as_deref() == Some(time) {
+        if self.draft.is_none() && self.publish_at.as_deref() == Some(time) {
             self.publish_at = None;
         }
         if self.visibility.as_ref() == Some(&expected.visibility) {
@@ -123,20 +117,29 @@ impl UpdatePost {
     }
 
     /// [`Self::without_expected`] for a post that is not public and whose working
-    /// draft has the visibility `stored`. A sender that changes neither the draft
-    /// state nor the visibility may know the one of the live copy. The narrower
-    /// of both is stored, so that the answer never names a wider one than the
-    /// sender knew.
+    /// draft has the visibility `stored`, which the sender may not know: reading
+    /// the post tells the one of its live copy. Only a sender that asks for a
+    /// wider visibility than it knows gets one, else the narrower of its own and
+    /// `stored` is kept.
     pub(super) fn without_expected_of_draft(self, stored: PostVisibility) -> Self {
-        let mut save = self.without_expected();
-        if let Some(expected) = &save.expected_state
-            && save.draft.is_none()
-            && save.visibility.is_none()
-        {
-            let known = PostVisibility::from_stored(&expected.visibility);
-            save.visibility = Some(known.narrower(stored).to_string());
+        let Some(expected) = &self.expected_state else {
+            return self;
+        };
+        let known = PostVisibility::from_stored(&expected.visibility);
+        let visibility = match self.visibility.clone() {
+            None => Some(known.narrower(stored).to_string()),
+            Some(sent) => match PostVisibility::parse(&sent) {
+                Some(value) if value.narrower(known) == value => {
+                    Some(value.narrower(stored).to_string())
+                }
+                // Stored as sent, or refused where the request is applied.
+                _ => Some(sent),
+            },
+        };
+        Self {
+            visibility,
+            ..self.without_expected()
         }
-        save
     }
 }
 

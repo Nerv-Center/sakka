@@ -16,6 +16,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 mod pending;
+mod visibility;
 
 async fn create_record(
     state: &AppState,
@@ -711,9 +712,9 @@ async fn assert_conflict(response: Response) {
 }
 
 /// Reading a withdrawn record tells the visibility of its live copy, and its
-/// working draft may have another.
+/// working draft may have another. Neither makes the other wider.
 #[tokio::test]
-async fn a_withdrawn_record_is_published_with_the_visibility_its_sender_knows() {
+async fn a_withdrawn_record_is_published_with_the_narrower_visibility() {
     for (live, working) in [("private", "public"), ("public", "private")] {
         for sends_visibility in [true, false] {
             let tmp = TempDir::new().unwrap();
@@ -727,8 +728,8 @@ async fn a_withdrawn_record_is_published_with_the_visibility_its_sender_knows() 
             }
             let response = quick_edit(&state, &token, publish).await;
             assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(json(response).await["visibility"], live);
-            assert_eq!(queued_visibility(&state).await, live);
+            assert_eq!(json(response).await["visibility"], "private");
+            assert_eq!(queued_visibility(&state).await, "private");
         }
     }
 }
