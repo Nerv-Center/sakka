@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { EditorForm } from './editor-form'
+import { dueTime, isSamePublication, maySendAgain, prepare, type PostState, type SaveRequest } from './post-state'
+
+const NOW = '2026-12-01T12:00:00Z', passed = '2026-11-01T09:30:20Z', later = '2099-01-01T09:30:20Z', other = '2099-02-02T09:30:00Z'
+beforeEach(() => { vi.useFakeTimers({ now: new Date(NOW) }) })
+afterEach(() => { vi.useRealTimers() })
+
+const post = (fields: Partial<PostState> = {}): PostState => ({ draft: false, publishAt: null, visibility: 'public', isBlocked: false, ...fields })
+const form = (fields: Partial<EditorForm>): EditorForm => ({
+  title: 'Due', body: 'Text', tags: ['a'], summary: '', byline: '', draft: false, date: '2026-10-27', publishAt: null, visibility: 'public', sticky: false,
+  parentCategory: null, parentSlug: null, license: null, cover: null, customSlug: '', slugEditing: false, slugManuallyEdited: false, versionNote: '', ...fields,
+})
+const draft = post({ draft: true }), scheduled = post({ publishAt: later }), blocked = post({ publishAt: later, isBlocked: true })
+
+it.each<[string, PostState, string | null]>([
+  ['no time', post(), null], ['an empty time', post({ publishAt: '' }), null], ['a time to come', scheduled, later], ['a time that has passed', post({ publishAt: passed }), null],
+  ['a passed time that is blocked', post({ publishAt: passed, isBlocked: true }), passed], ['a passed time of a draft', post({ publishAt: passed, draft: true }), passed],
+])('with %s a post is due at the time that decides about it', (_, state, expected) => {
+  expect(dueTime(state)).toBe(expected)
+})
+
+it('is the same publication when the time has passed or is gone, but not with another draft state, time or block', () => {
+  expect(isSamePublication(post({ publishAt: passed }), post())).toBe(true)
+  for (const state of [draft, scheduled, blocked]) expect(isSamePublication(state, post())).toBe(false)
+  expect(isSamePublication(scheduled, blocked)).toBe(false)
+  expect(isSamePublication(scheduled, post({ publishAt: other }))).toBe(false)
+})
+
+type Sent = [draft: boolean, publishAt: string | null, endsBlock: boolean]
+it.each<[string, Partial<EditorForm>, SaveRequest, string | null, boolean, Sent]>([
+  ['the text of an article', {}, {}, null, false, [false, null, false]],
+  ['the text of a scheduled post', { publishAt: later }, {}, null, false, [false, later, false]],
+  ['a draft, whose time goes', { draft: true, publishAt: later }, { action: 'draft' }, null, false, [true, null, false]],
+  ['the text of a draft', { draft: true, publishAt: later }, {}, null, false, [true, later, false]],
+  ['Publish', { draft: true, publishAt: later }, { action: 'publish' }, null, false, [false, null, false]],
+  ['Schedule', { draft: true, publishAt: later }, { action: 'schedule' }, null, false, [false, later, false]],
+  ['a time in the minute it has', { publishAt: later }, { action: 'schedule', newTime: '2099-01-01T09:30:00.000Z' }, null, false, [false, later, false]],
+  ['another time', { publishAt: later }, { action: 'schedule', newTime: other }, null, false, [false, other, false]],
+  ['the text of a blocked post', { publishAt: '2026-11-01T09:30:00Z' }, {}, passed, false, [false, passed, false]],
+  ['a blocked post for a new time', { publishAt: later }, {}, passed, false, [false, later, true]],
+  ['the blocked time again', { publishAt: passed }, { action: 'schedule', newTime: passed }, passed, false, [false, passed, true]],
+  ['a blocked post at once', { publishAt: passed }, { action: 'publish' }, passed, false, [false, null, true]],
+  ['a blocked draft as a draft', { draft: true, publishAt: passed }, { action: 'draft' }, passed, false, [true, passed, false]],
+  ['a blocked post without its time', { publishAt: null }, {}, passed, false, [false, null, true]],
+  ['the blocked post of another author without its time', { publishAt: null }, {}, passed, true, [false, passed, false]],
+  ['the blocked post of another author as a draft', { publishAt: later }, { action: 'draft' }, passed, true, [true, passed, false]],
+])('sends %s', (_, fields, request, blockedTime, limited, expected) => {
+  const before = form(fields)
+  const { before: kept, sent, endsBlock } = prepare(before, request, blockedTime, limited)
+  expect([sent.draft, sent.publishAt, endsBlock]).toEqual(expected)
+  expect([kept, sent.tags]).toEqual([form(fields), ['a']])
+  expect(sent.tags).not.toBe(before.tags)
+})
+
+const save: SaveRequest = {}
+it.each<[string, SaveRequest, Partial<PostState>, PostState, PostState, boolean]>([
+  ['the automatic save after any change', { isAutomatic: true }, { draft: true }, draft, post(), true],
+  ['Save after only the visibility became narrower', save, {}, post(), post({ visibility: 'private' }), true],
+  ['Save after the time passed as planned', save, { publishAt: passed }, post({ publishAt: passed }), post(), true],
+  ['Save draft after somebody published the draft', { action: 'draft' }, draft, draft, post(), false],
+  ['Save after somebody made the post a draft', save, {}, post(), draft, false],
+  ['Save after somebody gave another time', save, { publishAt: later }, scheduled, post({ publishAt: other }), false],
+  ['Save after the schedule was blocked', save, { publishAt: later }, scheduled, blocked, false],
+  ['Publish on a post that is published by now', { action: 'publish' }, {}, draft, post(), true],
+  ['Publish on a post with another visibility by now', { action: 'publish' }, { visibility: 'private' }, post({ draft: true, visibility: 'private' }), draft, false],
+])('decides about %s', (_, request, sent, known, now, expected) => {
+  expect(maySendAgain(request, post(sent), known, now)).toBe(expected)
+})
