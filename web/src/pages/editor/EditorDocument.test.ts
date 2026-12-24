@@ -8,7 +8,6 @@ import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
-import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import WikiPageHead from '@/components/editor/WikiPageHead.vue'
 import EditorDocument from './EditorDocument.vue'
 
@@ -103,18 +102,15 @@ describe('EditorDocument meta rail actions', () => {
 it('takes no input in the page, its floating rail and its dialogs while the block of the post ends', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const endingBlock = ref(false)
-  openDialog = ref('publish')
+  openDialog = ref('license')
   const wrapper = mountLayout('floating', 'right', { endingBlock, isNotesMode: ref(true) })
   const closed = () => [
-    wrapper.getComponent(NoteHead), wrapper.getComponent(EditorMetaRail), wrapper.getComponent(PublishingBlock),
+    wrapper.getComponent(NoteHead), wrapper.getComponent(EditorMetaRail), wrapper.getComponent(LicenseBlock),
   ].map(part => part.element.closest('[inert]') !== null)
   expect(closed()).toEqual([false, false, false])
   endingBlock.value = true
   await nextTick()
   expect(closed()).toEqual([true, true, true])
-  openDialog.value = 'license'
-  await nextTick()
-  expect(wrapper.getComponent(LicenseBlock).element.closest('[inert]')).not.toBeNull()
   openDialog.value = 'cover'
   await nextTick()
   expect(wrapper.getComponent(CoverBlock).element.closest('[inert]')).not.toBeNull()

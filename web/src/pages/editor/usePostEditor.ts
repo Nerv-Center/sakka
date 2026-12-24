@@ -54,7 +54,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postId,
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, blockedTime, stored, timeRemoved, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
     isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, init: initState, loadPost, reset: resetState,
   } = es
@@ -379,7 +379,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, isLiveMode, blockedTime, stored, timeRemoved, limitedEditing, isDirty, error,
+    isEditing, postStatus, blockedTime, stored, limitedEditing, isDirty, error,
     takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
     draftAutosave,
     reloadHistory() {
@@ -406,7 +406,6 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // same intervalMs as the local-draft autosave so the two cadences stay in
   // sync. Blog mode keeps the explicit Save/Publish workflow — the gate
   // inside useLiveBackendAutosave short-circuits before any fire.
-  const isChoosingTime = () => document.activeElement?.getAttribute('type') === 'datetime-local'
   const liveBackendAutosave = useLiveBackendAutosave({
     isLiveMode,
     isDirty,
@@ -414,12 +413,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     postStatus,
     saveDraft,
     updatePublished,
-    isChoosingTime,
     intervalMs: autosaveIntervalMs,
-  })
-  // Until this is saved, the server still publishes the page at its time.
-  watch(timeRemoved, removed => {
-    if (removed && formLoaded.value && active && !isChoosingTime()) saveDraft()
   })
 
   // --- Image editor ---
@@ -532,7 +526,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   })
 
   // --- Dialogs (from ··· menu) ---
-  const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+  const openDialog = ref<'license' | 'cover' | null>(null)
 
   // --- Quick settings popover (left rail gear button) ---
   const quickSettingsOpen = ref(false)
@@ -827,11 +821,11 @@ export function usePostEditor(onMissing: (message: string) => void) {
   }
   function beforeUnload(event: BeforeUnloadEvent) {
     const preserved = preserveDraft()
-    if (saving.value || !preserved || timeRemoved.value) { event.preventDefault(); event.returnValue = '' }
+    if (saving.value || !preserved) { event.preventDefault(); event.returnValue = '' }
   }
   async function prepareLeave() {
-    const saved = await prepareToLeave()
-    return preserveDraft() && saved
+    await prepareToLeave()
+    return preserveDraft()
   }
   onBeforeRouteLeave(prepareLeave)
   onBeforeRouteUpdate(async to => {

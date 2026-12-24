@@ -48,11 +48,9 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     effectiveSlug: computed(() => 'test-slug'),
     isEditing: computed(() => false),
     postStatus: computed(() => 'draft'),
-    isLiveMode: ref(false),
     blockedTime: ref(null),
     limitedEditing: ref(false),
     stored: ref(null),
-    timeRemoved: computed(() => false),
     error: ref(''),
     isDirty: ref(false),
     takeSnapshot: vi.fn(),
@@ -240,14 +238,11 @@ describe('useEditorSave', () => {
       ['an earlier time', '2026-10-01T09:00:00.000Z'], ['a half-typed year', '0020-01-01T09:00:00.000Z'],
       ['the same time in other text', '2026-12-26T09:00:00.000Z'], ['no time that can be read', 'soon'],
     ])('saves only the text of a blocked draft with %s', async (_, entered) => {
-      for (const live of [true, false]) {
-        const { opts, editor } = open(true)
-        opts.isLiveMode.value = live
-        opts.publishAt.value = entered
-        await editor.saveDraft()
-        expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
-        expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([true, time, time])
-      }
+      const { opts, editor } = open(true)
+      opts.publishAt.value = entered
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+      expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([true, time, time])
       expect(getPost).not.toHaveBeenCalled()
     })
 
@@ -267,12 +262,10 @@ describe('useEditorSave', () => {
     })
 
     it.each([
-      ['a note without a time', true, true, null], ['an article without a time', false, true, null],
-      ['an article with a new time', false, true, newTime], ['an article that was no draft', false, false, time],
-    ])('keeps the blocked time when an administrator saves %s as a draft', async (_, live, isDraft, entered) => {
+      ['an article without a time', true, null], ['an article with a new time', true, newTime], ['an article that was no draft', false, time],
+    ])('keeps the blocked time when an administrator saves %s as a draft', async (_, isDraft, entered) => {
       const { opts, editor } = open(isDraft)
       opts.limitedEditing.value = true
-      opts.isLiveMode.value = live
       opts.publishAt.value = entered
       await editor.saveDraft()
       expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
@@ -280,10 +273,9 @@ describe('useEditorSave', () => {
       expect(getPost).not.toHaveBeenCalled()
     })
 
-    it.each([['page', true], ['article', false]])('changes nothing about a blocked %s whose time an administrator removes', async (_, live) => {
+    it('changes nothing about a blocked article whose time an administrator removes', async () => {
       const { opts, editor } = open(false)
       opts.limitedEditing.value = true
-      opts.isLiveMode.value = live
       opts.publishAt.value = null
       await editor.updatePublished()
       expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))

@@ -1,7 +1,7 @@
-import { ref, computed, watch, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, getCurrentScope, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { createPost, updatePost, deletePost, getPost } from '@/api/client'
-import { HttpError, SignedOutError } from '@/api/http-error'
+import { HttpError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
@@ -21,14 +21,10 @@ interface UseEditorSaveOptions extends EditorFormRefs {
   effectiveSlug: ComputedRef<string>
   isEditing: ComputedRef<boolean>
   postStatus: ComputedRef<string>
-  /** Whether the space holds notes or wiki pages, which have no Schedule button. */
-  isLiveMode: Ref<boolean>
   /** The stored publish time that does not publish the post; a save with another time ends that. */
   blockedTime: Ref<string | null>
   /** The draft state and publish time the server has. */
   stored: Ref<StoredState | null>
-  /** Whether the form takes the time from a page that is not public yet, which makes it a draft. */
-  timeRemoved: ComputedRef<boolean>
   /** Whether the user may change only a part of the post; that ends with the block. */
   limitedEditing: Ref<boolean>
   isDirty: Ref<boolean>
@@ -48,14 +44,6 @@ interface UseEditorSaveOptions extends EditorFormRefs {
 function isSameMinute(a: string, b: string): boolean {
   const minute = (time: string) => Math.floor(Date.parse(time) / 60_000)
   return a === b || minute(a) === minute(b)
-}
-
-/**
- * Whether the server refused the save because the session ended, the user has no access, or the post or something
- * it names is gone.
- */
-function isRefusal(error: unknown): boolean {
-  return (error instanceof HttpError || error instanceof SignedOutError) && [401, 403, 404].includes(error.status)
 }
 
 /** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
@@ -85,12 +73,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const lastSavedAt = ref<number | null>(null)
   let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
   let leaving = false
-  /** The error of a save that the server refuses again while the form stays the same, or null. */
-  let refusal: string | null = null
-  let refusalShown = false
-  let formChanges = 0
-  watch(() => readEditorForm(opts), () => { formChanges++; refusal = null; refusalShown = false }, { flush: 'sync' })
-  let deleted = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
   /** The first thing the form still needs before it can be saved, in the order the form asks for them; null when complete. */
@@ -120,8 +102,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const time = blockedTime === null ? null : before.publishAt
     const hasOldTime = blockedTime !== null && time !== null && isSameMinute(time, blockedTime)
     const hasNewTime = time !== null && !hasOldTime && new Date(time) > new Date()
-    if (action === undefined && opts.timeRemoved.value) action = 'draft'
-    if (action === 'draft' && before.draft && hasNewTime && opts.isLiveMode.value) action = 'schedule'
     if (action) sent.draft = action === 'draft'
     // A blocked draft leaves that state only for a time still to come, or for none. Any other time is not saved.
     // An administrator could not open the draft of another author without its blocked time.
@@ -137,7 +117,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
     const oldDraftKey = opts.draftAutosave.draftKey()
-    const changesBefore = formChanges
     saving.value = true
     endingBlock.value = endsBlock && opts.limitedEditing.value && !publishes
     saveFailed.value = false
@@ -196,8 +175,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           opts.draftAutosave.clearDraft(oldDraftKey)
         }
       } else opts.draftAutosave.clearDraft(oldDraftKey)
-      refusal = null
-      refusalShown = false
       saveStatus.value = 'saved'
       lastSavedAt.value = Date.now()
       if (endsBlock) {
@@ -209,8 +186,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         return `/editor/${space}/${category}/${result.slug}`
       }
     } catch (e: unknown) {
-      refusal = isRefusal(e) && formChanges === changesBefore ? toErrorMessage(e, 'Save failed') : null
-      if (refusal === null) refusalShown = false
       if (stillCurrent()) {
         saveFailed.value = true
         opts.error.value = toErrorMessage(e, 'Save failed')
@@ -249,40 +224,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     await save(opts.postStatus.value === 'draft' ? 'draft' : undefined, newSlug)
   }
 
-  /**
-   * Waits for a running save, and saves a page whose time was removed: the server would still publish it. False when
-   * that failed. When the same save would be refused again, an attempt may leave once the error has been shown.
-   */
-  async function prepareToLeave(): Promise<boolean> {
-    const shownBefore = refusalShown
+  async function prepareToLeave() {
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
     while (pendingSave) await pendingSave
-    if (!opts.timeRemoved.value || deleted) return true
-    if (refusal !== null) return leaveAfterRefusal(refusal, shownBefore)
-    if (missingReason.value) {
-      leaving = false
-      opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
-      return false
-    }
-    const operation = doSave()
-    pendingSave = operation
-    await operation
-    pendingSave = null
-    if (!opts.timeRemoved.value) return true
-    if (refusal !== null) return leaveAfterRefusal(refusal, shownBefore)
-    // The editor stays open, so a later save may change its address again.
-    leaving = false
-    return false
-  }
-
-  /** Shows the error, unless it was shown before this attempt to leave began. */
-  function leaveAfterRefusal(message: string, shownBefore: boolean): boolean {
-    if (shownBefore && refusalShown) return true
-    refusalShown = true
-    leaving = false
-    opts.error.value = message
-    return false
   }
 
   async function duplicate() {
@@ -334,7 +279,6 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     try {
       await deletePost(opts.selectedSpace.value, opts.selectedCategory.value, opts.slug.value)
       if (disposed) return
-      deleted = true
       opts.draftAutosave.clearDraft()
       await router.push('/posts')
     } catch (e: unknown) {

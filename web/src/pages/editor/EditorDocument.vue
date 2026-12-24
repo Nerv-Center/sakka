@@ -6,7 +6,6 @@
    admin-chrome sweep, so this file is exempt from the gray/accent token rules. */
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
-import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
 import QuickSettingsPopover from '@/components/editor/QuickSettingsPopover.vue'
@@ -610,10 +609,6 @@ const { relative } = useUiDates()
     </div>
 
     <!-- Settings dialogs (from ··· menu) -->
-    <EditorDialog v-if="openDialog === 'publish'" :title="t('pages.editorPage.publishSettingsTitle')" @close="openDialog = null">
-      <div :inert="endingBlock || undefined"><PublishingBlock zone="panel" /></div>
-    </EditorDialog>
-
     <EditorDialog v-if="openDialog === 'license'" :title="t('pages.editorPage.licenseTitle')" @close="openDialog = null">
       <div :inert="endingBlock || undefined"><LicenseBlock zone="panel" /></div>
     </EditorDialog>

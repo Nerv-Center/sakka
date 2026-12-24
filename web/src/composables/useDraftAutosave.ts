@@ -1,6 +1,5 @@
 import { ref, type Ref } from 'vue'
 import { applyEditorForm, readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
-import { postStatus } from '@/utils/post-status'
 
 type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags' | 'summary' | 'draft'> & {
   space?: string
@@ -15,8 +14,6 @@ interface DraftFields extends EditorFormRefs {
   isNew: Ref<boolean>
   /** Whether the user may change only a part of the post. */
   limitedEditing: Ref<boolean>
-  /** Whether the form takes the time from a page that is not public yet, which makes it a draft. */
-  timeRemoved: Ref<boolean>
   /** Whether readers see the post now, as the server has it. */
   isPublic: () => boolean
   /** Whether posts in the space save without a button. */
@@ -71,9 +68,7 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     cancelPending()
     const key = draftKey()
     if (!key) return false
-    const form = readEditorForm(fields)
-    // The copy may be opened after the time has passed, or after a save that did not answer.
-    const data: DraftData = { ...form, draft: form.draft || fields.timeRemoved.value, serverHash: currentServerHash, timestamp: Date.now() }
+    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now() }
     if (!fields.slug.value) { data.space = fields.selectedSpace.value; data.category = fields.selectedCategory.value }
     const copy = JSON.stringify(data)
     try { localStorage.setItem(key, copy); ownCopy = copy; return true }
@@ -84,18 +79,14 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
     draftTimer = setTimeout(persistDraft, opts.intervalMs?.value ?? 2000)
   }
   /**
-   * The copy as the form takes it. A copy does not take a public post away from its readers, and does not publish a
-   * draft: the server may have it as one because a save got no answer. Where posts save by themselves, a public post
-   * also keeps its time when the time of the copy would hide it, and any post keeps its time when the copy has none
-   * and is no draft: the time was set after the copy was written.
+   * The copy as the form takes it. Where posts save by themselves, only the buttons and the server change whether and
+   * when a post is public, so it keeps its draft state and its time. Elsewhere a copy does not take a public post away
+   * from its readers, and does not publish a draft: the server may have it as one because a save got no answer.
    */
   function takenFrom(data: DraftData): DraftData {
     if (fields.isNew.value) return data
-    const isPublic = fields.isPublic()
-    const hides = isPublic && postStatus({ draft: false, publish_at: data.publishAt }) !== 'published'
-    const keepsTime = fields.savesItself() && (hides || (!data.publishAt && !data.draft))
-    const draft = !isPublic && (fields.draft.value || data.draft)
-    return { ...data, draft, ...(keepsTime ? { publishAt: fields.publishAt.value } : {}) }
+    if (fields.savesItself()) return { ...data, draft: fields.draft.value, publishAt: fields.publishAt.value }
+    return { ...data, draft: !fields.isPublic() && (fields.draft.value || data.draft) }
   }
   /** Puts the copy into the form, without the fields that the user may no longer change. */
   function applyCopy(data: DraftData) {

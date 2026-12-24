@@ -64,18 +64,7 @@ function isPublic(): boolean {
   return stored.value !== null && blockedTime.value === null && stateOf(stored.value) === 'published'
 }
 
-/**
- * Whether the form takes the time from a post that is not public yet, and this is not saved. It stays so when the
- * time passes before the save: the writer took it away while the post was hidden. Notes and wiki pages save by themselves,
- * so such a page becomes a draft instead of being published. An administrator cannot take a blocked time away.
- */
-const timeRemoved = computed(() => {
-  if (publishAt.value || limitedEditing.value) return false
-  if (!savesItself()) return false
-  return stored.value !== null && !stored.value.draft && !isPublic()
-})
-
-const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value || timeRemoved.value, publishAt: publishAt.value }))
+const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value, publishAt: publishAt.value }))
 
 /** Whether the schedule is blocked: true until the form has another time, or none, which an administrator cannot save. */
 const scheduleBlocked = computed(() => blockedTime.value !== null &&
@@ -174,7 +163,7 @@ export function useEditorState() {
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed
-    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, timeRemoved,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked,
     // Methods
     clientSlugify, init, loadPost, reset, isPublic, savesItself,
   }

@@ -14,7 +14,6 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  *
  * The save function is chosen at fire time based on `postStatus`:
  *   - 'draft'  → `saveDraft()`   (creates the post or updates the draft)
- *                (also a scheduled page whose time was removed)
  *   - else     → `updatePublished()` (updates an already-live post in place)
  *
  * Guards:
@@ -22,8 +21,6 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  *   - Skip when there's nothing dirty (avoids no-op API calls).
  *   - Skip when a save is already in flight (`saving === true`). The trailing
  *     edge of the next doc change will pick it up.
- *   - Wait while the user is in the field of the publication time. An
- *     incomplete time would be saved as another time, or publish the post.
  */
 export interface UseLiveBackendAutosaveOptions {
   /** Reactive: whether the current space is live (notes/wiki). */
@@ -38,8 +35,6 @@ export interface UseLiveBackendAutosaveOptions {
   saveDraft: () => void
   /** Update an already-published post in place. */
   updatePublished: () => void
-  /** Whether the user is in the field of the publication time. */
-  isChoosingTime: () => boolean
   /** Reactive debounce delay (ms). Same source as the local-draft autosave so
    *  the two cadences stay in lock-step. */
   intervalMs: Ref<number>
@@ -69,9 +64,9 @@ export function useLiveBackendAutosave(
     timer = null
     if (!opts.isLiveMode.value) return
     if (!opts.isDirty.value) return
-    if (opts.saving.value || opts.isChoosingTime()) {
-      // Re-arm so the trailing edge fires once the in-flight save finishes or
-      // the time is chosen — typing in between shouldn't be lost.
+    if (opts.saving.value) {
+      // Re-arm so the trailing edge fires once the in-flight save finishes
+      // — typing in between shouldn't be lost.
       schedule()
       return
     }
