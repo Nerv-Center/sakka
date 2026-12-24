@@ -425,6 +425,7 @@ input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 1
 .post-license { display: inline-flex; align-items: center; gap: 3px; color: var(--admin-muted); font-size: 10px; }
 .post-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-accent-soft); font-size: 12px; }
 .post-selection button, .tree-controls button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--admin-fg); cursor: pointer; min-height: 32px; }
+.post-selection button:disabled { opacity: .5; cursor: default; }
 .selection-clear { margin-left: auto; }
 .tree-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 12px; color: var(--admin-muted); font-size: 12px; }
 .tree-toggle { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; min-height: 24px; border: 0; border-radius: 4px; background: none; color: var(--admin-muted); cursor: pointer; }

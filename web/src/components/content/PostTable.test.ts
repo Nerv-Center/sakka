@@ -8,6 +8,7 @@ import postTableSource from './PostTable.vue?raw'
 import Badge from '@/components/ui/Badge.vue'
 import type { PostEntry } from '@/api/types'
 import { DEFAULT_POST_COLUMNS } from './post-columns'
+import panelSource from '@/components/ui/AnchoredPanel.vue?raw'
 
 // happy-dom has no popover API; the fake toggles AnchoredPanel from its trigger.
 vi.mock('mood-web/vue', async importOriginal => ({ ...await importOriginal<typeof import('mood-web/vue')>(), usePopover: (await import('../../../test/fake-use-popover')).fakeUsePopover() }))
@@ -39,6 +40,11 @@ describe('PostTable interactions', () => {
     expect(title.attributes('aria-sort')).toBe('ascending')
     expect(w.findAll('tbody > tr')[0]!.text()).toContain('First')
     expect(w.findAll('th').some(th => th.text().includes('Published'))).toBe(false)
+  })
+  it('greys the disabled buttons of the selection like those of the row menu', () => {
+    const rule = (source: string, button: string) => source.match(new RegExp(`${button}:disabled\\)?\\s*\\{([^}]*)\\}`))?.[1]
+    expect(rule(postTableSource, '\\.post-selection button')).toBeDefined()
+    expect(rule(postTableSource, '\\.post-selection button')).toBe(rule(panelSource, '\\.panel-option'))
   })
   it('labels selection and reports a partially selected list', async () => {
     const w = render()
