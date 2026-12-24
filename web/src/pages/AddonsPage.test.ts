@@ -64,7 +64,7 @@ describe('addons page on narrow screens', () => {
     const head = wrapper.get('.effect-head')
     expect(head.text()).toContain('Header Accent')
     const actions = head.get('.effect-actions')
-    expect(actions.get('.scan.badge--published').text()).toContain('Clean')
+    expect(actions.get('.scan.badge--success').text()).toContain('Clean')
     expect(actions.find('button[aria-label="Configure"]').exists()).toBe(true)
     expect(actions.find('button[aria-label="Remove"]').exists()).toBe(true)
     expect(addonsSource).toMatch(/\.effect-head\s*\{[^}]*flex-wrap:\s*wrap/)
