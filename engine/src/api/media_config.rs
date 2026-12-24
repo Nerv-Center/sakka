@@ -60,7 +60,7 @@ pub struct MediaConfigResponse {
 }
 
 // These fields are always serialized, including when their value is null.
-fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+pub(crate) fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     <Option<String> as schemars::JsonSchema>::json_schema(generator)
 }
 

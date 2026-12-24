@@ -1,4 +1,5 @@
 //! Media relocation retains storage claims; source references commit separately.
+mod failure_text;
 mod old_name;
 mod reencode;
 mod references;
@@ -1067,7 +1068,7 @@ async fn migrate_owned(
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("read failed: {e}"),
+                    failure_text::reason(failure_text::READ, &row.filename, &body.source, &e),
                 ));
                 continue;
             }
@@ -1097,11 +1098,11 @@ async fn migrate_owned(
             Ok(()) => copy
                 .put_variants(src.as_ref(), dst.as_ref(), &row.filename, file_bytes)
                 .await
-                .map_err(|error| ("variant copy failed", error)),
-            Err(error) => Err(("upload failed", error.into())),
+                .map_err(|error| (failure_text::VERSIONS, error)),
+            Err(error) => Err((failure_text::STORE, error.into())),
         };
         if let Err((step, error)) = copied {
-            let message = format!("{step}: {error}");
+            let message = failure_text::reason(step, &row.filename, &body.destination, &error);
             stopped = sakka_media::is_unanswered(&error);
             let mut copy_may_remain = copy.has_unowned();
             if let Err(error) = copy.delete_written(dst.as_ref()).await {

@@ -166,6 +166,38 @@ async fn the_expected_default_of_a_private_upload_is_its_private_storage() {
 }
 
 #[tokio::test]
+async fn the_storage_list_names_where_uploads_without_a_choice_go() {
+    let s3_and_local = format!("{COLD_DEFAULT}{BOTH_BACKENDS}");
+    for (media, public, private) in [
+        (s3_and_local.as_str(), Some("cold"), Some("local")),
+        (COLD_DEFAULT, Some("cold"), None),
+    ] {
+        let (_project, state, _) = fixture(media).await;
+        let (_, session) =
+            create_test_user(&state.pool, "storage-admin", sakka_db::users::Role::Admin).await;
+        let response = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/media/backends")
+                    .header("cookie", format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{media}");
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(list["upload_backend"], serde_json::json!(public), "{media}");
+        assert_eq!(
+            list["private_upload_backend"],
+            serde_json::json!(private),
+            "{media}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_upload_fails_when_its_space_cannot_be_read() {
     let media = format!("{COLD_DEFAULT}{BOTH_BACKENDS}");
     let (_project, state, session) = fixture(&media).await;

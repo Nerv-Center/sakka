@@ -7,6 +7,7 @@ use sakka_media::{MediaBackend, MediaEntry, UploadNewError, local::LocalBackend}
 use std::sync::{Arc, Mutex};
 
 const NOT_TRIED: &str = "Not tried. The storage stopped answering.";
+const STOPPED: &str = "The storage stopped answering.";
 
 const NAMES: [&str; 3] = ["a.mov", "b.mov", "c.mov"];
 
@@ -14,6 +15,8 @@ const NAMES: [&str; 3] = ["a.mov", "b.mov", "c.mov"];
 struct Silent {
     storage: LocalBackend,
     silent: String,
+    /// Answer `silent` with an error at once instead of cutting it off.
+    answers: bool,
     requests: Mutex<Vec<String>>,
 }
 
@@ -22,6 +25,9 @@ impl Silent {
         let request = format!("{method} {name}");
         let is_silent = request == self.silent;
         self.requests.lock().unwrap().push(request);
+        if is_silent && self.answers {
+            anyhow::bail!("503 Service Unavailable");
+        }
         if is_silent {
             let never = std::future::pending::<()>();
             tokio::time::timeout(std::time::Duration::ZERO, never).await?;
@@ -80,6 +86,11 @@ impl MediaBackend for Silent {
 /// A project with the videos of [`NAMES`] on `local`, where the storage
 /// `storage` does not answer the request `silent`.
 async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
+    project_where(storage, silent, false).await
+}
+
+/// [`project`], where the storage answers `silent` with an error if `answers`.
+async fn project_where(storage: &str, silent: &str, answers: bool) -> (Setup, Arc<Silent>) {
     let mut setup = Setup::new().await;
     for name in NAMES {
         setup.add(name).await;
@@ -91,6 +102,7 @@ async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
     let backend = Arc::new(Silent {
         storage: LocalBackend::new(&folder),
         silent: silent.to_owned(),
+        answers,
         requests: Mutex::default(),
     });
     Arc::get_mut(&mut setup.state)
@@ -122,13 +134,17 @@ async fn assert_stopped(setup: &Setup, storage: &Silent, answer: &serde_json::Va
 async fn a_storage_move_stops_at_the_first_request_without_an_answer() {
     let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
     for (storage, silent, step) in [
-        ("local", "get b.mov".to_owned(), "read failed: "),
-        ("other", "put b.mov".to_owned(), "upload failed: "),
+        ("local", "get b.mov".to_owned(), STOPPED),
+        ("other", "put b.mov".to_owned(), STOPPED),
         // The other storage has this file, and does not say whether it is the same.
-        ("other", "get b.mov".to_owned(), "upload failed: "),
-        ("local", format!("get {thumbnail}"), "variant copy failed: "),
+        ("other", "get b.mov".to_owned(), STOPPED),
+        ("local", format!("get {thumbnail}"), STOPPED),
         // The other storage has another thumbnail, and keeps the copy of the file.
-        ("other", "delete b.mov".to_owned(), "variant copy failed: "),
+        (
+            "other",
+            "delete b.mov".to_owned(),
+            "The encoded versions could not be stored: file already exists",
+        ),
         (
             "local",
             "delete b.mov".to_owned(),
@@ -159,6 +175,67 @@ async fn a_storage_move_stops_at_the_first_request_without_an_answer() {
         assert_stopped(&setup, &backend, &answer, step).await;
         let row = media::find(&setup.state.pool, "a.mov").await.unwrap();
         assert_eq!(row.unwrap().backend, "other", "{silent}");
+    }
+}
+
+#[tokio::test]
+async fn a_storage_move_names_what_failed_when_the_storage_answers_with_an_error() {
+    const ERROR: &str = "503 Service Unavailable";
+    let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
+    for (storage, refused, sentence) in [
+        (
+            "local",
+            "get b.mov".to_owned(),
+            "The file could not be read",
+        ),
+        (
+            "other",
+            "put b.mov".to_owned(),
+            "The file could not be stored",
+        ),
+        (
+            "local",
+            format!("get {thumbnail}"),
+            "The encoded versions could not be stored",
+        ),
+        (
+            "other",
+            format!("put {thumbnail}"),
+            "The encoded versions could not be stored",
+        ),
+    ] {
+        let (setup, _backend) = project_where(storage, &refused, true).await;
+        LocalBackend::new(setup.tmp.path())
+            .upload(&thumbnail, b"picture", "image/jpeg")
+            .await
+            .unwrap();
+        let logs = crate::log_capture::LogCapture::start();
+        let body = serde_json::json!({
+            "source": "local", "destination": "other", "filenames": NAMES, "delete_source": true,
+        });
+        let answer = setup.migrate(body).await;
+        let failed = answer["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{refused}: {answer}");
+        assert_eq!(failed[0]["filename"], "b.mov", "{refused}");
+        assert_eq!(
+            failed[0]["error"],
+            format!("{sentence}: {ERROR}"),
+            "{refused}"
+        );
+        assert_eq!(answer["migrated"], 2, "{refused}: {answer}");
+        let logs = logs.text();
+        let line = logs
+            .lines()
+            .find(|line| line.contains("Media was not moved to another storage"))
+            .unwrap_or_else(|| panic!("{refused}: {logs}"));
+        let backend = if refused.starts_with("get b") {
+            "backend=local"
+        } else {
+            "backend=other"
+        };
+        for part in ["filename=b.mov", backend, ERROR] {
+            assert!(line.contains(part), "{refused}: {line}");
+        }
     }
 }
 
