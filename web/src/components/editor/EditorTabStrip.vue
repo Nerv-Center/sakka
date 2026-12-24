@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
   saveState: EditorSaveState
   postStatus: EditorPostStatus
   hasScheduledDate: boolean
+  /** A publish time hides the post, and the user may publish it now or, without manual saves, give it another time. */
+  canRelease?: boolean
   /** Autosave mode hides manual save/publish actions, except retry after a failure. */
   showSaveActions?: boolean
 }>(), {
@@ -53,11 +55,12 @@ const statusLabel = computed(() => t(`editor.tabStrip.${{
   loading: 'loading', saved: 'saved', dirty: 'unsaved', saving: 'saving', error: 'saveFailed',
 }[props.saveState]}`))
 
-// Secondary action button: visible on drafts only. Label flips to "Schedule"
-// when a publish date has been set; otherwise "Publish now".
-const showPublishBtn = computed(() => props.postStatus === 'draft')
+// Visible on drafts, where the label flips to "Schedule" when a publish date
+// has been set, and on a post that a publish time hides.
+const showPublishBtn = computed(() => props.canRelease || (props.showSaveActions && props.postStatus === 'draft'))
+const schedules = computed(() => props.hasScheduledDate && !props.canRelease)
 const publishLabel = computed(() =>
-  props.hasScheduledDate ? t('editor.tabStrip.schedule') : t('editor.tabStrip.publishNow'),
+  schedules.value ? t('editor.tabStrip.schedule') : t('editor.tabStrip.publishNow'),
 )
 
 function handleSave() {
@@ -66,15 +69,15 @@ function handleSave() {
   else emit('update')
 }
 
-function handlePublish() {
+function handlePublish(action: 'publish' | 'schedule') {
   if (!props.canSave || actionPending.value || incompleteReason.value) return
-  if (props.hasScheduledDate) emit('schedule')
+  if (action === 'schedule') emit('schedule')
   else emit('publish')
 }
 </script>
 
 <template>
-  <div class="tab-strip">
+  <div class="tab-strip" :class="{ releases: canRelease }">
     <div class="tabs" role="tablist">
       <button
         v-for="tab in (['editor', 'attachments', 'versions', 'settings'] as const)"
@@ -115,12 +118,22 @@ function handlePublish() {
         {{ saveLabel }}
       </ReasonButton>
       <ReasonButton
-        v-if="showSaveActions && showPublishBtn"
+        v-if="canRelease && !showSaveActions"
+        data-testid="tab-schedule-btn"
+        class="save-btn save-btn-secondary"
+        :disabled="actionPending || (!canSave && !incompleteReason)"
+        :reason="incompleteReason"
+        @click="handlePublish('schedule')"
+      >
+        {{ t('editor.tabStrip.schedule') }}
+      </ReasonButton>
+      <ReasonButton
+        v-if="showPublishBtn"
         data-testid="tab-publish-btn"
         class="save-btn publish-btn"
         :disabled="actionPending || (!canSave && !incompleteReason)"
         :reason="incompleteReason"
-        @click="handlePublish"
+        @click="handlePublish(schedules ? 'schedule' : 'publish')"
       >
         {{ publishLabel }}
       </ReasonButton>
@@ -206,6 +219,11 @@ function handlePublish() {
   padding: 4px 12px;
 }
 .save-btn-secondary:disabled, .save-btn-secondary[aria-disabled="true"] { background: var(--admin-accent-soft); color: var(--admin-muted); border-color: var(--admin-border); }
+@media (min-width: 700px) {
+  .releases { height: auto; min-height: 38px; flex-wrap: wrap; }
+  .releases .tabs { flex: 1 1 auto; max-width: 100%; height: 38px; }
+  .releases .save-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-height: 38px; margin-left: auto; }
+}
 @media (max-width: 699px) {
   .tab-strip { height: auto; flex-wrap: wrap; padding: 0; }
   .tabs { flex: 1 0 100%; height: 44px; padding-inline: 12px; box-sizing: border-box; }

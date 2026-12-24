@@ -3,6 +3,8 @@ import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import { countWords } from '@/utils/word-count'
+import type { PostStatus } from '@/api/generated'
+import PostStatusPill from '@/components/content/PostStatusPill.vue'
 
 interface Contributor {
   username: string
@@ -23,6 +25,8 @@ const props = withDefaults(defineProps<{
   updatedAt: string | null
   /** The user may not change the tags. */
   limited?: boolean
+  /** The state of a page that a publish time hides from readers. */
+  publishTime?: PostStatus | null
   /** Last editor (identity + display name); null when not yet tracked. */
   editedBy?: Contributor | null
   /** Hierarchy crumbs ordered root → current. */
@@ -219,6 +223,7 @@ function onAuthorClick() {
         </span>
       </template>
       <span class="words">{{ t('editor.wikihead.words', { n: wordCount }) }}</span>
+      <PostStatusPill v-if="publishTime" class="publish-time" :status="publishTime" />
       <span class="tags" data-testid="wikihead-tags">
         <span
           v-for="tag in tags"
@@ -409,6 +414,7 @@ button.contrib:hover, button.contrib:focus-visible {
 }
 .edited-by:hover { text-decoration: underline; }
 
+.publish-time { margin-left: 6px; }
 .tags {
   display: inline-flex;
   align-items: center;

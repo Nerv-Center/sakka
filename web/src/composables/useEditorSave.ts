@@ -60,18 +60,22 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const router = useRouter()
   const { isAdmin } = useAuth()
   const saving = ref(false)
+  /** `publishNow` or `scheduleFor` runs, from the save of the text to the answer. */
+  const releasing = ref(false)
+  const busy = computed(() => saving.value || releasing.value)
   const saveFailed = ref(false)
   /** A save runs that can close the post to this user, so the page takes no input until it is done. */
   const endingBlock = ref(false)
   const saveState = computed<EditorSaveState>(() => {
     if (opts.loaded?.value === false) return 'loading'
-    if (saving.value) return 'saving'
+    if (busy.value) return 'saving'
     if (saveFailed.value) return 'error'
     return opts.isDirty.value || !opts.isEditing.value ? 'dirty' : 'saved'
   })
   const saveStatus = ref<'idle' | 'saved'>('idle')
   const lastSavedAt = ref<number | null>(null)
   let pendingSave: Promise<RouteLocationRaw | undefined> | null = null
+  let pendingRelease: Promise<void> | null = null
   let leaving = false
   let disposed = false
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
@@ -84,7 +88,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (!isPublicationDateValid(opts.date.value)) return 'date'
     return null
   })
-  const canSave = computed(() => !disposed && opts.loaded?.value !== false && !saving.value && missingReason.value === null)
+  const isReady = computed(() => !disposed && opts.loaded?.value !== false && !saving.value && missingReason.value === null)
+  const canSave = computed(() => isReady.value && !releasing.value)
   const hasScheduledDate = computed(() => !!opts.publishAt.value &&
     new Date(opts.publishAt.value) > new Date())
 
@@ -93,8 +98,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       category === opts.selectedCategory.value && slug === opts.slug.value
   }
 
-  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string): Promise<RouteLocationRaw | undefined> {
-    if (!canSave.value) return
+  /** `newTime` schedules the post for that time, also when it is the blocked one. */
+  async function doSave(action?: 'draft' | 'publish' | 'schedule', renameTo?: string, newTime?: string): Promise<RouteLocationRaw | undefined> {
+    if (!isReady.value) return
     const before = readEditorForm(opts)
     const sent = { ...before, tags: [...before.tags] }
     const blockedTime = opts.blockedTime.value
@@ -108,9 +114,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const staysBlocked = blockedTime !== null && (action === 'draft'
       ? opts.limitedEditing.value || (before.draft && time !== null && !hasNewTime)
       : action === undefined && opts.limitedEditing.value && time === null)
-    if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
+    // The time field shows no seconds, so an unchanged time keeps its stored text.
+    if (newTime !== undefined) sent.publishAt = before.publishAt && isSameMinute(newTime, before.publishAt) ? before.publishAt : newTime
+    else if (action === 'publish' || (action === 'draft' && !staysBlocked)) sent.publishAt = null
     else if (staysBlocked || hasOldTime) sent.publishAt = blockedTime
-    const endsBlock = blockedTime !== null && sent.publishAt !== blockedTime
+    const endsBlock = blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime)
     // An administrator may still open the post of another author once it is published.
     const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
@@ -135,7 +143,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           ...common, summary: sent.summary, license: sent.license ?? '', cover: sent.cover ?? '',
           slug: renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
           note: sent.versionNote || undefined, date: sent.date,
-          publish_at: sent.publishAt ?? '',
+          publish_at: sent.publishAt ?? '', reschedule: newTime === undefined ? undefined : true,
           parent_category: sent.parentCategory ?? '', parent_slug: sent.parentSlug ?? '',
         })
         : await createPost(space, category, {
@@ -196,21 +204,48 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   async function save(action?: 'draft' | 'publish' | 'schedule', renameTo?: string) {
-    if (pendingSave) return
+    if (pendingSave || pendingRelease) return
     leaving = false
-    const operation = doSave(action, renameTo)
-    pendingSave = operation
     try {
-      const target = await operation
-      pendingSave = null
+      const target = await run(action, renameTo)
       if (target && !leaving && !disposed) await router.replace(target)
     } finally { endingBlock.value = false }
   }
 
+  async function run(...request: Parameters<typeof doSave>) {
+    pendingSave = doSave(...request)
+    try { return await pendingSave } finally { pendingSave = null }
+  }
+
+  /**
+   * Publishes a post that a publish time hides, or gives it another time. Text that is not saved yet is saved first;
+   * when that fails, the post stays as it is.
+   */
+  async function release(action: 'publish' | 'schedule', time?: string) {
+    if ((!canSave.value && !pendingSave) || pendingRelease) return
+    leaving = false
+    releasing.value = true
+    let target: RouteLocationRaw | undefined
+    pendingRelease = (async () => {
+      while (pendingSave) await pendingSave
+      const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+      if (opts.isDirty.value) {
+        target = await run(opts.postStatus.value === 'draft' ? 'draft' : undefined)
+        // A target says that this save gave the post another slug.
+        if (saveFailed.value || !isCurrentDocument(space, category, target ? opts.slug.value : slug)) return
+      }
+      target = await run(action, undefined, time) ?? target
+    })()
+    try { await pendingRelease } finally { pendingRelease = null; releasing.value = false }
+    // Leaving the page waits for `pendingRelease`, so this comes after it.
+    try { if (target && !leaving && !disposed) await router.replace(target) } finally { endingBlock.value = false }
+  }
+
   /** Waits for a running save. False when the editor has moved to another document since, or is about to. */
   async function finishPendingSave(): Promise<boolean> {
-    if (!pendingSave) return true
+    if (!pendingSave && !pendingRelease) return true
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
+    if (pendingRelease) await pendingRelease
     const target = await pendingSave
     return !target && !leaving && isCurrentDocument(space, category, slug)
   }
@@ -227,7 +262,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   async function prepareToLeave() {
     // Wait only for the write, never its follow-up route replacement.
     leaving = true
-    while (pendingSave) await pendingSave
+    while (pendingSave || pendingRelease) await (pendingSave ?? pendingRelease)
   }
 
   async function duplicate() {
@@ -286,9 +321,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving: busy, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save('draft'), publish: () => save('publish'),
     schedule: () => save('schedule'), updatePublished: () => save(), duplicate, handleDelete, prepareToLeave,
-    renameSlug,
+    renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),
   }
 }

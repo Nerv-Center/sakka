@@ -1,5 +1,6 @@
 import { ref, computed, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
+import type { PostStatus } from '@/api/generated'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
 import { editorKindOf } from '@/utils/editor-kind'
 import { postStatus as postStateOf, type PostState } from '@/utils/post-status'
@@ -69,6 +70,16 @@ const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value
 /** Whether the schedule is blocked: true until the form has another time, or none, which an administrator cannot save. */
 const scheduleBlocked = computed(() => blockedTime.value !== null &&
   (publishAt.value === blockedTime.value || (!publishAt.value && limitedEditing.value)))
+
+/** The state of a post that its stored publish time hides from readers now, or null for every other post. */
+const publishTime = computed<PostStatus | null>(() => {
+  const scheduled = stored.value !== null && stateOf(stored.value) === 'scheduled'
+  if (blockedTime.value === null && !scheduled) return null
+  return {
+    state: blockedTime.value === null ? 'scheduled' : 'scheduleBlocked', scheduledFor: blockedTime.value ?? stored.value!.publishAt,
+    invalidPublishAt: null, draftDiffers: false, liveChanged: false, draftSavedAt: null, live: null,
+  }
+})
 
 // Slug helpers
 function clientSlugify(s: string): string {
@@ -163,7 +174,7 @@ export function useEditorState() {
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed
-    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime,
     // Methods
     clientSlugify, init, loadPost, reset, isPublic, savesItself,
   }

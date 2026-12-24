@@ -31,6 +31,7 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { resolveAutosaveInterval } from '@/utils/autosave-interval'
 import { applyChromeToggle } from '@/utils/editor-chrome-toggle'
 import { countWords } from '@/utils/word-count'
+import { localTimeValue } from '@/utils/publication-date'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
@@ -56,7 +57,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     customSlug, slugManuallyEdited, slugEditing, slug, date,
     draft, body, versionNote, publishAt, blockedTime, stored, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
-    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, init: initState, loadPost, reset: resetState,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime, init: initState, loadPost, reset: resetState,
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
@@ -372,7 +373,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // --- Save ---
   const {
     saving, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
@@ -546,12 +547,30 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // "review what you're committing to" step. Cancel/Escape dismisses without
   // affecting state; confirm calls the real publish() / schedule().
   const publishConfirmMode = ref<null | 'publish' | 'schedule'>(null)
-  function requestPublish() { publishConfirmMode.value = 'publish' }
-  function requestSchedule() { publishConfirmMode.value = 'schedule' }
+  /** Whether a publish time hides the post and the user may publish it now. */
+  const canRelease = computed(() => canWriteSpace.value &&
+    (isLiveMode.value ? publishTime.value !== null : scheduleBlocked.value && postStatus.value !== 'draft'))
+  /** The time in the schedule dialog of a note or wiki page; null while it is closed. */
+  const scheduleTime = ref<string | null>(null)
+  const spaceName = computed(() => allSpaces.value.find(space => space.slug === selectedSpace.value)?.name ?? selectedSpace.value)
+  function requestPublish() {
+    if (isLiveMode.value) publishNow()
+    else publishConfirmMode.value = 'publish'
+  }
+  function requestSchedule() {
+    if (!isLiveMode.value) { publishConfirmMode.value = 'schedule'; return }
+    const time = publishTime.value?.scheduledFor ?? null
+    scheduleTime.value = time !== null && new Date(time) > new Date() ? localTimeValue(time) : ''
+  }
+  function confirmSchedule() {
+    const time = new Date(scheduleTime.value ?? '')
+    scheduleTime.value = null
+    if (!Number.isNaN(time.getTime())) scheduleFor(time.toISOString())
+  }
   function confirmPublish() {
     const mode = publishConfirmMode.value
     publishConfirmMode.value = null
-    if (mode === 'publish') publish()
+    if (mode === 'publish') { if (canRelease.value) publishNow(); else publish() }
     else if (mode === 'schedule') schedule()
   }
   function cancelPublish() { publishConfirmMode.value = null }
@@ -915,7 +934,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     handleMediaInsert, handleMediaFind, handleMediaChanged, historyLoading,
     editorView, errorRef, handleSlugRename, handleDelete,
     publishConfirmMode, visibility, cover, confirmPublish,
-    cancelPublish, saveStatus, cursorPos, lastSavedAt,
+    cancelPublish, publishTime, canRelease, scheduleTime, confirmSchedule, spaceName, saveStatus, cursorPos, lastSavedAt,
     editorRef, editorTabRef,
   }
 }

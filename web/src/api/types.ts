@@ -215,6 +215,8 @@ export interface UpdatePost {
   note?: string
   date?: string
   publish_at?: string
+  /** Schedules the post for `publish_at`, also when that is the time it already has. */
+  reschedule?: boolean
   visibility?: string
   sticky?: boolean
   parent_category?: string | null

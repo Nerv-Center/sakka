@@ -18,6 +18,8 @@ import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
 import WikiPageHead from '@/components/editor/WikiPageHead.vue'
+import EditorErrorBar from '@/components/editor/EditorErrorBar.vue'
+import ScheduleDialog from '@/components/editor/ScheduleDialog.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
@@ -157,6 +159,11 @@ const {
   cover,
   confirmPublish,
   cancelPublish,
+  publishTime,
+  canRelease,
+  scheduleTime,
+  confirmSchedule,
+  spaceName,
   saveStatus,
   cursorPos,
   lastSavedAt
@@ -277,6 +284,7 @@ const { relative } = useUiDates()
       :body="body"
       :updated-at="noteUpdatedAt"
       :limited="limitedEditing"
+      :publish-time="publishTime"
       @update:title="title = $event"
       @update:tags="tags = $event"
       @navigate-to-tag="onNavigateToTag"
@@ -288,6 +296,7 @@ const { relative } = useUiDates()
       :body="body"
       :updated-at="noteUpdatedAt"
       :limited="limitedEditing"
+      :publish-time="publishTime"
       :breadcrumbs="breadcrumbsForCurrent"
       :edited-by="wikiLastEditor ? { username: wikiLastEditor.identity, displayName: wikiLastEditor.display_name } : null"
       :contributors="wikiContributors.map(c => ({ username: c.identity, displayName: c.display_name }))"
@@ -332,6 +341,7 @@ const { relative } = useUiDates()
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       :show-save-actions="isBlogMode"
+      :can-release="canRelease"
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
@@ -347,6 +357,8 @@ const { relative } = useUiDates()
         </div>
       </template>
     </EditorTabStrip>
+
+    <EditorErrorBar v-if="error && canRelease && activeTab !== 'editor'" :message="error" @dismiss="error = ''" />
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
          across tab switches; otherwise the EditorView loses its parent node and
@@ -367,10 +379,7 @@ const { relative } = useUiDates()
     </EditorTab>
 
     <!-- Error -->
-    <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
-      {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.editorPage.dismiss') }}</button>
-    </div>
+    <EditorErrorBar v-if="error" :message="error" @dismiss="error = ''" />
 
     <!-- Draft recovery banner -->
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
@@ -667,6 +676,18 @@ const { relative } = useUiDates()
       :word-count="wordCount"
       @confirm="confirmPublish"
       @cancel="cancelPublish"
+    />
+
+    <ScheduleDialog
+      v-if="scheduleTime !== null"
+      v-model="scheduleTime"
+      :kind="isWikiMode ? 'page' : 'note'"
+      :post-title="title"
+      :space="spaceName"
+      :visibility="visibility"
+      :busy="!canSave"
+      @schedule="confirmSchedule"
+      @close="scheduleTime = null"
     />
 
   </div><!-- end v-else editor outer -->

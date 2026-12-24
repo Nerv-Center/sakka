@@ -3,6 +3,8 @@ import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import { countWords } from '@/utils/word-count'
+import type { PostStatus } from '@/api/generated'
+import PostStatusPill from '@/components/content/PostStatusPill.vue'
 
 const props = defineProps<{
   title: string
@@ -12,6 +14,8 @@ const props = defineProps<{
   updatedAt: string | null
   /** The user may not change the tags. */
   limited?: boolean
+  /** The state of a page that a publish time hides from readers. */
+  publishTime?: PostStatus | null
 }>()
 
 const emit = defineEmits<{
@@ -114,6 +118,7 @@ function removeTag(tag: string) {
     <div data-testid="notehead-meta" class="meta">
       <span class="edited">{{ editedLabel }},</span>
       <span class="words">{{ t('editor.notehead.words', { n: wordCount }) }}</span>
+      <PostStatusPill v-if="publishTime" class="publish-time" :status="publishTime" />
       <span class="tags" data-testid="notehead-tags">
         <span
           v-for="tag in tags"
@@ -202,6 +207,7 @@ function removeTag(tag: string) {
 }
 .edited { font-variant-numeric: tabular-nums; }
 .words { font-variant-numeric: tabular-nums; }
+.publish-time { margin-left: 6px; }
 .tags {
   display: inline-flex;
   align-items: center;

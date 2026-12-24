@@ -541,9 +541,10 @@ describe('useEditorSave', () => {
 
     it('returns false while saving is in progress', () => {
       const opts = makeOpts()
-      const { canSave, saving } = useEditorSave(opts)
-      saving.value = true
-      expect(canSave.value).toBe(false)
+      const { canSave, saving, updatePublished } = useEditorSave(opts)
+      vi.mocked(createPost).mockReturnValueOnce(new Promise(() => {}))
+      updatePublished()
+      expect([saving.value, canSave.value]).toEqual([true, false])
     })
   })
 
