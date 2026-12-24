@@ -222,17 +222,17 @@ function saveSpace() {
   save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
-    // here must not clobber them.
+    // here must not clobber them. An empty text clears an optional field.
     space.value = await updateSpace(slug, {
       name: spaceName.value,
-      description: spaceDescription.value || undefined,
+      description: spaceDescription.value,
       // theme assignment managed on Themes page
       space_type: spaceType.value,
       visibility: spaceVisibility.value,
-      default_visibility: spaceDefaultVisibility.value || undefined,
-      default_license: spaceDefaultLicense.value || undefined,
-      backend_name: spaceBackendName.value || undefined,
-      git_remote: spaceGitRemote.value || undefined,
+      default_visibility: spaceDefaultVisibility.value,
+      default_license: spaceDefaultLicense.value,
+      backend_name: spaceBackendName.value,
+      git_remote: spaceGitRemote.value,
     })
     takeSnapshot()
   })

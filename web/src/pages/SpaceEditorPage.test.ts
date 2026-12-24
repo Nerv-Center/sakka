@@ -47,6 +47,11 @@ function storageSelect(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAllComponents(SearchSelect).find(s => (s.props('options') as { slug: string }[]).some(o => o.slug === 'bunny'))
 }
 
+async function saveChanges(wrapper: ReturnType<typeof mount>) {
+  await wrapper.findAll('button').find(button => button.text() === t('pages.spaceEditorPage.save'))!.trigger('click')
+  await flushPromises()
+}
+
 async function render() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces/:slug', component: SpaceEditorPage }, { path: '/:rest(.*)*', component: { template: '<div />' } }] })
   await router.push('/admin/spaces/notes')
@@ -74,8 +79,7 @@ describe('space editor instance defaults', () => {
     ])
     select.vm.$emit('update:modelValue', 'bunny')
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === t('pages.spaceEditorPage.save'))!.trigger('click')
-    await flushPromises()
+    await saveChanges(wrapper)
     expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ backend_name: 'bunny' }))
   })
 
@@ -95,6 +99,29 @@ describe('space editor instance defaults', () => {
     const wrapper = await render()
     expect(wrapper.getComponent(LicensePicker).props('placeholder')).toBe('Instance default (CC BY 4.0)')
   })
+})
+
+it('clears the optional settings that were emptied', async () => {
+  const filled = {
+    ...space, description: 'About', default_visibility: 'unlisted', default_license: 'MIT',
+    backend_name: 'bunny', git_remote: 'mirror',
+  }
+  vi.mocked(getSpace).mockResolvedValue(filled as never)
+  vi.mocked(listGitRemotes).mockResolvedValue([{ codename: 'mirror' }] as never)
+  vi.mocked(updateSpace).mockResolvedValue(space as never)
+  const wrapper = await render()
+  const fields = wrapper.findAll<HTMLInputElement>('input, select, textarea')
+  const field = (value: string) => fields.find(element => element.element.value === value)!
+  await field('About').setValue('')
+  await field('unlisted').setValue('')
+  await field('mirror').setValue('')
+  wrapper.getComponent(LicensePicker).vm.$emit('update:modelValue', '')
+  storageSelect(wrapper)!.vm.$emit('update:modelValue', '')
+  await flushPromises()
+  await saveChanges(wrapper)
+  expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({
+    description: '', default_visibility: '', default_license: '', backend_name: '', git_remote: '',
+  }))
 })
 
 it('stores an uploaded category icon in the space', async () => {
