@@ -224,6 +224,9 @@ const treeRowMap = computed(() => {
 const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
   useSelection(() => sortedPosts.value, postKey)
 
+/** An administrator may not move or trash a blocked post of another author. */
+const selectionLimited = computed(() => sortedPosts.value.some(post => post.limited_editing && selected.value.has(postKey(post))))
+
 function emitMoveSelected() {
   const toMove = sortedPosts.value.filter(p => selected.value.has(postKey(p)))
   if (toMove.length > 0) emit('move', toMove)
@@ -293,8 +296,8 @@ onMounted(() => { if (props.tree) expandAll() })
   <div class="post-table-container">
     <div v-if="selected.size" class="post-selection" role="group" :aria-label="t('content.postTable.selectedActions')">
       <strong aria-live="polite">{{ t('content.postTable.selectedCount', { count: selected.size }) }}</strong>
-      <button type="button" :disabled="quickEditSaving" @click="emitMoveSelected"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.move') }}</button>
-      <button type="button" :disabled="quickEditSaving" @click="emitDeleteSelected"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trash') }}</button>
+      <button type="button" :disabled="quickEditSaving || selectionLimited" @click="emitMoveSelected"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.move') }}</button>
+      <button type="button" :disabled="quickEditSaving || selectionLimited" @click="emitDeleteSelected"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trash') }}</button>
       <button type="button" class="selection-clear" @click="clearSelection">{{ t('content.postTable.clear') }}</button>
     </div>
     <div class="post-table-surface">

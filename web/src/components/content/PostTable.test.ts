@@ -83,6 +83,16 @@ describe('PostTable interactions', () => {
       await flushPromises()
     }
   })
+  it('offers no move and no trash for a selection with a post that is changed in part', async () => {
+    const w = render(undefined, { posts: [{ ...first, limited_editing: true }, second] })
+    const disabled = () => w.findAll<HTMLButtonElement>('.post-selection button').map(button => button.element.disabled)
+    await w.get('input[aria-label="Select Second"]').setValue(true)
+    expect(disabled()).toEqual([false, false, false])
+    await w.get('input[aria-label="Select First"]').setValue(true)
+    expect(disabled()).toEqual([true, true, false])
+    await w.get('input[aria-label="Select First"]').setValue(false)
+    expect(disabled()).toEqual([false, false, false])
+  })
   it('preserves wiki hierarchy and selection when collapsed', async () => {
     const parent = { ...first, title: 'Parent' }
     const child = { ...second, title: 'Child', parent_slug: first.slug }

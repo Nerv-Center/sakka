@@ -314,7 +314,7 @@ describe('PostsPanel Schedule blocked filter', () => {
   })
 
   it('removes a deleted post from the filtered and the whole list', async () => {
-    postLists.listEveryBlockedPost.mockResolvedValue([blocked('a', 'A title')])
+    postLists.listEveryBlockedPost.mockResolvedValue([{ ...blocked('a', 'A title'), limited_editing: undefined }])
     api.deletePost.mockResolvedValue({ deleted: 'a' })
     const wrapper = await render([])
     await choose(wrapper, 'scheduleBlocked')
