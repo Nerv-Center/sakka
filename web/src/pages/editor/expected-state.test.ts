@@ -525,6 +525,28 @@ it('says that the text may not be saved when an earlier save got no answer', asy
   expect(editor.errors.value).toEqual([CHANGED])
 })
 
+it('shows an article as a draft again when its first publication failed, and stores its text', async () => {
+  await open('blog', { draft: true })
+  editor.requestPublish()
+  editor.confirmPublish()
+  await flushPromises()
+  expect([editor.postStatus.value, onServer().draft]).toEqual(['published', false])
+  getPost.mockRejectedValue(new HttpError('Post not found', 404))
+  updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+    const answer = await server.update(...request)
+    server.post.draft = true
+    return { ...answer, draft: true }
+  })
+  await type('Edited', 'blog')
+  expect([server.post.title, editor.postStatus.value, editor.saveState.value, editor.isDirty.value, editor.error.value]).toEqual(['Edited', 'draft', 'saved', false, ''])
+  await type('Edited again', 'blog')
+  expect([server.post.title, onServer().draft]).toEqual(['Edited again', true])
+  editor.requestPublish()
+  editor.confirmPublish()
+  await flushPromises()
+  expect([editor.postStatus.value, onServer().draft]).toEqual(['published', false])
+})
+
 it('does not publish an article with another visibility than the dialog showed', async () => {
   await open('blog', { draft: true, visibility: 'private' })
   editor.requestPublish()
