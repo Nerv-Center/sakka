@@ -54,8 +54,9 @@ function hasChanged(e: unknown): e is HttpError {
   return e instanceof HttpError && e.status === 409 && e.code === 'post_changed'
 }
 
-function postList(space: string): RouteLocationRaw {
-  return { path: `/s/${space}/posts`, state: { saved: true } }
+/** The list of the space's posts, which says that the post was saved if it was. */
+function postList(space: string, saved: boolean): RouteLocationRaw {
+  return { path: `/s/${space}/posts`, ...(saved ? { state: { saved } } : {}) }
 }
 
 /** Whether the user may no longer open the post. An answer that says nothing about it counts as no. */
@@ -261,12 +262,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         }
         if (mayClose) closing.value = before
       } else if (e instanceof HttpError && e.status === 404 && closing.value && JSON.stringify(closing.value) === JSON.stringify(before)) {
-        // The save without an answer ended the block, which closed the post to this administrator.
+        // The save without an answer probably ended the block, which closed the post to this administrator. The post may
+        // also be gone for another reason, so the form stays unsaved and leaving the page keeps a copy of it.
         closing.value = null
-        isUnsure.value = false
-        opts.takeSnapshot(before)
-        opts.draftAutosave.clearDraft(oldDraftKey)
-        return postList(space)
+        return postList(space, false)
       }
       throw e
     }
@@ -306,7 +305,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     saveStatus.value = 'saved'
     lastSavedAt.value = Date.now()
     if (blockEnded) {
-      if (await isGone(space, category, result.slug)) return postList(space)
+      if (await isGone(space, category, result.slug)) return postList(space, true)
       if (!isCurrentDocument(space, category, result.slug)) return
     }
     opts.reloadHistory()

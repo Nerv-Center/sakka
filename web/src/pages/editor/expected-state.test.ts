@@ -534,8 +534,22 @@ describe('an administrator who scheduled the page of another author and got no a
     await scheduleWithoutAnswer()
     act()
     await flushPromises()
-    expect([window.location.pathname, history.state.saved, updatePost.mock.calls.length]).toEqual(['/s/wiki/posts', true, 1])
-    expect({ ...localStorage }).toEqual({})
+    expect([window.location.pathname, history.state.saved, updatePost.mock.calls.length]).toEqual(['/s/wiki/posts', undefined, 1])
+  })
+
+  it('keeps the text in this browser, because the server may not have it', async () => {
+    await open('wiki', { publish_at: passed, schedule_blocked: true, limited_editing: true })
+    loseRequest()
+    state.title.value = 'Edited'
+    state.publishAt.value = later
+    await flushPromises()
+    press()
+    await flushPromises()
+    updatePost.mockReset().mockRejectedValue(new HttpError('Post not found', 404))
+    press()
+    await flushPromises()
+    expect([window.location.pathname, server.post.title]).toEqual(['/s/wiki/posts', 'Due'])
+    expect(Object.values({ ...localStorage }).join()).toContain('Edited')
   })
 
   it('keeps text that was typed since', async () => {
