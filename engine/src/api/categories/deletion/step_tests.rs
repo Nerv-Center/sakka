@@ -7,6 +7,7 @@ use sakka_db::category_deletions::{self, BatchStart, NewDeletion};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tempfile::TempDir;
 
 async fn step(
@@ -86,6 +87,7 @@ async fn legacy_job(
             user_id,
             username: "editor",
             selected: &selected,
+            remaining: 7,
             now: 1,
         },
     )
@@ -109,6 +111,7 @@ async fn a_step_moves_at_most_the_post_limit() {
         posts: 3,
         journal_bytes: 2 * 1024 * 1024,
         records: 500,
+        time: Duration::from_secs(3600),
     };
 
     assert_eq!(
@@ -169,6 +172,57 @@ async fn a_step_moves_at_most_the_post_limit() {
 }
 
 #[tokio::test]
+async fn a_batch_ends_when_its_time_is_up() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _, id) = legacy_job(&tmp, None, &[]).await;
+    let limits = BatchLimits {
+        posts: 500,
+        journal_bytes: BatchLimits::DEFAULT.journal_bytes,
+        records: BatchLimits::DEFAULT.records,
+        time: Duration::ZERO,
+    };
+
+    for remaining in [6_i64, 5, 4, 3, 2, 1] {
+        assert_eq!(
+            step(&state, id, limits, 2).await.unwrap(),
+            StepDone::Continue
+        );
+        assert_eq!(
+            files_in(&tmp.path().join("content/news/general")),
+            7 - remaining as usize
+        );
+        let progress: (i64, String) =
+            sqlx::query_as("SELECT remaining,phase FROM category_deletions WHERE id=$1")
+                .bind(id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(progress, (remaining, "posts".into()));
+    }
+
+    assert_eq!(
+        step(&state, id, limits, 2).await.unwrap(),
+        StepDone::Continue
+    );
+    let progress: (i64, String) =
+        sqlx::query_as("SELECT remaining,phase FROM category_deletions WHERE id=$1")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(progress, (0, "records".into()));
+    assert_eq!(files_in(&tmp.path().join("content/news/general")), 7);
+
+    assert_eq!(
+        step(&state, id, limits, 2).await.unwrap(),
+        StepDone::Finished {
+            moved_to_general: 7,
+            moved_to_target: 0,
+        }
+    );
+}
+
+#[tokio::test]
 async fn a_step_stops_at_the_journal_byte_limit() {
     let tmp = TempDir::new().unwrap();
     let (state, _, id) = legacy_job(&tmp, None, &[]).await;
@@ -180,6 +234,7 @@ async fn a_step_stops_at_the_journal_byte_limit() {
         posts: 500,
         journal_bytes: 3 * bound,
         records: 500,
+        time: Duration::from_secs(3600),
     };
     assert_eq!(
         step(&state, id, limits, 2).await.unwrap(),
@@ -228,6 +283,7 @@ async fn selected_posts_move_to_the_target() {
             user_id,
             username: "editor",
             selected: &selected,
+            remaining: 7,
             now: 1,
         },
     )
@@ -236,7 +292,17 @@ async fn selected_posts_move_to_the_target() {
     tx.commit().await.unwrap();
 
     assert_eq!(
-        step(&state, job.id, BatchLimits::DEFAULT, 2).await.unwrap(),
+        step(
+            &state,
+            job.id,
+            BatchLimits {
+                time: Duration::from_secs(3600),
+                ..BatchLimits::DEFAULT
+            },
+            2,
+        )
+        .await
+        .unwrap(),
         StepDone::Finished {
             moved_to_general: 6,
             moved_to_target: 1,
@@ -285,6 +351,7 @@ async fn a_step_stops_when_the_target_category_is_gone() {
             user_id,
             username: "editor",
             selected: &selected,
+            remaining: 7,
             now: 1,
         },
     )
@@ -296,7 +363,16 @@ async fn a_step_stops_when_the_target_category_is_gone() {
         .await
         .unwrap();
 
-    let result = step(&state, job.id, BatchLimits::DEFAULT, 2).await;
+    let result = step(
+        &state,
+        job.id,
+        BatchLimits {
+            time: Duration::from_secs(3600),
+            ..BatchLimits::DEFAULT
+        },
+        2,
+    )
+    .await;
     assert!(matches!(
         result,
         Err(StepError::Stop(StopReason::TargetMissing(ref slug))) if slug == "archive"
@@ -328,6 +404,7 @@ async fn a_step_waits_while_a_post_is_publishing() {
             user_id: owner,
             username: "owner",
             selected: &[],
+            remaining: 1,
             now: 1,
         },
     )
@@ -335,7 +412,16 @@ async fn a_step_waits_while_a_post_is_publishing() {
     .unwrap();
     tx.commit().await.unwrap();
 
-    let result = step(&state, job.id, BatchLimits::DEFAULT, 2).await;
+    let result = step(
+        &state,
+        job.id,
+        BatchLimits {
+            time: Duration::from_secs(3600),
+            ..BatchLimits::DEFAULT
+        },
+        2,
+    )
+    .await;
     assert!(matches!(
         result,
         Err(StepError::Stop(StopReason::Publishing))
@@ -352,10 +438,13 @@ async fn an_occupied_destination_stops_the_step() {
         b"occupied",
     )
     .unwrap();
+    // A batch takes posts in folder order, so it takes the whole category to
+    // be sure of reaching post-2.
     let limits = BatchLimits {
-        posts: 3,
+        posts: 7,
         journal_bytes: 2 * 1024 * 1024,
         records: 500,
+        time: Duration::from_secs(3600),
     };
     let result = step(&state, id, limits, 2).await;
     assert!(matches!(
@@ -364,6 +453,49 @@ async fn an_occupied_destination_stops_the_step() {
     ));
     assert!(!tmp.path().join("content/news/general/post-0.typ").exists());
     assert!(tmp.path().join("content/news/articles/post-0.typ").exists());
+}
+
+#[tokio::test]
+async fn a_stop_after_some_moves_puts_their_files_back() {
+    let tmp = TempDir::new().unwrap();
+    let (state, user_id, id) = legacy_job(&tmp, None, &[]).await;
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('news','general','General')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "post-6",
+        user_id,
+        false,
+        "public",
+    )
+    .await;
+    std::fs::remove_file(tmp.path().join("content/news/general/post-6.typ")).unwrap();
+
+    let limits = BatchLimits {
+        posts: 7,
+        journal_bytes: BatchLimits::DEFAULT.journal_bytes,
+        records: BatchLimits::DEFAULT.records,
+        time: Duration::from_secs(3600),
+    };
+    let result = step(&state, id, limits, 2).await;
+    assert!(matches!(
+        result,
+        Err(StepError::Stop(StopReason::AddressInUse(ref slug))) if slug == "post-6"
+    ));
+    assert_eq!(files_in(&tmp.path().join("content/news/articles")), 7);
+    assert_eq!(
+        std::fs::read_dir(tmp.path().join("content/news/general"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("typ"))
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -407,6 +539,7 @@ fn limits_default_unless_set_for_the_project() {
         posts: 2,
         journal_bytes: 3,
         records: 4,
+        time: Duration::from_secs(3600),
     };
     step::set_test_limits(tmp.path(), custom);
     assert_eq!(step::limits(tmp.path()), custom);

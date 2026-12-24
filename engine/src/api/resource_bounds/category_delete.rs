@@ -146,14 +146,24 @@ async fn deleting_a_category_of_large_posts_leaves_server_memory_flat() {
         return;
     }
     let instance = seeded().await;
-    let (growth, answer) = peak_growth(send(&instance.app, delete(&instance))).await;
+    let (growth, answer) = peak_growth(async {
+        let answer = send(&instance.app, delete(&instance)).await;
+        crate::api::categories::run_deletions_to_end(&instance.state).await;
+        answer
+    })
+    .await;
     eprintln!(
         "{POSTS} posts of {} MiB: status {}, peak memory grew by {} MiB",
         SOURCE_BYTES as u64 / MIB,
         answer.status,
         growth / MIB
     );
-    assert_eq!(answer.status, StatusCode::OK, "{}", answer.start);
+    assert!(
+        [StatusCode::OK, StatusCode::ACCEPTED].contains(&answer.status),
+        "{}",
+        answer.start
+    );
+    assert_eq!(posts_in(&instance, "general").await, (POSTS as i64, POSTS));
     assert!(
         growth < MEMORY_BUDGET,
         "peak memory grew by {} MiB",
@@ -161,10 +171,13 @@ async fn deleting_a_category_of_large_posts_leaves_server_memory_flat() {
     );
 }
 
+/// The probe runs during the request, which moves the first batch; the
+/// runner moves the rest with the same code per post.
 #[tokio::test]
 async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
     let instance = seeded().await;
     let probed = probe_while(&instance.app, delete(&instance)).await;
+    crate::api::categories::run_deletions_to_end(&instance.state).await;
     eprintln!(
         "{POSTS} posts of {} MiB: status {}, took {:?}, probe answered {:?} late",
         SOURCE_BYTES as u64 / MIB,
@@ -172,12 +185,12 @@ async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
         probed.took,
         probed.probe_late
     );
-    assert_eq!(
-        probed.answer.status,
-        StatusCode::OK,
+    assert!(
+        [StatusCode::OK, StatusCode::ACCEPTED].contains(&probed.answer.status),
         "{}",
         probed.answer.start
     );
+    assert_eq!(posts_in(&instance, "general").await, (POSTS as i64, POSTS));
     assert!(
         !probed.stalled(),
         "the delete held the runtime thread {:?} of its {:?}",

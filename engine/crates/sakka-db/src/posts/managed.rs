@@ -16,6 +16,43 @@ pub struct ManagedSlugs {
     active: HashSet<String>,
 }
 
+fn fold_managed(
+    rows: Vec<(String, Option<String>, String, Option<String>, bool, bool)>,
+    category: &str,
+) -> ManagedSlugs {
+    let category_key = portable_key(category);
+    let mut keys = HashSet::new();
+    let mut exact = HashSet::new();
+    let mut active = HashSet::new();
+    for (slug, slug_key, row_category, row_category_key, live, head) in rows {
+        if row_category_key.as_deref() == Some(category_key.as_str())
+            && let Some(slug_key) = slug_key
+        {
+            keys.insert(slug_key);
+        }
+        if row_category == category {
+            exact.insert(slug.clone());
+            if head && live {
+                active.insert(slug);
+            }
+        }
+    }
+    ManagedSlugs {
+        keys,
+        exact,
+        active,
+    }
+}
+
+fn push_bound_list(query: &mut sqlx::QueryBuilder<crate::Db>, values: &[String]) {
+    for (index, value) in values.iter().enumerate() {
+        if index != 0 {
+            query.push(", ");
+        }
+        query.push_bind(value);
+    }
+}
+
 impl ManagedSlugs {
     pub fn holds(&self, slug: &str) -> bool {
         self.keys.contains(&portable_key(slug)) || self.exact.contains(slug)
@@ -45,28 +82,60 @@ pub async fn managed_slugs_in_category_in(
         .bind(category)
         .fetch_all(&mut *conn)
         .await?;
-    let category_key = portable_key(category);
-    let mut keys = HashSet::new();
-    let mut exact = HashSet::new();
-    let mut active = HashSet::new();
-    for (slug, slug_key, row_category, row_category_key, live, head) in rows {
-        if row_category_key.as_deref() == Some(category_key.as_str())
-            && let Some(slug_key) = slug_key
-        {
-            keys.insert(slug_key);
-        }
-        if row_category == category {
-            exact.insert(slug.clone());
-            if head && live {
-                active.insert(slug);
-            }
-        }
+    Ok(fold_managed(rows, category))
+}
+
+/// Read retained editor identities for only the requested category slugs.
+pub async fn managed_slugs_among_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slugs: &[String],
+) -> Result<ManagedSlugs, sqlx::Error> {
+    if slugs.is_empty() {
+        return Ok(ManagedSlugs {
+            keys: HashSet::new(),
+            exact: HashSet::new(),
+            active: HashSet::new(),
+        });
     }
-    Ok(ManagedSlugs {
-        keys,
-        exact,
-        active,
-    })
+    let slug_keys: Vec<String> = slugs.iter().map(|slug| portable_key(slug)).collect();
+    let mut query = sqlx::QueryBuilder::<crate::Db>::new(
+        "SELECT slug,slug_key,category,category_key,deleted_at IS NULL AS live,TRUE AS head
+ FROM post_document_heads WHERE space=",
+    );
+    query
+        .push_bind(space)
+        .push(" AND (category_key=")
+        .push_bind(portable_key(category))
+        .push(" OR category=")
+        .push_bind(category)
+        .push(") AND (slug IN (");
+    push_bound_list(&mut query, slugs);
+    query.push(") OR slug_key IN (");
+    push_bound_list(&mut query, &slug_keys);
+    query.push(
+        ") )
+ UNION ALL
+ SELECT slug,slug_key,category,category_key,FALSE,FALSE
+ FROM post_route_reservations WHERE space=",
+    );
+    query
+        .push_bind(space)
+        .push(" AND (category_key=")
+        .push_bind(portable_key(category))
+        .push(" OR category=")
+        .push_bind(category)
+        .push(") AND (slug IN (");
+    push_bound_list(&mut query, slugs);
+    query.push(") OR slug_key IN (");
+    push_bound_list(&mut query, &slug_keys);
+    query.push(") )");
+    let rows = query
+        .build_query_as::<(String, Option<String>, String, Option<String>, bool, bool)>()
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(fold_managed(rows, category))
 }
 
 /// Return the retained document identity, including tombstones and public route claims.
@@ -534,6 +603,35 @@ pub async fn active_heads_in_category_in(
     sqlx::query_scalar(sq(
         "SELECT slug FROM post_document_heads WHERE space=$1 AND (category_key=$2 OR category=$3) AND deleted_at IS NULL ORDER BY slug",
     )).bind(space).bind(portable_key(category)).bind(category).fetch_all(conn).await
+}
+
+/// Read a bounded page of active editor slugs, excluding already selected files.
+pub async fn active_heads_in_category_page_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    excluding: &[String],
+    limit: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    let mut query =
+        sqlx::QueryBuilder::<crate::Db>::new("SELECT slug FROM post_document_heads WHERE space=");
+    query
+        .push_bind(space)
+        .push(" AND (category_key=")
+        .push_bind(portable_key(category))
+        .push(" OR category=")
+        .push_bind(category)
+        .push(") AND deleted_at IS NULL");
+    if !excluding.is_empty() {
+        query.push(" AND slug NOT IN (");
+        push_bound_list(&mut query, excluding);
+        query.push(")");
+    }
+    query.push(" ORDER BY slug LIMIT ").push_bind(limit);
+    query
+        .build_query_scalar::<String>()
+        .fetch_all(&mut *conn)
+        .await
 }
 
 /// Exact active-head file state; the caller holds current content-write authority.

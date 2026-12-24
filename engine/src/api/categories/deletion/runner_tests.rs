@@ -24,6 +24,7 @@ const BATCH_LIMITS: BatchLimits = BatchLimits {
     posts: 2,
     journal_bytes: 2 * 1024 * 1024,
     records: 2,
+    time: Duration::from_secs(3600),
 };
 
 async fn setup(
@@ -492,34 +493,48 @@ async fn a_late_post_with_a_moved_slug_stops_the_delete() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token) = setup_without_entry(&tmp, 5).await;
     delete_category(&state, &token, "articles").await;
+    let moved = files(&content_dir(&state, "news", "general"))
+        .into_iter()
+        .next()
+        .expect("the first batch moved a post")
+        .strip_suffix(".typ")
+        .unwrap()
+        .to_owned();
     seed_post_with_file(
         &state.pool,
         &state.project_dir,
         "news",
         "articles",
-        "post-0",
+        &moved,
         owner,
         false,
         "public",
     )
     .await;
-    assert!(
-        run_once(&state, sakka_content::dates::now_seconds())
-            .await
-            .unwrap()
-    );
+    for _ in 0..10 {
+        assert!(
+            run_once(&state, sakka_content::dates::now_seconds())
+                .await
+                .unwrap()
+        );
+        if job(&state, "articles").await.state == "stopped" {
+            break;
+        }
+    }
     let stopped = job(&state, "articles").await;
     assert_eq!(stopped.state, "stopped");
     assert_eq!(stopped.stop_reason.as_deref(), Some("address_in_use"));
-    assert_eq!(stopped.stop_detail.as_deref(), Some("post-0"));
+    assert_eq!(stopped.stop_detail.as_deref(), Some(moved.as_str()));
     std::fs::rename(
-        content_dir(&state, "news", "articles").join("post-0.typ"),
+        content_dir(&state, "news", "articles").join(format!("{moved}.typ")),
         content_dir(&state, "news", "articles").join("post-late.typ"),
     )
     .unwrap();
     sqlx::query(
-        "UPDATE posts SET slug='post-late' WHERE space='news' AND category='articles' AND slug='post-0'",
+        "UPDATE posts SET slug='post-late'
+         WHERE space='news' AND category='articles' AND slug=$1",
     )
+    .bind(&moved)
     .execute(&state.pool)
     .await
     .unwrap();
@@ -645,6 +660,7 @@ async fn sign_in_succeeds_while_a_delete_runs() {
             posts: 50,
             journal_bytes: 2 * 1024 * 1024,
             records: 50,
+            time: Duration::from_secs(3600),
         },
     );
     for index in 0..3_000 {

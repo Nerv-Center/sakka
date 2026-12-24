@@ -2,7 +2,10 @@
 
 use super::category_record_tests::{assert_head, create, fixture, trash};
 use crate::post_documents::DocumentError;
-use crate::posts::{CarryBatch, carry_category_records_batch_in, managed_slugs_in_category_in};
+use crate::posts::{
+    CarryBatch, active_heads_in_category_page_in, carry_category_records_batch_in,
+    managed_slugs_among_in, managed_slugs_in_category_in,
+};
 use crate::publications::posts::tests::public_output_tests::publish;
 use crate::{Pool, sq};
 
@@ -174,5 +177,54 @@ async fn managed_slugs_hold_tombstones_and_reservations_but_only_active_heads_ar
     assert!(managed.holds("Entry"));
     assert!(!managed.active_here("Entry"));
     assert!(!managed.holds("missing"));
+    crate::test_support::cleanup(p).await;
+}
+
+#[tokio::test]
+async fn managed_slugs_among_reads_only_the_given_slugs() {
+    let (p, a, first) = fixture().await;
+    let second = create(&p, &a, "second").await;
+    sqlx::query(sq("INSERT INTO post_route_reservations
+         (space,category,slug,post_id,category_key,slug_key)
+         VALUES('news','articles','held',$1,'articles','held')"))
+    .bind(&second.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+
+    let mut tx = crate::content_references::begin_write(&p).await.unwrap();
+    let managed = managed_slugs_among_in(&mut tx, "news", "articles", &["entry".into()])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert!(managed.holds(&first.location.slug));
+    assert!(managed.active_here(&first.location.slug));
+    assert!(!managed.holds(&second.location.slug));
+    assert!(!managed.active_here(&second.location.slug));
+    assert!(!managed.holds("held"));
+    assert!(!managed.active_here("held"));
+    crate::test_support::cleanup(p).await;
+}
+
+#[tokio::test]
+async fn active_heads_page_leaves_out_and_limits() {
+    let (p, a, _) = fixture().await;
+    for slug in ["a", "b", "c", "d", "e"] {
+        create(&p, &a, slug).await;
+    }
+    sqlx::query(sq("UPDATE post_document_heads SET deleted_at=1
+         WHERE space='news' AND category='articles' AND slug='e'"))
+    .execute(&p)
+    .await
+    .unwrap();
+
+    let mut tx = crate::content_references::begin_write(&p).await.unwrap();
+    let page = active_heads_in_category_page_in(&mut tx, "news", "articles", &["b".into()], 2)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(page, vec!["a".to_owned(), "c".to_owned()]);
     crate::test_support::cleanup(p).await;
 }

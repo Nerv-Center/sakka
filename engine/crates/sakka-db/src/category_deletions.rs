@@ -62,6 +62,7 @@ pub struct NewDeletion<'a> {
     pub user_id: i64,
     pub username: &'a str,
     pub selected: &'a [String],
+    pub remaining: i64,
     pub now: i64,
 }
 
@@ -125,8 +126,8 @@ pub async fn insert_in(
     };
     let row = sqlx::query_as::<_, Deletion>(sq("INSERT INTO category_deletions
             (space, category, target_space, target_category, state, phase,
-             acting_user_id, acting_name, started_by, started_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'running', 'posts', $5, $6, $5, $7, $7)
+            acting_user_id, acting_name, started_by, started_at, remaining, updated_at)
+         VALUES ($1, $2, $3, $4, 'running', 'posts', $5, $6, $5, $7, $8, $8)
          RETURNING *"))
     .bind(new.space)
     .bind(new.category)
@@ -135,6 +136,7 @@ pub async fn insert_in(
     .bind(new.user_id)
     .bind(new.username)
     .bind(new.now)
+    .bind(new.remaining)
     .fetch_one(&mut **tx)
     .await?;
 
@@ -151,13 +153,29 @@ pub async fn insert_in(
     Ok(row)
 }
 
-pub async fn selected_in(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Result<HashSet<String>> {
-    let selected = sqlx::query_scalar::<_, String>(sq(
-        "SELECT slug FROM category_deletion_selected WHERE deletion_id=$1",
-    ))
-    .bind(id)
-    .fetch_all(&mut **tx)
-    .await?;
+pub async fn selected_among_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    id: i64,
+    slugs: &[String],
+) -> Result<HashSet<String>> {
+    if slugs.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut query = sqlx::QueryBuilder::<Db>::new(
+        "SELECT slug FROM category_deletion_selected WHERE deletion_id = ",
+    );
+    query.push_bind(id).push(" AND slug IN (");
+    for (index, slug) in slugs.iter().enumerate() {
+        if index != 0 {
+            query.push(", ");
+        }
+        query.push_bind(slug);
+    }
+    query.push(")");
+    let selected = query
+        .build_query_scalar::<String>()
+        .fetch_all(&mut **tx)
+        .await?;
     Ok(selected.into_iter().collect())
 }
 

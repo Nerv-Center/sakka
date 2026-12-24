@@ -118,6 +118,7 @@ fn extra_category_being_deleted(world: &World) -> SetupFuture<'_> {
                 user_id: world.account(Actor::Writer).id,
                 username: Actor::Writer.username(),
                 selected: &[],
+                remaining: 0,
                 now,
             },
         )

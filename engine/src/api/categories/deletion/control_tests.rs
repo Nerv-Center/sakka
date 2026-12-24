@@ -5,6 +5,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -15,6 +16,7 @@ const BATCH_LIMITS: BatchLimits = BatchLimits {
     posts: 2,
     journal_bytes: 2 * 1024 * 1024,
     records: 2,
+    time: Duration::from_secs(3600),
 };
 
 async fn setup(posts: usize) -> (TempDir, Arc<AppState>, i64, String) {

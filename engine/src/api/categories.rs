@@ -440,7 +440,9 @@ mod record_tests;
 pub use deletion::delete;
 pub(crate) use deletion::drive;
 #[cfg(test)]
-pub(crate) use deletion::run_deletions_to_end;
+pub(crate) use deletion::step::{BatchLimits, set_test_limits};
+#[cfg(test)]
+pub(crate) use deletion::{FOLDER_ENTRIES_READ, run_deletions_to_end, run_once};
 pub use deletion::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
 #[cfg(test)]

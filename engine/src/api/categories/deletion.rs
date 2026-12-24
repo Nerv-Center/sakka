@@ -18,13 +18,125 @@ use step::StepError;
 mod runner;
 pub(crate) use runner::drive;
 #[cfg(test)]
-pub(crate) use runner::run_deletions_to_end;
+pub(crate) use runner::{run_deletions_to_end, run_once};
 #[cfg(test)]
-use runner::run_once;
+pub(crate) use scan::FOLDER_ENTRIES_READ;
 #[cfg(test)]
 mod control_tests;
 #[cfg(test)]
 mod runner_tests;
+
+async fn check_posts(
+    state: &AppState,
+    auth_user: &AuthUser,
+    space: &str,
+    slug: &str,
+    payload: &DeleteCategoryPayload,
+) -> Result<i64, ApiError> {
+    validate_slug(space)?;
+    validate_slug(slug)?;
+    if slug == "general" {
+        return Err(ApiError::bad_request(
+            "The 'general' category cannot be deleted",
+        ));
+    }
+    crate::api::require_space_write(&state.pool, auth_user, space).await?;
+    if !sakka_db::categories::exists(&state.pool, space, slug).await? {
+        return Err(ApiError::not_found("Category not found"));
+    }
+    let target_space = payload.target_space.as_deref().unwrap_or(space);
+    let target_category = payload.target_category.as_deref().unwrap_or("general");
+    validate_slug(target_space)?;
+    validate_slug(target_category)?;
+    if target_space == space && target_category == slug {
+        return Err(ApiError::bad_request("Choose another target category"));
+    }
+    let selected: HashSet<String> = payload.selected_posts.iter().cloned().collect();
+    for value in &selected {
+        validate_slug(value)?;
+    }
+    if !selected.is_empty() {
+        crate::api::require_space_write(&state.pool, auth_user, target_space).await?;
+        if !sakka_db::categories::exists(&state.pool, target_space, target_category).await? {
+            return Err(ApiError::not_found("Target category not found"));
+        }
+    }
+    if sakka_db::category_deletions::unended(&state.pool, space, slug)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::conflict("This category is being deleted"));
+    }
+    if sakka_db::category_deletions::unended_into(&state.pool, space, slug).await? {
+        return Err(ApiError::conflict(
+            "This category is the destination of a delete in progress",
+        ));
+    }
+    if !selected.is_empty()
+        && sakka_db::category_deletions::unended(&state.pool, target_space, target_category)
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::conflict("The target category is being deleted"));
+    }
+
+    let source = state.project_dir.join("content").join(space).join(slug);
+    let config = source.join("_category.toml");
+    let slugs = tokio::task::spawn_blocking({
+        let (source, config) = (source.clone(), config.clone());
+        move || scan_category(&source, &config)
+    })
+    .await
+    .map_err(ApiError::from)?
+    .map_err(|error| match error {
+        StepError::Stop(reason) => reason.request_error(),
+        StepError::Fault(error) => error,
+    })?;
+    let general_dir = state
+        .project_dir
+        .join("content")
+        .join(space)
+        .join("general");
+    let target_dir = state
+        .project_dir
+        .join("content")
+        .join(target_space)
+        .join(target_category);
+    check_destinations(&slugs, &selected, &target_dir, &general_dir)
+        .map_err(|reason| reason.request_error())?;
+
+    let mut conn = state.pool.acquire().await?;
+    let scanned: HashSet<String> = slugs.iter().cloned().collect();
+    let fileless = sakka_db::posts::active_heads_in_category_in(&mut conn, space, slug)
+        .await?
+        .into_iter()
+        .filter(|post| !scanned.contains(post))
+        .collect::<Vec<_>>();
+    let managed = sakka_db::posts::managed_slugs_in_category_in(&mut conn, space, slug).await?;
+    drop(conn);
+    for post in &fileless {
+        let destination = if selected.contains(post) {
+            &target_dir
+        } else {
+            &general_dir
+        };
+        if destination.join(format!("{post}.typ")).exists() {
+            return Err(step::StopReason::AddressInUse(post.clone()).request_error());
+        }
+    }
+    let cross_space = !selected.is_empty() && target_space != space;
+    if let Some(reason) = step::find_conflict(
+        &slugs,
+        &fileless,
+        &selected,
+        cross_space,
+        |post| managed.holds(post),
+        |post| managed.active_here(post),
+    ) {
+        return Err(reason.request_error());
+    }
+    Ok((slugs.len() + fileless.len()) as i64)
+}
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
@@ -33,35 +145,20 @@ pub async fn delete(
     headers: HeaderMap,
     Json(payload): Json<DeleteCategoryPayload>,
 ) -> Result<Response, ApiError> {
+    let target_space = payload.target_space.as_deref().unwrap_or(&space).to_owned();
+    let target_category = payload
+        .target_category
+        .as_deref()
+        .unwrap_or("general")
+        .to_owned();
+    let selected: HashSet<String> = payload.selected_posts.iter().cloned().collect();
+    let post_count = check_posts(&state, &auth_user, &space, &slug, &payload).await?;
+    let selected_vec = {
+        let mut selected = selected.into_iter().collect::<Vec<_>>();
+        selected.sort_unstable();
+        selected
+    };
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        validate_slug(&space)?;
-        validate_slug(&slug)?;
-        if slug == "general" {
-            return Err(ApiError::bad_request(
-                "The 'general' category cannot be deleted",
-            ));
-        }
-        crate::api::require_space_write(&state.pool, &auth_user, &space).await?;
-        if !sakka_db::categories::exists(&state.pool, &space, &slug).await? {
-            return Err(ApiError::not_found("Category not found"));
-        }
-        let target_space = payload.target_space.as_deref().unwrap_or(&space);
-        let target_category = payload.target_category.as_deref().unwrap_or("general");
-        validate_slug(target_space)?;
-        validate_slug(target_category)?;
-        if target_space == space && target_category == slug {
-            return Err(ApiError::bad_request("Choose another target category"));
-        }
-        let selected: HashSet<String> = payload.selected_posts.iter().cloned().collect();
-        for value in &selected {
-            validate_slug(value)?;
-        }
-        if !selected.is_empty() {
-            crate::api::require_space_write(&state.pool, &auth_user, target_space).await?;
-            if !sakka_db::categories::exists(&state.pool, target_space, target_category).await? {
-                return Err(ApiError::not_found("Target category not found"));
-            }
-        }
         if sakka_db::category_deletions::unended(&state.pool, &space, &slug)
             .await?
             .is_some()
@@ -73,8 +170,8 @@ pub async fn delete(
                 "This category is the destination of a delete in progress",
             ));
         }
-        if !selected.is_empty()
-            && sakka_db::category_deletions::unended(&state.pool, target_space, target_category)
+        if !selected_vec.is_empty()
+            && sakka_db::category_deletions::unended(&state.pool, &target_space, &target_category)
                 .await?
                 .is_some()
         {
@@ -86,7 +183,7 @@ pub async fn delete(
             state.is_https,
             &auth_user,
             &space,
-            (!selected.is_empty()).then_some(target_space),
+            (!selected_vec.is_empty()).then_some(target_space.as_str()),
             None,
         )
         .await?;
@@ -96,80 +193,25 @@ pub async fn delete(
         {
             return Err(ApiError::not_found("Category not found"));
         }
-        if !selected.is_empty()
-            && sakka_db::categories::get_in(&mut tx, target_space, target_category)
+        if !selected_vec.is_empty()
+            && sakka_db::categories::get_in(&mut tx, &target_space, &target_category)
                 .await?
                 .is_none()
         {
             return Err(ApiError::not_found("Target category not found"));
         }
-        let source = state.project_dir.join("content").join(&space).join(&slug);
-        let config = source.join("_category.toml");
-        let general_dir = state
-            .project_dir
-            .join("content")
-            .join(&space)
-            .join("general");
-        let target_dir = state
-            .project_dir
-            .join("content")
-            .join(target_space)
-            .join(target_category);
-        let scan = tokio::task::spawn_blocking({
-            let (source, config) = (source.clone(), config.clone());
-            move || scan_category(&source, &config)
-        })
-        .await
-        .map_err(ApiError::from)?
-        .map_err(|error| match error {
-            StepError::Stop(reason) => reason.request_error(),
-            StepError::Fault(error) => error,
-        })?;
-        check_destinations(&scan.slugs, &selected, &target_dir, &general_dir)
-            .map_err(|reason| reason.request_error())?;
-        let scanned: HashSet<String> = scan.slugs.iter().cloned().collect();
-        let fileless = sakka_db::posts::active_heads_in_category_in(&mut tx, &space, &slug)
-            .await?
-            .into_iter()
-            .filter(|post| !scanned.contains(post))
-            .collect::<Vec<_>>();
-        for post in &fileless {
-            let destination = if selected.contains(post) {
-                &target_dir
-            } else {
-                &general_dir
-            };
-            if destination.join(format!("{post}.typ")).exists() {
-                return Err(step::StopReason::AddressInUse(post.clone()).request_error());
-            }
-        }
-        let managed = sakka_db::posts::managed_slugs_in_category_in(&mut tx, &space, &slug).await?;
-        let cross_space = !selected.is_empty() && target_space != space;
-        if let Some(reason) = step::find_conflict(
-            &scan.slugs,
-            &fileless,
-            &selected,
-            cross_space,
-            |post| managed.holds(post),
-            |post| managed.active_here(post),
-        ) {
-            return Err(reason.request_error());
-        }
-        let selected_vec = {
-            let mut selected = selected.into_iter().collect::<Vec<_>>();
-            selected.sort_unstable();
-            selected
-        };
         let now = sakka_content::dates::now_seconds();
         let job = sakka_db::category_deletions::insert_in(
             &mut tx,
             &sakka_db::category_deletions::NewDeletion {
                 space: &space,
                 category: &slug,
-                target: (!selected_vec.is_empty()).then_some((target_space, target_category)),
+                target: (!selected_vec.is_empty())
+                    .then_some((target_space.as_str(), target_category.as_str())),
                 user_id: auth_user.id,
                 username: &auth_user.username,
                 selected: &selected_vec,
+                remaining: post_count,
                 now,
             },
         )

@@ -1,7 +1,7 @@
 //! One bounded step of a background category delete, run under the caller's
 //! write transaction and filesystem operation.
 
-use super::scan::{check_destinations, ensure_general_in, observe_posts, scan_category};
+use super::scan::{check_destinations, ensure_general_in, observe_post, take_post_files};
 use crate::api::categories::ApiError;
 use crate::api::mutation::Operation;
 use crate::serve::AppState;
@@ -9,12 +9,14 @@ use sakka_db::category_deletions::{self, phase, reason};
 use sakka_db::post_documents::{DocumentError, PostLocation};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BatchLimits {
     pub(crate) posts: usize,
     pub(crate) journal_bytes: u64,
     pub(crate) records: i64,
+    pub(crate) time: Duration,
 }
 
 impl BatchLimits {
@@ -22,6 +24,7 @@ impl BatchLimits {
         posts: 500,
         journal_bytes: 2 * 1024 * 1024,
         records: 500,
+        time: Duration::from_millis(500),
     };
 }
 
@@ -213,6 +216,7 @@ pub(crate) async fn run(
     limits: BatchLimits,
     now: i64,
 ) -> Result<StepDone, StepError> {
+    let started = Instant::now();
     let space = job.space.as_str();
     let category = job.category.as_str();
     let target = job
@@ -251,23 +255,29 @@ pub(crate) async fn run(
     let general = ensure_general_in(tx, &state.project_dir, space, operation).await?;
     let source = state.project_dir.join("content").join(space).join(category);
     let config = source.join("_category.toml");
-    let scan = tokio::task::spawn_blocking({
+    let page = tokio::task::spawn_blocking({
         let source = source.clone();
         let config = config.clone();
-        move || scan_category(&source, &config)
+        move || take_post_files(&source, &config, limits.posts)
     })
     .await
     .map_err(anyhow::Error::from)??;
-    let fileless = {
-        let scanned: HashSet<String> = scan.slugs.iter().cloned().collect();
-        sakka_db::posts::active_heads_in_category_in(tx, space, category)
-            .await?
-            .into_iter()
-            .filter(|slug| !scanned.contains(slug))
-            .collect::<Vec<_>>()
+    let fileless = if page.finished {
+        sakka_db::posts::active_heads_in_category_page_in(
+            tx,
+            space,
+            category,
+            &page.slugs,
+            (limits.posts - page.slugs.len() + 1) as i64,
+        )
+        .await?
+    } else {
+        Vec::new()
     };
-    let selected = sakka_db::category_deletions::selected_in(tx, job.id).await?;
-    let managed = sakka_db::posts::managed_slugs_in_category_in(tx, space, category).await?;
+    let mut candidates = page.slugs.clone();
+    candidates.extend(fileless.iter().cloned());
+    let selected = sakka_db::category_deletions::selected_among_in(tx, job.id, &candidates).await?;
+    let managed = sakka_db::posts::managed_slugs_among_in(tx, space, category, &candidates).await?;
     let target_dir = target.map(|(target_space, target_category)| {
         state
             .project_dir
@@ -280,9 +290,8 @@ pub(crate) async fn run(
     let mut taken_fileless = Vec::new();
     let mut journal_bytes: u64 = 0;
     let mut byte_stopped = false;
-    for slug in &scan.slugs {
-        let taken = taken_files.len() + taken_fileless.len();
-        if taken >= limits.posts {
+    for slug in &page.slugs {
+        if taken_files.len() >= limits.posts {
             break;
         }
         let (destination_space, destination_category) =
@@ -298,7 +307,7 @@ pub(crate) async fn run(
             &format!("content/{space}/{category}/{slug}.typ"),
             &format!("content/{destination_space}/{destination_category}/{slug}.typ"),
         );
-        if taken != 0 && journal_bytes.saturating_add(bound) > limits.journal_bytes {
+        if !taken_files.is_empty() && journal_bytes.saturating_add(bound) > limits.journal_bytes {
             byte_stopped = true;
             break;
         }
@@ -313,6 +322,7 @@ pub(crate) async fn run(
             taken_fileless.push(slug.clone());
         }
     }
+    let more_fileless = fileless.len() > taken_fileless.len();
 
     let file_slugs: Vec<_> = taken_files
         .iter()
@@ -350,28 +360,26 @@ pub(crate) async fn run(
     let mut moved_to_general = 0;
     let mut moved_to_target = 0;
     let mut loses_public_readability = false;
-    let mut observations = observe_posts(
-        taken_files
-            .iter()
-            .map(|(slug, path, _)| (slug.clone(), path.clone()))
-            .collect(),
-    );
-    loop {
-        let (next, rest) = tokio::task::spawn_blocking(move || (observations.next(), observations))
+    let mut time_stopped = false;
+    let mut first = true;
+    for (slug, path, new_path) in &taken_files {
+        if !first && started.elapsed() >= limits.time {
+            time_stopped = true;
+            break;
+        }
+        let path_for_read = path.clone();
+        let fm = tokio::task::spawn_blocking(move || observe_post(&path_for_read))
             .await
-            .map_err(anyhow::Error::from)?;
-        observations = rest;
-        let Some(next) = next else { break };
-        let (slug, path, fm) = next?;
-        let chosen = selected.contains(&slug);
+            .map_err(anyhow::Error::from)??;
+        let chosen = selected.contains(slug);
         let (destination_space, destination_category) = destination(space, target, chosen);
         loses_public_readability |= chosen
             && moves_to_private_space
             && !fm.draft
             && fm.visibility.is_readable_without_grant()
             && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
-        let old = sakka_db::posts::row_from_fm(space, category, &slug, &fm, &path, None);
-        if managed.holds(&slug) {
+        let old = sakka_db::posts::row_from_fm(space, category, slug, &fm, path, None);
+        if managed.holds(slug) {
             let from = PostLocation {
                 space: space.to_owned(),
                 category: category.to_owned(),
@@ -381,7 +389,7 @@ pub(crate) async fn run(
                 .await?
                 .is_none()
             {
-                return Err(StepError::Stop(StopReason::UnmatchedFile(slug)));
+                return Err(StepError::Stop(StopReason::UnmatchedFile(slug.clone())));
             }
         } else {
             sakka_db::posts::upsert_in(tx, &old).await?;
@@ -391,53 +399,73 @@ pub(crate) async fn run(
             category: destination_category.into(),
             ..old
         };
-        sakka_db::posts::relocate_in(tx, space, category, &slug, &new)
+        sakka_db::posts::relocate_in(tx, space, category, slug, &new)
             .await
-            .map_err(|error| relocate_error(error, &slug))?;
+            .map_err(|error| relocate_error(error, slug))?;
+        operation.move_path(path, new_path).await?;
         if chosen {
             moved_to_target += 1;
         } else {
             moved_to_general += 1;
         }
+        first = false;
     }
-    for slug in &taken_fileless {
-        let chosen = selected.contains(slug);
-        let (destination_space, destination_category) = destination(space, target, chosen);
-        let from = PostLocation {
-            space: space.to_owned(),
-            category: category.to_owned(),
-            slug: slug.clone(),
-        };
-        let mut row = sakka_db::posts::read_move_row_in(tx, &from).await?;
-        row.space = destination_space.into();
-        row.category = destination_category.into();
-        sakka_db::posts::relocate_in(tx, space, category, slug, &row)
-            .await
-            .map_err(|error| relocate_error(error, slug))?;
-        if chosen {
-            moved_to_target += 1;
-        } else {
-            moved_to_general += 1;
+    if !time_stopped {
+        for slug in &taken_fileless {
+            if !first && started.elapsed() >= limits.time {
+                time_stopped = true;
+                break;
+            }
+            let chosen = selected.contains(slug);
+            let (destination_space, destination_category) = destination(space, target, chosen);
+            let from = PostLocation {
+                space: space.to_owned(),
+                category: category.to_owned(),
+                slug: slug.clone(),
+            };
+            let mut row = sakka_db::posts::read_move_row_in(tx, &from).await?;
+            row.space = destination_space.into();
+            row.category = destination_category.into();
+            sakka_db::posts::relocate_in(tx, space, category, slug, &row)
+                .await
+                .map_err(|error| relocate_error(error, slug))?;
+            if chosen {
+                moved_to_target += 1;
+            } else {
+                moved_to_general += 1;
+            }
+            first = false;
         }
     }
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(tx).await?;
     }
-    for (_, old, new) in &taken_files {
-        operation.move_path(old, new).await?;
-    }
-
-    let remaining =
-        (scan.slugs.len() + fileless.len() - taken_files.len() - taken_fileless.len()) as i64;
-    if remaining > 0 {
+    let moved = moved_to_general + moved_to_target;
+    let posts_done = page.finished && !more_fileless && !byte_stopped && !time_stopped;
+    if !posts_done {
         sakka_db::category_deletions::record_progress_in(
             tx,
             job.id,
             &category_deletions::Progress {
                 to_general: moved_to_general,
                 to_target: moved_to_target,
-                remaining,
+                remaining: (job.remaining - moved).max(1),
                 phase: phase::POSTS,
+                now,
+            },
+        )
+        .await?;
+        return Ok(StepDone::Continue);
+    }
+    if moved > 0 && started.elapsed() >= limits.time {
+        sakka_db::category_deletions::record_progress_in(
+            tx,
+            job.id,
+            &category_deletions::Progress {
+                to_general: moved_to_general,
+                to_target: moved_to_target,
+                remaining: 0,
+                phase: phase::RECORDS,
                 now,
             },
         )
@@ -490,7 +518,7 @@ pub(crate) async fn run(
         None,
     )
     .await?;
-    if scan.config_bytes.is_some() {
+    if config.is_file() {
         operation.remove(&config).await?;
     }
     if source.exists() {

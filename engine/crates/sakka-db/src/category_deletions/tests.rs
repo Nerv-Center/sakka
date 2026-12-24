@@ -59,6 +59,7 @@ async fn insert_job(
         user_id,
         username,
         selected: &selected,
+        remaining: 0,
         now,
     };
     let mut tx = crate::begin_write(pool).await?;
@@ -97,7 +98,13 @@ async fn inserted_delete_is_unended_until_it_finishes() {
     assert_eq!(current.started_by, Some(user_id));
     assert!(!unended_into(&pool, "desk", "articles").await.unwrap());
     let mut selected_tx = crate::begin_write(&pool).await.unwrap();
-    let selected = selected_in(&mut selected_tx, row.id).await.unwrap();
+    let selected = selected_among_in(
+        &mut selected_tx,
+        row.id,
+        &["first".into(), "second".into(), "not-selected".into()],
+    )
+    .await
+    .unwrap();
     selected_tx.commit().await.unwrap();
     assert_eq!(
         selected,

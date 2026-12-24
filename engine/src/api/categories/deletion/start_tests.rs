@@ -151,6 +151,7 @@ async fn a_larger_delete_answers_202_and_leaves_a_running_job() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -184,6 +185,7 @@ async fn a_second_delete_of_the_category_answers_409() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -205,6 +207,7 @@ async fn deleting_the_target_of_a_running_delete_answers_409() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -239,6 +242,7 @@ async fn choosing_a_category_being_deleted_as_target_answers_409() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -281,6 +285,7 @@ async fn updating_a_category_being_deleted_answers_409() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -310,6 +315,7 @@ async fn renaming_the_target_of_a_running_delete_answers_409() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -353,6 +359,7 @@ async fn a_conflict_anywhere_in_the_category_refuses_before_anything_moves() {
         &state.project_dir,
         step::BatchLimits {
             posts: 2,
+            time: std::time::Duration::from_secs(3600),
             ..step::BatchLimits::DEFAULT
         },
     );
@@ -382,4 +389,35 @@ async fn a_conflict_anywhere_in_the_category_refuses_before_anything_moves() {
     .await
     .unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn the_request_checks_the_whole_category_before_the_gate() {
+    let (_tmp, state, token) = fixture(1).await;
+    std::fs::write(
+        state
+            .project_dir
+            .join("content")
+            .join("news")
+            .join("articles")
+            .join("notes.txt"),
+        b"not a post",
+    )
+    .unwrap();
+    let gate = crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool)
+        .await
+        .unwrap();
+
+    let (status, body) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        delete(&state, &token, json!({})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"],
+        "Move non-post files out of the category before deleting it"
+    );
+    drop(gate);
 }

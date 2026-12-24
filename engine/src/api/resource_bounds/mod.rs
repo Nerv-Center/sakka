@@ -3,6 +3,7 @@
 //! bound. `support` holds the budgets and how each is measured.
 
 mod category_delete;
+mod category_delete_cost;
 mod css_routes;
 mod download_zip;
 mod hub_ended_jobs;

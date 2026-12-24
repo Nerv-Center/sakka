@@ -7,72 +7,93 @@ use std::{
     path::{Path as FsPath, PathBuf},
 };
 
-/// The category's legacy paths, checked before any of its rows change.
-pub(super) struct CategoryScan {
-    pub(super) config_bytes: Option<Vec<u8>>,
+fn fault(error: std::io::Error) -> StepError {
+    StepError::Fault(ApiError::from(error))
+}
+
+/// The slug of a post file in a category folder, `None` for the category
+/// config, or a stop for anything else.
+fn post_slug(entry: &std::fs::DirEntry, config: &FsPath) -> Result<Option<String>, StepError> {
+    let path = entry.path();
+    if path == config {
+        return Ok(None);
+    }
+    if !entry.file_type().map_err(fault)?.is_file()
+        || path.extension().and_then(|e| e.to_str()) != Some("typ")
+    {
+        return Err(StepError::Stop(StopReason::NotAPost));
+    }
+    let slug = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or(StepError::Stop(StopReason::NotAPost))?
+        .to_owned();
+    if validate_slug(&slug).is_err() {
+        return Err(StepError::Stop(StopReason::NotAPost));
+    }
+    Ok(Some(slug))
+}
+
+#[cfg(test)]
+pub(crate) static FOLDER_ENTRIES_READ: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+pub(super) struct FolderPage {
     pub(super) slugs: Vec<String>,
+    pub(super) finished: bool,
 }
 
-pub(super) fn observe_posts(
-    posts: Vec<(String, PathBuf)>,
-) -> impl Iterator<
-    Item = Result<
-        (
-            String,
-            PathBuf,
-            sakka_content::content::frontmatter::Frontmatter,
-        ),
-        ApiError,
-    >,
-> {
-    posts.into_iter().map(|(slug, path)| {
-        let raw = std::fs::read_to_string(&path)?;
-        let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-        Ok((slug, path, fm))
-    })
+pub(super) fn observe_post(
+    path: &FsPath,
+) -> Result<sakka_content::content::frontmatter::Frontmatter, ApiError> {
+    let raw = std::fs::read_to_string(path)?;
+    let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+    Ok(fm)
 }
 
-/// Read the category config and enumerate the category's legacy post slugs.
-pub(super) fn scan_category(source: &FsPath, config: &FsPath) -> Result<CategoryScan, StepError> {
-    let config_bytes = if config.is_file() {
-        Some(std::fs::read(config).map_err(|error| StepError::Fault(ApiError::from(error)))?)
-    } else {
-        None
-    };
+/// Read up to one more post file than this batch can take.
+pub(super) fn take_post_files(
+    source: &FsPath,
+    config: &FsPath,
+    limit: usize,
+) -> Result<FolderPage, StepError> {
+    if !source.exists() {
+        return Ok(FolderPage {
+            slugs: Vec::new(),
+            finished: true,
+        });
+    }
+    let mut slugs = Vec::new();
+    for entry in std::fs::read_dir(source).map_err(fault)? {
+        let entry = entry.map_err(fault)?;
+        #[cfg(test)]
+        FOLDER_ENTRIES_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(slug) = post_slug(&entry, config)? {
+            slugs.push(slug);
+            if slugs.len() > limit {
+                break;
+            }
+        }
+    }
+    let finished = slugs.len() <= limit;
+    slugs.truncate(limit);
+    slugs.sort_unstable();
+    Ok(FolderPage { slugs, finished })
+}
+
+/// Every post slug in the category folder, sorted. Anything in the folder
+/// other than post files and the category config stops the delete.
+pub(super) fn scan_category(source: &FsPath, config: &FsPath) -> Result<Vec<String>, StepError> {
     let mut slugs = Vec::new();
     if source.exists() {
-        for entry in
-            std::fs::read_dir(source).map_err(|error| StepError::Fault(ApiError::from(error)))?
-        {
-            let entry = entry.map_err(|error| StepError::Fault(ApiError::from(error)))?;
-            let path = entry.path();
-            if path == config {
-                continue;
+        for entry in std::fs::read_dir(source).map_err(fault)? {
+            if let Some(slug) = post_slug(&entry.map_err(fault)?, config)? {
+                slugs.push(slug);
             }
-            if !entry
-                .file_type()
-                .map_err(|error| StepError::Fault(ApiError::from(error)))?
-                .is_file()
-                || path.extension().and_then(|e| e.to_str()) != Some("typ")
-            {
-                return Err(StepError::Stop(StopReason::NotAPost));
-            }
-            let post_slug = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or(StepError::Stop(StopReason::NotAPost))?
-                .to_owned();
-            if validate_slug(&post_slug).is_err() {
-                return Err(StepError::Stop(StopReason::NotAPost));
-            }
-            slugs.push(post_slug);
         }
     }
     slugs.sort_unstable();
-    Ok(CategoryScan {
-        config_bytes,
-        slugs,
-    })
+    Ok(slugs)
 }
 
 pub(super) fn check_destinations(
