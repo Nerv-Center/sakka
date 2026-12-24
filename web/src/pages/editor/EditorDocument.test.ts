@@ -45,6 +45,7 @@ function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' |
     outlineSide: ref(side),
     body: ref(''),
     license: ref(null),
+    head: ref({ status: 'draft', publishedAt: '' }),
     es: { siteConfig: ref(null) },
     slugInfoMap: ref(new Map()),
     cursorLine: ref(0),
