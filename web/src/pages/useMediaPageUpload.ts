@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { HttpError } from '@/api/http-error'
 import { getMediaConfig, uploadMedia } from '@/api/media'
+import { PartialUploadError } from '@/api/media-upload'
 import type { MediaConfigResponse } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 
@@ -102,7 +103,8 @@ export function useMediaPageUpload(
       if (closeOnSuccess) showUpload.value = false
     } catch (e: unknown) {
       error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
-      if (e instanceof HttpError && (e.status === 409 || (e.status === 400 && backend !== undefined))) {
+      const cause = e instanceof PartialUploadError ? e.cause : e
+      if (cause instanceof HttpError && (cause.status === 409 || (cause.status === 400 && backend !== undefined))) {
         showUpload.value = true
         if (!settingsForbidden.value) await refreshDestinations(expectedDefault)
       }

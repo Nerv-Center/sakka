@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +6,7 @@ import en from '@/i18n/locales/en.json'
 import { listSpaces } from '@/api/client'
 import { getMediaConfig, getUploadUsage, listAdminMedia, uploadMedia } from '@/api/media'
 import { HttpError } from '@/api/http-error'
+import { filesForTwoRequests, refuseSecondUpload } from '@/api/media-upload.test-support'
 import type { AdminMediaEntry, UploadUsage } from '@/api/types'
 import MediaPage from './MediaPage.vue'
 
@@ -30,10 +31,12 @@ const existingFile: AdminMediaEntry = {
   url: '/media/existing.png', backend: 'local', backend_kind: 'local', is_private: false,
 }
 
+afterEach(() => vi.unstubAllGlobals())
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(uploadMedia).mockReset()
-  vi.mocked(getMediaConfig).mockResolvedValue(initialConfig)
+  vi.mocked(getMediaConfig).mockReset().mockResolvedValue(initialConfig)
   vi.mocked(listAdminMedia).mockResolvedValue([])
   vi.mocked(listSpaces).mockResolvedValue([])
   vi.mocked(getUploadUsage).mockResolvedValue(usage(1.2 * GB))
@@ -338,6 +341,21 @@ describe('MediaPage upload backend', () => {
     await chooseFile(wrapper)
     expect(uploadMedia).toHaveBeenCalledTimes(2)
     expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), undefined, undefined, 'archive')
+  })
+
+  it('lists the files stored before a later request was refused for a changed default', async () => {
+    const { uploadMedia: send } = await vi.importActual<typeof import('@/api/media')>('@/api/media')
+    vi.mocked(uploadMedia).mockImplementationOnce(send)
+    refuseSecondUpload([{ name: 'first.png', url: '/media/first.png', size: 1 }], 'The upload default changed.', 409)
+    const both = { ...initialConfig, backends: [local, archive] }
+    vi.mocked(getMediaConfig).mockResolvedValueOnce(both).mockResolvedValueOnce({ ...both, upload_default: 'archive' })
+    const wrapper = await render()
+    vi.mocked(listAdminMedia).mockResolvedValue([{ ...existingFile, filename: 'first.png', url: '/media/first.png' }])
+    await wrapper.trigger('drop', { dataTransfer: { files: filesForTwoRequests() } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('At least 1 of 3 files uploaded. The upload default changed.')
+    expect(wrapper.text()).toContain('first.png')
+    expect(panel(wrapper)!.text()).toContain('Default storage changed. Check the backend and choose your files again.')
   })
 
   it('keeps a still-available explicit destination and the original error after a conflict', async () => {

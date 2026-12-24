@@ -21,11 +21,13 @@ const END: &str = "\r\n--sakka-destination--\r\n";
 const STALLED: &str = "The upload stopped sending data. Try again.";
 const BUSY: &str = "Media uploads are busy; retry the upload";
 
-/// Waits for `work` without letting the paused clock jump to the next
-/// deadline, which would end the database calls and requests in it.
+/// Waits for `work` without letting a paused clock jump to the next deadline,
+/// which would end the database calls and requests in it. The clock then follows
+/// real time. One that runs does so by itself and is never moved.
 async fn working<T>(work: impl Future<Output = T>) -> T {
+    // Read before the real time, so a running clock is never behind it.
+    let clock = Instant::now();
     let started = std::time::Instant::now();
-    let mut moved = started;
     let mut work = pin!(work);
     loop {
         tokio::select! {
@@ -33,12 +35,32 @@ async fn working<T>(work: impl Future<Output = T>) -> T {
             done = &mut work => return done,
             () = tokio::task::yield_now() => {}
         }
-        assert!(started.elapsed() < HANG_LIMIT, "the server did not answer");
-        let passed = moved.elapsed();
-        if passed >= Duration::from_millis(1) {
-            moved += passed;
-            tokio::time::advance(passed).await;
+        let passed = started.elapsed();
+        assert!(passed < HANG_LIMIT, "the server did not answer");
+        let behind = passed.saturating_sub(clock.elapsed());
+        if behind >= Duration::from_millis(1) {
+            tokio::time::advance(behind).await;
         }
+    }
+}
+
+#[tokio::test]
+async fn waiting_for_work_follows_real_time_with_a_paused_or_a_running_clock() {
+    const WORK: Duration = Duration::from_millis(50);
+    for paused in [false, true] {
+        if paused {
+            tokio::time::pause();
+        }
+        let clock = Instant::now();
+        let (done, work) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            std::thread::sleep(WORK);
+            done.send(()).unwrap();
+        });
+        working(work).await.unwrap();
+        let passed = clock.elapsed();
+        assert!(passed >= WORK / 2, "paused: {paused}, {passed:?}");
+        assert!(passed < HANG_LIMIT, "paused: {paused}, {passed:?}");
     }
 }
 

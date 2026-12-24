@@ -60,10 +60,19 @@ const s3Backends = ref<string[]>([])
 const instanceBackend = ref('')
 const spaceGitRemote = ref('')
 const gitRemotes = ref<GitRemoteInfo[]>([])
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceType.value,
-  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value, spaceGitRemote.value,
-])
+// The theme is assigned on the Themes page.
+const formSettings = () => ({
+  name: spaceName.value,
+  description: spaceDescription.value,
+  space_type: spaceType.value,
+  visibility: spaceVisibility.value,
+  default_visibility: spaceDefaultVisibility.value,
+  default_license: spaceDefaultLicense.value,
+  backend_name: spaceBackendName.value,
+  git_remote: spaceGitRemote.value,
+})
+let savedSettings = formSettings()
+const { isDirty, takeSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -194,6 +203,7 @@ const { loading } = usePageLoad(async () => {
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
   categories.value = cats
   allSpaces.value = spaces
+  savedSettings = formSettings()
   takeSnapshot()
 }, error)
 
@@ -222,18 +232,13 @@ function saveSpace() {
   save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
-    // here must not clobber them.
-    space.value = await updateSpace(slug, {
-      name: spaceName.value,
-      description: spaceDescription.value || undefined,
-      // theme assignment managed on Themes page
-      space_type: spaceType.value,
-      visibility: spaceVisibility.value,
-      default_visibility: spaceDefaultVisibility.value || undefined,
-      default_license: spaceDefaultLicense.value || undefined,
-      backend_name: spaceBackendName.value || undefined,
-      git_remote: spaceGitRemote.value || undefined,
-    })
+    // here must not clobber them. A setting is sent only when it was changed
+    // here, so that a change made elsewhere stays. An empty text clears it.
+    const settings = formSettings()
+    const changed = (Object.keys(settings) as (keyof typeof settings)[])
+      .filter(key => settings[key] !== savedSettings[key])
+    space.value = await updateSpace(slug, Object.fromEntries(changed.map(key => [key, settings[key]])))
+    savedSettings = settings
     takeSnapshot()
   })
 }
@@ -452,6 +457,9 @@ async function handleDeleteCategory(
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
             <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="defaultStorageLabel" :clearable="false" pinned="" />
+            <p v-if="spaceVisibility === 'private' && s3Backends.includes(spaceBackendName)" class="text-xs text-admin-warning-text mt-1">
+              {{ t('pages.spaceEditorPage.privateToS3Warning') }}
+            </p>
             <p class="text-xs text-admin-muted mt-1">
               {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>

@@ -47,6 +47,11 @@ function storageSelect(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAllComponents(SearchSelect).find(s => (s.props('options') as { slug: string }[]).some(o => o.slug === 'bunny'))
 }
 
+async function saveChanges(wrapper: ReturnType<typeof mount>) {
+  await wrapper.findAll('button').find(button => button.text() === t('pages.spaceEditorPage.save'))!.trigger('click')
+  await flushPromises()
+}
+
 async function render() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/spaces/:slug', component: SpaceEditorPage }, { path: '/:rest(.*)*', component: { template: '<div />' } }] })
   await router.push('/admin/spaces/notes')
@@ -74,8 +79,7 @@ describe('space editor instance defaults', () => {
     ])
     select.vm.$emit('update:modelValue', 'bunny')
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === t('pages.spaceEditorPage.save'))!.trigger('click')
-    await flushPromises()
+    await saveChanges(wrapper)
     expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ backend_name: 'bunny' }))
   })
 
@@ -95,6 +99,100 @@ describe('space editor instance defaults', () => {
     const wrapper = await render()
     expect(wrapper.getComponent(LicensePicker).props('placeholder')).toBe('Instance default (CC BY 4.0)')
   })
+})
+
+it('clears the optional settings that were emptied', async () => {
+  const filled = {
+    ...space, description: 'About', default_visibility: 'unlisted', default_license: 'MIT',
+    backend_name: 'bunny', git_remote: 'mirror',
+  }
+  vi.mocked(getSpace).mockResolvedValue(filled as never)
+  vi.mocked(listGitRemotes).mockResolvedValue([{ codename: 'mirror' }] as never)
+  vi.mocked(updateSpace).mockResolvedValue(space as never)
+  const wrapper = await render()
+  const fields = wrapper.findAll<HTMLInputElement>('input, select, textarea')
+  const field = (value: string) => fields.find(element => element.element.value === value)!
+  await field('About').setValue('')
+  await field('unlisted').setValue('')
+  await field('mirror').setValue('')
+  wrapper.getComponent(LicensePicker).vm.$emit('update:modelValue', '')
+  storageSelect(wrapper)!.vm.$emit('update:modelValue', '')
+  await flushPromises()
+  await saveChanges(wrapper)
+  expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({
+    description: '', default_visibility: '', default_license: '', backend_name: '', git_remote: '',
+  }))
+})
+
+describe('settings in a save', () => {
+  const optional = ['description', 'default_visibility', 'default_license', 'backend_name', 'git_remote']
+  const sent = () => vi.mocked(updateSpace).mock.calls.map(([, data]) => optional.filter(key => key in data))
+  const field = (wrapper: ReturnType<typeof mount>, value: string) =>
+    wrapper.findAll<HTMLInputElement>('input, select, textarea').find(element => element.element.value === value)!
+
+  it('leaves out the visibility, name and type when only the description changed', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About' } as never)
+    vi.mocked(updateSpace).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('News')
+    await saveChanges(wrapper)
+    expect(vi.mocked(updateSpace).mock.calls).toEqual([['notes', { description: 'News' }]])
+  })
+
+  it('sends only the visibility when only that changed', async () => {
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, visibility: 'private' } as never)
+    const wrapper = await render()
+    await field(wrapper, 'public').setValue('private')
+    await saveChanges(wrapper)
+    expect(vi.mocked(updateSpace).mock.calls).toEqual([['notes', { visibility: 'private' }]])
+  })
+
+  it('leaves out empty settings when only the name changed', async () => {
+    vi.mocked(updateSpace).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'Notes').setValue('Diary')
+    await saveChanges(wrapper)
+    expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ name: 'Diary' }))
+    expect(sent()).toEqual([[]])
+  })
+
+  it('sends only the emptied setting, and only once', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About', default_license: 'MIT', backend_name: 'bunny' } as never)
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, default_license: 'MIT', backend_name: 'bunny' } as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('')
+    await saveChanges(wrapper)
+    expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ description: '' }))
+    await field(wrapper, 'Notes').setValue('Diary')
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['description'], []])
+  })
+
+  it('sends a changed setting again after a failed save', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About' } as never)
+    vi.mocked(updateSpace).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('')
+    await saveChanges(wrapper)
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['description'], ['description']])
+  })
+})
+
+it('warns while a private space stores its files on S3', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ ...space, visibility: 'private', backend_name: 'bunny' } as never)
+  const wrapper = await render()
+  const warning = 'These files can be opened by anyone on the internet with the link.'
+  expect(wrapper.text()).toContain(warning)
+  const select = storageSelect(wrapper)!
+  for (const [storage, warns] of [['local', false], ['', false], ['bunny', true]] as const) {
+    select.vm.$emit('update:modelValue', storage)
+    await flushPromises()
+    expect(wrapper.text().includes(warning), storage).toBe(warns)
+  }
+  const visibility = wrapper.findAll('select').find(element => element.element.value === 'private')!
+  await visibility.setValue('public')
+  expect(wrapper.text()).not.toContain(warning)
 })
 
 it('stores an uploaded category icon in the space', async () => {

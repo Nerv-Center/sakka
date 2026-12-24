@@ -1,7 +1,9 @@
 // Media library, upload and storage backend API calls.
 import { Type } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
 import { API_BASE, request } from './http-request'
 import { HttpError } from './http-error'
+import { MAX_MEDIA_FILE_BYTES, PartialUploadError } from './media-upload'
 import { removeToken } from '@/utils/auth'
 import { downloadBlob } from '@/utils/download'
 import { validateResponse } from './validate'
@@ -49,8 +51,52 @@ export function listMediaBackends(): Promise<MediaBackendsResponse> {
   return request('/media/backends', {}, MediaBackendsResponseSchema)
 }
 
+/** The files in groups that stay below the size of one request, in their order. */
+function uploadGroups(files: FileList): File[][] {
+  let group: File[] = [], bytes = 0
+  const groups = [group]
+  for (const file of files) {
+    if (group.length > 0 && bytes + file.size > MAX_MEDIA_FILE_BYTES) {
+      groups.push(group = [])
+      bytes = 0
+    }
+    group.push(file)
+    bytes += file.size
+  }
+  return groups
+}
+
+/**
+ * Uploads the files, in several requests when they are too large for one, and returns the entries the server stored.
+ * If a request fails after another one stored files, the error is a `PartialUploadError` with their entries. Files of
+ * the failed request that came before the refused one can be stored too.
+ */
 export async function uploadMedia(
   files: FileList,
+  space?: string,
+  backend?: string,
+  expectedDefault?: string,
+): Promise<MediaEntry[]> {
+  // The server stops reading a body that is too large, and the browser then reports only a network error.
+  for (const file of files) {
+    if (file.size > MAX_MEDIA_FILE_BYTES) {
+      const limit = MAX_MEDIA_FILE_BYTES / 1024 / 1024
+      throw new HttpError(`File '${file.name}' exceeds maximum size of ${limit} MB`, 413)
+    }
+  }
+  const entries: MediaEntry[] = []
+  for (const group of uploadGroups(files)) {
+    try {
+      entries.push(...await uploadGroup(group, space, backend, expectedDefault))
+    } catch (cause: unknown) {
+      throw entries.length > 0 ? new PartialUploadError(entries, files.length, cause) : cause
+    }
+  }
+  return entries
+}
+
+async function uploadGroup(
+  files: File[],
   space?: string,
   backend?: string,
   expectedDefault?: string,
@@ -170,9 +216,11 @@ export function setMediaVisibility(
   }, SetVisibilityResponseSchema)
 }
 
+/** When no file could be moved, the server answers with an error status and the same list, which is returned here. */
 // total_bytes is `Option<i64>` - same optional+nullable widening as db_sync_error above.
-export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string; status: number }[]; total_bytes?: number | null }> {
-  return request('/admin/media/migrate', {
+export async function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string; status: number }[]; total_bytes?: number | null }> {
+  const path = '/admin/media/migrate'
+  return request(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -182,7 +230,12 @@ export function migrateMedia(source: string, destination: string, options?: { fi
       delete_source: options?.deleteSource ?? false,
       dry_run: options?.dryRun ?? false,
     }),
-  }, MigrateResponseSchema)
+  }, MigrateResponseSchema).catch((cause: unknown) => {
+    if (cause instanceof HttpError && Value.Check(MigrateResponseSchema, cause.body)) {
+      return validateResponse(MigrateResponseSchema, cause.body, path)
+    }
+    throw cause
+  })
 }
 
 // --- Media Config ---

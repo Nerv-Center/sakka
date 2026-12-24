@@ -102,6 +102,8 @@ async fn a_file_of_the_instance_token_can_be_opened_when_its_name_was_used() {
         .unwrap();
 
     let mut request = anon_request();
+    // The token is accepted only from a known address.
+    request.extensions_mut().insert(crate::api::local_peer());
     request.headers_mut().insert(
         header::AUTHORIZATION,
         HeaderValue::from_static("Bearer test-global-token"),

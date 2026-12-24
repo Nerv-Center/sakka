@@ -1,5 +1,7 @@
-//! The S3 storages a page may play videos and audio from, as sources for the
-//! `media-src` directive of its content security policy.
+//! The S3 storages a page may load files from, as sources for the `img-src`
+//! and `media-src` directives of its content security policy. The policies
+//! allow images from any https address, so there the storages matter for
+//! those with an http address, such as one in the local network.
 //!
 //! The storages are read from the saved configuration, so a change in the
 //! settings reaches the next response. Each source is the storage's own
@@ -59,15 +61,17 @@ fn s3_sources(config: &SiteConfig) -> String {
         let Some(public) = source(&address) else {
             tracing::warn!(
                 storage = %name,
-                "browsers block videos on this storage: its public address cannot be used in the content security policy"
+                "browsers can block files on this storage: its public address cannot be used in the content security policy"
             );
             continue;
         };
-        if policy.is_some_and(|policy| !names(policy, &public)) {
-            tracing::warn!(
-                storage = %name,
-                "content_security_policy in [headers] does not name {public} in media-src, so browsers can block videos on this storage"
-            );
+        for (directive, files) in [("img-src", "images"), ("media-src", "videos")] {
+            if policy.is_some_and(|policy| !names(policy, directive, &public)) {
+                tracing::warn!(
+                    storage = %name,
+                    "content_security_policy in [headers] does not name {public} in {directive}, so browsers can block {files} on this storage"
+                );
+            }
         }
         sources.insert(public);
     }
@@ -115,9 +119,10 @@ fn source(address: &str) -> Option<String> {
     Some(source)
 }
 
-/// Whether `policy` lets a page play media from `source`, by its scheme, its
-/// host or a folder above it. Host wildcards are not resolved.
-fn names(policy: &str, source: &str) -> bool {
+/// Whether the directive `kind` of `policy` lets a page load files from
+/// `source`, by its scheme, its host or a folder above it. Host wildcards are
+/// not resolved.
+fn names(policy: &str, kind: &str, source: &str) -> bool {
     let directive = |name: &str| {
         policy.split(';').find_map(|directive| {
             let mut words = directive.split_whitespace();
@@ -127,7 +132,7 @@ fn names(policy: &str, source: &str) -> bool {
                 .then_some(words)
         })
     };
-    let Some(mut allowed) = directive("media-src").or_else(|| directive("default-src")) else {
+    let Some(mut allowed) = directive(kind).or_else(|| directive("default-src")) else {
         return true;
     };
     let (scheme, folder) = source.split_once("://").unwrap_or_default();
@@ -154,6 +159,25 @@ pub(crate) async fn for_pages(state: &AppState) -> String {
     state.media_sources.read(&state.project_dir).await
 }
 
+/// `policy`, which has no `media-src`, with `storages` from [`for_pages`]
+/// added to its images and allowed for its videos and audio.
+pub(crate) fn with_storages(policy: &str, storages: &str) -> String {
+    if storages.is_empty() {
+        return policy.to_owned();
+    }
+    let mut directives = Vec::new();
+    for directive in policy.split("; ") {
+        let sources = if directive.starts_with("img-src ") {
+            storages
+        } else {
+            ""
+        };
+        directives.push(format!("{directive}{sources}"));
+    }
+    directives.push(format!("media-src 'self'{storages}"));
+    directives.join("; ")
+}
+
 /// Adds the storages to the default policy of a page. `default` is `None`
 /// when the operator configured a policy, which is sent as written. Without a
 /// storage the response is left for the default headers.
@@ -174,6 +198,9 @@ pub(super) async fn page_policy(
     let Some(default) = default.filter(|_| page) else {
         return response;
     };
+    let Ok(default) = default.to_str() else {
+        return response;
+    };
     if response
         .headers()
         .contains_key(header::CONTENT_SECURITY_POLICY)
@@ -184,12 +211,10 @@ pub(super) async fn page_policy(
     if sources.is_empty() {
         return response;
     }
-    let mut policy = default.as_bytes().to_vec();
-    policy.extend_from_slice(b"; media-src 'self'");
-    policy.extend_from_slice(sources.as_bytes());
+    let policy = with_storages(default, &sources);
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_bytes(&policy).expect("sources hold only visible ASCII"),
+        HeaderValue::from_str(&policy).expect("sources hold only visible ASCII"),
     );
     response
 }

@@ -91,10 +91,14 @@ mod tests {
         let owner = crate::users::create(&pool, "owner", "*", crate::users::Role::User)
             .await
             .unwrap();
+        let private = MediaRow {
+            is_private: true,
+            ..row(owner)
+        };
         crate::media::upsert(&pool, &row(owner)).await.unwrap();
         delete(&pool, false).await;
         for (actor, admin) in [(Some(owner), false), (Some(owner), true)] {
-            let taken = uploads::reserve(&pool, &row(owner), actor, admin)
+            let taken = uploads::reserve(&pool, &private, actor, admin)
                 .await
                 .unwrap();
             assert!(taken.is_none(), "admin: {admin}");
@@ -103,7 +107,7 @@ mod tests {
         delete(&pool, true).await;
         // An upload that wrote nothing leaves the name as it was.
         for _ in 0..2 {
-            let (claim, previous) = uploads::reserve(&pool, &row(owner), Some(owner), false)
+            let (claim, previous) = uploads::reserve(&pool, &private, Some(owner), false)
                 .await
                 .unwrap()
                 .expect("the name is free");
@@ -144,11 +148,20 @@ mod tests {
                 (Some(uploader), true),
                 (None, true),
             ] {
-                let reserved = uploads::reserve(&pool, &row(uploader), actor, admin)
-                    .await
-                    .unwrap();
-                let case = format!("{actor:?}, admin: {admin}, deleted: {deleted}");
-                assert!(reserved.is_none(), "{case}, verified: {verified}");
+                for is_private in [false, true] {
+                    let upload = MediaRow {
+                        is_private,
+                        ..row(uploader)
+                    };
+                    let reserved = uploads::reserve(&pool, &upload, actor, admin)
+                        .await
+                        .unwrap();
+                    let case = format!("{actor:?}, admin: {admin}, private: {is_private}");
+                    assert!(
+                        reserved.is_none(),
+                        "{case}, deleted: {deleted}, verified: {verified}"
+                    );
+                }
             }
             // An administrator may still change or delete what is there.
             let name = ["clip.mov".to_owned()];
@@ -162,13 +175,18 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_takes_only_a_free_name_or_one_whose_upload_is_unknown() {
-        for (verified, has_row, allowed) in [
-            (true, true, false),
-            (true, false, true),
-            (false, true, true),
-            (false, false, false),
+        for (verified, has_row, is_private, allowed) in [
+            (true, true, false, false),
+            (true, true, true, false),
+            // Files of the earlier upload must not appear at a public address.
+            (true, false, false, false),
+            (true, false, true, true),
+            (false, true, false, true),
+            (false, true, true, true),
+            (false, false, false, false),
+            (false, false, true, false),
         ] {
-            let case = format!("verified: {verified}, row: {has_row}");
+            let case = format!("verified: {verified}, row: {has_row}, private: {is_private}");
             let pool = crate::test_support::pool().await;
             let owner = crate::users::create(&pool, "owner", "*", crate::users::Role::User)
                 .await
@@ -187,7 +205,11 @@ mod tests {
             .await
             .unwrap();
 
-            let reserved = uploads::reserve(&pool, &row(owner), Some(owner), false)
+            let upload = MediaRow {
+                is_private,
+                ..row(owner)
+            };
+            let reserved = uploads::reserve(&pool, &upload, Some(owner), false)
                 .await
                 .unwrap();
             assert_eq!(reserved.is_some(), allowed, "{case}");

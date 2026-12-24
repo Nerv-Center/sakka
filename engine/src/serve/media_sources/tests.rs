@@ -60,13 +60,25 @@ async fn pages_play_media_from_the_storages_and_no_other_site() {
     let policy = page_header(&state, &HeadersConfig::default())
         .await
         .unwrap();
-    assert_eq!(
-        policy,
-        format!(
-            "{}; media-src 'self' http://10.0.0.5:9000/media/ https://s3.example.com/bucket/",
-            default_policy()
-        )
-    );
+    let storages = " http://10.0.0.5:9000/media/ https://s3.example.com/bucket/";
+    let images = "img-src 'self' data: https:";
+    let default = default_policy();
+    assert_eq!(default.matches(images).count(), 1, "{default}");
+    let pages = default.replace(images, &format!("{images}{storages}"));
+    assert_eq!(policy, format!("{pages}; media-src 'self'{storages}"));
+
+    let mut admin = axum::response::Html("page").into_response();
+    policy::apply_cms_headers(&mut admin, &for_pages(&state).await);
+    let policy = admin.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    for sources in [
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' blob:",
+    ] {
+        let directive = format!("; {sources}{storages}; ");
+        assert!(policy.contains(&directive), "{policy}");
+    }
 }
 
 #[tokio::test]
@@ -227,6 +239,9 @@ fn a_policy_that_leaves_out_a_storage_is_recognised() {
         ("media-src s3.example.com/bucket/", true),
         ("default-src *", true),
     ] {
-        assert_eq!(names(policy, source), named, "{policy}");
+        assert_eq!(names(policy, "media-src", source), named, "{policy}");
     }
+    let policy = "img-src 'self'; media-src https:";
+    assert!(!names(policy, "img-src", source));
+    assert!(names(policy, "media-src", source));
 }

@@ -8,7 +8,7 @@ use crate::serve::*;
 pub(super) fn apply_cms_headers(res: &mut axum::response::Response, storages: &str) {
     if is_html(res) {
         let policy = format!(
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:{storages}; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:{storages}; media-src 'self' blob:{storages}; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
         );
         res.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,

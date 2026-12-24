@@ -890,17 +890,16 @@ async fn retained_replacement_counts_the_size_difference() {
         },
     );
 
-    let (claim_user, _) = writer(&pool, "retained-claim-owner").await;
     let admin_user = crate::users::create(&pool, "retained-admin", "*", Role::Admin)
         .await
         .unwrap();
     let admin_hash = session_hash(&pool, admin_user, "retained-admin-session").await;
-    let previous = media_row(Some(claim_user), "retained-other-owner", 800);
-    leave_unknown(&pool, &previous, claim_user).await;
+    let previous = media_row(Some(admin_user), "retained-admin-file", 800);
+    leave_unknown(&pool, &previous, admin_user).await;
 
-    // The retained writer is already over the allowance, but the instance
-    // admin is exempt from account allowances while still subject to the cap.
-    let replacement = media_row(Some(admin_user), "retained-other-owner", 900);
+    // The administrator is already over the allowance, which does not count
+    // for administrators. The limit of the site does.
+    let replacement = media_row(Some(admin_user), "retained-admin-file", 900);
     let admitted = reserve_personal(
         &pool,
         &replacement,
@@ -915,7 +914,7 @@ async fn retained_replacement_counts_the_size_difference() {
     assert!(matches!(&admitted, AuthorizedReserve::Reserved(..)));
     reject_reserved(admitted).await;
 
-    let too_large = media_row(Some(admin_user), "retained-other-owner", 1_100);
+    let too_large = media_row(Some(admin_user), "retained-admin-file", 1_100);
     assert_limit_refusal(
         reserve_personal(
             &pool,

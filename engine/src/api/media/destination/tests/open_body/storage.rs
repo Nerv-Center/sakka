@@ -198,9 +198,10 @@ async fn a_client_that_leaves_during_the_store_still_gets_its_encodes_queued() {
 }
 
 /// Uploads `failed.pdf` to a storage that ends the write with `failure` after
-/// 100 seconds, and expects nothing to stay locked.
+/// 100 seconds, and expects the answer `message` and nothing to stay locked.
 async fn after_a_failed_store(
     failure: UploadNewError,
+    message: &str,
 ) -> (tempfile::TempDir, Arc<AppState>, String, Arc<TestStorage>) {
     let (project, state, session, storage) = storage_fixture(None).await;
     *storage.failure.lock().unwrap() = Some(failure);
@@ -212,6 +213,8 @@ async fn after_a_failed_store(
     storage.writes.add_permits(1);
     let (status, body) = upload.answered().await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(answer["error"], message);
     assert_nothing_locked(project.path(), &state).await;
     (project, state, session, storage)
 }
@@ -219,7 +222,8 @@ async fn after_a_failed_store(
 #[tokio::test]
 async fn a_refused_store_leaves_no_file_and_its_name_free() {
     let refused = UploadNewError::Rejected(anyhow::anyhow!("no such bucket"));
-    let (_project, state, session, storage) = after_a_failed_store(refused).await;
+    let (_project, state, session, storage) =
+        after_a_failed_store(refused, "The upload failed. Try again.").await;
     assert!(!is_stored(&state, "failed.pdf").await);
     assert_eq!(claims(&state).await, 0);
 
@@ -233,9 +237,49 @@ async fn a_refused_store_leaves_no_file_and_its_name_free() {
 #[tokio::test]
 async fn a_store_with_an_unknown_end_keeps_its_row_and_claim() {
     let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
-    let (_project, state, _session, _storage) = after_a_failed_store(unknown).await;
+    let message = "The upload failed. Try again, or delete the file.";
+    let (_project, state, _session, _storage) = after_a_failed_store(unknown, message).await;
     assert!(is_stored(&state, "failed.pdf").await);
     assert_eq!(claims(&state).await, 1);
+}
+
+#[tokio::test]
+async fn a_public_file_is_public_after_a_retry_of_a_store_with_an_unknown_end() {
+    let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
+    let message = "The upload failed. Try again, or delete the file.";
+    let (_project, state, session, storage) = after_a_failed_store(unknown, message).await;
+
+    storage.writes.add_permits(1);
+    let retry = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    let (status, body) = retry.finish().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains(r#""name":"failed.pdf""#), "{body}");
+    let stored = working(sakka_db::media::find(&state.pool, "failed.pdf")).await;
+    assert!(!stored.unwrap().unwrap().is_private);
+}
+
+#[tokio::test]
+async fn a_visitor_can_open_a_file_sent_again_after_its_failed_upload_was_deleted() {
+    let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
+    let message = "The upload failed. Try again, or delete the file.";
+    let (_project, state, session, storage) = after_a_failed_store(unknown, message).await;
+    let delete = Request::delete("/media/failed.pdf")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let deleted = working(app.oneshot(delete)).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+
+    storage.writes.add_permits(1);
+    let again = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    let (status, body) = again.finish().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains(r#""name":"failed-2.pdf""#), "{body}");
+    let site = crate::serve::test_public_site(state.clone());
+    let visit = Request::get("/media/failed-2.pdf").body(Body::empty());
+    let visited = working(site.oneshot(visit.unwrap())).await.unwrap();
+    assert_eq!(visited.status(), StatusCode::OK);
 }
 
 #[tokio::test]
