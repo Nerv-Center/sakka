@@ -139,6 +139,7 @@ const FIXED_TEXT_FILES: Record<string, string> = {
   'components/ui/Badge.vue': 'named colour badges',
   // The post editor room stays light in every admin theme.
   'pages/editor/EditorDocument.vue': 'light-only editor room',
+  'components/editor/EditorErrorBar.vue': 'light-only editor room',
   // A dark tooltip with its own syntax colours.
   'editor/codemirror-tooltip.css': 'fixed dark tooltip',
   // The editor preview draws the site's own content.
