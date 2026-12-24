@@ -1,7 +1,7 @@
 //! Which posts of a space their publication time does not publish.
 //!
 //! Lists made from post sources know a post's publication time but not whether
-//! its author lost access before it. [`RefusedPosts`] reads the space's refused
+//! its author, or who scheduled it, lost access before it. [`RefusedPosts`] reads the space's refused
 //! posts in one query, by the rule the site build and `sakka_db::reach` use, so
 //! such a post stays out of those lists from its publication time on, before
 //! the scheduler has made it a draft.

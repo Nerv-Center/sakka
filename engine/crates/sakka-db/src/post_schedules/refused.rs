@@ -1,4 +1,5 @@
-//! Scheduled posts whose author lost access before their time.
+//! Scheduled posts whose author, or the account that set their time, lost
+//! access before that time.
 //!
 //! [`block_scheduled_in`] decides it once, in the transaction that disables or
 //! deletes the account or takes its write role, and records it on the posts.
@@ -11,11 +12,11 @@ use crate::post_documents::PostLocation;
 use crate::post_schedules::Tx;
 use crate::{Db, Pool, content_references, reach, sq};
 
-/// Block the scheduled posts of `user`, in `space` or everywhere, before the
-/// caller takes the user's access. Only a space where the enabled account holds
-/// a write role now can lose it, so a post that got a new time after an earlier
-/// loss keeps it. A post whose time has passed stays public and is not changed,
-/// and a draft has no schedule to block.
+/// Block the scheduled posts that `user` wrote or set the time of, in `space`
+/// or everywhere, before the caller takes the user's access. Only a space where
+/// the enabled account holds a write role now can lose it, so a post that got a
+/// new time after an earlier loss keeps it. A post whose time has passed stays
+/// public and is not changed, and a draft has no schedule to block.
 /// The caller holds the publication queue, so no scheduler publishes one of
 /// them at the same time.
 pub(crate) async fn block_scheduled_in(
@@ -25,13 +26,13 @@ pub(crate) async fn block_scheduled_in(
 ) -> Result<(), sqlx::Error> {
     let now = sakka_content::dates::now_seconds();
     let posts = format!(
-        "UPDATE posts SET access_lost_at=$1 WHERE author_id=$2 AND access_lost_at IS NULL \
+        "UPDATE posts SET access_lost_at=$1 WHERE (author_id=$2 OR scheduled_by=$2) AND access_lost_at IS NULL \
          AND draft=FALSE AND NOT {due} AND (CAST($3 AS TEXT) IS NULL OR space=$3) AND {writes}",
         due = reach::due_by("posts.publish_at", now),
         writes = reach::may_write("$2", "posts.space"),
     );
     let trashed = format!(
-        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE author_id=$2 AND access_lost_at IS NULL \
+        "UPDATE trashed_post_authors SET access_lost_at=$1 WHERE (author_id=$2 OR scheduled_by=$2) AND access_lost_at IS NULL \
          AND reference_key IN (SELECT post.key FROM content_references post \
          JOIN content_references home ON home.key=post.owner_key WHERE home.kind='space' \
          AND (CAST($3 AS TEXT) IS NULL OR home.slug=$3) AND {})",
@@ -46,9 +47,9 @@ pub(crate) async fn block_scheduled_in(
             .await?;
     }
     let schedules = format!(
-        "UPDATE post_document_schedules SET state='blocked' WHERE requested_by=$1 AND state='waiting' \
+        "UPDATE post_document_schedules SET state='blocked' WHERE state='waiting' \
          AND post_id IN (SELECT h.post_id FROM post_document_heads h \
-         WHERE (CAST($2 AS TEXT) IS NULL OR h.space=$2) AND {})",
+         WHERE (h.owner_id=$1 OR post_document_schedules.requested_by=$1) AND (CAST($2 AS TEXT) IS NULL OR h.space=$2) AND {})",
         reach::may_write("$1", "h.space"),
     );
     sqlx::query(sq(&schedules))
@@ -56,6 +57,25 @@ pub(crate) async fn block_scheduled_in(
         .bind(space)
         .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+/// Record that `user` set or confirmed the time of the post at `location`, which
+/// is stored already. Without an account the post keeps no record of it.
+pub async fn set_scheduled_by_in(
+    tx: &mut Tx<'_>,
+    location: &PostLocation,
+    user: Option<i64>,
+) -> anyhow::Result<()> {
+    sqlx::query(sq(
+        "UPDATE posts SET scheduled_by=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+    ))
+    .bind(user)
+    .bind(&location.space)
+    .bind(&location.category)
+    .bind(&location.slug)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

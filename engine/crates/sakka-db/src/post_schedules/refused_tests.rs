@@ -5,6 +5,8 @@ use super::*;
 use crate::test_support::{cleanup, lose_access_before_due, pool};
 use crate::users::set_disabled_authorized;
 
+mod scheduled_by;
+
 const PAST: &str = "2020-01-01T00:00:00Z";
 const LATER: &str = "2999-01-01T00:00:00Z";
 

@@ -33,7 +33,7 @@ pub use metadata::{
 mod management;
 pub(crate) use management::private_inventory_response;
 mod mutations;
-pub(crate) use mutations::record_contributor;
+pub(crate) use mutations::{record_contributor, sets_time};
 mod record_edits;
 pub use mutations::{create, update};
 mod lifecycle;

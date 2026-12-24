@@ -575,3 +575,81 @@ async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
         doc
     );
 }
+
+/// A version that brings another publication time names who restored it as the
+/// account that set the time. One with the same time does not.
+#[tokio::test]
+async fn a_restored_time_names_the_account_that_restored_it() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "timed", "public").await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "timed", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "timed",
+        "general",
+        "held",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/timed/general/held.typ");
+    let current = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        current.replace(
+            "title = \"held\"",
+            "publish_at = \"2099-01-01T00:00:00Z\"\ntitle = \"held\"",
+        ),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='timed'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let version = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/timed/general/held.typ"],
+        "Scheduled version",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    std::fs::write(&path, &current).unwrap();
+    let mut accounts = Vec::new();
+    for _ in 0..2 {
+        let _ = restore(
+            State(state.clone()),
+            Extension(AuthUser {
+                id: actor,
+                username: "restorer".into(),
+                role: "admin".into(),
+            }),
+            session_headers(&session),
+            Json(RestoreRequest {
+                space: "timed".into(),
+                category: "general".into(),
+                slug: "held".into(),
+                version_id: version.clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        let account: Option<i64> =
+            sqlx::query_scalar("SELECT scheduled_by FROM posts WHERE slug='held'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        accounts.push(account);
+        sqlx::query("UPDATE posts SET scheduled_by=NULL")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+    }
+    assert_eq!(accounts, [Some(actor), None]);
+}

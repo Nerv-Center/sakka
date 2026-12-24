@@ -98,6 +98,13 @@ pub(super) async fn restore_snapshot(
                 sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
             }
         }
+        let previous_time = previous
+            .as_ref()
+            .and_then(|(previous, _)| previous.publish_at.as_deref());
+        if crate::api::posts::sets_time(previous_time, fm.publish_at.as_deref()) {
+            let user = auth_user.account_id();
+            sakka_db::post_schedules::set_scheduled_by_in(&mut tx, &location, user).await?;
+        }
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;

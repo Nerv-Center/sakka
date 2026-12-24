@@ -3,6 +3,8 @@
 use super::*;
 use sakka_db::users::Role;
 
+mod accounts;
+
 /// The form the editor sends for the post `slug`.
 fn form(slug: &str, publish_at: &str) -> Value {
     json!({

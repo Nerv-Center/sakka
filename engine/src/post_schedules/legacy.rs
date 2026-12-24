@@ -1,6 +1,6 @@
 //! Legacy scheduled source publication excludes managed identities before reads,
-//! and publishes a post whose time has passed. When the author lost access
-//! before that time, the post becomes a draft that keeps its `publish_at`, so
+//! and publishes a post whose time has passed. When the author, or the
+//! account that set the time, lost access before it, the post becomes a draft that keeps its `publish_at`, so
 //! it needs explicit rescheduling. Builds leave such a post out before a tick
 //! gets to it.
 
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Rewritten {
     pub published: usize,
-    /// Posts turned into drafts because their author lost access.
+    /// Posts turned into drafts because their author, or who scheduled them, lost access.
     pub blocked: usize,
 }
 
@@ -74,7 +74,7 @@ pub(super) async fn publish_due(
                 if blocked {
                     tracing::warn!(
                         path = %path.display(),
-                        "scheduled publication refused: the post's author lost access before its time"
+                        "scheduled publication refused: the post's author, or the account that set its time, lost access before that time"
                     );
                     frontmatter.draft = true;
                 } else {

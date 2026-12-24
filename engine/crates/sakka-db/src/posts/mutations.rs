@@ -101,9 +101,9 @@ pub(crate) async fn remove_row_in(
     Ok(())
 }
 
-/// Keep the author of the post row at this address, and when that author lost
-/// access, under the post's reference key, replacing what was kept for that
-/// key before, so a restore from the trash can give both back.
+/// Keep the author of the post row at this address, who set its time and when
+/// one of them lost access under the post's reference key, replacing what was
+/// kept for that key before, so a restore from the trash can give all back.
 async fn save_trashed_author_in(
     conn: &mut Connection,
     key: &str,
@@ -113,7 +113,7 @@ async fn save_trashed_author_in(
 ) -> Result<()> {
     forget_trashed_author_in(&mut *conn, key).await?;
     sqlx::query(sq(
-        "INSERT INTO trashed_post_authors (reference_key, author_id, access_lost_at) SELECT $1, author_id, access_lost_at FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND (author_id IS NOT NULL OR access_lost_at IS NOT NULL)",
+        "INSERT INTO trashed_post_authors (reference_key, author_id, access_lost_at, scheduled_by) SELECT $1, author_id, access_lost_at, scheduled_by FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND (author_id IS NOT NULL OR access_lost_at IS NOT NULL OR scheduled_by IS NOT NULL)",
     ))
     .bind(key)
     .bind(space)
@@ -124,14 +124,19 @@ async fn save_trashed_author_in(
     Ok(())
 }
 
-/// Take the author kept for this reference key and when that author lost
-/// access, removing the kept row.
-async fn take_trashed_author_in(
-    conn: &mut Connection,
-    key: &str,
-) -> Result<(Option<i64>, Option<i64>)> {
+/// What the trash keeps of a post row besides the file.
+#[derive(Default, sqlx::FromRow)]
+struct TrashedAuthor {
+    author_id: Option<i64>,
+    access_lost_at: Option<i64>,
+    scheduled_by: Option<i64>,
+}
+
+/// Take what [`save_trashed_author_in`] kept for this reference key, removing
+/// the kept row.
+async fn take_trashed_author_in(conn: &mut Connection, key: &str) -> Result<TrashedAuthor> {
     let kept = sqlx::query_as(sq(
-        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id, access_lost_at",
+        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id, access_lost_at, scheduled_by",
     ))
     .bind(key)
     .fetch_optional(&mut *conn)
@@ -216,7 +221,7 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .fetch_one(&mut *conn)
     .await?;
     ensure!(exists == 0, "A post already occupies the restore path");
-    let (mut saved_author, mut access_lost_at) = (None, None);
+    let mut saved = TrashedAuthor::default();
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -228,18 +233,19 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .await?
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
-        (saved_author, access_lost_at) = take_trashed_author_in(&mut *conn, &record.key).await?;
+        saved = take_trashed_author_in(&mut *conn, &record.key).await?;
     }
     let row = PostRow {
-        author_id: row.author_id.or(saved_author),
+        author_id: row.author_id.or(saved.author_id),
         ..row.clone()
     };
     upsert_index_in(&mut *conn, &row).await?;
-    if access_lost_at.is_some() {
+    if saved.access_lost_at.is_some() || saved.scheduled_by.is_some() {
         sqlx::query(sq(
-            "UPDATE posts SET access_lost_at=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+            "UPDATE posts SET access_lost_at=$1,scheduled_by=$2 WHERE space=$3 AND category=$4 AND slug=$5",
         ))
-        .bind(access_lost_at)
+        .bind(saved.access_lost_at)
+        .bind(saved.scheduled_by)
         .bind(&row.space)
         .bind(&row.category)
         .bind(&row.slug)
@@ -562,7 +568,8 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
     // author_id is included in INSERT but intentionally excluded from the
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
     //
-    // access_lost_at blocks one publication time, so a new time clears it.
+    // access_lost_at blocks one publication time and scheduled_by names who set
+    // it, so a new time clears both.
     let (date_sort_seconds, date_sort_nanos) = sakka_content::publication_date::sort_key(&row.date);
     sqlx::query(
         crate::sq("INSERT INTO posts
@@ -581,6 +588,8 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
            visibility      = excluded.visibility,
            access_lost_at  = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
                                   THEN posts.access_lost_at ELSE NULL END,
+           scheduled_by    = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
+                                  THEN posts.scheduled_by ELSE NULL END,
            publish_at      = excluded.publish_at,
            content_type    = excluded.content_type,
            parent_category = excluded.parent_category,

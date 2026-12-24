@@ -1,25 +1,33 @@
--- When a scheduled post's author lost access: the account was disabled or
--- deleted, or lost its write role in the post's space. A publication time
--- later than this does not publish the post.
+-- When the author of a scheduled post, or the account that set its publication
+-- time, lost access: the account was disabled or deleted, or lost its write
+-- role in the post's space. A publication time later than this does not
+-- publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at INTEGER;
 
--- An open investigation ends when its post changes. Recording that the author
--- lost access changes nothing in the post.
+-- The account that set or confirmed publish_at. Empty without a time, and for
+-- a time that came from a file or with the instance token.
+ALTER TABLE posts ADD COLUMN scheduled_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
+-- An open investigation ends when its post changes. Recording the loss of access,
+-- or the end of the account that set the time, changes nothing in the post.
 DROP TRIGGER investigation_posts_update;
 CREATE TRIGGER investigation_posts_update AFTER UPDATE ON posts
-WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL) BEGIN
+WHEN NOT (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
+ AND NOT (OLD.scheduled_by IS NOT NULL AND NEW.scheduled_by IS NULL
+          AND OLD.publish_at IS NEW.publish_at) BEGIN
     INSERT INTO investigation_versions(key,revision) SELECT 'post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug,1 WHERE ('post:' || OLD.space || '/' || OLD.category || '/' || OLD.slug) <> ('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug)
     ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
     INSERT INTO investigation_versions(key,revision) VALUES('post:' || NEW.space || '/' || NEW.category || '/' || NEW.slug,1)
     ON CONFLICT(key) DO UPDATE SET revision=investigation_versions.revision+1;
 END;
 
--- A trashed post keeps the mark for its restore, also when its author's
+-- A trashed post keeps both for its restore, the mark also when its author's
 -- account is deleted meanwhile.
 CREATE TABLE trashed_post_authors_new (
     reference_key  TEXT PRIMARY KEY NOT NULL,
     author_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    access_lost_at INTEGER
+    access_lost_at INTEGER,
+    scheduled_by   INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 INSERT INTO trashed_post_authors_new (reference_key, author_id)
     SELECT reference_key, author_id FROM trashed_post_authors;

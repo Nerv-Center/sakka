@@ -1,5 +1,5 @@
-//! Posts whose publication time does not publish them, because their author
-//! lost access before it passed.
+//! Posts whose publication time does not publish them, because their
+//! author, or the account that set the time, lost access before it passed.
 //!
 //! The rule is that of the SQL in sakka-db's `reach::refused_schedule`, for
 //! callers that read the time from a post's source.

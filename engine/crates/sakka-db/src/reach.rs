@@ -140,7 +140,8 @@ pub(crate) fn due_by(at: &str, seconds: i64) -> String {
 }
 
 /// The `posts` row aliased `p` has a publication time that does not publish
-/// it: its author lost access before that time. `post_schedules` records when.
+/// it: its author, or the account that set the time, lost access before that
+/// time. `post_schedules` records when.
 pub(crate) fn refused_schedule(p: &str) -> String {
     format!(
         "({p}.access_lost_at IS NOT NULL AND NOT {})",

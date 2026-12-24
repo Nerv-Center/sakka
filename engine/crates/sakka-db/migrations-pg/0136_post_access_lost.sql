@@ -1,14 +1,21 @@
--- When a scheduled post's author lost access: the account was disabled or
--- deleted, or lost its write role in the post's space. A publication time
--- later than this does not publish the post.
+-- When the author of a scheduled post, or the account that set its publication
+-- time, lost access: the account was disabled or deleted, or lost its write
+-- role in the post's space. A publication time later than this does not
+-- publish the post.
 ALTER TABLE posts ADD COLUMN access_lost_at BIGINT;
 
--- An open investigation ends when its post changes. Recording that the author
--- lost access changes nothing in the post.
+-- The account that set or confirmed publish_at. Empty without a time, and for
+-- a time that came from a file or with the instance token.
+ALTER TABLE posts ADD COLUMN scheduled_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
+
+-- An open investigation ends when its post changes. Recording the loss of access,
+-- or the end of the account that set the time, changes nothing in the post.
 CREATE OR REPLACE FUNCTION investigation_revision_posts() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'UPDATE' THEN
-        IF OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL THEN
+        IF (OLD.access_lost_at IS NULL AND NEW.access_lost_at IS NOT NULL)
+           OR (OLD.scheduled_by IS NOT NULL AND NEW.scheduled_by IS NULL
+               AND OLD.publish_at IS NOT DISTINCT FROM NEW.publish_at) THEN
             RETURN NULL;
         END IF;
     END IF;
@@ -23,12 +30,13 @@ BEGIN
     RETURN NULL;
 END; $$;
 
--- A trashed post keeps the mark for its restore, also when its author's
+-- A trashed post keeps both for its restore, the mark also when its author's
 -- account is deleted meanwhile.
 ALTER TABLE trashed_post_authors
     DROP CONSTRAINT trashed_post_authors_author_id_fkey,
     ALTER COLUMN author_id DROP NOT NULL,
     ADD COLUMN access_lost_at BIGINT,
+    ADD COLUMN scheduled_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
     ADD CONSTRAINT trashed_post_authors_author_id_fkey
         FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
 

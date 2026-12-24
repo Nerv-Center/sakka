@@ -3,8 +3,8 @@
 //! [`VisiblePost::resolve_for`] is the only constructor. It resolves the space
 //! first ([`SpaceScope`]), then loads the post source the reader serves and
 //! decides access from it. Every hidden outcome (no source, a draft or a
-//! scheduled post the caller did not write, a post whose author lost access
-//! before its time, a private post without a grant, a revoked share link)
+//! scheduled post the caller did not write, a post whose author, or who
+//! scheduled it, lost access before its time, a private post without a grant, a revoked share link)
 //! answers the one [`post_hidden`] error, so no route can tell a hidden post
 //! from one that never existed. A share token's signature, expiry and post path are
 //! checked before any lookup, so a bad token answers the same for every post.
@@ -68,7 +68,7 @@ pub(crate) struct PostFacts<'a> {
     pub visibility: PostVisibility,
     pub draft: bool,
     /// Not a draft, but its publication time does not publish it: the time
-    /// lies in the future, or the author lost access before it.
+    /// lies in the future, or the author or who set it lost access before it.
     pub scheduled: bool,
 }
 
@@ -292,8 +292,8 @@ async fn blocked_for_administrator(
 }
 
 /// Whether the publication time in a post's source keeps it from being public.
-/// A time that has passed does not publish the post when its author lost access
-/// before.
+/// A time that has passed does not publish the post when its author, or who set
+/// the time, lost access before.
 async fn held_back(
     state: &AppState,
     location: &PostLocation,
@@ -305,7 +305,7 @@ async fn held_back(
     refuses(state, location, publish_at).await
 }
 
-/// Whether the author of the post lost access before `publish_at`, the
+/// Whether the author of the post, or who set its time, lost access before `publish_at`, the
 /// publication time in its source, so that the time does not publish it.
 async fn refuses(
     state: &AppState,

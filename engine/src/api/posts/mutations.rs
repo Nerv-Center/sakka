@@ -2,7 +2,7 @@
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::post_schedules::{forget_refusal_in, refused_schedule_at};
+use sakka_db::post_schedules::{forget_refusal_in, refused_schedule_at, set_scheduled_by_in};
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -30,6 +30,12 @@ pub(super) fn still_to_come(publish_at: Option<&str>) -> bool {
         !sakka_content::content::publish_at::is_invalid(at)
             && sakka_content::content::publish_at::hidden_by_publish_at(Some(at))
     })
+}
+
+/// Whether the change from `previous` to `next` gives a post a time.
+pub(crate) fn sets_time(previous: Option<&str>, next: Option<&str>) -> bool {
+    let next = next.filter(|at| !at.is_empty());
+    next.is_some() && next != previous
 }
 
 /// Whether the request schedules the post for the time it names.
@@ -279,6 +285,14 @@ pub async fn create(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
+        if sets_time(None, fm.publish_at.as_deref()) {
+            let location = sakka_db::post_documents::PostLocation {
+                space: space.clone(),
+                category: category.clone(),
+                slug: slug.clone(),
+            };
+            set_scheduled_by_in(&mut tx, &location, auth_user.account_id()).await?;
+        }
         sakka_db::audit::log_in(
             &mut tx,
             auth_user.account_id(),
@@ -595,6 +609,9 @@ pub async fn update(
             && access != Some(crate::api::access::PostAccess::Blocked);
         if drafts || reschedules {
             forget_refusal_in(&mut tx, &saved_at).await?;
+        }
+        if reschedules || sets_time(previous.publish_at.as_deref(), fm.publish_at.as_deref()) {
+            set_scheduled_by_in(&mut tx, &saved_at, auth_user.account_id()).await?;
         }
         // A blocked post is not public and never becomes so by itself, so the
         // edit that ends the block publishes it, as turning the draft off does.

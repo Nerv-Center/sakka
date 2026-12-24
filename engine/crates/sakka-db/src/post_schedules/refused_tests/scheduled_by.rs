@@ -1,0 +1,192 @@
+//! The account that set the time of a post counts like its author: when either
+//! loses access before the time, the post is blocked.
+
+use super::*;
+
+const NEW: &str = "2998-01-01T00:00:00Z";
+
+/// [`desk`] with a second author, who set the time of `post`.
+async fn scheduled_by_another(publish_at: &str) -> (Pool, i64, i64) {
+    let (pool, author) = desk("blog", publish_at).await;
+    let scheduler = crate::users::create(&pool, "scheduler", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, scheduler, "desk", "author")
+        .await
+        .unwrap();
+    record(&pool, Some(scheduler)).await;
+    (pool, author, scheduler)
+}
+
+async fn record(pool: &Pool, user: Option<i64>) {
+    let mut tx = crate::begin_write(pool).await.unwrap();
+    set_scheduled_by_in(&mut tx, &location("general", "post"), user)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn scheduled_by(pool: &Pool) -> Option<i64> {
+    sqlx::query_scalar("SELECT scheduled_by FROM posts")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn is_blocked(pool: &Pool) -> bool {
+    refused_schedules(pool).await.unwrap() != RefusedSchedules::default()
+}
+
+#[tokio::test]
+async fn a_post_is_blocked_when_either_account_loses_access() {
+    for by_author in [false, true] {
+        for loss in LOSSES {
+            let (pool, author, scheduler) = scheduled_by_another(LATER).await;
+            let user = if by_author { author } else { scheduler };
+            lose(&pool, user, loss).await;
+            assert!(is_blocked(&pool).await, "{loss:?}, author: {by_author}");
+            if !matches!(loss, Loss::Deleted) {
+                give_back(&pool, user).await;
+                assert!(is_blocked(&pool).await, "{loss:?}: access back");
+            } else if !by_author {
+                assert_eq!(scheduled_by(&pool).await, None);
+            }
+
+            crate::posts::upsert(&pool, &row("post", NEW, None))
+                .await
+                .unwrap();
+            assert!(!is_blocked(&pool).await, "{loss:?}: new time");
+            cleanup(pool).await;
+        }
+    }
+}
+
+/// A post that is public already stays so. A role lost in another space changes nothing.
+#[tokio::test]
+async fn only_a_time_to_come_in_the_space_is_blocked() {
+    for loss in LOSSES {
+        let (pool, _, scheduler) = scheduled_by_another(PAST).await;
+        lose(&pool, scheduler, loss).await;
+        assert!(is_public(&pool).await, "{loss:?}");
+        cleanup(pool).await;
+    }
+    let (pool, _, scheduler) = scheduled_by_another(LATER).await;
+    crate::permissions::set(&pool, scheduler, "other", "author")
+        .await
+        .unwrap();
+    crate::permissions::delete(&pool, scheduler, "other")
+        .await
+        .unwrap();
+    assert!(!is_blocked(&pool).await);
+    cleanup(pool).await;
+}
+
+/// The account belongs to one time: a save that keeps the time keeps it, and
+/// another time, or none, drops it.
+#[tokio::test]
+async fn the_account_is_kept_as_long_as_the_time() {
+    let (pool, _, scheduler) = scheduled_by_another(LATER).await;
+    let mut edited = row("post", LATER, None);
+    edited.title = "Edited".into();
+    crate::posts::upsert(&pool, &edited).await.unwrap();
+    assert_eq!(scheduled_by(&pool).await, Some(scheduler));
+    for time in [NEW, ""] {
+        record(&pool, Some(scheduler)).await;
+        crate::posts::upsert(&pool, &row("post", time, None))
+            .await
+            .unwrap();
+        assert_eq!(scheduled_by(&pool).await, None, "{time:?}");
+    }
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn the_account_follows_the_post_to_a_new_address() {
+    let (pool, _, scheduler) = scheduled_by_another(LATER).await;
+    let renamed = row("renamed", LATER, None);
+    crate::posts::relocate(&pool, "desk", "general", "post", &renamed)
+        .await
+        .unwrap();
+    crate::posts::rename_category(&pool, "desk", "general", "news")
+        .await
+        .unwrap();
+    crate::posts::move_category_posts(&pool, "desk", "news", "desk", "archive")
+        .await
+        .unwrap();
+    assert_eq!(scheduled_by(&pool).await, Some(scheduler));
+    lose(&pool, scheduler, Loss::Disabled).await;
+    let refused = refused_schedules(&pool).await.unwrap();
+    assert!(refused.refuses(&location("archive", "renamed"), Some(LATER)));
+    cleanup(pool).await;
+}
+
+/// The account loses access before the post is in the trash, there, or after
+/// the restore.
+#[tokio::test]
+async fn the_trash_keeps_the_account() {
+    for loss in LOSSES {
+        for step in 0..3 {
+            let (pool, _, scheduler) = scheduled_by_another(LATER).await;
+            if step == 0 {
+                lose(&pool, scheduler, loss).await;
+            }
+            crate::posts::trash(&pool, "desk", "general", "post")
+                .await
+                .unwrap();
+            if step == 1 {
+                lose(&pool, scheduler, loss).await;
+            }
+            crate::posts::restore(&pool, &row("post", LATER, None))
+                .await
+                .unwrap();
+            if step == 2 {
+                assert_eq!(scheduled_by(&pool).await, Some(scheduler));
+                lose(&pool, scheduler, loss).await;
+            }
+            assert!(is_blocked(&pool).await, "{loss:?}, step {step}");
+            cleanup(pool).await;
+        }
+    }
+}
+
+/// Deleting the account that set a time changes nothing in a post that is
+/// public already, so an open investigation of it goes on.
+#[tokio::test]
+async fn a_deleted_account_does_not_end_an_investigation() {
+    let (pool, _, scheduler) = scheduled_by_another(PAST).await;
+    let revision = "SELECT revision FROM investigation_versions WHERE key='post:desk/general/post'";
+    let before: i64 = sqlx::query_scalar(revision).fetch_one(&pool).await.unwrap();
+    lose(&pool, scheduler, Loss::Deleted).await;
+    assert_eq!(scheduled_by(&pool).await, None);
+    let after: i64 = sqlx::query_scalar(revision).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    cleanup(pool).await;
+}
+
+/// A schedule of the new editor ends with the access of the owner of the post,
+/// or of the account that asked for it.
+#[tokio::test]
+async fn an_editor_schedule_is_blocked_when_either_account_loses_access() {
+    for by_owner in [false, true] {
+        for loss in LOSSES {
+            let (pool, owner, scheduler) = scheduled_by_another(LATER).await;
+            let post = uuid::Uuid::new_v4().to_string();
+            let mut tx = crate::begin_write(&pool).await.unwrap();
+            sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at) VALUES($1,'desk','general','edited',$2,1,0)"))
+                .bind(&post).bind(owner).execute(&mut **tx).await.unwrap();
+            sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,1,'desk','general','edited','raw','hash',$2,0)"))
+                .bind(&post).bind(owner).execute(&mut **tx).await.unwrap();
+            sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,0,$4,'waiting')"))
+                .bind(&post).bind(LATER).bind(scheduler).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await.unwrap();
+            tx.commit().await.unwrap();
+
+            lose(&pool, if by_owner { owner } else { scheduler }, loss).await;
+            let state: String = sqlx::query_scalar("SELECT state FROM post_document_schedules")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(state, "blocked", "{loss:?}, owner: {by_owner}");
+            cleanup(pool).await;
+        }
+    }
+}

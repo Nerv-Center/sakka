@@ -9,7 +9,7 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
-    /// Managed posts made drafts because their author lost access.
+    /// Managed posts made drafts because their author, or who scheduled them, lost access.
     withdrawn: usize,
 }
 impl DuePosts {
