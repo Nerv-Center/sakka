@@ -210,7 +210,27 @@ async fn an_administrator_gets_only_the_text_of_a_blocked_post() {
 #[tokio::test]
 async fn an_administrator_gets_the_links_to_a_blocked_page_they_may_open() {
     let house = house().await;
-    crate::api::posts::tests::listing::create_minimal_site_config(&house.state.project_dir);
+    let pool = &house.state.pool;
+    let project = &house.state.project_dir;
+    crate::api::posts::tests::listing::create_minimal_site_config(project);
+    let (writer, _) = create_test_user(pool, "writer", Role::User).await;
+    for space in SPACES {
+        for (slug, draft) in [("public-link", false), ("draft-link", true)] {
+            let file = project.join(format!("content/{space}/general/{slug}.typ"));
+            let text = format!(
+                "---\ntitle = \"{slug}\"\ndate = \"2026-10-27\"\ndraft = {draft}\n---\n[[blocked]] [[orphan]]\n"
+            );
+            std::fs::write(file, text).unwrap();
+        }
+    }
+    sakka_db::posts::sync_from_dir(pool, &project.join("content"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE posts SET author_id=$1 WHERE slug IN ('public-link','draft-link')")
+        .bind(writer)
+        .execute(pool)
+        .await
+        .unwrap();
     for (site, role, opens) in GROUPS {
         let name = format!("{site:?}-{}", role.unwrap_or("none")).to_lowercase();
         let token = house.user(&name, site, role).await;
@@ -228,7 +248,9 @@ async fn an_administrator_gets_the_links_to_a_blocked_page_they_may_open() {
                     answers.push(request(&house.state, links, expected).await);
                 }
                 if found {
-                    assert_eq!(answers[0], json!([]), "{name} {space}/{slug}");
+                    let links = answers[0].as_array().unwrap();
+                    let links: Vec<_> = links.iter().map(|link| &link["slug"]).collect();
+                    assert_eq!(links, ["public-link"], "{name} {space}/{slug}");
                 } else {
                     assert_eq!(answers[0], answers[1], "{name} {space}/{slug}");
                 }
@@ -352,8 +374,8 @@ async fn an_administrator_is_told_which_posts_they_may_change_only_in_part() {
     assert_eq!(limited, ["blog/blocked", "notes/blocked"]);
 }
 
-/// The author decides whether a draft ends the block. A draft an administrator
-/// makes keeps its time, so that they still find it.
+/// A draft an administrator makes keeps its time and its block, so that they
+/// still find it.
 #[tokio::test]
 async fn a_blocked_post_stays_blocked_when_an_administrator_makes_it_a_draft() {
     for edit in [
