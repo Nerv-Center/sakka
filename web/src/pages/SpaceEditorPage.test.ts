@@ -124,11 +124,28 @@ it('clears the optional settings that were emptied', async () => {
   }))
 })
 
-describe('optional settings in a save', () => {
+describe('settings in a save', () => {
   const optional = ['description', 'default_visibility', 'default_license', 'backend_name', 'git_remote']
   const sent = () => vi.mocked(updateSpace).mock.calls.map(([, data]) => optional.filter(key => key in data))
   const field = (wrapper: ReturnType<typeof mount>, value: string) =>
     wrapper.findAll<HTMLInputElement>('input, select, textarea').find(element => element.element.value === value)!
+
+  it('leaves out the visibility, name and type when only the description changed', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About' } as never)
+    vi.mocked(updateSpace).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('News')
+    await saveChanges(wrapper)
+    expect(vi.mocked(updateSpace).mock.calls).toEqual([['notes', { description: 'News' }]])
+  })
+
+  it('sends only the visibility when only that changed', async () => {
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, visibility: 'private' } as never)
+    const wrapper = await render()
+    await field(wrapper, 'public').setValue('private')
+    await saveChanges(wrapper)
+    expect(vi.mocked(updateSpace).mock.calls).toEqual([['notes', { visibility: 'private' }]])
+  })
 
   it('leaves out empty settings when only the name changed', async () => {
     vi.mocked(updateSpace).mockResolvedValue(space as never)
