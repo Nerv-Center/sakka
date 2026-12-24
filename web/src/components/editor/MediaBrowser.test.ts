@@ -82,13 +82,13 @@ describe('MediaBrowser upload usage and refusals', () => {
     expect(banner(w).text()).toContain("Could not upload clip.mp4: the site's upload limit is reached.")
   })
 
-  it('selects a file stored before a later request failed and shows the error', async () => {
+  it('selects nothing when a later request failed, reloads the list and keeps the error', async () => {
     const { uploadMedia: send } = await vi.importActual<typeof import('@/api/media')>('@/api/media')
     vi.mocked(uploadMedia).mockImplementationOnce(send)
     refuseSecondUpload([entry('blog/first.png')], REFUSAL, 413)
     const w = await render()
     await choose(w, filesForTwoRequests())
-    expect(w.emitted('select')).toEqual([['/media/blog/first.png', { alt: '', caption: '' }]])
+    expect(w.emitted('select')).toBeUndefined()
     expect(banner(w).text()).toBe(`1 of 3 files uploaded. ${REFUSAL} Dismiss`)
     expect(w.emitted('media-changed')).toHaveLength(1)
   })
