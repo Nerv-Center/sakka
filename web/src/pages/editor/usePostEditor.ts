@@ -516,8 +516,6 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   async function handleSlugRename(newSlug: string) {
     if (isEditing.value) {
-      // The typed address stays out of the form, so that no other save counts it as a change.
-      customSlug.value = ''
       slugEditing.value = false
       if (newSlug) await renameSlug(newSlug)
       return
