@@ -617,3 +617,78 @@ async fn the_author_saves_what_reading_a_withdrawn_post_shows() {
     assert_eq!(publications().await, before + 1);
     sakka_db::test_support::cleanup(site.pool).await;
 }
+
+/// The working draft has changes that are not published, and no time. The answer
+/// to a save names the blocked time that reading the post tells, and the working
+/// draft never gets it.
+#[tokio::test]
+async fn a_save_of_a_blocked_post_names_the_blocked_time_and_not_that_of_its_draft() {
+    const BLOCKED: &str = "2021-01-01T00:00:00Z";
+    let site = Site::new(Kind::Managed).await;
+    let author = sakka_db::test_support::writer(&site.pool, site.leaver).await;
+    let first = site.document().await;
+    let mut next = first.document.clone();
+    next.metadata.title = "Not published".into();
+    next.metadata.publish_at = None;
+    sakka_db::post_documents::save_document(
+        &site.pool,
+        author.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        next,
+        None,
+    )
+    .await
+    .unwrap();
+    site.write("refused", BLOCKED);
+    build(site.project(), &site.pool).await;
+    site.lose_before_due(Cause::RoleRemoved).await;
+    site.tick(&site.queue()).await;
+    build(site.project(), &site.pool).await;
+    site.give_access().await;
+
+    let state = site.state().await;
+    let token = site.session(site.leaver).await;
+    let before = site.publications().await;
+    let named = |post: &serde_json::Value| {
+        serde_json::json!({
+            "draft": post["draft"], "publish_at": post["publish_at"],
+            "visibility": post["visibility"], "schedule_blocked": post["schedule_blocked"],
+        })
+    };
+    let blocked = serde_json::json!({
+        "draft": true, "publish_at": BLOCKED, "visibility": "public", "schedule_blocked": true,
+    });
+    let (status, post) = request(&state, &token, "GET", serde_json::json!({})).await;
+    assert_eq!((status, named(&post)), (StatusCode::OK, blocked.clone()));
+    let mut known = named(&post);
+    for title in ["Edited", "Edited again"] {
+        let text = serde_json::json!({
+            "title": title, "draft": known["draft"], "publish_at": known["publish_at"],
+            "visibility": known["visibility"], "expected_state": known,
+        });
+        let (status, answer) = request(&state, &token, "PUT", text).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        known = named(&answer);
+        assert_eq!(known, blocked, "{title}");
+        let (_, post) = request(&state, &token, "GET", serde_json::json!({})).await;
+        assert_eq!(named(&post), blocked, "{title}");
+        let document = site.document().await;
+        assert_eq!(document.status.state, PostState::ScheduleBlocked);
+        assert_eq!(document.document.metadata.title, title);
+        assert_eq!(document.document.metadata.publish_at, None);
+    }
+    assert_eq!(site.publications().await, before);
+
+    let publish = serde_json::json!({
+        "draft": false, "publish_at": "", "visibility": "public", "expected_state": known,
+    });
+    let (status, answer) = request(&state, &token, "PUT", publish).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer.get("publish_at"), None);
+    assert_eq!(site.publications().await, before + 1);
+    let document = site.document().await;
+    assert_eq!(document.document.metadata.title, "Edited again");
+    assert_eq!(document.document.metadata.publish_at, None);
+    sakka_db::test_support::cleanup(site.pool).await;
+}

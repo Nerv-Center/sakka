@@ -197,5 +197,10 @@ pub(super) async fn save_draft(
     if payload.expected_state.is_some() && !is_publishing {
         info.draft = !knows_publication;
     }
-    Ok(SaveAnswer::stored(info, blocked && !is_publishing))
+    let is_blocked = blocked && !is_publishing;
+    if is_blocked {
+        // The working draft may have another time, or none.
+        info.publish_at.clone_from(&document.status.scheduled_for);
+    }
+    Ok(SaveAnswer::stored(info, is_blocked))
 }
