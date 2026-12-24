@@ -130,7 +130,12 @@ pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError)
         }
         DocumentError::Denied => ApiError::forbidden("Post author access required"),
         DocumentError::Missing => ApiError::not_found("Post not found"),
-        DocumentError::Conflict => ApiError::conflict("Post changed. Reload and try again."),
+        DocumentError::Conflict | DocumentError::PublicationChanged => {
+            ApiError::conflict("Post changed. Reload and try again.")
+        }
+        DocumentError::PublishingInProgress => {
+            ApiError::conflict("This post is being published. Try again in a moment.")
+        }
         DocumentError::Storage(error) => {
             tracing::error!(%error, "post record write failed");
             ApiError::service_unavailable("Document storage failed. Try again.")

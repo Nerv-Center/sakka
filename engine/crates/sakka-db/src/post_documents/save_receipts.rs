@@ -7,6 +7,14 @@ struct Receipt {
     published_revision: Option<i64>,
     schedule_json: Option<String>,
 }
+/// The publication of a post as a request read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublicationState {
+    /// A publication is queued or being built.
+    pub is_pending: bool,
+    pub live_version: Option<i64>,
+}
+
 /// Commit the immutable source and its exact acknowledgement reference together.
 pub async fn save_document_once(
     pool: &Pool,
@@ -19,14 +27,15 @@ pub async fn save_document_once(
     title_slug: Option<String>,
 ) -> Result<PostDocumentState, DocumentError> {
     save_document_once_audited(
-        pool, actor, post, expected, request, document, mode, title_slug, None,
+        pool, actor, post, expected, request, document, mode, title_slug, None, None,
     )
     .await
 }
 
 /// [`save_document_once`] that also commits `audit`, by the checked actor,
 /// with a new revision, on the post's address after the save. A replayed
-/// request changes nothing and writes no row.
+/// request changes nothing and writes no row. Nothing is stored when the
+/// publication of the post is no longer the `judged` one.
 pub async fn save_document_once_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -37,6 +46,7 @@ pub async fn save_document_once_audited(
     mode: SaveMode,
     title_slug: Option<String>,
     audit: Option<crate::audit::PostEntry<'_>>,
+    judged: Option<PublicationState>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     valid_id(request)?;
@@ -70,6 +80,18 @@ pub async fn save_document_once_audited(
             .map_err(|e| DocumentError::Storage(e.into()))?;
         tx.commit().await?;
         return Ok(result);
+    }
+    // A newer working draft is refused below, as a conflict.
+    if let Some(judged) = judged
+        && head.draft_revision == expected
+    {
+        let now = PublicationState {
+            is_pending: publishing_in(&mut tx, post).await?,
+            live_version: head.live_version,
+        };
+        if now != judged {
+            return Err(DocumentError::PublicationChanged);
+        }
     }
     let result = crate::post_documents::mutations::save_authorized_in(
         &mut tx,

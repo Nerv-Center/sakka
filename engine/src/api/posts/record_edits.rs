@@ -84,15 +84,26 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
+    let judged = post_documents::PublicationState {
+        is_pending: post_documents::publishing_in(
+            &mut *state.pool.acquire().await?,
+            &document.post_id,
+        )
+        .await
+        .map_err(managed::record_write_error)?,
+        live_version: document.live_version,
+    };
     // Between a publication and its build the sender was told that the post is no
     // draft and not blocked, and the answer to this save tells the same.
     let knows_publication = !payload.expects_draft();
-    if knows_publication
-        && !post_documents::publishing_in(&mut *state.pool.acquire().await?, &document.post_id)
-            .await
-            .map_err(managed::record_write_error)?
-    {
+    if knows_publication && !judged.is_pending {
         return Ok(SaveAnswer::Changed);
+    }
+    // The build publishes what was queued, whatever this save would store.
+    if judged.is_pending && payload.changes_state(&fm) {
+        return Err(managed::record_write_error(
+            DocumentError::PublishingInProgress,
+        ));
     }
     let blocked = document.status.state == PostState::ScheduleBlocked && !knows_publication;
     let payload = &payload.without_expected_of_draft(fm.visibility);
@@ -153,9 +164,15 @@ pub(super) async fn save_draft(
         },
         None,
         Some(audit(sakka_db::audit::actions::POST_UPDATE)),
+        Some(judged),
     )
-    .await
-    .map_err(managed::record_write_error)?;
+    .await;
+    let saved = match saved {
+        Err(DocumentError::PublicationChanged) if payload.expected_state.is_some() => {
+            return Ok(SaveAnswer::Changed);
+        }
+        saved => saved.map_err(managed::record_write_error)?,
+    };
     let is_publishing = payload.draft == Some(false);
     if is_publishing {
         #[cfg(test)]

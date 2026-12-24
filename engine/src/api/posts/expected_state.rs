@@ -73,6 +73,29 @@ impl UpdatePost {
             .is_none_or(|expected| expected.draft)
     }
 
+    /// Whether the save changes more than the text of a post whose working draft
+    /// has the settings `stored`. A sender that names no state changes the draft
+    /// state whenever it sends one.
+    pub(super) fn changes_state(&self, stored: &Frontmatter) -> bool {
+        let (draft, publish_at, visibility) = match &self.expected_state {
+            Some(known) => (
+                Some(known.draft),
+                &known.publish_at,
+                known.visibility.as_str(),
+            ),
+            None => (None, &stored.publish_at, stored.visibility.as_str()),
+        };
+        self.draft.is_some_and(|sent| Some(sent) != draft)
+            || self
+                .publish_at
+                .as_ref()
+                .is_some_and(|sent| sent != publish_at.as_deref().unwrap_or_default())
+            || self
+                .visibility
+                .as_ref()
+                .is_some_and(|sent| sent != visibility)
+    }
+
     /// The save without what the sender knows the post to have. When the draft
     /// state changes, time and visibility count as sent. A draft that is turned
     /// off without a time is published at once, and it gets the visibility that

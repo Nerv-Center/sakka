@@ -54,7 +54,7 @@ impl From<DocumentError> for AuthoringError {
             DocumentError::Missing => {
                 Self::new(StatusCode::NOT_FOUND, "missing", "Document not found")
             }
-            DocumentError::Conflict => Self::new(
+            DocumentError::Conflict | DocumentError::PublicationChanged => Self::new(
                 StatusCode::CONFLICT,
                 "conflict",
                 "Document changed. Reload before saving.",
