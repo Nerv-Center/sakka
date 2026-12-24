@@ -25,6 +25,7 @@ import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult }
 import { countWords } from '../../utils/word-count'
 import { downloadBlob } from '../../utils/download'
 import { toErrorMessage } from '../../utils/error'
+import { localTimeValue } from '../../utils/publication-date'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
 import { HttpError } from '../../api/http-error'
 import { expectSignedInUser, keepPageOpenWhenSignedOut } from '../../api/http-request'
@@ -322,6 +323,13 @@ async function liveChanged(note = '') {
   try { current.updateStatus(await gate.run(() => getPostDocument(saved.postId))) }
   catch (reason) { if (active) feedback.value = failed(reason) }
   if (active) await compare('outside', note)
+}
+/** Opens the schedule dialog, with the time of a blocked schedule while that is still to come. */
+function openSchedule() {
+  const stored = owner.value?.saved.value?.schedule, planned = stored && stored.state !== 'cancelled' ? stored : null
+  const time = planned?.dueAt ?? postStatus.value?.scheduledFor ?? ''
+  if (planned ? planned.state === 'blocked' : postStatus.value?.state === 'scheduleBlocked') dueAt.value = new Date(time) > new Date() ? localTimeValue(time) : ''
+  modal.value = 'schedule'
 }
 async function schedule() {
   if (!await readyToPublish() || !actions.value) return
@@ -706,7 +714,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
-      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="openSchedule" @cancel-schedule="actions?.cancelSchedule()" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>

@@ -1,5 +1,5 @@
 /** ManagedPostEditor: publishing with a version note, unpublishing, and a live copy changed outside the editor. */
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { PostDocumentState } from '../../editor/visual/save-flight'
@@ -7,6 +7,7 @@ import { documentFixture, ids, postFixture } from '../../composables/visual-post
 import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocument, unpublishPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
 import { useLocale } from '../../composables/useLocale'
+import { localTimeValue } from '../../utils/publication-date'
 import { formatDateTime } from '../../utils/time-format'
 import { answers, api, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
@@ -309,4 +310,44 @@ it('shows the scheduled time and a table source update time in the site locale',
     await flushPromises()
     expect(notice(wrapper)).toContain(formatDateTime(dueAt, 'de-DE'))
   } finally { useLocale().setLocale(null) }
+})
+
+describe('scheduling an article again', () => {
+  const dueAt = '2099-01-01T09:30:00Z', past = '2020-01-01T09:30:00Z'
+  const blockedAt = (time: string): PostDocumentState => ({ ...postFixture(),
+    schedule: { version: '4', savedRevision: '1', state: 'blocked', dueAt: time, operationId: null },
+    status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: time, invalidPublishAt: null, draftSavedAt: 100, live: null } })
+  async function openSchedule(state: PostDocumentState) {
+    const { wrapper } = await mountEditor(markRaw(state))
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+    await flushPromises()
+    return wrapper
+  }
+  const time = (wrapper: VueWrapper) => (wrapper.get('input[type="datetime-local"]').element as HTMLInputElement).value
+
+  it('shows the stored time of a blocked article, and Schedule confirms it', async () => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/schedule')) return new Response('[]', { status: 200 })
+      sent.push(JSON.parse(String(init?.body)))
+      return new Response(JSON.stringify({ version: '5', savedRevision: '1', state: 'waiting', dueAt, operationId: null }), { status: 200 })
+    }))
+    const wrapper = await openSchedule(blockedAt(dueAt))
+    expect(time(wrapper)).toBe(localTimeValue(dueAt))
+    await wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!.trigger('click')
+    await flushPromises()
+    expect(sent).toHaveLength(1)
+    expect(new Date(String(sent[0]!.dueAt))).toEqual(new Date(dueAt))
+    expect(sent[0]).toMatchObject({ expectedScheduleVersion: '4' })
+  })
+
+  it('shows the stored time of a published article with a blocked schedule', async () => {
+    const state = publishedState()
+    expect(time(await openSchedule({ ...state, schedule: blockedAt(dueAt).schedule }))).toBe(localTimeValue(dueAt))
+  })
+
+  it('leaves the field empty when the time of a blocked article has passed', async () => {
+    expect(time(await openSchedule(blockedAt(past)))).toBe('')
+  })
 })
