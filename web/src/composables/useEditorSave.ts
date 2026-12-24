@@ -175,7 +175,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         await readState(space, category, slug)
         if (!stillCurrent()) return
         const now = storedState()
-        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first.sent, known, now)) {
+        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first, known, now)) {
           throw new Error(changedMessage(e, known, now, opts.savesItself()), { cause: e })
         }
         return await send(prepared(request), request)

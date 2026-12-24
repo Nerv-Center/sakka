@@ -53,10 +53,13 @@ export function prepare(before: EditorForm, { action, newTime }: SaveRequest, bl
   return { before, sent, endsBlock: blockedTime !== null && (newTime !== undefined || sent.publishAt !== blockedTime) }
 }
 
+type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredState }
+
 /** Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself. */
-export function maySendAgain(request: SaveRequest, sent: StoredState, known: PostState, now: PostState): boolean {
+export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared, known: PostState, now: PostState): boolean {
   if (request.isAutomatic) return true
-  const asked: PostState = { ...(request.asked ?? sent), isBlocked: false }
+  // A save of the text keeps the block, so a post without it is not what was asked for.
+  const asked: PostState = { ...(request.asked ?? sent), isBlocked: known.isBlocked && !endsBlock && !request.asked }
   if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
   // The dialogs of the other buttons show the visibility the post is published with.
   const isPlain = !request.asked && (!request.action || request.action === 'draft') && sent.draft === known.draft && (sent.publishAt || null) === (known.publishAt || null)

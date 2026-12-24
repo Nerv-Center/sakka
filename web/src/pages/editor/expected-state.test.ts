@@ -310,6 +310,17 @@ it.each(['notes', 'wiki'])('does not publish a page in %s with another visibilit
   expect([state.visibility.value, editor.error.value]).toEqual(['public', CHANGED])
 })
 
+it('does not put the text of a blocked article on the page that somebody else published after its time', async () => {
+  const time = new Date(Date.now() + 60_000).toISOString()
+  await open('blog', { publish_at: time, schedule_blocked: true })
+  await vi.advanceTimersByTimeAsync(120_000)
+  Object.assign(server.post, { publish_at: null, schedule_blocked: undefined })
+  await type('One', 'blog')
+  expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value]).toEqual([1, 'Due', 'error'])
+  await save('blog')
+  expect(server.post).toMatchObject({ title: 'One', draft: false, publish_at: null })
+})
+
 /** The scheduler makes a blocked article a draft when its time passes. */
 it.each([
   ['Update', press], ['Schedule', () => { editor.requestSchedule(); editor.confirmPublish() }],
