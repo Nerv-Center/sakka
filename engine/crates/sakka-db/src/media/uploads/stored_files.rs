@@ -148,11 +148,20 @@ mod tests {
                 (Some(uploader), true),
                 (None, true),
             ] {
-                let reserved = uploads::reserve(&pool, &row(uploader), actor, admin)
-                    .await
-                    .unwrap();
-                let case = format!("{actor:?}, admin: {admin}, deleted: {deleted}");
-                assert!(reserved.is_none(), "{case}, verified: {verified}");
+                for is_private in [false, true] {
+                    let upload = MediaRow {
+                        is_private,
+                        ..row(uploader)
+                    };
+                    let reserved = uploads::reserve(&pool, &upload, actor, admin)
+                        .await
+                        .unwrap();
+                    let case = format!("{actor:?}, admin: {admin}, private: {is_private}");
+                    assert!(
+                        reserved.is_none(),
+                        "{case}, deleted: {deleted}, verified: {verified}"
+                    );
+                }
             }
             // An administrator may still change or delete what is there.
             let name = ["clip.mov".to_owned()];

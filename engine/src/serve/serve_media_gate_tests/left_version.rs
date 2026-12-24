@@ -82,7 +82,8 @@ impl Site {
     }
 
     /// Upload a file with the credential of `upload`, wait until the work after
-    /// the answer is done and return the name the file got.
+    /// the answer is done and return the name the file got. A folder in `name`
+    /// is the space it goes to.
     pub(super) async fn send(
         &self,
         mut upload: Request<Body>,
@@ -90,8 +91,10 @@ impl Site {
         mime: &str,
         data: &[u8],
     ) -> String {
+        let (space, file) = name.rsplit_once('/').unwrap_or(("", name));
         let mut body = format!(
-            "--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+            "--part\r\nContent-Disposition: form-data; name=\"space\"\r\n\r\n{space}\r\n\
+             --part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file}\"\r\n\
              Content-Type: {mime}\r\n\r\n"
         )
         .into_bytes();
@@ -222,4 +225,25 @@ async fn an_old_version_that_cannot_be_deleted_leaves_the_new_file_readable() {
         .expect("the name is free");
     assert!(claim.fully_retained());
     claim.finish_unchanged().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_private_file_with_the_name_of_a_deleted_one_opens_for_its_owner_only() {
+    let name = "vault/report.pdf";
+    let site = Site::new(name).await;
+    let pool = &site.state.pool;
+    sqlx::query("INSERT INTO spaces (slug, name, visibility) VALUES ('vault', 'Vault', 'private')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let bytes = b"%PDF-1.4 the new report";
+    let request = authed_request(&site.state, site.owner).await;
+    let stored = site.send(request, name, "application/pdf", bytes).await;
+    assert_eq!(stored, name);
+    assert!(find(pool, name).await.unwrap().unwrap().is_private);
+    let (status, _, body) = site.read(name).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, &bytes[..]));
+    let (status, _, body) = site.read_with(anon_request(), name).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!body.starts_with(b"%PDF"));
 }
