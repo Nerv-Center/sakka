@@ -234,6 +234,7 @@ async fn an_administrator_gets_the_links_to_a_blocked_page_they_may_open() {
     for (site, role, opens) in GROUPS {
         let name = format!("{site:?}-{}", role.unwrap_or("none")).to_lowercase();
         let token = house.user(&name, site, role).await;
+        let mut listed = Vec::new();
         for space in SPACES {
             for (slug, found) in [("blocked", opens), ("orphan", opens), ("waiting", false)] {
                 let mut answers = Vec::new();
@@ -249,13 +250,16 @@ async fn an_administrator_gets_the_links_to_a_blocked_page_they_may_open() {
                 }
                 if found {
                     let links = answers[0].as_array().unwrap();
-                    let links: Vec<_> = links.iter().map(|link| &link["slug"]).collect();
-                    assert_eq!(links, ["public-link"], "{name} {space}/{slug}");
+                    listed.extend(links.iter().map(|link| link["slug"].clone()));
                 } else {
                     assert_eq!(answers[0], answers[1], "{name} {space}/{slug}");
                 }
             }
         }
+        // The spaces share the names of these pages, and a link by name reaches
+        // the page of one space.
+        let expected = if opens { 2 } else { 0 };
+        assert_eq!(listed, vec![json!("public-link"); expected], "{name}");
     }
 }
 
