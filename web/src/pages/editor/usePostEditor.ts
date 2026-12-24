@@ -406,6 +406,11 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   const needsSave = computed(() => isDirty.value || saveState.value === 'error')
 
+  /** What the head of an article says. A state of the form that was refused is not shown in place of an article that is published by now. */
+  const head = computed(() => postChanged.value && es.isPublic()
+    ? { status: 'published' as const, publishedAt: stored.value?.publishAt || date.value }
+    : { status: postStatus.value, publishedAt: publishAt.value || date.value })
+
   // The page takes no input while the block ends, which also takes the focus from it.
   let typedIn: Element | null = null
   watch(endingBlock, async ending => {
@@ -934,7 +939,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     loading, t, isNotesMode, title,
     tags, noteUpdatedAt, onNavigateToTag, breadcrumbsForCurrent,
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
-    postId, summary, publishAt, date,
+    postId, summary, publishAt, head,
     wordCount, postStatus, scheduleBlocked, handleDuplicate, attachmentsCount,
     historyEntries, canSave, missingReason, isDirty, saving, endingBlock, limitedEditing, blockedTime,
     hasScheduledDate, isBlogMode, setTab, saveDraft,

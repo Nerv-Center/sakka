@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import Badge from '@/components/ui/Badge.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
+import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import en from '@/i18n/locales/en.json'
 import { HttpError } from '@/api/http-error'
@@ -283,6 +284,22 @@ describe('an article in the source editor', () => {
     permission.mockResolvedValue({ can_write: mayWrite })
     const page = await open(fields, 'blog')
     expect(page.buttons()).toEqual(buttons)
+  })
+
+  it('that somebody else has published is not shown as scheduled for a time that was not saved', async () => {
+    const page = await open({ draft: true, visibility: 'private' }, 'blog')
+    const head = page.wrapper.getComponent(ManuscriptHead)
+    useEditorState().publishAt.value = later
+    await flushPromises()
+    Object.assign(server.post, { draft: false, visibility: 'public' })
+    await page.button('Schedule')!.trigger('click')
+    page.wrapper.getComponent(PublishConfirmModal).vm.$emit('confirm')
+    await flushPromises()
+    expect([server.post.publish_at, useEditorState().publishAt.value]).toEqual([undefined, later])
+    expect([head.props('status'), head.props('publishedAt')]).toEqual(['published', '2026-10-27'])
+    await page.button('Save')!.trigger('click')
+    await flushPromises()
+    expect([server.post.publish_at, head.props('status'), head.props('publishedAt')]).toEqual([later, 'scheduled', later])
   })
 
   it.each([['its author', blocked], ['an administrator', administrator]])('that is blocked is published by %s after its text is saved', async (_, fields) => {

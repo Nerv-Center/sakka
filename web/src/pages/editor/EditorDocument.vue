@@ -90,7 +90,7 @@ const {
   postId,
   summary,
   publishAt,
-  date,
+  head,
   wordCount,
   postStatus,
   scheduleBlocked,
@@ -317,9 +317,9 @@ const { relative } = useUiDates()
       :title="title"
       :summary="summary"
       :tags="tags"
-      :published-at="publishAt || date"
+      :published-at="head.publishedAt"
       :word-count="wordCount"
-      :status="postStatus"
+      :status="head.status"
       :blocked-time="scheduleBlocked ? blockedTime : null"
       :limited="limitedEditing"
       @update:title="title = $event"
