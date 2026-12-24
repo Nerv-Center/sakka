@@ -1,5 +1,6 @@
 //! Authoring routes: managed posts, space pages, navigation, portal, Git
-//! history, trash, media, settings and the caller's own account.
+//! history, trash, category deletes, media, settings and the caller's own
+//! account.
 
 use super::{item, per_post, per_space};
 use crate::api::read_access_walk::markers::{Actor, Kind, Marker, Space};
@@ -109,6 +110,10 @@ fixtures! {
     trash: "/trash" => |_| vec![
         Case::shows("/trash", Actor::Owner, item(Kind::Trashed, Space::Private)),
     ];
+    category_deletions: "/spaces/{space}/category-deletions" => |_| per_space(
+        |s| format!("/spaces/{s}/category-deletions"),
+        |_| None,
+    );
     git_history: "/git/history/{space}/{category}/{slug}" => |_| per_post(
         |s, slug| format!("/git/history/{s}/{CATEGORY}/{slug}"),
         true,
