@@ -76,6 +76,8 @@ const loseRequest = () => { updatePost.mockRejectedValueOnce(new TypeError('Fail
 const form = () => ({ draft: state.draft.value, publish_at: state.publishAt.value, visibility: state.visibility.value })
 const onServer = () => ({ draft: server.post.draft, publish_at: server.post.publish_at ?? null, visibility: server.post.visibility })
 const PUBLISHED = 'This article has been published in the meantime. Your changes are not saved yet.'
+const NOT_PUBLISHED = 'The post has changed in the meantime and was not published.'
+const NOT_SCHEDULED = 'The post has changed in the meantime and was not scheduled.'
 
 describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
   it.each([
@@ -253,7 +255,9 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     expect(server.post).toMatchObject({ title: 'One', visibility: 'unlisted' })
   })
 
-  it.each([['requestPublish', () => editor.requestPublish()], ['scheduleFor', () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }]])('sends nothing after %s when the text was refused before it', async (_, act) => {
+  it.each([
+    ['requestPublish', () => editor.requestPublish(), NOT_PUBLISHED], ['scheduleFor', () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }, NOT_SCHEDULED],
+  ])('sends nothing after %s when the text was refused before it', async (_, act, message) => {
     await open(space, { publish_at: later })
     server.post.draft = true
     state.title.value = 'One'
@@ -261,7 +265,7 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     act()
     await flushPromises()
     expect([updatePost.mock.calls.length, server.post.title, server.post.draft, server.post.publish_at]).toEqual([1, 'Due', true, later])
-    expect([editor.saveState.value, editor.error.value]).toEqual(['error', CHANGED])
+    expect([editor.saveState.value, editor.error.value]).toEqual(['error', `${message} Your changes are not saved yet.`])
   })
 })
 
@@ -297,7 +301,7 @@ it('does not publish an article with another visibility than the dialog showed',
   editor.confirmPublish()
   await flushPromises()
   expect(onServer()).toEqual({ draft: true, publish_at: null, visibility: 'public' })
-  expect([state.visibility.value, editor.error.value]).toEqual(['public', CHANGED])
+  expect([state.visibility.value, editor.error.value]).toEqual(['public', NOT_PUBLISHED])
 })
 
 it('does not schedule an article again with another visibility than the dialog showed', async () => {
@@ -306,7 +310,7 @@ it('does not schedule an article again with another visibility than the dialog s
   server.post.visibility = 'public'
   editor.confirmPublish()
   await flushPromises()
-  expect([updatePost.mock.calls.length, state.visibility.value, editor.error.value]).toEqual([1, 'public', CHANGED])
+  expect([updatePost.mock.calls.length, state.visibility.value, editor.error.value]).toEqual([1, 'public', NOT_SCHEDULED])
 })
 
 it.each(['notes', 'wiki'])('does not publish a page in %s with another visibility than it showed', async space => {
@@ -317,7 +321,7 @@ it.each(['notes', 'wiki'])('does not publish a page in %s with another visibilit
   editor.requestPublish()
   await flushPromises()
   expect([updatePost.mock.calls.length, server.post.title, onServer()]).toEqual([1, 'Due', { draft: false, publish_at: later, visibility: 'public' }])
-  expect([state.visibility.value, editor.error.value]).toEqual(['public', CHANGED])
+  expect([state.visibility.value, editor.error.value]).toEqual(['public', `${NOT_PUBLISHED} Your changes are not saved yet.`])
 })
 
 it('does not put the text of a blocked article on the page that somebody else published after its time', async () => {
@@ -329,6 +333,13 @@ it('does not put the text of a blocked article on the page that somebody else pu
   expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value]).toEqual([1, 'Due', 'error'])
   await save('blog')
   expect(server.post).toMatchObject({ title: 'One', draft: false, publish_at: null })
+})
+
+it.each([['scheduled', { publish_at: later }], ['blocked', { publish_at: later, schedule_blocked: true }], ['private', { visibility: 'private' }]])('says that an article that was %s has been published', async (_, fields) => {
+  await open('blog', fields)
+  Object.assign(server.post, { publish_at: null, schedule_blocked: undefined, visibility: 'public' })
+  await type('One', 'blog')
+  expect([server.post.title, editor.error.value]).toEqual(['Due', PUBLISHED])
 })
 
 it.each([['public', {}], ['scheduled', { publish_at: later }]])('does not send the text of a private article that is %s to more people than the editor knew', async (_, fields) => {

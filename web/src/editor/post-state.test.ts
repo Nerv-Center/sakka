@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EditorForm } from './editor-form'
-import { dueTime, isSamePublication, maySendAgain, prepare, type PostState, type SaveRequest } from './post-state'
+import { dueTime, isSamePublication, maySendAgain, refusal, prepare, type PostState, type SaveRequest } from './post-state'
 
 const NOW = '2026-12-01T12:00:00Z', passed = '2026-11-01T09:30:20Z', later = '2099-01-01T09:30:20Z', other = '2099-02-02T09:30:00Z'
 beforeEach(() => { vi.useFakeTimers({ now: new Date(NOW) }) })
@@ -65,7 +65,7 @@ it.each<Case>([
   ['Save on a blocked post that somebody published', save, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), false],
   ['Save with a new time for a blocked post that has it by now', save, { publishAt: later }, post({ publishAt: passed, isBlocked: true }), scheduled, true, true],
   ['Publish now on a blocked post that is published by now', { action: 'publish' }, {}, blocked, post(), true, true],
-  ['the text before Publish now on a blocked post that is published by now', { asked: post() }, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), true],
+  ['the text before Publish now on a blocked post that is published by now', { asked: { ...post(), action: 'publish' } }, { publishAt: passed }, post({ publishAt: passed, isBlocked: true }), post(), true],
   ...(['private', 'unlisted', 'public'] as const).flatMap((visibility, i, all) => all.map((before, j): Case => [
     `Save on a post that went from ${before} to ${visibility}`, save, { visibility: before }, post({ visibility: before }), post({ visibility }), i <= j,
   ])),
@@ -85,4 +85,25 @@ it.each<Case>([
   ['Publish on a post with another visibility by now', { action: 'publish' }, { visibility: 'private' }, post({ draft: true, visibility: 'private' }), draft, false],
 ])('decides about %s', (_, request, sent, known, now, expected, endsBlock = false, choseVisibility = false) => {
   expect(maySendAgain(request, { sent: post(sent), endsBlock }, known, now, choseVisibility)).toBe(expected)
+})
+
+const unlisted = post({ visibility: 'unlisted' }), hidden = post({ visibility: 'private' })
+it.each<[string, SaveRequest, PostState | null, PostState | null, string[]]>([
+  ...([['a draft', draft], ['a scheduled article', scheduled], ['a blocked article', blocked], ['an unlisted article', unlisted], ['a private article', hidden]] as const)
+    .map(([name, known]): [string, SaveRequest, PostState, PostState, string[]] => [`Save on ${name} that is public now`, save, known, post(), ['publishedMeanwhile']]),
+  ['Save draft on a draft that is public now', { action: 'draft' }, draft, post(), ['publishedMeanwhile']],
+  ['Save on a draft that is unlisted now', save, draft, unlisted, ['changedMeanwhile']],
+  ['Save on a draft that is scheduled now', save, draft, scheduled, ['changedMeanwhile']],
+  ['Save on a public article that is a draft now', save, post(), draft, ['changedMeanwhile']],
+  ['Save on a post that could not be read again', save, null, null, ['changedMeanwhile']],
+  ['Publish', { action: 'publish' }, draft, scheduled, ['notPublishedMeanwhile']],
+  ['Schedule', { action: 'schedule' }, draft, post(), ['notScheduledMeanwhile']],
+  ['the text before Publish now', { asked: { ...post(), action: 'publish' } }, scheduled, draft, ['notPublishedMeanwhile', 'changesNotSaved']],
+  ['the text before Schedule', { asked: { ...scheduled, action: 'schedule' } }, scheduled, draft, ['notScheduledMeanwhile', 'changesNotSaved']],
+])('names %s when it is refused', (_, request, known, now, expected) => {
+  expect(refusal(request, known, now, false)).toEqual(expected)
+})
+
+it('does not call a page an article', () => {
+  expect(refusal(save, draft, post(), true)).toEqual(['changedMeanwhile'])
 })

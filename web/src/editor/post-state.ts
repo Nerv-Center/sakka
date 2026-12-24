@@ -1,6 +1,4 @@
 /** Decides, without a server or a form on screen, what a save asks for and whether it may go out again after the post changed. */
-import i18n from '@/i18n'
-import type { HttpError } from '@/api/http-error'
 import type { StoredState } from '@/composables/useEditorState'
 import type { EditorForm } from './editor-form'
 
@@ -11,8 +9,8 @@ export interface SaveRequest {
   newTime?: string
   /** The editor saves by itself, without a button. */
   isAutomatic?: boolean
-  /** The state that the pressed button asks for, when this request only saves the text before that. */
-  asked?: StoredState
+  /** What the pressed button asks for, when this request only saves the text before that. */
+  asked?: StoredState & { action: 'publish' | 'schedule' }
 }
 
 export type PostState = StoredState & { isBlocked: boolean }
@@ -81,8 +79,17 @@ export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared
   return isPlain && isSamePublication(now, known) && (choseVisibility || !isMoreVisible(now, known))
 }
 
-/** Why a pressed button changed nothing. */
-export function changedMessage(e: HttpError, known: PostState | null, now: PostState | null, savesItself: boolean): string {
-  const wasPublished = known?.draft && now && !now.draft && !now.isBlocked && dueTime(now) === null
-  return wasPublished && !savesItself ? i18n.global.t('editor.publishedMeanwhile') : e.message
+function isPublic(state: PostState): boolean {
+  return !state.draft && !state.isBlocked && dueTime(state) === null && state.visibility === 'public'
+}
+
+export type Refusal = 'publishedMeanwhile' | 'changedMeanwhile' | 'notPublishedMeanwhile' | 'notScheduledMeanwhile' | 'changesNotSaved'
+
+/** Why a request changed nothing when the post had changed from `known` to `now`: the sentences to show, by their keys. */
+export function refusal({ action, asked }: SaveRequest, known: PostState | null, now: PostState | null, savesItself: boolean): Refusal[] {
+  const pressed = asked?.action ?? action
+  if (pressed === 'publish' || pressed === 'schedule') {
+    return [pressed === 'publish' ? 'notPublishedMeanwhile' : 'notScheduledMeanwhile', ...(asked ? ['changesNotSaved' as const] : [])]
+  }
+  return [known && now && !savesItself && !isPublic(known) && isPublic(now) ? 'publishedMeanwhile' : 'changedMeanwhile']
 }

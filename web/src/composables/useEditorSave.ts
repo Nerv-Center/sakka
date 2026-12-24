@@ -4,7 +4,7 @@ import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
-import { changedMessage, maySendAgain, prepare, type PostState, type SaveRequest } from '@/editor/post-state'
+import { maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
@@ -167,23 +167,29 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
+    let known: PostState | null = null, now: PostState | null = null
     try {
       const first = prepared(request)
       try { return await send(first, request) } catch (e: unknown) {
         if (!hasChanged(e) || !stillCurrent()) throw e
-        const known = storedState(), choseVisibility = isChanged('visibility')
+        const choseVisibility = isChanged('visibility')
+        const before = storedState()
         await readState(space, category, slug)
         if (!stillCurrent()) return
-        const now = storedState()
+        known = before
+        now = storedState()
         if (!known || !now || missingReason.value !== null || !maySendAgain(request, first, known, now, choseVisibility)) {
-          throw new Error(changedMessage(e, known, now, opts.savesItself()), { cause: e })
+          throw e
         }
+        known = now = null
         return await send(prepared(request), request)
       }
     } catch (e: unknown) {
       if (stillCurrent()) {
         saveFailed.value = true
-        opts.error.value = toErrorMessage(e, 'Save failed')
+        opts.error.value = hasChanged(e)
+          ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`)).join(' ')
+          : toErrorMessage(e, 'Save failed')
       }
     } finally {
       if (!disposed) saving.value = false
@@ -314,7 +320,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       while (pendingSave) await pendingSave
       const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
       if (opts.isDirty.value) {
-        target = await run({ asked: { draft: false, publishAt: time ?? null, visibility: opts.visibility.value } })
+        target = await run({ asked: { action, draft: false, publishAt: time ?? null, visibility: opts.visibility.value } })
         // A path says that this save gave the post another slug, and any other target that it closed the post.
         if (saveFailed.value || (target && typeof target !== 'string') || !isCurrentDocument(space, category, target ? opts.slug.value : slug)) return
       }
