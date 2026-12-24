@@ -127,6 +127,11 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
         "/spaces/{space}/categories/{slug}",
         &["category.delete"],
     ),
+    (
+        "POST",
+        "/spaces/{space}/categories/{slug}/deletion/keep",
+        &["category.delete_kept"],
+    ),
     ("POST", "/spaces/{space}/{category}/posts", &["post.create"]),
     (
         "PUT",

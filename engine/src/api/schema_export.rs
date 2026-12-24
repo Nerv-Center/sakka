@@ -25,7 +25,7 @@ mod export {
     use crate::api::baitai_admin_handler::{CancelResponse, RetryResponse};
     use crate::api::build_handler::{PreviewResult, TriggerBuildResponse};
     use crate::api::bundles::{BundleInfo, FrozenResponse};
-    use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
+    use crate::api::categories::{CategoryDeleteResponse, CategoryDeletionStarted, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::crawlers_handler::{
         CanaryVerifyResponse, CrawlerObservationStatus, RobotsPreviewResponse,
@@ -101,6 +101,7 @@ mod export {
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
     use sakka_content::page_document::{ManagedSnippet, PageDocument, PageDraft, PageEditorState};
     use sakka_content::render::manifest::ThemeManifest;
+    use sakka_db::category_deletions::CategoryDeletion;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
     use sakka_db::media_remixes::Remix;
     use sakka_db::pages::{Page, PageSummary};
@@ -248,6 +249,11 @@ mod export {
                 "category_delete_response",
                 schema_for_root::<CategoryDeleteResponse>(),
             ),
+            (
+                "category_deletion_started",
+                schema_for_root::<CategoryDeletionStarted>(),
+            ),
+            ("category_deletion", schema_for_root::<CategoryDeletion>()),
             ("trashed_post", schema_for_root::<TrashedPost>()),
             ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),

@@ -102,6 +102,53 @@ fn extra_category(world: &World) -> SetupFuture<'_> {
     })
 }
 
+fn extra_category_being_deleted(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        extra_category(world).await;
+        let now = sakka_content::dates::now_seconds();
+        let mut tx = sakka_db::begin_write(&world.state.pool)
+            .await
+            .expect("begin category deletion setup");
+        sakka_db::category_deletions::insert_in(
+            &mut tx,
+            &sakka_db::category_deletions::NewDeletion {
+                space: PUBLIC_SPACE,
+                category: EXTRA_CATEGORY,
+                target: None,
+                user_id: world.account(Actor::Writer).id,
+                username: Actor::Writer.username(),
+                selected: &[],
+                now,
+            },
+        )
+        .await
+        .expect("insert category deletion setup");
+        tx.commit().await.expect("commit category deletion setup");
+    })
+}
+
+fn extra_category_delete_stopped(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        extra_category_being_deleted(world).await;
+        let now = sakka_content::dates::now_seconds();
+        let mut tx = sakka_db::begin_write(&world.state.pool)
+            .await
+            .expect("begin stopped category deletion setup");
+        sakka_db::category_deletions::stop_in(
+            &mut tx,
+            PUBLIC_SPACE,
+            EXTRA_CATEGORY,
+            Actor::Writer.username(),
+            now,
+        )
+        .await
+        .expect("stop category deletion setup");
+        tx.commit()
+            .await
+            .expect("commit stopped category deletion setup");
+    })
+}
+
 /// A category in the private space holding one post by the writer.
 /// Records the post's slug as `moving_post`.
 fn private_category_with_post(world: &World) -> SetupFuture<'_> {
@@ -170,6 +217,48 @@ fn category_delete() -> Fixture {
                 format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
                 json!({}),
             )
+        },
+    )
+}
+
+fn category_deletion_stop() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/categories/{slug}/deletion/stop",
+        Actor::Writer,
+        Some(extra_category_being_deleted),
+        |_| {
+            empty(format!(
+                "/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}/deletion/stop"
+            ))
+        },
+    )
+}
+
+fn category_deletion_resume() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/categories/{slug}/deletion/resume",
+        Actor::Writer,
+        Some(extra_category_delete_stopped),
+        |_| {
+            empty(format!(
+                "/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}/deletion/resume"
+            ))
+        },
+    )
+}
+
+fn category_deletion_keep() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/categories/{slug}/deletion/keep",
+        Actor::Writer,
+        Some(extra_category_delete_stopped),
+        |_| {
+            empty(format!(
+                "/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}/deletion/keep"
+            ))
         },
     )
 }
@@ -396,6 +485,9 @@ pub(super) fn all() -> Vec<Fixture> {
         category_create(),
         category_update(),
         category_delete(),
+        category_deletion_stop(),
+        category_deletion_resume(),
+        category_deletion_keep(),
         category_delete_into_space(),
         post_create(),
         post_update(),
@@ -421,6 +513,9 @@ refuses! {
     category_create_refuses_after_revocation => category_create,
     category_update_refuses_after_revocation => category_update,
     category_delete_refuses_after_revocation => category_delete,
+    category_deletion_stop_refuses_after_revocation => category_deletion_stop,
+    category_deletion_resume_refuses_after_revocation => category_deletion_resume,
+    category_deletion_keep_refuses_after_revocation => category_deletion_keep,
     category_delete_into_space_refuses_after_revocation => category_delete_into_space,
     post_create_refuses_after_revocation => post_create,
     post_update_refuses_after_revocation => post_update,

@@ -201,6 +201,26 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::POST,
+        path: "/spaces/{space}/categories/{slug}/deletion/stop",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/categories/{slug}/deletion/resume",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/spaces/{space}/categories/{slug}/deletion/keep",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/category-deletions",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
+        method: Method::POST,
         path: "/spaces/{space}/{category}/posts",
         auth: HandlerGated("require_content_creator + space-write"),
     },

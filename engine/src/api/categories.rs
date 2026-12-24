@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::Extension;
@@ -21,6 +22,9 @@ pub struct CategoryInfo {
     icon: Option<String>,
     color: Option<String>,
     post_count: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(default)]
+    deleting: bool,
 }
 
 /// Response for `DELETE /spaces/:space/categories/:slug` — how many of the
@@ -137,6 +141,7 @@ fn info_from_row(row: &CategoryRow, post_count: usize) -> CategoryInfo {
         icon: row.icon.clone(),
         color: row.color.clone(),
         post_count,
+        deleting: false,
     }
 }
 
@@ -152,6 +157,16 @@ pub async fn list(
     // This also verifies the space exists (returns 404 for missing spaces too).
     let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
+    let deleting = match &auth_user {
+        Some(user)
+            if crate::api::require_space_write(&state.pool, user, &space)
+                .await
+                .is_ok() =>
+        {
+            sakka_db::category_deletions::deleting_categories(&state.pool, &space).await?
+        }
+        _ => HashSet::new(),
+    };
 
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
     let space_dir = state.project_dir.join("content").join(&space);
@@ -164,7 +179,11 @@ pub async fn list(
     let categories = rows
         .iter()
         .zip(counts)
-        .map(|(row, post_count)| info_from_row(row, post_count))
+        .map(|(row, post_count)| {
+            let mut info = info_from_row(row, post_count);
+            info.deleting = deleting.contains(&row.slug);
+            info
+        })
         .collect();
 
     Ok(Json(categories))
@@ -422,6 +441,7 @@ pub use deletion::delete;
 pub(crate) use deletion::drive;
 #[cfg(test)]
 pub(crate) use deletion::run_deletions_to_end;
+pub use deletion::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
 #[cfg(test)]
 mod tests {

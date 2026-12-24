@@ -9,6 +9,9 @@ use std::collections::HashSet;
 mod scan;
 use scan::*;
 
+mod control;
+pub use control::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
+
 pub(crate) mod step;
 use step::StepError;
 
@@ -18,6 +21,8 @@ pub(crate) use runner::drive;
 pub(crate) use runner::run_deletions_to_end;
 #[cfg(test)]
 use runner::run_once;
+#[cfg(test)]
+mod control_tests;
 #[cfg(test)]
 mod runner_tests;
 
