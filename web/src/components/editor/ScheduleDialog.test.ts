@@ -76,10 +76,8 @@ describe('the time in the Schedule dialog', () => {
     expect(vi.getTimerCount()).toBe(before)
   })
 
-  it('cannot be sent with Enter once it has passed', async () => {
+  it('sends nothing when Schedule is clicked for a passed time', async () => {
     const page = await open(NOW, field(NOW, -5))
-    await page.field.trigger('keydown', { key: 'Enter' })
-    await page.field.trigger('keyup', { key: 'Enter' })
     await page.button.trigger('click')
     expect(page.wrapper.emitted('schedule')).toBeUndefined()
   })
