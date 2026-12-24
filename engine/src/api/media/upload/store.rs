@@ -106,21 +106,23 @@ pub(super) async fn store_upload(
                 Err(UploadNewError::Rejected(error)) => {
                     uploads::reject(claim, previous.as_ref(), &row.filename).await?;
                     tracing::error!(filename = %row.filename, %error, "media upload rejected");
-                    return Err(ApiError::internal("media upload failed"));
+                    return Err(ApiError::internal("The upload failed. Try again."));
                 }
                 Err(UploadNewError::Unknown(error)) => {
                     // Dropping the claim retains ownership/privacy even if bytes
                     // committed remotely before this error reached us.
                     claim.uncertain().await?;
                     tracing::error!(filename = %row.filename, %error, "media upload outcome is unknown");
-                    return Err(ApiError::internal("media upload failed; retry or delete the file"));
+                    return Err(ApiError::internal(
+                        "The upload failed. Try again, or delete the file.",
+                    ));
                 }
             }
         }
         Err(ApiError::conflict("file already exists"))
     }).await.map_err(|error| {
         tracing::error!(%error, "upload task failed");
-        ApiError::internal("media upload failed")
+        ApiError::internal("The upload failed. Try again.")
     })?
 }
 
