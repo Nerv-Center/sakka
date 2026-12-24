@@ -130,7 +130,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     // An administrator may still open the post of another author once it is published.
     const publishes = !sent.draft && (sent.publishAt === null || new Date(sent.publishAt) <= new Date())
     const stored = opts.stored.value
-    const draftChanged = stored === null || action === 'publish' || action === 'schedule' || sent.draft !== stored.draft
+    const timeChanged = sent.publishAt !== stored?.publishAt
+    // The server may have made the post a draft meanwhile, and a draft is not published at its time.
+    const sendsDraft = stored === null || action === 'publish' || action === 'schedule' || sent.draft !== stored.draft || (timeChanged && sent.publishAt !== null)
     const space = opts.selectedSpace.value, category = opts.selectedCategory.value
     const oldSlug = opts.slug.value, editing = opts.isEditing.value
     const effectiveSlug = opts.effectiveSlug.value
@@ -154,9 +156,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           slug: renameTo ?? (sent.slugEditing && sent.customSlug !== oldSlug ? sent.customSlug : undefined),
           note: sent.versionNote || undefined, date: sent.date,
           visibility: sent.visibility === stored?.visibility ? undefined : sent.visibility,
-          draft: draftChanged ? sent.draft : undefined,
+          draft: sendsDraft ? sent.draft : undefined,
           // Without a time the server publishes a post that is no draft any more at once.
-          publish_at: (draftChanged && !sent.draft) || sent.publishAt !== stored?.publishAt ? sent.publishAt ?? '' : undefined,
+          publish_at: (sendsDraft && !sent.draft) || timeChanged ? sent.publishAt ?? '' : undefined,
           reschedule: newTime === undefined ? undefined : true,
           parent_category: sent.parentCategory ?? '', parent_slug: sent.parentSlug ?? '',
         })

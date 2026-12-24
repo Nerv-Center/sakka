@@ -200,5 +200,17 @@ it('sends a new time of an article once', async () => {
   await save('blog')
   state.title.value = 'Edited'
   await save('blog')
-  expect(sent()).toEqual([{ title: 'Due', publish_at: other }, { title: 'Edited' }])
+  expect(sent()).toEqual([{ title: 'Due', draft: false, publish_at: other }, { title: 'Edited' }])
+})
+
+/** The scheduler makes a blocked article a draft when its time passes. */
+it.each([['Update', () => editor.updatePublished()], ['Schedule', () => { editor.requestSchedule(); editor.confirmPublish() }]])('schedules an article for a new time with %s after the server made it a draft', async (_, act) => {
+  await open('blog', { publish_at: passed, schedule_blocked: true })
+  server.post.draft = true
+  state.publishAt.value = later
+  await flushPromises()
+  act()
+  await flushPromises()
+  expect(server.post).toMatchObject({ draft: false, publish_at: later })
+  expect(editor.postStatus.value).toBe('scheduled')
 })
