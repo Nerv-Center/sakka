@@ -64,6 +64,14 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   spaceName.value, spaceDescription.value, spaceType.value,
   spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value, spaceGitRemote.value,
 ])
+const optionalSettings = () => ({
+  description: spaceDescription.value,
+  default_visibility: spaceDefaultVisibility.value,
+  default_license: spaceDefaultLicense.value,
+  backend_name: spaceBackendName.value,
+  git_remote: spaceGitRemote.value,
+})
+let savedSettings = optionalSettings()
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -194,6 +202,7 @@ const { loading } = usePageLoad(async () => {
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
   categories.value = cats
   allSpaces.value = spaces
+  savedSettings = optionalSettings()
   takeSnapshot()
 }, error)
 
@@ -222,18 +231,19 @@ function saveSpace() {
   save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
-    // here must not clobber them. An empty text clears an optional field.
+    // here must not clobber them. An optional setting is sent only when it was
+    // changed here, so that a change made elsewhere stays. An empty text clears it.
+    const settings = optionalSettings()
+    const changed = (Object.keys(settings) as (keyof typeof settings)[])
+      .filter(key => settings[key] !== savedSettings[key])
     space.value = await updateSpace(slug, {
       name: spaceName.value,
-      description: spaceDescription.value,
       // theme assignment managed on Themes page
       space_type: spaceType.value,
       visibility: spaceVisibility.value,
-      default_visibility: spaceDefaultVisibility.value,
-      default_license: spaceDefaultLicense.value,
-      backend_name: spaceBackendName.value,
-      git_remote: spaceGitRemote.value,
+      ...Object.fromEntries(changed.map(key => [key, settings[key]])),
     })
+    savedSettings = settings
     takeSnapshot()
   })
 }

@@ -124,6 +124,44 @@ it('clears the optional settings that were emptied', async () => {
   }))
 })
 
+describe('optional settings in a save', () => {
+  const optional = ['description', 'default_visibility', 'default_license', 'backend_name', 'git_remote']
+  const sent = () => vi.mocked(updateSpace).mock.calls.map(([, data]) => optional.filter(key => key in data))
+  const field = (wrapper: ReturnType<typeof mount>, value: string) =>
+    wrapper.findAll<HTMLInputElement>('input, select, textarea').find(element => element.element.value === value)!
+
+  it('leaves out empty settings when only the name changed', async () => {
+    vi.mocked(updateSpace).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'Notes').setValue('Diary')
+    await saveChanges(wrapper)
+    expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ name: 'Diary' }))
+    expect(sent()).toEqual([[]])
+  })
+
+  it('sends only the emptied setting, and only once', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About', default_license: 'MIT', backend_name: 'bunny' } as never)
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, default_license: 'MIT', backend_name: 'bunny' } as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('')
+    await saveChanges(wrapper)
+    expect(updateSpace).toHaveBeenCalledExactlyOnceWith('notes', expect.objectContaining({ description: '' }))
+    await field(wrapper, 'Notes').setValue('Diary')
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['description'], []])
+  })
+
+  it('sends a changed setting again after a failed save', async () => {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, description: 'About' } as never)
+    vi.mocked(updateSpace).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(space as never)
+    const wrapper = await render()
+    await field(wrapper, 'About').setValue('')
+    await saveChanges(wrapper)
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['description'], ['description']])
+  })
+})
+
 it('warns while a private space stores its files on S3', async () => {
   vi.mocked(getSpace).mockResolvedValue({ ...space, visibility: 'private', backend_name: 'bunny' } as never)
   const wrapper = await render()
