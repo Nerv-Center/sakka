@@ -428,8 +428,14 @@ async fn reserve_claimed(
             .fetch_optional(&mut **tx)
             .await
             .context("reading metadata for upload reservation")?;
-    if previous.is_some() && !claim.retained() {
-        claim.release(&mut tx, false).await?;
+    // Files of a deleted upload may still arrive under its name, so a new one
+    // could only be private there. A public one gets another name.
+    let taken = match previous {
+        Some(_) => !claim.retained(),
+        None => claim.retained() && !row.is_private,
+    };
+    if taken {
+        claim.release(&mut tx, previous.is_none()).await?;
         tx.commit().await?;
         claim.committed();
         return Ok(Reservation::Taken);

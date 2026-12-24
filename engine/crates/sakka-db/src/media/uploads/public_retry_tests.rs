@@ -117,14 +117,31 @@ async fn a_file_made_private_after_the_failed_attempt_stays_private() {
 }
 
 #[tokio::test]
-async fn an_upload_after_a_deletion_of_the_failed_file_is_private() {
-    let pool = crate::test_support::pool().await;
-    let public = row(account(&pool, "owner").await, false);
-    fail(&pool, &public).await;
-    let deletion = take(&pool, public.uploaded_by.unwrap()).await;
-    crate::media::delete(&pool, NAME).await.unwrap();
-    deletion.finish().await.unwrap();
-    assert!(private_after(&pool, &public).await);
+async fn after_a_deletion_of_the_failed_file_only_a_private_one_gets_its_name() {
+    for failed_private in [false, true] {
+        let pool = crate::test_support::pool().await;
+        let owner = account(&pool, "owner").await;
+        let public = row(owner, false);
+        fail(&pool, &row(owner, failed_private)).await;
+        let deletion = take(&pool, owner).await;
+        crate::media::delete(&pool, NAME).await.unwrap();
+        deletion.finish().await.unwrap();
+        // A refused upload leaves the name as it was.
+        for _ in 0..2 {
+            let refused = reserve(&pool, &public, Some(owner), false).await.unwrap();
+            assert!(refused.is_none(), "private: {failed_private}");
+            assert!(crate::media::find(&pool, NAME).await.unwrap().is_none());
+        }
+        let other_name = MediaRow {
+            filename: "photo-2.png".into(),
+            ..public
+        };
+        let (claim, _) = reserved(&pool, &other_name).await;
+        let published = publish(claim, &other_name, Some(owner)).await.unwrap();
+        assert!(!published.is_private, "private: {failed_private}");
+
+        assert!(private_after(&pool, &row(owner, true)).await);
+    }
 }
 
 #[tokio::test]

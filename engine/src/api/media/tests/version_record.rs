@@ -1,5 +1,5 @@
 //! Versions that may be left of a file do not keep the file itself private,
-//! only a later file of its name.
+//! but a later public file of its name gets another one.
 
 use crate::api::mutation::endpoint_tests::operator;
 use crate::api::rbac_http_test::{post_request, put_request};
@@ -22,7 +22,8 @@ async fn answer(state: &Arc<AppState>, request: Request<Body>) -> (StatusCode, S
     (status, String::from_utf8(body.to_vec()).unwrap())
 }
 
-async fn upload(state: &Arc<AppState>, session: &str, text: &str) {
+/// Upload `clip.pdf` and return the name the file got.
+async fn upload(state: &Arc<AppState>, session: &str, text: &str) -> String {
     let body = format!(
         "--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{NAME}\"\r\n\
          Content-Type: application/pdf\r\n\r\n%PDF-1.4 {text}\r\n--part--\r\n"
@@ -35,7 +36,6 @@ async fn upload(state: &Arc<AppState>, session: &str, text: &str) {
     let (status, body) = answer(state, request).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(entries[0]["name"], NAME, "{body}");
     // The upload holds the name until its work after the answer is done.
     let pending = "SELECT COUNT(*) FROM media_uploads WHERE pending = TRUE";
     tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
@@ -50,6 +50,7 @@ async fn upload(state: &Arc<AppState>, session: &str, text: &str) {
     })
     .await
     .expect("the upload ends");
+    entries[0]["name"].as_str().unwrap().to_owned()
 }
 
 async fn set_private(
@@ -72,7 +73,7 @@ async fn is_private(state: &Arc<AppState>, name: &str) -> bool {
 }
 
 #[tokio::test]
-async fn versions_left_over_keep_only_a_later_file_of_the_name_private() {
+async fn versions_left_over_give_only_a_later_public_file_another_name() {
     for moved in [false, true] {
         let (_tmp, state, _, session) = operator().await;
         let pool = &state.pool;
@@ -83,7 +84,7 @@ async fn versions_left_over_keep_only_a_later_file_of_the_name_private() {
         )
         .await
         .unwrap();
-        upload(&state, &session, "first").await;
+        assert_eq!(upload(&state, &session, "first").await, NAME);
         let private = set_private(&state, &session, NAME, true).await;
         assert_eq!(private, StatusCode::OK);
 
@@ -116,10 +117,10 @@ async fn versions_left_over_keep_only_a_later_file_of_the_name_private() {
             assert_eq!(status, StatusCode::OK);
         }
 
-        upload(&state, &session, "second").await;
-        assert!(is_private(&state, NAME).await, "moved: {moved}");
-        let status = set_private(&state, &session, NAME, false).await;
-        assert_eq!(status, StatusCode::CONFLICT, "moved: {moved}");
-        assert!(is_private(&state, NAME).await, "moved: {moved}");
+        let second = upload(&state, &session, "second").await;
+        assert_eq!(second, "clip-2.pdf", "moved: {moved}");
+        assert!(!is_private(&state, &second).await, "moved: {moved}");
+        let old = media::find(pool, NAME).await.unwrap();
+        assert!(old.is_none(), "moved: {moved}");
     }
 }

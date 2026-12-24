@@ -259,6 +259,30 @@ async fn a_public_file_is_public_after_a_retry_of_a_store_with_an_unknown_end() 
 }
 
 #[tokio::test]
+async fn a_visitor_can_open_a_file_sent_again_after_its_failed_upload_was_deleted() {
+    let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
+    let message = "The upload failed. Try again, or delete the file.";
+    let (_project, state, session, storage) = after_a_failed_store(unknown, message).await;
+    let delete = Request::delete("/media/failed.pdf")
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let app = crate::api::router(state.clone());
+    let deleted = working(app.oneshot(delete)).await.unwrap();
+    assert_eq!(deleted.status(), StatusCode::OK);
+
+    storage.writes.add_permits(1);
+    let again = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    let (status, body) = again.finish().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains(r#""name":"failed-2.pdf""#), "{body}");
+    let site = crate::serve::test_public_site(state.clone());
+    let visit = Request::get("/media/failed-2.pdf").body(Body::empty());
+    let visited = working(site.oneshot(visit.unwrap())).await.unwrap();
+    assert_eq!(visited.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn a_file_sent_again_during_its_write_is_stored_under_a_second_name() {
     let (project, state, session, storage) = storage_fixture(None).await;
     tokio::time::pause();

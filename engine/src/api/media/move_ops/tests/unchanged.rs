@@ -621,11 +621,17 @@ async fn a_name_whose_source_copy_stays_behind_is_only_used_again_as_private() {
     assert_eq!(local.get("a.mov").await.unwrap(), BYTES);
 
     assert_eq!(setup.delete("a.mov").await, StatusCode::OK);
-    let (claim, _) = uploads::reserve(pool, &moved, moved.uploaded_by, true)
+    let public = uploads::reserve(pool, &moved, moved.uploaded_by, true).await;
+    assert!(public.unwrap().is_none());
+    let later = media::MediaRow {
+        is_private: true,
+        ..moved
+    };
+    let (claim, _) = uploads::reserve(pool, &later, later.uploaded_by, true)
         .await
         .unwrap()
         .expect("the name is free");
-    let published = uploads::publish(claim, &moved, moved.uploaded_by)
+    let published = uploads::publish(claim, &later, later.uploaded_by)
         .await
         .unwrap();
     assert!(published.is_private);
@@ -931,8 +937,17 @@ async fn a_name_closed_by_a_move_can_be_used_again_after_a_delete() {
     let after = b"\0\0\0\x14ftypqt  after the delete";
     let (status, answer) = setup.upload(after).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer[0]["name"], "a.mov");
+    assert_eq!(answer[0]["name"], "a-3.mov");
     let local = setup.state.backend("local").unwrap();
-    assert_eq!(local.get("a.mov").await.unwrap(), after);
+    assert_eq!(local.get("a-3.mov").await.unwrap(), after);
     assert_eq!(local.get("news/a.mov").await.unwrap(), BYTES);
+    // Only a private file gets the old name.
+    let private = media::MediaRow {
+        uploaded_by: Some(setup.admin),
+        is_private: true,
+        ..base_row("a.mov")
+    };
+    let reserved = uploads::reserve(pool, &private, private.uploaded_by, true).await;
+    let (claim, _) = reserved.unwrap().expect("the name is free");
+    uploads::reject(claim, None, "a.mov").await.unwrap();
 }

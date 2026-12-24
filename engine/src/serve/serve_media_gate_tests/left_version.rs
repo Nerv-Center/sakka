@@ -4,7 +4,7 @@
 use super::*;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, header};
-use sakka_db::media::{find, uploads};
+use sakka_db::media::{MediaRow, find, uploads, upsert};
 use sakka_db::test_support::HANG_LIMIT;
 use sakka_media::variants::{image_variant_paths, thumbnail_path};
 use tower::ServiceExt;
@@ -57,8 +57,26 @@ impl Site {
             .unwrap();
     }
 
-    /// Upload a file as the owner, which gets the name it was sent with.
+    /// Upload a file as the owner again after an attempt whose result is not
+    /// known, so that it gets the name it was sent with.
     async fn upload(&self, name: &str, mime: &str, data: &[u8]) {
+        let attempt = MediaRow {
+            filename: name.into(),
+            content_type: mime.into(),
+            size: 1,
+            sha256: "attempt".into(),
+            uploaded_at: 1,
+            uploaded_by: Some(self.owner),
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        };
+        let pool = &self.state.pool;
+        upsert(pool, &attempt).await.unwrap();
+        sqlx::query("UPDATE media_uploads SET verified = FALSE")
+            .execute(pool)
+            .await
+            .unwrap();
         let request = authed_request(&self.state, self.owner).await;
         assert_eq!(self.send(request, name, mime, data).await, name);
     }
