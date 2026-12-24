@@ -1,6 +1,6 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { readEditorForm } from '@/editor/editor-form'
+import { readEditorForm, storedForm, type EditorForm } from '@/editor/editor-form'
 import {
   getPost, listSpaces, listCategories, listTags,
   getPostHistory, getSettings, createCategory,
@@ -61,7 +61,8 @@ export function usePostEditor(onMissing: (message: string) => void) {
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
-  const { isDirty: formChanged, takeSnapshot, editSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
+  const compared = (form: EditorForm) => [...Object.values(storedForm(form, isEditing.value)), selectedSpace.value, selectedCategory.value]
+  const { isDirty: formChanged, takeSnapshot, editSnapshot } = useFormSnapshot(() => compared(readEditorForm(es)))
   const formLoaded = ref(false)
   let active = true
   onBeforeUnmount(() => { active = false })
@@ -381,7 +382,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
     isEditing, postStatus, blockedTime, stored, unconfirmed, limitedEditing, savesItself, isDirty: formChanged, error,
-    takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
+    takeSnapshot: saved => takeSnapshot(compared(saved)), resetBaseline,
     snapshotState(state) {
       const fields = Object.keys(readEditorForm(es))
       editSnapshot((value, index) => fields[index]! in state ? state[fields[index] as keyof typeof state] : value)
@@ -897,7 +898,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   // live-mode backend autosave both ride the same debounce — typing a title
   // or editing tags should flush to the backend in live mode, not just the
   // body changes.
-  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, byline, customSlug, slugEditing, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
+  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, byline, () => isEditing.value ? '' : customSlug.value, () => !isEditing.value && slugEditing.value, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
     if (!formLoaded.value || !active) return
     scheduleAutosave()
     liveBackendAutosave.schedule()

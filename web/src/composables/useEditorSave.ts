@@ -306,10 +306,10 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         opts.slugEditing.value = false
         opts.slugManuallyEdited.value = false
       }
-      sent.customSlug = ''
-      sent.slugEditing = false
       sent.slugManuallyEdited = false
     }
+    sent.customSlug = ''
+    sent.slugEditing = false
     opts.takeSnapshot(sent)
     opts.draftAutosave.setServerHash(sent.title, sent.body, sent)
     opts.resetBaseline(sent.body)

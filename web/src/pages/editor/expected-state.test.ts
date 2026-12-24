@@ -260,6 +260,37 @@ describe.each(['blog', 'notes', 'wiki'])('a new address in %s', space => {
     expect([server.post.slug, updatePost.mock.calls.at(-1)![3].slug, editor.saveState.value, editor.errors.value]).toEqual(['due', undefined, 'saved', []])
   })
 
+  it('is no change of the post while it is only typed', async () => {
+    await open(space, { publish_at: later })
+    state.slugEditing.value = true
+    state.customSlug.value = 'due-soon'
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).not.toHaveBeenCalled()
+    expect([editor.isDirty.value, editor.saveState.value]).toEqual([false, 'saved'])
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    window.dispatchEvent(new Event('pagehide'))
+    expect([leave.defaultPrevented, { ...localStorage }]).toEqual([false, {}])
+
+    server.post.publish_at = other
+    void editor.handleSlugRename('due-soon')
+    await flushPromises()
+    expect(editor.errors.value).toEqual([NOT_RENAMED])
+  })
+
+  it('that is typed while the text is saved does not count as unsaved, also after it is cancelled', async () => {
+    await open(space)
+    state.slugEditing.value = true
+    state.customSlug.value = 'due-so'
+    await type('Edited', space)
+    expect(editor.saveState.value).toBe('saved')
+    state.slugEditing.value = false
+    state.customSlug.value = ''
+    await flushPromises()
+    expect(editor.saveState.value).toBe('saved')
+  })
+
   it('is not saved while it is only typed', async () => {
     await open(space)
     state.slugEditing.value = true
