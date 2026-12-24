@@ -215,6 +215,28 @@ async fn a_refused_schedule_of_a_blocked_draft_tells_nobody_about_it() {
     }
 }
 
+/// The time passed while the page was open. Taken as it is, it would publish
+/// the page at once.
+#[tokio::test]
+async fn a_time_that_has_passed_schedules_nothing() {
+    let house = house().await;
+    let token = house.user("admin", Role::Admin, Some("editor")).await;
+    for space in SPACES {
+        let uri = uri(space, "blocked");
+        house
+            .save(
+                &token,
+                &uri,
+                schedule("blocked", "2020-01-01T00:00:00Z"),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        let post = house.get(&token, &uri).await;
+        assert_eq!(post["schedule_blocked"], true);
+        assert_eq!(post["publish_at"], DUE);
+    }
+}
+
 /// On a page that waits for its time, `reschedule` only sets the time.
 #[tokio::test]
 async fn an_author_gives_a_waiting_page_another_time() {

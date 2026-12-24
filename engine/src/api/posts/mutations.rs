@@ -43,8 +43,13 @@ fn requests_schedule(payload: &UpdatePost) -> Result<bool, ApiError> {
     if payload.reschedule != Some(true) {
         return Ok(false);
     }
-    if payload.publish_at.as_deref().is_none_or(str::is_empty) {
+    let time = payload.publish_at.as_deref().filter(|at| !at.is_empty());
+    let Some(time) = time else {
         return Err(ApiError::bad_request("Choose a publish time."));
+    };
+    // The post would be public at once, which only publishing it may do.
+    if !sakka_content::content::publish_at::hidden_by_publish_at(Some(time)) {
+        return Err(ApiError::bad_request("The publish time has passed."));
     }
     if payload.draft == Some(true) {
         return Err(ApiError::bad_request("A draft cannot be scheduled."));
