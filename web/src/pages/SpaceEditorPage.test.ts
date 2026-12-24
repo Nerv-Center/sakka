@@ -124,6 +124,22 @@ it('clears the optional settings that were emptied', async () => {
   }))
 })
 
+it('warns while a private space stores its files on S3', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ ...space, visibility: 'private', backend_name: 'bunny' } as never)
+  const wrapper = await render()
+  const warning = 'These files can be opened by anyone on the internet with the link.'
+  expect(wrapper.text()).toContain(warning)
+  const select = storageSelect(wrapper)!
+  for (const [storage, warns] of [['local', false], ['', false], ['bunny', true]] as const) {
+    select.vm.$emit('update:modelValue', storage)
+    await flushPromises()
+    expect(wrapper.text().includes(warning), storage).toBe(warns)
+  }
+  const visibility = wrapper.findAll('select').find(element => element.element.value === 'private')!
+  await visibility.setValue('public')
+  expect(wrapper.text()).not.toContain(warning)
+})
+
 it('stores an uploaded category icon in the space', async () => {
   vi.mocked(listCategories).mockResolvedValue([{ slug: 'general', name: 'General', icon: null, color: null, post_count: 0 }] as never)
   const wrapper = await render()

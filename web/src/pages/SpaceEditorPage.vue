@@ -452,6 +452,9 @@ async function handleDeleteCategory(
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
             <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="defaultStorageLabel" :clearable="false" pinned="" />
+            <p v-if="spaceVisibility === 'private' && s3Backends.includes(spaceBackendName)" class="text-xs text-admin-warning-text mt-1">
+              {{ t('pages.spaceEditorPage.privateToS3Warning') }}
+            </p>
             <p class="text-xs text-admin-muted mt-1">
               {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>
