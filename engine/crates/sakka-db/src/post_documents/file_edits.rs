@@ -158,8 +158,14 @@ pub async fn record_file_edit_in(
             return Ok(FileEditOutcome::Unchanged);
         }
     }
-    if source == FileEditSource::Request && publishing_in(tx, post).await? {
-        return Err(DocumentError::PublishingInProgress);
+    if source == FileEditSource::Request {
+        if publishing_in(tx, post).await? {
+            return Err(DocumentError::PublishingInProgress);
+        }
+        // The build that was to replace the live copy failed.
+        if is_withdrawn_in(tx, post).await? {
+            return Err(DocumentError::Withdrawn);
+        }
     }
     if source == FileEditSource::Watcher
         && crate::post_exports::contains_source_in(tx, post, raw)
@@ -236,6 +242,16 @@ pub async fn record_file_edit_in(
         version,
         draft_followed,
     })
+}
+
+async fn is_withdrawn_in(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+    let rows: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM post_public_retirements WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(rows != 0)
 }
 
 /// Whether a publication of the post is queued or being built.

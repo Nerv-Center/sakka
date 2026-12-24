@@ -5,6 +5,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use sakka_db::post_documents::DocumentError;
+/// Only the document editor can go on with the post.
+pub(crate) const OPEN_IN_EDITOR: &str = "Open this post in the editor to publish or schedule it.";
+
 #[derive(Debug)]
 pub(crate) struct AuthoringError {
     pub status: StatusCode,
@@ -106,6 +109,9 @@ impl From<DocumentError> for AuthoringError {
                 "publishing_in_progress",
                 "Publication is in progress",
             ),
+            DocumentError::Withdrawn => {
+                Self::new(StatusCode::CONFLICT, "withdrawn", OPEN_IN_EDITOR)
+            }
             DocumentError::CrossSpaceMove => Self::new(
                 StatusCode::CONFLICT,
                 "cross_space_move",

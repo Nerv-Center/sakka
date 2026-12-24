@@ -66,7 +66,7 @@ pub(super) fn refuse_schedule_change(
 
 /// Only the document editor sets the schedule of its posts.
 pub(super) fn open_in_editor() -> ApiError {
-    ApiError::conflict("Open this post in the editor to publish or schedule it.")
+    ApiError::conflict(crate::api::post_documents::errors::OPEN_IN_EDITOR)
 }
 
 pub(super) async fn save_draft(

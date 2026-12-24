@@ -188,8 +188,8 @@ async fn listed(state: &AppState, post: &str) -> (i64, bool, String) {
     (retired, draft, visibility)
 }
 
-/// A post that is made private or withdrawn leaves the site before the build. An
-/// edit of its live copy would bring it back, for good when the build fails.
+/// A post that is made private or withdrawn leaves the site before the build, and
+/// stays away when the build fails. An edit of its live copy would bring it back.
 #[tokio::test]
 async fn an_edit_from_the_list_does_not_bring_back_a_post_that_is_leaving_the_site() {
     for withdraws in [false, true] {
@@ -230,6 +230,18 @@ async fn an_edit_from_the_list_does_not_bring_back_a_post_that_is_leaving_the_si
 
         fail_build(&state, &operation.id).await;
         assert_eq!(listed(&state, &post).await, leaving, "{withdraws}");
+        let response = quick_edit(&state, &token, edit).await;
+        assert_eq!(listed(&state, &post).await, leaving, "{withdraws}");
+        assert_eq!(response.status(), StatusCode::CONFLICT, "{withdraws}");
+        assert_eq!(
+            json(response).await["error"],
+            "Open this post in the editor to publish or schedule it."
+        );
+        assert_eq!(live(&state, &post).await, source);
+
+        let head = document(&state, owner, &post).await;
+        publish_record(&state, owner, &head).await;
+        assert_eq!(listed(&state, &post).await.0, 0, "{withdraws}");
     }
 }
 
