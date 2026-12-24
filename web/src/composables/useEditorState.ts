@@ -100,8 +100,9 @@ function clientSlugify(s: string): string {
     .replace(/-{2,}/g, '-')
 }
 
+/** The slug of the post, or the one a new post is to get. What an open rename field has is not a slug yet. */
 const effectiveSlug = computed(() => {
-  if (isEditing.value) return slugEditing.value ? customSlug.value : slug.value
+  if (isEditing.value) return slug.value
   return slugManuallyEdited.value ? customSlug.value : clientSlugify(title.value ?? '')
 })
 

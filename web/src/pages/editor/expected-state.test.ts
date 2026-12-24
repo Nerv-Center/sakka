@@ -13,13 +13,15 @@ import { CHANGED, postServer, type PostServer } from '@/utils/post-server-test-f
 import { localTimeValue } from '@/utils/publication-date'
 import { usePostEditor } from './usePostEditor'
 
-const { getPost, updatePost, createPost } = vi.hoisted(() => ({ getPost: vi.fn(), updatePost: vi.fn(), createPost: vi.fn() }))
+const { getPost, updatePost, createPost, contributors } = vi.hoisted(() => ({
+  getPost: vi.fn(), updatePost: vi.fn(), createPost: vi.fn(), contributors: vi.fn(async (..._: unknown[]) => ({ contributors: [], last_editor: null })),
+}))
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   getPost, updatePost, createPost, getMySpacePermission: async () => ({ can_write: true }),
   listSpaces: async () => ['blog', 'notes', 'wiki'].map(slug => ({ slug, name: slug, space_type: slug })),
   listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
-  getPostHistory: async () => [], getPostContributors: async () => ({ contributors: [], last_editor: null }), getSettings: async () => null,
+  getPostHistory: async () => [], fetchContributors: contributors, getSettings: async () => null,
 }))
 enableAutoUnmount(afterEach)
 
@@ -32,6 +34,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers()
   useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
+  contributors.mockClear()
   updatePost.mockReset().mockImplementation((...request: Parameters<PostServer['update']>) => server.update(...request))
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -289,6 +292,16 @@ describe.each(['blog', 'notes', 'wiki'])('a new address in %s', space => {
     state.customSlug.value = ''
     await flushPromises()
     expect(editor.saveState.value).toBe('saved')
+  })
+
+  it.each(['', 'due-so'])('that is typed as "%s" changes neither the save of the text nor the post that the page shows', async typed => {
+    await open(space)
+    state.slugEditing.value = true
+    state.customSlug.value = typed
+    await type('Edited', space)
+    expect([server.post.title, editor.missingReason.value, editor.saveState.value]).toEqual(['Edited', null, 'saved'])
+    expect(contributors.mock.calls.filter(call => call[2] !== 'due')).toEqual([])
+    expect(contributors.mock.calls.length > 0).toBe(space === 'wiki')
   })
 
   it('is not saved while it is only typed', async () => {

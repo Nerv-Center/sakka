@@ -107,11 +107,11 @@ describe('effectiveSlug', () => {
     expect(state.effectiveSlug.value).toBe('original-slug')
   })
 
-  it('editing existing post with slug editing: uses customSlug', () => {
+  it('editing existing post with an open rename field: uses its own slug', () => {
     state.slug.value = 'original-slug'
     state.slugEditing.value = true
     state.customSlug.value = 'edited-slug'
-    expect(state.effectiveSlug.value).toBe('edited-slug')
+    expect(state.effectiveSlug.value).toBe('original-slug')
   })
 })
 
