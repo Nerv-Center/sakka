@@ -19,6 +19,7 @@ struct Authority {
     pending: bool,
     verified: bool,
     own_versions_only: bool,
+    public_upload: bool,
 }
 
 /// Admission result before original bytes are written.
@@ -169,7 +170,7 @@ async fn acquire_inner(
     let mut open_before = Vec::new();
     for name in &names {
         let old = sqlx::query_as::<_, Authority>(crate::sq(
-            "SELECT token, uploaded_by, pending, verified, own_versions_only
+            "SELECT token, uploaded_by, pending, verified, own_versions_only, public_upload
              FROM media_uploads WHERE filename = $1",
         ))
         .bind(name)
@@ -203,13 +204,16 @@ async fn acquire_inner(
                 && old.verified
                 && !old.pending
                 && crate::media::find(&mut **tx, name).await?.is_some();
+            // Only an upload that tries again goes on from public uploads.
+            let public_upload = old.public_upload && upload && !old.verified;
             let result = sqlx::query(crate::sq(
                 "UPDATE media_uploads SET token = $1, pending = TRUE, verified = FALSE,
-                 retain_authority = TRUE, own_versions_only = $2
-                 WHERE filename = $3 AND token = $4",
+                 retain_authority = TRUE, own_versions_only = $2, public_upload = $3
+                 WHERE filename = $4 AND token = $5",
             ))
             .bind(&token)
             .bind(own_versions_only)
+            .bind(public_upload)
             .bind(name)
             .bind(old.token)
             .execute(&mut **tx)
@@ -442,6 +446,17 @@ async fn reserve_claimed(
             .await
             .context("inserting provisional upload metadata")?;
     }
+    let public = !row.is_private && previous.as_ref().is_none_or(|row| !row.is_private);
+    sqlx::query(crate::sq(
+        "UPDATE media_uploads SET public_upload = $1 AND (public_upload OR NOT retain_authority)
+         WHERE filename = $2 AND token = $3",
+    ))
+    .bind(public)
+    .bind(&row.filename)
+    .bind(&claim.token)
+    .execute(&mut **tx)
+    .await
+    .context("noting whether the upload is public")?;
     tx.commit().await?;
     Ok(Reservation::Reserved(claim, previous))
 }
@@ -460,7 +475,8 @@ pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &st
 }
 
 /// Publish matching successful upload metadata, retaining private authority
-/// when a previous request may still complete against the same object key.
+/// when a previous request may still complete against the same object key,
+/// unless all of those were public uploads of the same account.
 /// The `media.upload` audit row names `requester`, as in [`publish_held`].
 pub async fn publish(claim: Claim, row: &MediaRow, requester: Option<i64>) -> Result<MediaRow> {
     let (row, claim) = publish_held(claim, row, requester).await?;
@@ -501,12 +517,16 @@ pub async fn publish_held(
     let requester = requester.filter(|id| locked.contains(id));
     claim.verify(&mut tx).await?;
     let mut row = row.clone();
-    row.uploaded_by = sqlx::query_scalar(crate::sq(owner_sql))
-        .bind(&row.filename)
-        .bind(&claim.token)
-        .fetch_one(&mut **tx)
-        .await?;
-    row.is_private |= claim.retained();
+    let (uploaded_by, public_upload): (Option<i64>, bool) = sqlx::query_as(crate::sq(
+        "SELECT uploaded_by, public_upload FROM media_uploads
+         WHERE filename = $1 AND token = $2",
+    ))
+    .bind(&row.filename)
+    .bind(&claim.token)
+    .fetch_one(&mut **tx)
+    .await?;
+    row.uploaded_by = uploaded_by;
+    row.is_private |= claim.retained() && !public_upload;
     crate::media::upsert(&mut **tx, &row).await?;
     sqlx::query(crate::sq(
         "UPDATE media SET is_private = $1 WHERE filename = $2",
@@ -516,7 +536,7 @@ pub async fn publish_held(
     .execute(&mut **tx)
     .await?;
     sqlx::query(crate::sq(
-        "UPDATE media_uploads SET verified = TRUE WHERE token = $1",
+        "UPDATE media_uploads SET verified = TRUE, public_upload = FALSE WHERE token = $1",
     ))
     .bind(&claim.token)
     .execute(&mut **tx)
@@ -608,6 +628,8 @@ use claim::{active_tokens, locally_active};
 pub use mutation_authority::*;
 pub use stored_files::storage_of_closed_name;
 
+#[cfg(test)]
+mod public_retry_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

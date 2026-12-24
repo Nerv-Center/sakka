@@ -244,6 +244,21 @@ async fn a_store_with_an_unknown_end_keeps_its_row_and_claim() {
 }
 
 #[tokio::test]
+async fn a_public_file_is_public_after_a_retry_of_a_store_with_an_unknown_end() {
+    let unknown = UploadNewError::Unknown(anyhow::anyhow!("no answer"));
+    let message = "The upload failed. Try again, or delete the file.";
+    let (_project, state, session, storage) = after_a_failed_store(unknown, message).await;
+
+    storage.writes.add_permits(1);
+    let retry = OpenUpload::receiving(&state, &session, "failed.pdf").await;
+    let (status, body) = retry.finish().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains(r#""name":"failed.pdf""#), "{body}");
+    let stored = working(sakka_db::media::find(&state.pool, "failed.pdf")).await;
+    assert!(!stored.unwrap().unwrap().is_private);
+}
+
+#[tokio::test]
 async fn a_file_sent_again_during_its_write_is_stored_under_a_second_name() {
     let (project, state, session, storage) = storage_fixture(None).await;
     tokio::time::pause();
