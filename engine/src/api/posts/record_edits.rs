@@ -57,11 +57,14 @@ pub(super) fn refuse_schedule_change(
         && payload.draft != Some(false)
         && requested.is_some_and(|at| !stored.iter().any(|time| time.as_deref() == Some(at)));
     if publishes_early || reschedules {
-        return Err(ApiError::conflict(
-            "Open this post in the editor to publish or schedule it.",
-        ));
+        return Err(open_in_editor());
     }
     Ok(())
+}
+
+/// Only the document editor sets the schedule of its posts.
+pub(super) fn open_in_editor() -> ApiError {
+    ApiError::conflict("Open this post in the editor to publish or schedule it.")
 }
 
 pub(super) async fn save_draft(

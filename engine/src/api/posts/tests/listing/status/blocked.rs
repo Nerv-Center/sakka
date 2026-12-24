@@ -417,6 +417,8 @@ async fn an_editor_post_with_a_schedule_changes_its_time_only_in_the_editor() {
             json!({"publish_at": other, "title": "Renamed"}),
             json!({"publish_at": other, "draft": true}),
             json!({"publish_at": "", "draft": true}),
+            json!({"publish_at": due, "reschedule": true}),
+            json!({"publish_at": other, "reschedule": true, "draft": false}),
         ];
         refuses_edits(&desk, &times).await;
         assert_eq!(due_at(&desk).await, seconds(due), "{state}");

@@ -3,6 +3,7 @@
 use super::*;
 
 mod opening;
+mod rescheduling;
 
 /// One space of each type, named after it.
 const SPACES: [&str; 3] = ["blog", "wiki", "notes"];

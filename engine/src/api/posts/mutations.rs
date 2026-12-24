@@ -32,6 +32,20 @@ pub(super) fn still_to_come(publish_at: Option<&str>) -> bool {
     })
 }
 
+/// Whether the request schedules the post for the time it names.
+fn requests_schedule(payload: &UpdatePost) -> Result<bool, ApiError> {
+    if payload.reschedule != Some(true) {
+        return Ok(false);
+    }
+    if payload.publish_at.as_deref().is_none_or(str::is_empty) {
+        return Err(ApiError::bad_request("Choose a publish time."));
+    }
+    if payload.draft == Some(true) {
+        return Err(ApiError::bad_request("A draft cannot be scheduled."));
+    }
+    Ok(true)
+}
+
 /// The visibility a request asks for: exactly `public`, `unlisted` or `private`.
 fn parse_requested_visibility(value: &str) -> Result<PostVisibility, ApiError> {
     PostVisibility::parse(value)
@@ -336,11 +350,15 @@ pub async fn update(
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
+        let reschedules = requests_schedule(&payload)?;
         let record =
             match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug)
                 .await?
             {
                 managed::LegacyTarget::File => None,
+                managed::LegacyTarget::Record { .. } if reschedules => {
+                    return Err(super::record_edits::open_in_editor());
+                }
                 managed::LegacyTarget::Record {
                     document,
                     live: false,
@@ -573,8 +591,9 @@ pub async fn update(
             ..location
         };
         // Without the block an administrator could not find the draft again.
-        if changes.contains(&"unpublish") && access != Some(crate::api::access::PostAccess::Blocked)
-        {
+        let drafts = changes.contains(&"unpublish")
+            && access != Some(crate::api::access::PostAccess::Blocked);
+        if drafts || reschedules {
             forget_refusal_in(&mut tx, &saved_at).await?;
         }
         // A blocked post is not public and never becomes so by itself, so the

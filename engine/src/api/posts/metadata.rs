@@ -133,6 +133,9 @@ pub struct UpdatePost {
     pub(super) note: Option<String>,
     pub(super) date: Option<String>,
     pub(super) publish_at: Option<String>,
+    /// `publish_at` schedules the post, also when it is the time that was
+    /// blocked. Without this, sending the stored time back changes nothing.
+    pub(super) reschedule: Option<bool>,
     pub(super) visibility: Option<String>,
     pub(super) sticky: Option<bool>,
     pub(super) parent_category: Option<String>,

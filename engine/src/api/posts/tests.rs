@@ -114,6 +114,7 @@ async fn update_bypasses_space_write_permission() {
             note: None,
             date: None,
             publish_at: None,
+            reschedule: None,
             visibility: None,
             sticky: None,
             parent_category: None,
