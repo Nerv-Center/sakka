@@ -236,6 +236,10 @@ async fn a_private_file_with_the_name_of_a_deleted_one_opens_for_its_owner_only(
         .execute(pool)
         .await
         .unwrap();
+    // An administrator has no access to a private space without a role in it.
+    sakka_db::permissions::set(pool, site.owner, "vault", "author")
+        .await
+        .unwrap();
     let bytes = b"%PDF-1.4 the new report";
     let request = authed_request(&site.state, site.owner).await;
     let stored = site.send(request, name, "application/pdf", bytes).await;
