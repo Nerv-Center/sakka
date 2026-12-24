@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+mod answers;
 mod moves;
 
 async fn listen() -> (TcpListener, S3Backend) {
@@ -374,8 +375,7 @@ async fn a_storage_move_waits_65_seconds_for_a_version_of_a_small_file() {
     let waiting = version.try_read(&mut [0]).unwrap_err();
     assert_eq!(waiting.kind(), std::io::ErrorKind::WouldBlock);
     tokio::time::sleep(Duration::from_secs(9)).await;
-    // The move lets the project go once it has given up. The request itself
-    // was answered before, by the limit for a route.
+    // The move lets the project go once it has given up.
     working(crate::mutation_store::recovery::acquire(
         project.path(),
         &state.pool,

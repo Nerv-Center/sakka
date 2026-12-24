@@ -2,31 +2,55 @@
 //! API routes carry their shared classification; public and self-gating reader
 //! routes remain pinned by the top-level route inventory tests.
 use crate::{
-    api::{REQUEST_TIMEOUT, ROUTE_TIMEOUT, is_media_upload, web_host::SakkaWebHost},
+    api::{
+        ApiError, REQUEST_TIMEOUT, ROUTE_TIMEOUT, STORAGE_ROUTE_TIMEOUT, UPLOAD_ROUTE_TIMEOUT,
+        route_timeout, web_host::SakkaWebHost,
+    },
     serve::AppState,
 };
 use kiban::{
     axum::{
         Router,
-        extract::Request,
+        extract::{Request, State},
         http::{HeaderMap, StatusCode},
-        middleware::{Next, from_fn},
+        middleware::{Next, from_fn_with_state},
         response::{IntoResponse, Response},
     },
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, wrap_outer},
 };
 use std::sync::Arc;
 
-/// The shared limit leaves room for a media upload, which its own route ends.
-/// Every other request, public pages included, ends after [`ROUTE_TIMEOUT`].
-async fn end_slow_requests(request: Request, next: Next) -> Response {
-    let api_path = request.uri().path().strip_prefix("/api");
-    if api_path.is_some_and(|path| is_media_upload(request.method(), path)) {
+/// The shared limit leaves room for uploads and work on stored files, which
+/// their own routes end. Every other request, public pages included, ends after
+/// [`ROUTE_TIMEOUT`]. A shutdown waits for open requests, so from then on work
+/// on stored files has that time to answer too. An upload ends by itself.
+async fn end_slow_requests(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let limit = match request.uri().path().strip_prefix("/api") {
+        Some(path) => route_timeout(request.method(), path),
+        None => ROUTE_TIMEOUT,
+    };
+    if limit == UPLOAD_ROUTE_TIMEOUT {
         return next.run(request).await;
     }
-    tokio::time::timeout(ROUTE_TIMEOUT, next.run(request))
-        .await
-        .unwrap_or_else(|_| StatusCode::GATEWAY_TIMEOUT.into_response())
+    let late = async {
+        if limit == STORAGE_ROUTE_TIMEOUT {
+            let _ = state.upload_stop.subscribe().wait_for(|stop| *stop).await;
+        }
+        tokio::time::sleep(ROUTE_TIMEOUT).await;
+    };
+    tokio::select! {
+        biased;
+        response = next.run(request) => response,
+        () = late => if limit == STORAGE_ROUTE_TIMEOUT {
+            ApiError::service_unavailable("The server is shutting down. Try again.").into_response()
+        } else {
+            StatusCode::GATEWAY_TIMEOUT.into_response()
+        },
+    }
 }
 
 pub(crate) fn outer(
@@ -43,6 +67,7 @@ pub(crate) fn outer(
         ..WebConfig::default()
     };
     let trusted = state.trusted_proxies.clone();
+    let routes = routes.layer(from_fn_with_state(state.clone(), end_slow_requests));
     let mut services = WebServices::new(Arc::new(SakkaWebHost::new(state)), config);
     services.trusted_proxies = trusted;
     services.global_limit = Some(limit);
@@ -53,8 +78,7 @@ pub(crate) fn outer(
     }
     #[cfg(not(feature = "monitor"))]
     let _ = monitoring;
-    wrap_outer(routes.layer(from_fn(end_slow_requests)), services)
-        .expect("static Sakka outer runtime limits")
+    wrap_outer(routes, services).expect("static Sakka outer runtime limits")
 }
 
 #[cfg(feature = "monitor")]

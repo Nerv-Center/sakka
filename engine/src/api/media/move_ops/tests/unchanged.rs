@@ -25,7 +25,7 @@ pub(super) struct Setup {
     pub(super) tmp: tempfile::TempDir,
     pub(super) state: Arc<AppState>,
     admin: i64,
-    session: String,
+    pub(super) session: String,
 }
 
 impl Setup {
