@@ -361,6 +361,7 @@ pub async fn restore_revision_audited(
         crate::posts::restore_row_in(
             &mut tx,
             &crate::post_documents::addresses::draft_row(&h, &private)?,
+            true,
         )
         .await
         .map_err(DocumentError::Storage)?;

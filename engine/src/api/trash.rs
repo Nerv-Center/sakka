@@ -233,6 +233,7 @@ pub async fn restore(
         let raw = tokio::fs::read_to_string(&trash_path).await?;
         let (mut fm, body) = parse_frontmatter(&raw)?;
         fm.deleted_at = None;
+        let was_draft = fm.draft;
         // A post the site build still leaves out comes back as a draft, so it
         // is not listed as published while it has no page.
         if sakka_content::identifier::check_address(&space, &category, &restored_slug).is_err() {
@@ -245,6 +246,7 @@ pub async fn restore(
         sakka_db::posts::restore_authorized(
             &mut write,
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
+            was_draft,
         )
         .await?;
         if restored_slug != slug {

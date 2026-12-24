@@ -168,16 +168,20 @@ pub async fn restore(pool: &Pool, row: &PostRow) -> Result<()> {
 
 pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
-    restore_row_in(conn, row).await
+    restore_row_in(conn, row, row.draft).await
 }
 
 /// [`restore_in`] under an administrator's authorized write, opened with
-/// [`crate::authorized::begin_content`].
+/// [`crate::authorized::begin_content`]. `was_draft` is the draft state in the
+/// trashed file, which `row` may have changed.
 pub async fn restore_authorized(
     write: &mut crate::authorized::Authorized,
     row: &PostRow,
+    was_draft: bool,
 ) -> Result<()> {
-    restore_in(write.tx(), row).await
+    let conn = write.tx();
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    restore_row_in(conn, row, was_draft).await
 }
 
 /// [`relocate_in`] under an administrator's authorized write, opened with
@@ -214,7 +218,13 @@ pub async fn update_file_mtime_authorized(
     update_file_mtime_in(write.tx(), space, category, slug, file_mtime).await
 }
 
-pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+/// Put `row` back into the index with what the trash kept of it. `was_draft` is
+/// the draft state in the trashed file.
+pub(crate) async fn restore_row_in(
+    conn: &mut Connection,
+    row: &PostRow,
+    was_draft: bool,
+) -> Result<()> {
     let exists: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -240,7 +250,7 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     }
     // Nobody knew whether this post was a draft, so it was marked like a
     // scheduled one. Its file says it is an ordinary draft.
-    if saved.draft.is_none() && row.draft {
+    if saved.draft.is_none() && was_draft {
         saved.access_lost_at = None;
     }
     let row = PostRow {
