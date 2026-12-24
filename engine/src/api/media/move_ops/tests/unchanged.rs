@@ -911,6 +911,8 @@ async fn a_name_closed_by_a_move_can_be_used_again_after_a_delete() {
         .await
         .unwrap();
     setup.add("a.mov").await;
+    // The name can be used again only by the account it belongs to.
+    setup.set_private(false).await;
     // A folder in place of the thumbnail, which no deletion removes.
     let thumbnail = sakka_media::variants::thumbnail_path("a.mov");
     let folder = setup.tmp.path().join("media").join(thumbnail);
