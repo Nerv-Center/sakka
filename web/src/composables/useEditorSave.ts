@@ -84,6 +84,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const saveFailed = ref(false)
   /** The last save failed because the post had changed. The next one asks for something else than that one did. */
   const postChanged = ref(false)
+  /** A save was refused because the post had changed, and none has been stored since. The form may have a state that was refused. */
+  const refusedByChange = ref(false)
   /** Why the last automatic save failed. */
   const autosaveError = ref('')
   /** A reason in `error` that says something is not saved, and what is left of it once a save has stored that. */
@@ -211,6 +213,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       if (stillCurrent()) {
         saveFailed.value = true
         postChanged.value = hasChanged(e)
+        if (postChanged.value) refusedByChange.value = true
         const reasons = hasChanged(e)
           ? refusal(request, known, now, opts.savesItself(), opts.isDirty.value || isUnsure.value).map(key => i18n.global.t(`editor.${key}`))
           : [toErrorMessage(e, 'Save failed')]
@@ -287,7 +290,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
     // Never overwrite later edits.
     takeState(saved, key => opts[key].value === before[key])
-    isUnsure.value = false
+    isUnsure.value = refusedByChange.value = false
     if (unsavedReason?.shown === opts.error.value) opts.error.value = unsavedReason.rest
     unsavedReason = null
     Object.assign(sent, saved)
@@ -447,7 +450,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving: busy, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving: busy, isUnsure, endingBlock, saveState, postChanged, refusedByChange, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save(opts.savesItself() ? {} : { action: 'draft' }), publish: () => save({ action: 'publish' }),
     schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),

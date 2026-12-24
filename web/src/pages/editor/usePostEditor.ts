@@ -372,7 +372,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, isUnsure, endingBlock, saveState, postChanged, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, isUnsure, endingBlock, saveState, postChanged, refusedByChange, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -407,7 +407,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   const needsSave = computed(() => isDirty.value || saveState.value === 'error')
 
   /** What the head of an article says. A state of the form that was refused is not shown in place of an article that is published by now. */
-  const head = computed(() => postChanged.value && es.isPublic()
+  const head = computed(() => refusedByChange.value && es.isPublic()
     ? { status: 'published' as const, publishedAt: stored.value?.publishAt || date.value }
     : { status: postStatus.value, publishedAt: publishAt.value || date.value })
 
