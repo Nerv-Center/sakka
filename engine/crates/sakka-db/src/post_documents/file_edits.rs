@@ -235,10 +235,14 @@ pub async fn record_file_edit_in(
     })
 }
 
-pub(crate) async fn publishing_in(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+/// Whether a publication of the post is queued or being built.
+pub async fn publishing_in(
+    conn: &mut crate::content_references::Connection,
+    post: &str,
+) -> Result<bool, DocumentError> {
     let pending: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')",
-    )).bind(post).fetch_one(&mut **tx).await?;
+    )).bind(post).fetch_one(conn).await?;
     Ok(pending != 0)
 }
 

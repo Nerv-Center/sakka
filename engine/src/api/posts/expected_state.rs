@@ -5,23 +5,21 @@
 //! stored only while they are still what the sender knows. These checks read
 //! the post and store nothing.
 use crate::api::ApiError;
-use crate::api::access::{PostAccess, Purpose, require_post_in_view, tells_of_block};
-use crate::api::auth::AuthUser;
-use crate::api::posts::{Frontmatter, PostInfo, UpdatePost, parse_frontmatter, read_public_source};
-use crate::serve::AppState;
+use crate::api::access::{PostAccess, tells_of_block};
+use crate::api::posts::{Frontmatter, PostInfo, UpdatePost};
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use sakka_db::post_documents::{PostDocumentState, PostLocation, PostState};
+use sakka_content::content::post_visibility::PostVisibility;
+use sakka_db::post_documents::PostLocation;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
-/// The state that reading the post tells, or the answer to a save that named one
-/// before. A post of the document store that was never public cannot be read: it
-/// is a draft here, whatever `draft` its own text has, with the time and the
-/// visibility of its working draft.
+/// The state that the sender was told last, by reading the post or by the answer
+/// to a save. For a post of the document store that is not public only `draft`
+/// counts, and such a post is a draft: reading it tells the settings of its live
+/// copy or nothing, and a save changes its working draft.
 #[derive(Clone, Deserialize)]
 pub struct ExpectedState {
     draft: bool,
@@ -50,55 +48,6 @@ pub(super) struct Sender {
     pub(super) access: Option<PostAccess>,
 }
 
-impl Sender {
-    /// `user` as the reader of the post at `location` that `author_id` wrote.
-    pub(super) async fn of(
-        state: &Arc<AppState>,
-        user: &AuthUser,
-        location: &PostLocation,
-        author_id: Option<i64>,
-    ) -> Result<Self, ApiError> {
-        let access = if author_id == Some(user.id) {
-            Some(PostAccess::Author)
-        } else {
-            let PostLocation {
-                space,
-                category,
-                slug,
-            } = location;
-            require_post_in_view(state, user, space, category, slug, Purpose::Edit).await?
-        };
-        Ok(Self {
-            user: user.id,
-            access,
-        })
-    }
-}
-
-/// What reading the record `document`, which is not public, tells `user`: the
-/// settings of its live copy, or `None` for a record that was never public and
-/// cannot be read, and whether its schedule is blocked.
-pub(super) async fn read_record(
-    state: &Arc<AppState>,
-    user: &AuthUser,
-    document: &PostDocumentState,
-) -> Result<(Option<Frontmatter>, bool), ApiError> {
-    let location = &document.location;
-    let PostLocation {
-        space,
-        category,
-        slug,
-    } = location;
-    let Some((raw, _)) = read_public_source(state, space, category, slug).await? else {
-        return Ok((None, document.status.state == PostState::ScheduleBlocked));
-    };
-    let (live, _) = parse_frontmatter(&raw)?;
-    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug).await?;
-    let sender = Sender::of(state, user, location, author_id).await?;
-    let blocked = is_told(&mut *state.pool.acquire().await?, sender, location, &live).await?;
-    Ok((Some(live), blocked))
-}
-
 impl UpdatePost {
     /// Whether the post at `location` with the settings `stored` is what the
     /// sender expects. A save that expects nothing always is.
@@ -116,16 +65,18 @@ impl UpdatePost {
         Ok(expected.is(stored, blocked))
     }
 
-    /// [`Self::expects`] for a post whose block the caller knows.
-    pub(super) fn expects_state(&self, stored: &Frontmatter, schedule_blocked: bool) -> bool {
+    /// Whether the sender takes the post for a draft. A save that expects
+    /// nothing counts as if it did.
+    pub(super) fn expects_draft(&self) -> bool {
         self.expected_state
             .as_ref()
-            .is_none_or(|expected| expected.is(stored, schedule_blocked))
+            .is_none_or(|expected| expected.draft)
     }
 
-    /// The save without what the post already has. The time counts as sent when
-    /// the draft state changes: a draft that is turned off without one is
-    /// published at once.
+    /// The save without what the sender knows the post to have. When the draft
+    /// state changes, time and visibility count as sent. A draft that is turned
+    /// off without a time is published at once, and it gets the visibility that
+    /// the sender knows: the stored working draft may have another one.
     pub(super) fn without_expected(mut self) -> Self {
         let Some(expected) = &self.expected_state else {
             return self;
@@ -133,14 +84,36 @@ impl UpdatePost {
         if self.draft == Some(expected.draft) {
             self.draft = None;
         }
+        if self.draft.is_some() {
+            let known = &expected.visibility;
+            self.visibility.get_or_insert_with(|| known.clone());
+            return self;
+        }
         let time = expected.publish_at.as_deref().unwrap_or_default();
-        if self.draft.is_none() && self.publish_at.as_deref() == Some(time) {
+        if self.publish_at.as_deref() == Some(time) {
             self.publish_at = None;
         }
         if self.visibility.as_ref() == Some(&expected.visibility) {
             self.visibility = None;
         }
         self
+    }
+
+    /// [`Self::without_expected`] for a post that is not public and whose working
+    /// draft has the visibility `stored`. A sender that changes neither the draft
+    /// state nor the visibility may know the one of the live copy. The narrower
+    /// of both is stored, so that the answer never names a wider one than the
+    /// sender knew.
+    pub(super) fn without_expected_of_draft(self, stored: PostVisibility) -> Self {
+        let mut save = self.without_expected();
+        if let Some(expected) = &save.expected_state
+            && save.draft.is_none()
+            && save.visibility.is_none()
+        {
+            let known = PostVisibility::from_stored(&expected.visibility);
+            save.visibility = Some(known.narrower(stored).to_string());
+        }
+        save
     }
 }
 

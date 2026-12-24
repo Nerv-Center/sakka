@@ -2,9 +2,7 @@
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::posts::{
-    SaveAnswer, UpdatePost,
-    expected_state::read_record,
-    managed,
+    SaveAnswer, UpdatePost, managed,
     mutations::{apply_update, requested_slug, validate_parent_assignment},
     post_info,
     publish_time::still_to_come,
@@ -86,19 +84,16 @@ pub(super) async fn save_draft(
         .frontmatter()
         .map_err(DocumentError::from)
         .map_err(managed::record_write_error)?;
-    let (live, blocked) = read_record(state, user, &document).await?;
-    let is_expected = match &live {
-        Some(live) => payload.expects_state(live, blocked),
-        None => {
-            let mut stored = fm.clone();
-            stored.draft = true;
-            payload.expects_state(&stored, blocked)
-        }
-    };
-    if !is_expected {
+    // Between a publication and its build the sender was told that the post is no draft.
+    if !payload.expects_draft()
+        && !post_documents::publishing_in(&mut *state.pool.acquire().await?, &document.post_id)
+            .await
+            .map_err(managed::record_write_error)?
+    {
         return Ok(SaveAnswer::Changed);
     }
-    let payload = &payload.without_expected();
+    let blocked = document.status.state == PostState::ScheduleBlocked;
+    let payload = &payload.without_expected_of_draft(fm.visibility);
     refuse_schedule_change(&document, payload)?;
     let slug = requested_slug(payload, &location.slug)?;
     if slug != location.slug {
@@ -139,6 +134,8 @@ pub(super) async fn save_draft(
         action,
         detail: None,
     };
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("record-save", &user.username).await;
     // The draft save and the publication commit separately, so each writes
     // its own row with its change.
     let saved = post_documents::save_document_once_audited(
@@ -159,6 +156,8 @@ pub(super) async fn save_draft(
     .map_err(managed::record_write_error)?;
     let is_publishing = payload.draft == Some(false);
     if is_publishing {
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("record-publish", &user.username).await;
         let operation = sakka_db::publications::posts::enqueue_post_with(
             &state.pool,
             credential.actor(),
@@ -195,10 +194,6 @@ pub(super) async fn save_draft(
     info.modified = read_post_mtime(&path);
     if payload.expected_state.is_some() && !is_publishing {
         info.draft = true;
-        if let Some(live) = live {
-            info.publish_at = live.publish_at;
-            info.visibility = live.visibility;
-        }
     }
     Ok(SaveAnswer::stored(info, blocked && !is_publishing))
 }

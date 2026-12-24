@@ -294,3 +294,22 @@ async fn the_answer_names_the_state_the_save_stored() {
     let (status, _) = house.send(&house.author_token, &uri, &text).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
+
+/// A save that publishes a draft and does not send the visibility keeps it.
+#[tokio::test]
+async fn publishing_a_draft_without_its_visibility_keeps_the_stored_one() {
+    let house = house().await;
+    grant_space_role(&house.state.pool, house.author, "blog", "author").await;
+    let uri = uri("blog", "draft");
+    let private = json!({"visibility": "private"});
+    let (status, _) = house.send(&house.author_token, &uri, &private).await;
+    assert_eq!(status, StatusCode::OK);
+    let known = json!({"draft": true, "publish_at": DUE, "visibility": "private"});
+    let publish = json!({"draft": false, "publish_at": "", "expected_state": known});
+    let (status, saved) = house.send(&house.author_token, &uri, &publish).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        (&saved["draft"], &saved["visibility"]),
+        (&json!(false), &json!("private"))
+    );
+}

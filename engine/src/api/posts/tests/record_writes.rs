@@ -656,26 +656,307 @@ async fn text_from_the_older_editor_publishes_no_draft_of_a_record() {
     }
 }
 
-#[tokio::test]
-async fn a_record_in_another_state_than_expected_is_not_changed() {
-    for published in [false, true] {
-        let tmp = TempDir::new().unwrap();
-        let (state, owner, token, first) = fixture(&tmp, "public", published).await;
-        let before = document(&state, owner, &first.post_id).await;
-        let known = read_state(&state, &token).await;
-        let mut known = known.unwrap_or_else(never_public);
-        known["visibility"] = "unlisted".into();
-        let text = text_from_the_older_editor("Edited", &known);
-        let response = quick_edit(&state, &token, text).await;
-        assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert_eq!(json(response).await["code"], "post_changed");
-        let after = document(&state, owner, &first.post_id).await;
-        assert_eq!(after.draft_revision, before.draft_revision);
-        assert_eq!(
-            after.document.metadata.title,
-            before.document.metadata.title
-        );
+/// The fixture with a published record that was made a draft in its live copy
+/// `live`, and whose working draft has the visibility `working`.
+async fn withdrawn(
+    tmp: &TempDir,
+    live: &str,
+    working: &str,
+) -> (Arc<AppState>, i64, String, PostDocumentState) {
+    let (state, owner, token, mut head) = fixture(tmp, "public", false).await;
+    for (visibility, publishes) in [(live, true), (working, false)] {
+        let mut next = head.document.clone();
+        next.metadata.title = visibility.into();
+        next.metadata.visibility = visibility.into();
+        head = save(&state, owner, &head, next).await;
+        if publishes {
+            publish_record(&state, owner, &head).await;
+            head = document(&state, owner, &head.post_id).await;
+        }
     }
+    let response = quick_edit(&state, &token, serde_json::json!({"draft": true})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let head = document(&state, owner, &head.post_id).await;
+    assert_eq!(head.document.metadata.visibility, working);
+    (state, owner, token, head)
+}
+
+/// The visibility that the newest publication gives the post.
+async fn queued_visibility(state: &AppState) -> String {
+    let json: String = sqlx::query_scalar(
+        "SELECT snapshot_json FROM publication_operations WHERE status='queued'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&json).unwrap();
+    input.envelope.metadata().visibility.clone()
+}
+
+async fn assert_changed(response: Response) {
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(json(response).await["code"], "post_changed");
+}
+
+/// The answer to somebody whose working draft is not the newest one.
+async fn assert_conflict(response: Response) {
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let answer = json(response).await;
+    assert_eq!(answer.get("code"), None);
+    assert_eq!(answer["error"], "Post changed. Reload and try again.");
+}
+
+/// Reading a withdrawn record tells the visibility of its live copy, and its
+/// working draft may have another.
+#[tokio::test]
+async fn a_withdrawn_record_is_published_with_the_visibility_its_sender_knows() {
+    for (live, working) in [("private", "public"), ("public", "private")] {
+        for sends_visibility in [true, false] {
+            let tmp = TempDir::new().unwrap();
+            let (state, _, token, _) = withdrawn(&tmp, live, working).await;
+            let known = read_state(&state, &token).await.unwrap();
+            assert_eq!(known["visibility"], live);
+            let mut publish = text_from_the_older_editor("Edited", &known);
+            publish["draft"] = false.into();
+            if !sends_visibility {
+                publish.as_object_mut().unwrap().remove("visibility");
+            }
+            let response = quick_edit(&state, &token, publish).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(json(response).await["visibility"], live);
+            assert_eq!(queued_visibility(&state).await, live);
+        }
+    }
+}
+
+/// The text goes to the working draft, whose settings stay, and the answer
+/// names those.
+#[tokio::test]
+async fn text_saved_on_a_withdrawn_record_keeps_the_settings_of_its_working_draft() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = withdrawn(&tmp, "public", "private").await;
+    let before = publications(&state).await;
+    let known = read_state(&state, &token).await.unwrap();
+    let text = text_from_the_older_editor("Edited", &known);
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let answer = state_in(&json(response).await);
+    assert_eq!(
+        (&answer["draft"], &answer["visibility"]),
+        (&true.into(), &"private".into())
+    );
+    assert_eq!(publications(&state).await, before);
+    let metadata = document(&state, owner, &first.post_id)
+        .await
+        .document
+        .metadata;
+    assert_eq!(metadata.title, "Edited");
+    assert_eq!(metadata.visibility, "private");
+
+    let text = text_from_the_older_editor("Edited again", &answer);
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// The editor shows the visibility that the answer to its save names. A record
+/// that it showed as private is not published for everybody after a save.
+#[tokio::test]
+async fn a_record_shown_as_private_stays_private_when_text_is_saved_and_published() {
+    for sends_visibility in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let (state, _, token, _) = withdrawn(&tmp, "private", "public").await;
+        let known = read_state(&state, &token).await.unwrap();
+        assert_eq!(known["visibility"], "private");
+
+        let mut text = text_from_the_older_editor("Edited", &known);
+        text["body"] = "Edited text".into();
+        if !sends_visibility {
+            text.as_object_mut().unwrap().remove("visibility");
+        }
+        let response = quick_edit(&state, &token, text).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let shown = state_in(&json(response).await);
+
+        let mut publish = text_from_the_older_editor("Edited", &shown);
+        publish["body"] = "Edited text".into();
+        publish["draft"] = false.into();
+        let response = quick_edit(&state, &token, publish).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(queued_visibility(&state).await, "private");
+        assert_eq!(shown["visibility"], "private");
+    }
+}
+
+#[tokio::test]
+async fn a_withdrawn_record_gets_the_visibility_that_its_sender_changed() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = withdrawn(&tmp, "private", "public").await;
+    let known = read_state(&state, &token).await.unwrap();
+    for visibility in ["unlisted", "public"] {
+        let mut text = text_from_the_older_editor("Edited", &known);
+        text["visibility"] = visibility.into();
+        let response = quick_edit(&state, &token, text).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json(response).await["visibility"], visibility);
+        let head = document(&state, owner, &first.post_id).await;
+        assert_eq!(head.document.metadata.visibility, visibility);
+    }
+}
+
+#[tokio::test]
+async fn a_save_that_names_no_state_sets_only_the_visibility_it_sends() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = withdrawn(&tmp, "private", "public").await;
+    for (save, expected) in [
+        (serde_json::json!({"title": "Edited"}), "public"),
+        (
+            serde_json::json!({"title": "Edited", "draft": true, "visibility": "private"}),
+            "private",
+        ),
+        (
+            serde_json::json!({"title": "Edited", "draft": true, "visibility": "public"}),
+            "public",
+        ),
+    ] {
+        let response = quick_edit(&state, &token, save).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json(response).await["visibility"], expected);
+        let head = document(&state, owner, &first.post_id).await;
+        assert_eq!(head.document.metadata.visibility, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_withdrawn_record_is_not_changed_by_a_sender_that_takes_it_for_public() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = withdrawn(&tmp, "public", "public").await;
+    let before = publications(&state).await;
+    let mut known = read_state(&state, &token).await.unwrap();
+    known["draft"] = false.into();
+    let text = text_from_the_older_editor("Edited", &known);
+    assert_changed(quick_edit(&state, &token, text).await).await;
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(head.draft_revision, first.draft_revision);
+    assert_eq!(publications(&state).await, before);
+}
+
+/// Until the build is done, reading the post finds nothing or its old copy, and
+/// the answer to the publish said that it is no draft.
+#[tokio::test]
+async fn text_saved_while_the_publication_waits_for_its_build_is_stored() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    let operation = sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let mut known = never_public();
+    known["draft"] = false.into();
+    for title in ["Queued", "Building"] {
+        let text = text_from_the_older_editor(title, &known);
+        let response = quick_edit(&state, &token, text).await;
+        assert_eq!(response.status(), StatusCode::OK, "{title}");
+        assert_eq!(json(response).await["draft"], true);
+        let head = document(&state, owner, &first.post_id).await;
+        assert_eq!(head.document.metadata.title, title);
+        assert_eq!(publications(&state).await, 1);
+        if title == "Queued" {
+            sakka_db::publications::start(&state.pool, &operation.id, &operation.id)
+                .await
+                .unwrap();
+        }
+    }
+}
+
+/// Reading the post finds nothing for them, but they may save it as a draft.
+#[tokio::test]
+async fn an_administrator_saves_the_text_of_a_withdrawn_record_of_another_author() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, _, first) = withdrawn(&tmp, "public", "private").await;
+    let (admin, token) = create_test_user(&state.pool, "admin", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, admin, "news", "editor").await;
+    let before = publications(&state).await;
+    assert_eq!(read_state(&state, &token).await, None);
+    let known = never_public();
+    let text = text_from_the_older_editor("Edited", &known);
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(head.document.metadata.title, "Edited");
+    assert_eq!(publications(&state).await, before);
+}
+
+/// Somebody else saves the working draft before this save is stored, or publishes
+/// a newer one between that and the publication of this save. A client that reads the
+/// state again and repeats its save would overwrite their text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_newer_working_draft_is_a_conflict_whether_or_not_a_state_is_named() {
+    for names_state in [false, true] {
+        for step in ["record-save", "record-publish"] {
+            let tmp = TempDir::new().unwrap();
+            let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+            let (reached, resume) = crate::api::auth::credential_race_tests::install(step, "owner");
+            let mut body = text_from_the_older_editor("Edited", &never_public());
+            body["draft"] = false.into();
+            if !names_state {
+                body.as_object_mut().unwrap().remove("expected_state");
+            }
+            let edit = tokio::spawn({
+                let (state, token) = (state.clone(), token.clone());
+                async move { quick_edit(&state, &token, body).await }
+            });
+            tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, reached)
+                .await
+                .unwrap()
+                .unwrap();
+            let head = document(&state, owner, &first.post_id).await;
+            let mut next = head.document.clone();
+            next.metadata.title = "Of somebody else".into();
+            let newer = save(&state, owner, &head, next).await;
+            let publishes = step == "record-publish";
+            if publishes {
+                let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+                sakka_db::publications::posts::enqueue_post(
+                    &state.pool,
+                    actor.grant(),
+                    &newer.post_id,
+                    &newer.draft_revision,
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .await
+                .unwrap();
+            }
+            resume.send(()).unwrap();
+
+            assert_conflict(edit.await.unwrap()).await;
+            let head = document(&state, owner, &first.post_id).await;
+            assert_eq!(head.document.metadata.title, "Of somebody else", "{step}");
+            assert_eq!(publications(&state).await, i64::from(publishes));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_public_record_in_another_state_than_expected_is_not_changed() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+    let before = document(&state, owner, &first.post_id).await;
+    let mut known = read_state(&state, &token).await.unwrap();
+    known["visibility"] = "unlisted".into();
+    let text = text_from_the_older_editor("Edited", &known);
+    assert_changed(quick_edit(&state, &token, text).await).await;
+    let after = document(&state, owner, &first.post_id).await;
+    assert_eq!(after.draft_revision, before.draft_revision);
+    assert_eq!(
+        after.document.metadata.title,
+        before.document.metadata.title
+    );
 }
 
 /// A record that was never public is a draft, whatever its own text says: a
@@ -689,9 +970,7 @@ async fn turning_the_draft_off_publishes_a_record_that_was_never_public() {
     let mut known = never_public();
     known["draft"] = false.into();
     let text = text_from_the_older_editor("Edited", &known);
-    let response = quick_edit(&state, &token, text).await;
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    assert_eq!(json(response).await["code"], "post_changed");
+    assert_changed(quick_edit(&state, &token, text).await).await;
     assert_eq!(publications(&state).await, 0);
 
     let text = text_from_the_older_editor("Edited", &never_public());
@@ -703,37 +982,4 @@ async fn turning_the_draft_off_publishes_a_record_that_was_never_public() {
     assert_eq!(publications(&state).await, 1);
     let head = document(&state, owner, &first.post_id).await;
     assert_eq!(head.document.metadata.title, "Edited");
-}
-
-/// The live copy of the post was made a draft and its working draft has other
-/// settings. The author reads the live copy, and a save of the text leaves the
-/// settings of the working draft alone.
-#[tokio::test]
-async fn a_save_fits_the_live_copy_that_reading_a_withdrawn_record_shows() {
-    let tmp = TempDir::new().unwrap();
-    let (state, owner, token, first) = fixture(&tmp, "public", true).await;
-    let mut next = first.document.clone();
-    next.metadata.visibility = "private".into();
-    save(&state, owner, &first, next).await;
-    let response = quick_edit(&state, &token, serde_json::json!({"draft": true})).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let before = publications(&state).await;
-
-    let known = read_state(&state, &token).await.unwrap();
-    assert_eq!(
-        (&known["draft"], &known["visibility"]),
-        (&true.into(), &"public".into())
-    );
-    let text = text_from_the_older_editor("Edited", &known);
-    let response = quick_edit(&state, &token, text).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(state_in(&json(response).await), known);
-    assert_eq!(publications(&state).await, before);
-    let metadata = document(&state, owner, &first.post_id)
-        .await
-        .document
-        .metadata;
-    assert_eq!(metadata.title, "Edited");
-    assert_eq!(metadata.visibility, "private");
-    assert_eq!(read_state(&state, &token).await.unwrap(), known);
 }
