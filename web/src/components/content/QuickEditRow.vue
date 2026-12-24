@@ -15,7 +15,8 @@ const props = defineProps<{
   post: PostEntry
   allTags: TagInfo[]
   saving: boolean
-  error?: boolean
+  /** Why the last save failed, and whether sending the same edit again can succeed. */
+  error?: { message: string; retry: boolean } | null
   colspan: number
   /** Name of the license a post without its own license gets. */
   defaultLicense: string
@@ -131,11 +132,11 @@ onMounted(() => titleInput.value?.focus())
           </div>
           <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving || limited" /></div>
         </fieldset>
-        <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ t('content.quickEditRow.saveFailed') }}</div>
+        <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ error.message }}</div>
         <div class="quick-actions">
           <router-link :to="`/write/${post.space}/${post.category}/${post.slug}`" :tabindex="saving ? -1 : undefined" :aria-disabled="saving || undefined" @click="saving && $event.preventDefault()">{{ t('content.quickEditRow.openFullEditor') }}</router-link>
           <button type="button" class="btn-secondary" :disabled="saving" @click="emit('cancel')">{{ t('content.quickEditRow.cancel') }}</button>
-          <button type="submit" class="btn-primary" :disabled="!canSave">{{ saving ? t('content.quickEditRow.saving') : error ? t('content.quickEditRow.retry') : t('content.quickEditRow.save') }}</button>
+          <button type="submit" class="btn-primary" :disabled="!canSave">{{ saving ? t('content.quickEditRow.saving') : error?.retry ? t('content.quickEditRow.retry') : t('content.quickEditRow.save') }}</button>
         </div>
       </form>
     </td>

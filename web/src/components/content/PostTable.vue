@@ -13,6 +13,8 @@ import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import Badge from '@/components/ui/Badge.vue'
 import PostStatusPill from './PostStatusPill.vue'
 import QuickEditRow from './QuickEditRow.vue'
+import { HttpError } from '@/api/http-error'
+import { toErrorMessage } from '@/utils/error'
 import { comparePublicationDates } from '@/utils/publication-date'
 
 
@@ -240,31 +242,36 @@ function emitDeleteSelected() {
 // A rejected save leaves this row and its local field values mounted.
 const editingKey = ref<string | null>(null)
 const quickEditSaving = ref(false)
-const quickEditError = ref(false)
+const quickEditError = ref<{ message: string; retry: boolean } | null>(null)
 let editTrigger: HTMLButtonElement | null = null
 function startQuickEdit(post: PostEntry) {
   if (quickEditSaving.value) return
   editTrigger = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null
-  quickEditError.value = false
+  quickEditError.value = null
   editingKey.value = postKey(post)
 }
 async function closeQuickEdit() {
   if (quickEditSaving.value) return
   editingKey.value = null
-  quickEditError.value = false
+  quickEditError.value = null
   await nextTick()
   editTrigger?.focus()
+}
+/** Whether the server refused the edit itself, so that sending it again gives the same answer. */
+function isRefused(error: unknown): boolean {
+  return error instanceof HttpError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
 }
 async function handleQuickSave(post: PostEntry, data: UpdatePost) {
   if (quickEditSaving.value) return
   quickEditSaving.value = true
-  quickEditError.value = false
+  quickEditError.value = null
   try {
     await props.savePost(post, data)
     quickEditSaving.value = false
     await closeQuickEdit()
-  } catch {
-    quickEditError.value = true
+  } catch (e) {
+    const retry = !isRefused(e)
+    quickEditError.value = { message: retry ? t('content.quickEditRow.saveFailed') : toErrorMessage(e), retry }
   } finally {
     quickEditSaving.value = false
   }

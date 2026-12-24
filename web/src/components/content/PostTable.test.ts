@@ -1,3 +1,4 @@
+import { HttpError } from '@/api/http-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -71,6 +72,20 @@ describe('PostTable interactions', () => {
     expect(save).toHaveBeenCalledTimes(2)
     expect(save).toHaveBeenLastCalledWith(first, { title: 'Edited title' })
     expect(w.find('form').exists()).toBe(false)
+  })
+  it.each([[400, false], [403, false], [404, false], [409, false], [422, false], [408, true], [429, true], [500, true], [503, true]])('says why a quick edit was refused with %s, and offers Retry only when that can change', async (status, retry) => {
+    const refusal = 'Open this post in the editor to publish or schedule it.'
+    const w = render(vi.fn().mockRejectedValue(new HttpError(refusal, status)))
+    await w.get('button[aria-label="Actions for First"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-state="open"] .panel-option')!.click()
+    await flushPromises()
+    await w.get('input[aria-label="Title"]').setValue('Edited title')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toBe(retry ? 'Couldn’t save changes. Try again.' : refusal)
+    expect(w.get('button[type="submit"]').text()).toBe(retry ? 'Retry' : 'Save')
+    expect(w.get<HTMLInputElement>('input[aria-label="Title"]').element.value).toBe('Edited title')
   })
   it('offers only the quick edit in the menu of a post that is changed in part', async () => {
     const w = render(undefined, { posts: [{ ...first, limited_editing: true }, second] })
