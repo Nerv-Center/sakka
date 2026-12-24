@@ -389,6 +389,21 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     expect([updatePost.mock.calls.length, editor.errors.value]).toEqual([1, [message]])
   })
 
+  it.each<[string, () => unknown, boolean, string[]]>([
+    ['Publish now that was stored', () => editor.requestPublish(), true, []],
+    ['Schedule that was stored', () => { editor.scheduleTime.value = localTimeValue(other); editor.confirmSchedule() }, true, []],
+    ['Publish now that did not arrive', () => editor.requestPublish(), false, ['Failed to fetch']],
+  ])('knows by the next automatic save whether to keep the error of a %s', async (_, act, arrives, errors) => {
+    await open(space, { publish_at: later })
+    if (arrives) loseAnswer()
+    else { loseRequest(); server.post.visibility = 'private' }
+    act()
+    await flushPromises()
+    expect(editor.errors.value).toEqual(['Failed to fetch'])
+    await type('One', space)
+    expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['One', 'saved', errors])
+  })
+
   it('drops the reason of a failed Save once the automatic save has stored the text', async () => {
     await open(space)
     updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))

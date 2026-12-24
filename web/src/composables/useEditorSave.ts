@@ -4,7 +4,7 @@ import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
-import { maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
+import { isSamePublication, maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
@@ -88,6 +88,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const autosaveError = ref('')
   /** A reason in `error` that says something is not saved, and what is left of it once a save has stored that. */
   let unsavedReason: { shown: string, rest: string } | null = null
+  /** What a button that got no answer asked for, and the error it left in `error`. */
+  let unanswered: { asked: PostState, shown: string } | null = null
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -161,6 +163,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.snapshotState(state)
     opts.blockedTime.value = post.schedule_blocked ? publishAt : null
     opts.limitedEditing.value = post.limited_editing === true
+    if (unanswered?.shown === opts.error.value && isSamePublication(unanswered.asked, storedState()!) && unanswered.asked.visibility === state.visibility) opts.error.value = ''
     opts.draftAutosave.persistDraft()
   }
 
@@ -183,7 +186,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     autosaveError.value = ''
     if (!request.isAutomatic) {
       opts.error.value = ''
-      unsavedReason = null
+      unsavedReason = unanswered = null
     }
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
@@ -269,6 +272,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           opts.unconfirmed.value = [...opts.unconfirmed.value, { draft, publishAt, visibility }]
         }
         if (mayClose) closing.value = before
+        if (request.action === 'publish' || request.action === 'schedule') {
+          unanswered = { asked: { draft: sent.draft, publishAt: sent.publishAt, visibility: sent.visibility, isBlocked: false }, shown: toErrorMessage(e, 'Save failed') }
+        }
       } else if (e instanceof HttpError && e.status === 404 && closing.value && JSON.stringify(closing.value) === JSON.stringify(before)) {
         // The save without an answer probably ended the block, which closed the post to this administrator. The post may
         // also be gone for another reason, so the form stays unsaved and leaving the page keeps a copy of it.
