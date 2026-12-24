@@ -36,6 +36,7 @@ const answer = (...request: Parameters<PostServer['update']>) => server.update(.
 beforeEach(() => {
   localStorage.clear()
   useAuth().user.value = { id: 1, username: 'writer', role: 'user' }
+  vi.useRealTimers()
   updatePost.mockReset().mockImplementation(answer)
   permission.mockReset().mockResolvedValue({ can_write: true })
 })
@@ -73,6 +74,32 @@ const sent = () => updatePost.mock.calls.map(([,,, data]) => ({ title: data.titl
 const scheduledLabel = (time: string) => [['scheduled', `Scheduled: ${formatDateTime(time, 'en')}`]]
 const blockedLabel = (time: string) => [['warning', `Schedule blocked: ${formatDateTime(time, 'en')}`]]
 const publishRequest = { title: 'Due', draft: false, publish_at: '' }
+
+const shownErrors = (page: Page) => page.wrapper.findAll('[data-testid="editor-error"]').filter(bar => bar.element.closest('[style*="display: none"]') === null)
+
+it.each(['blog', 'wiki', 'notes'])('says on every tab in %s why the text was not saved, and names what the button does now', async space => {
+  vi.useFakeTimers()
+  const reason = space === 'blog' ? 'This article has been published in the meantime.' : 'The post has changed in the meantime.'
+  const page = await open({ draft: true, visibility: 'public' }, space)
+  const save = () => page.wrapper.getComponent(EditorTabStrip).vm.$emit('save-draft')
+  for (const tab of ['settings', 'versions', 'attachments', 'editor']) {
+    await page.wrapper.get(`[data-testid="tab-${tab}"]`).trigger('click')
+    server.post.draft = false
+    useEditorState().draft.value = true
+    useEditorState().stored.value = { draft: true, publishAt: null, visibility: 'public' }
+    useEditorState().title.value = 'Edited'
+    await flushPromises()
+    save()
+    await flushPromises()
+    expect([tab, shownErrors(page).map(bar => bar.text()), page.button('Save') !== undefined, page.button('Retry')])
+      .toEqual([tab, [expect.stringContaining(reason)], true, undefined])
+  }
+  updatePost.mockRejectedValueOnce(new HttpError('Disk full', 500))
+  page.wrapper.getComponent(EditorTabStrip).vm.$emit('update')
+  await flushPromises()
+  expect([shownErrors(page).map(bar => bar.text()), page.button('Retry') !== undefined]).toEqual([[expect.stringContaining('Disk full')], true])
+  vi.useRealTimers()
+})
 
 describe.each(['wiki', 'notes'])('a page in %s', space => {
   it.each([

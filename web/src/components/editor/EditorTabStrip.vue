@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
   missingReason?: MissingReason | null
   isDirty: boolean
   saveState: EditorSaveState
+  /** The save failed because the post had changed, so the button does not repeat it. */
+  postChanged?: boolean
   postStatus: EditorPostStatus
   hasScheduledDate: boolean
   /** A publish time hides the post, and the user may publish it now or, without manual saves, give it another time. */
@@ -36,7 +38,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const saveLabel = computed(() => {
-  if (props.saveState === 'error') return t('editor.tabStrip.retry')
+  if (props.saveState === 'error' && !props.postChanged) return t('editor.tabStrip.retry')
   return props.postStatus === 'draft'
     ? t('editor.tabStrip.saveDraft')
     : t('editor.tabStrip.save')

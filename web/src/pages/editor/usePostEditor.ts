@@ -372,7 +372,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   // --- Save ---
   const {
-    saving, isUnsure, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving, isUnsure, endingBlock, saveState, postChanged, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
@@ -905,7 +905,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
 
   return {
     selectedSpace, selectedCategory, slug, formattedLastSaved,
-    router, backTarget, isLiveMode, saveState,
+    router, backTarget, isLiveMode, saveState, postChanged,
     showPreview, showRightRail, activeTab, userInitial,
     navigatorOpen, goBack, toggleOutlineRail,
     toggleNavigator, enterFocus, toggleQuickSettings, hasLeftNavigator,

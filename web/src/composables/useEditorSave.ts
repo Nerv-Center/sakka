@@ -78,6 +78,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const releasing = ref(false)
   const busy = computed(() => saving.value || releasing.value)
   const saveFailed = ref(false)
+  /** The last save failed because the post had changed. The next one asks for something else than that one did. */
+  const postChanged = ref(false)
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -164,6 +166,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const stillCurrent = () => isCurrentDocument(space, category, slug)
     saving.value = true
     saveFailed.value = false
+    postChanged.value = false
     opts.error.value = ''
     // Keep recovery available throughout a slow or failed request.
     opts.draftAutosave.persistDraft()
@@ -187,6 +190,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     } catch (e: unknown) {
       if (stillCurrent()) {
         saveFailed.value = true
+        postChanged.value = hasChanged(e)
         opts.error.value = hasChanged(e)
           ? refusal(request, known, now, opts.savesItself()).map(key => i18n.global.t(`editor.${key}`)).join(' ')
           : toErrorMessage(e, 'Save failed')
@@ -411,7 +415,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     }
   }
   return {
-    saving: busy, isUnsure, endingBlock, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saving: busy, isUnsure, endingBlock, saveState, postChanged, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
     saveDraft: () => save({ action: 'draft' }), publish: () => save({ action: 'publish' }),
     schedule: () => save({ action: 'schedule' }), updatePublished: () => save(), saveAutomatically: () => save({ isAutomatic: true }), duplicate, handleDelete, prepareToLeave,
     renameSlug, publishNow: () => release('publish'), scheduleFor: (time: string) => release('schedule', time),

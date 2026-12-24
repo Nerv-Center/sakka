@@ -45,6 +45,7 @@ const {
   backTarget,
   isLiveMode,
   saveState,
+  postChanged,
   endingBlock,
   limitedEditing,
   blockedTime,
@@ -338,6 +339,7 @@ const { relative } = useUiDates()
       :missing-reason="missingReason"
       :is-dirty="isDirty"
       :save-state="saveState"
+      :post-changed="postChanged"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       :show-save-actions="isBlogMode"
@@ -358,7 +360,7 @@ const { relative } = useUiDates()
       </template>
     </EditorTabStrip>
 
-    <EditorErrorBar v-if="error && canRelease && activeTab !== 'editor'" :message="error" @dismiss="error = ''" />
+    <EditorErrorBar v-if="error && activeTab !== 'editor'" :message="error" @dismiss="error = ''" />
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
          across tab switches; otherwise the EditorView loses its parent node and
