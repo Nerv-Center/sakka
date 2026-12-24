@@ -67,6 +67,8 @@ WHERE NOT EXISTS (
     WHERE u.id = trashed_post_authors.author_id AND u.disabled = FALSE
       AND post.key = trashed_post_authors.reference_key
       AND g.role IN ('author', 'editor', 'space-admin'));
+UPDATE trashed_post_authors SET scheduled_by = author_id
+WHERE author_id IS NOT NULL AND access_lost_at IS NULL;
 
 -- A schedule of the new editor needs the access of the account that asked for
 -- it and of the owner of the post, whose id stays when the account is deleted.

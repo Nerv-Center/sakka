@@ -253,6 +253,10 @@ pub(crate) async fn restore_row_in(
     if saved.draft.is_none() && was_draft {
         saved.access_lost_at = None;
     }
+    // The upgrade named the author without knowing whether the post has a time.
+    if row.draft || row.publish_at.as_deref().unwrap_or_default().is_empty() {
+        saved.scheduled_by = None;
+    }
     let row = PostRow {
         author_id: row.author_id.or(saved.author_id),
         ..row.clone()
@@ -263,7 +267,7 @@ pub(crate) async fn restore_row_in(
             "UPDATE posts SET access_lost_at=$1,scheduled_by=$2 WHERE space=$3 AND category=$4 AND slug=$5",
         ))
         .bind(saved.access_lost_at)
-        .bind(saved.scheduled_by.filter(|_| !row.draft))
+        .bind(saved.scheduled_by)
         .bind(&row.space)
         .bind(&row.category)
         .bind(&row.slug)

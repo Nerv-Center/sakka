@@ -360,3 +360,94 @@ async fn the_upgrade_names_the_author_of_a_waiting_post() {
     assert!(blocked);
     cleanup(pool).await;
 }
+
+/// The same for a post that is in the trash at the upgrade. A draft and a post
+/// without a time come back with no account.
+#[tokio::test]
+async fn the_upgrade_names_the_author_of_a_post_in_the_trash() {
+    let pool = crate::test_support::pool_at_version(135).await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('desk','Desk'),('other','Other')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let author = crate::users::create(&pool, "author", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, author, "desk", "author")
+        .await
+        .unwrap();
+    let posts = [
+        ("post", LATER, false),
+        ("draft", LATER, true),
+        ("plain", "", false),
+    ];
+    for (slug, publish_at, draft) in posts {
+        sqlx::query(sq(
+            "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id,publish_at,draft) \
+             VALUES('desk','general',$1,$1,'2026-01-01',0,$2,$3,$4)",
+        ))
+        .bind(slug)
+        .bind(author)
+        .bind(publish_at)
+        .bind(draft)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    crate::content_references::backfill(&pool).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    for (slug, ..) in posts {
+        let state = crate::content_references::ReferenceState::Active;
+        let kept =
+            crate::content_references::owned(&mut *conn, "post", "desk", "general", slug, state)
+                .await
+                .unwrap()
+                .unwrap();
+        sqlx::query(sq(
+            "INSERT INTO trashed_post_authors(reference_key,author_id) VALUES($1,$2)",
+        ))
+        .bind(&kept.key)
+        .bind(author)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        let state = crate::content_references::ReferenceState::Trashed;
+        crate::content_references::set_state(&mut conn, &kept.key, state)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM posts")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    crate::test_support::finish_migrations(&pool).await;
+
+    for (slug, publish_at, draft) in posts {
+        let mut row = row(slug, publish_at, None);
+        row.draft = draft;
+        crate::posts::restore(&pool, &row).await.unwrap();
+    }
+    let named: Vec<(String, i64)> =
+        sqlx::query_as("SELECT slug,scheduled_by FROM posts WHERE scheduled_by IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(named, [("post".to_owned(), author)]);
+
+    let mut moved = row("post", LATER, None);
+    moved.space = "other".into();
+    crate::posts::relocate(&pool, "desk", "general", "post", &moved)
+        .await
+        .unwrap();
+    lose(&pool, author, Loss::Disabled).await;
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT access_lost_at IS NOT NULL FROM posts WHERE space='other' AND slug='post'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(blocked);
+    cleanup(pool).await;
+}
