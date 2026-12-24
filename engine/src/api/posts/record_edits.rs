@@ -4,9 +4,9 @@ use crate::api::auth::AuthUser;
 use crate::api::posts::{
     SaveAnswer, UpdatePost, managed,
     mutations::{apply_update, requested_slug, validate_parent_assignment},
-    parse_frontmatter, post_info,
+    post_info,
     publish_time::still_to_come,
-    read_post_mtime, read_public_source,
+    read_post_mtime,
 };
 use crate::serve::AppState;
 use axum::http::HeaderMap;
@@ -106,18 +106,7 @@ pub(super) async fn save_draft(
         ));
     }
     let blocked = document.status.state == PostState::ScheduleBlocked && !knows_publication;
-    let mut payload = payload.without_expected_of_draft(fm.visibility);
-    // A sender that names no state may have seen the visibility of the live copy.
-    if payload.expected_state.is_none()
-        && payload.draft == Some(false)
-        && payload.visibility.is_none()
-        && let Some((live, _)) =
-            read_public_source(state, &location.space, &location.category, &location.slug).await?
-    {
-        let (live, _) = parse_frontmatter(&live)?;
-        payload.visibility = Some(live.visibility.narrower(fm.visibility).to_string());
-    }
-    let payload = &payload;
+    let payload = &payload.without_expected_of_draft(fm.visibility);
     refuse_schedule_change(&document, payload)?;
     let slug = requested_slug(payload, &location.slug)?;
     if slug != location.slug {
