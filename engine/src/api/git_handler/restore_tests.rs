@@ -481,6 +481,110 @@ async fn git_restore_of_a_recorded_post_publishes_the_old_text() {
     assert_eq!(head.live_version, Some(newest));
 }
 
+/// The version that waits for its build would replace what was restored.
+#[tokio::test]
+async fn git_restore_of_a_post_that_is_being_published_writes_no_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (uid, session) =
+        create_test_user(&state.pool, "managed-restorer", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "original",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/news/general/original.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let oid = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/news/general/original.typ"],
+        "Original fixture",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
+    let location = sakka_db::post_documents::PostLocation {
+        space: "news".into(),
+        category: "general".into(),
+        slug: "original".into(),
+    };
+    let doc = sakka_db::test_support::post_from_file(&state.pool, actor.grant(), &location, &raw)
+        .await
+        .unwrap();
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    // The live copy has another text than the version that is restored.
+    let edited = raw.replace("title = \"original\"", "title = \"On disk\"");
+    assert_ne!(edited, raw);
+    sakka_db::post_documents::record_file_edit(&state.pool, &location, &edited, None)
+        .await
+        .unwrap();
+    let head = sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
+        .await
+        .unwrap();
+    let mut next = head.document.clone();
+    next.metadata.title = "Newer".into();
+    let head = sakka_db::post_documents::save_document(
+        &state.pool,
+        actor.grant(),
+        &doc.post_id,
+        &head.draft_revision,
+        next,
+        None,
+    )
+    .await
+    .unwrap();
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &doc.post_id,
+        &head.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let mirror = tmp.path().join(".repos/fixture/news/general/original.typ");
+    for file in [&path, &mirror] {
+        std::fs::write(file, &edited).unwrap();
+    }
+    let result = restore_source::restore_snapshot(
+        state.clone(),
+        AuthUser {
+            id: uid,
+            username: "managed-restorer".into(),
+            role: "user".into(),
+        },
+        session_headers(&session),
+        RestoreRequest {
+            space: "news".into(),
+            category: "general".into(),
+            slug: "original".into(),
+            version_id: oid,
+        },
+        Some("fixture".into()),
+        "content/news/general/original.typ".into(),
+    )
+    .await;
+    let error = result.unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    assert_eq!(
+        error.1,
+        "This post is being published. Try again in a moment."
+    );
+    for file in [&path, &mirror] {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), edited);
+    }
+}
+
 #[tokio::test]
 async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
     use sakka_content::content::source_envelope::SourceEnvelope;

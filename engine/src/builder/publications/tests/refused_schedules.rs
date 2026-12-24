@@ -693,3 +693,49 @@ async fn a_save_of_a_blocked_post_names_the_blocked_time_and_not_that_of_its_dra
     assert_eq!(document.document.metadata.publish_at, None);
     sakka_db::test_support::cleanup(site.pool).await;
 }
+
+/// The answer to a save names the blocked time, which the working draft does not
+/// have. That does not stand in the way of a new schedule.
+#[tokio::test]
+async fn a_blocked_post_is_scheduled_again_after_its_text_was_saved() {
+    const LATER: &str = "2099-01-01T00:00:00Z";
+    let site = Site::new(Kind::Managed).await;
+    site.lose_before_due(Cause::RoleRemoved).await;
+    site.tick(&site.queue()).await;
+    build(site.project(), &site.pool).await;
+    site.give_access().await;
+    let state = site.state().await;
+    let token = site.session(site.leaver).await;
+    let (_, post) = request(&state, &token, "GET", serde_json::json!({})).await;
+    let text = serde_json::json!({
+        "title": "Edited", "draft": post["draft"], "publish_at": post["publish_at"],
+        "visibility": post["visibility"], "expected_state": {
+            "draft": post["draft"], "publish_at": post["publish_at"],
+            "visibility": post["visibility"], "schedule_blocked": true,
+        },
+    });
+    let (status, answer) = request(&state, &token, "PUT", text).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["schedule_blocked"], true);
+
+    let saved = site.document().await;
+    let author = sakka_db::test_support::writer(&site.pool, site.leaver).await;
+    sakka_db::post_schedules::schedule_post(
+        &site.pool,
+        author.grant(),
+        &saved.post_id,
+        sakka_db::post_schedules::ScheduleRequest {
+            expected_revision: saved.draft_revision,
+            expected_schedule_version: None,
+            due_at: LATER.into(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    let status = site.document().await.status;
+    assert_eq!(status.state, PostState::Scheduled);
+    let due = status.scheduled_for.unwrap();
+    assert!(due.starts_with("2099-01-01T00:00:00"), "{due}");
+    sakka_db::test_support::cleanup(site.pool).await;
+}
