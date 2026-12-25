@@ -98,6 +98,15 @@ describe('theme page component overrides', () => {
     expect(panel(wrapper).exists()).toBe(false)
   })
 
+  it('give the focus to the theme name when the reset button goes', async () => {
+    vi.mocked(listComponents).mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never).mockResolvedValue([])
+    vi.mocked(getComponentConfig).mockResolvedValue(overridden)
+    const wrapper = await render(document.body)
+    panel(wrapper).get<HTMLElement>('button').element.focus()
+    await reset(wrapper)
+    expect(document.activeElement?.textContent).toBe('harbour')
+  })
+
   it('report a failed reset only on the page of their theme', async () => {
     const wrapper = await renderOverridden()
     const answer = deferred<never>()
@@ -486,6 +495,7 @@ describe('theme page reloads', () => {
     vi.mocked(getThemeOverrides).mockRejectedValueOnce(new HttpError('no values', status))
     const wrapper = await render()
     expect(wrapper.text().includes('no values')).toBe(reported)
+    expect(wrapper.text()).not.toContain('applied to 0 spaces')
   })
 
   it('does not report the failure of an older reload', async () => {

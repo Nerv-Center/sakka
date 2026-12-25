@@ -78,6 +78,7 @@ async function resetChrome(name: string, keys: string[]) {
       chromeOverrides.value = chromeOverrides.value.filter(c => c.name !== name)
       // A new run, so an older one cannot bring the reset values back.
       await reload()
+      await recoverFocus()
     }
   } catch (e: unknown) {
     showError(theme, e, 'Could not reset component overrides. Try again.')
@@ -90,6 +91,12 @@ async function resetChrome(name: string, keys: string[]) {
 let newestReload = 0
 let reloadError = ''
 const themeName = ref<HTMLElement | null>(null)
+
+/** Give the focus to the theme's name when the element that had it is gone. */
+async function recoverFocus() {
+  await nextTick()
+  if (document.activeElement === document.body) themeName.value?.focus()
+}
 
 /** Load the theme shown. A failure ends in the page's error banner. */
 async function reload() {
@@ -134,9 +141,7 @@ async function reload() {
   }
   if (switchingTheme.value) {
     switchingTheme.value = false
-    await nextTick()
-    // The loading text replaced the button that had the focus.
-    if (document.activeElement === document.body) themeName.value?.focus()
+    await recoverFocus()
   }
 }
 
@@ -330,8 +335,7 @@ async function doExport() {
             <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themeDetailPage.badgeSiteDefault') }}</RouterLink>
           </div>
           <div class="ident-sub">
-            <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span>, </template>
-            {{ t('pages.themeDetailPage.appliedTo', { n: spaceCount }) }}
+            <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span></template><template v-if="data">{{ inheritsFrom ? ', ' : '' }}{{ t('pages.themeDetailPage.appliedTo', { n: spaceCount }) }}</template>
           </div>
           <div v-if="palette.length" class="palette">
             <span class="lab">{{ t('pages.themeDetailPage.palette') }}</span>
