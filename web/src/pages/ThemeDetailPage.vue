@@ -394,7 +394,7 @@ async function doDelete() {
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
 .assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent-text); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
-.assign-btn:hover { background: #e0e7ff; }
+.assign-btn:hover { background: var(--admin-surface); }
 
 .row { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.4rem; border-top: 1px solid var(--admin-border); }
 .row:hover { background: var(--admin-accent-soft); }
