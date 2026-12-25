@@ -89,6 +89,16 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
+    if body.from == body.to {
+        return Err(ApiError::bad_request(
+            "Source and destination are the same".to_string(),
+        ));
+    }
+    super::validation::require_allowed_extension(&body.to)?;
+    super::validation::require_storable_name(&body.to)?;
+
+    super::operations::presenting_hash(&state, &auth_user, &headers)?;
+    being_published::require_policy(&state, &auth_user, &body.from).await?;
     let old_name = std::slice::from_ref(&body.from);
     let names = state.media_renames.hold(old_name).await;
     let lease = recovery::read(&state.project_dir, &state.pool).await?;
@@ -99,8 +109,8 @@ pub async fn move_file(
     .await
 }
 
-/// [`move_file`], under `lease` from its first check to the claim's
-/// resolution. The reference update takes the project gate itself.
+/// [`move_file`], under `lease` from the claim to its resolution. The
+/// reference update takes the project gate itself.
 async fn move_file_owned(
     state: Arc<AppState>,
     auth_user: AuthUser,
@@ -108,14 +118,6 @@ async fn move_file_owned(
     body: MoveMediaRequest,
     lease: crate::mutation_store::ReadGate,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
-    if body.from == body.to {
-        return Err(ApiError::bad_request(
-            "Source and destination are the same".to_string(),
-        ));
-    }
-    super::validation::require_allowed_extension(&body.to)?;
-    super::validation::require_storable_name(&body.to)?;
-
     let mut claim = super::operations::claim_current(
         &state,
         &auth_user,
@@ -302,29 +304,6 @@ pub async fn bulk_move(
     headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
-    crate::api::mutation::run_owned(bulk_move_owned(state, auth_user, headers, body)).await
-}
-
-/// The name of `filename` after a move to `space`; an empty space is the shared root.
-fn name_in_space(filename: &str, space: &str) -> String {
-    let base_name = filename.rsplit('/').next().unwrap_or(filename);
-    if space.is_empty() {
-        base_name.to_string()
-    } else {
-        format!("{space}/{base_name}")
-    }
-}
-
-/// [`bulk_move`]. Each file is claimed and renamed under a lease of its own,
-/// and the batch commits or is put back under a fresh one, so revocations
-/// and file writes can run between files. The commit rechecks every file's
-/// authority. The reference update takes the project gate itself.
-async fn bulk_move_owned(
-    state: Arc<AppState>,
-    auth_user: AuthUser,
-    headers: HeaderMap,
-    body: BulkMoveRequest,
-) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
     }
@@ -348,6 +327,36 @@ async fn bulk_move_owned(
         )));
     }
 
+    super::operations::presenting_hash(&state, &auth_user, &headers)?;
+    let (changing, unchecked) = being_published::split_by_policy(&state, &auth_user, &body).await?;
+    let owned = bulk_move_owned(state, auth_user, headers, body, changing, unchecked);
+    crate::api::mutation::run_owned(owned).await
+}
+
+/// The name of `filename` after a move to `space`; an empty space is the shared root.
+fn name_in_space(filename: &str, space: &str) -> String {
+    let base_name = filename.rsplit('/').next().unwrap_or(filename);
+    if space.is_empty() {
+        base_name.to_string()
+    } else {
+        format!("{space}/{base_name}")
+    }
+}
+
+/// [`bulk_move`]. Each file is claimed and renamed under a lease of its own,
+/// and the batch commits or is put back under a fresh one, so revocations
+/// and file writes can run between files. The commit rechecks every file's
+/// authority. The reference update takes the project gate itself. `changing` and
+/// `unchecked` are from [`being_published::split_by_policy`], which runs in the
+/// request, so a request dropped during it leaves no work behind.
+async fn bulk_move_owned(
+    state: Arc<AppState>,
+    auth_user: AuthUser,
+    headers: HeaderMap,
+    body: BulkMoveRequest,
+    changing: Vec<String>,
+    unchecked: HashMap<String, ApiError>,
+) -> Result<super::batch::BatchReply<BulkMoveResponse>, ApiError> {
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -360,10 +369,6 @@ async fn bulk_move_owned(
     let mut destinations = HashMap::new();
     let mut stopped = super::operations::Stopped::default();
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
-    let changing: Vec<String> = (body.filenames.iter())
-        .filter(|name| name_in_space(name, &body.target_space) != **name)
-        .cloned()
-        .collect();
     let _names = state.media_renames.hold(&changing).await;
     let kept = being_published::find(&state, &auth_user, &changing).await?;
 
@@ -394,6 +399,10 @@ async fn bulk_move_owned(
 
         if or_put_back(stopped.has_file(&state, filename).await, &mut renamed).await? {
             failed.push(super::batch::not_tried(filename));
+            continue;
+        }
+        if let Some(ApiError(status, text)) = unchecked.get(filename) {
+            failed.push(BulkDeleteFailure::new(filename, *status, text));
             continue;
         }
 
