@@ -23,8 +23,8 @@ describe('ColorScopeOverview', () => {
     expect(w.emitted('select')).toEqual([['text']])
   })
 
-  // The squares' titles would become part of the button's name otherwise.
-  it('hides the colour squares from a screen reader', () => {
+  // The squares' titles and the arrow would become part of the button's name otherwise.
+  it('hides the colour squares and the arrow from a screen reader', () => {
     const w = mount(ColorScopeOverview, {
       props: { groups },
       global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -33,5 +33,7 @@ describe('ColorScopeOverview', () => {
     expect(square.element.closest('[aria-hidden="true"]')).not.toBeNull()
     expect(w.get('button').element.closest('[aria-hidden="true"]')).toBeNull()
     expect(w.get('button').text()).toMatch(/^Surfaces\s*1 color/)
+    const arrow = w.get('button').findAll('span').filter(span => span.text() === '\u203a').at(-1)!
+    expect(arrow.attributes('aria-hidden')).toBe('true')
   })
 })

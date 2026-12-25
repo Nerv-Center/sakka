@@ -36,7 +36,7 @@ defineExpose({ focusGroup })
     >
       <span class="flex items-center justify-between mb-1.5">
         <span class="text-xs font-semibold">{{ group.label }}</span>
-        <span class="text-[10px] text-admin-muted">{{ group.colors.length !== 1 ? t('ui.colorScopeOverview.colorCountPlural', { n: group.colors.length }) : t('ui.colorScopeOverview.colorCountSingular') }} &#8250;</span>
+        <span class="text-[10px] text-admin-muted">{{ group.colors.length !== 1 ? t('ui.colorScopeOverview.colorCountPlural', { n: group.colors.length }) : t('ui.colorScopeOverview.colorCountSingular') }} <span aria-hidden="true">&#8250;</span></span>
       </span>
       <span class="flex gap-1 flex-wrap" aria-hidden="true">
         <span

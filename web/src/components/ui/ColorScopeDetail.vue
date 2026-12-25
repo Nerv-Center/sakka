@@ -27,7 +27,7 @@ defineExpose({ focusBack: () => backButton.value?.focus() })
       class="text-xs text-admin-accent hover:text-admin-accent mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
       @click="$emit('back')"
     >
-      <span>&#8249;</span> {{ t('ui.colorScopeDetail.backLabel') }}
+      <span aria-hidden="true">&#8249;</span> {{ t('ui.colorScopeDetail.backLabel') }}
     </button>
     <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ groupLabel }}</h3>
     <div class="flex flex-col gap-3">
