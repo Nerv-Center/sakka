@@ -353,8 +353,9 @@ original remain valid until the capability expires.
 
 ### Behind a reverse proxy
 
-Add the proxy's address to `sakka.toml`, so that Sakka reads the visitor's address
-from the `X-Forwarded-For` header the proxy sends:
+Add the proxy's address to `sakka.toml`, above the first `[section]`, and restart
+Sakka. It then reads the visitor's address from the `X-Forwarded-For` header the proxy
+sends:
 
 ```toml
 trusted_proxies = ["127.0.0.1"]  # a proxy on the same server
@@ -364,7 +365,8 @@ If Sakka runs in a container on that server, the proxy has another address. With
 `podman run` command above and Podman 5.7, it is `10.88.0.1` by default if Podman runs as
 root, and the server's own IP address if Podman runs as a normal user. In any other setup,
 set up a second factor as shown below, then sign in through the proxy before you set
-`trusted_proxies`. The sign-in's entry on the Logs page shows the proxy's IP address.
+`trusted_proxies`. The sign-in's entry on the Logs page shows the proxy's IP address. If
+it shows no address, the proxy connects from localhost: use `["127.0.0.1", "::1"]`.
 
 List only the proxy. Any other machine on the list can claim to be any visitor.
 
