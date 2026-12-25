@@ -560,8 +560,10 @@ test.describe('Theme CRUD', () => {
     await row.getByTitle('Delete').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
 
-    // Theme should disappear
-    await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
+    // The dialog's title holds the theme's name too, so wait for it to go first.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const card = page.locator('.theme-card').filter({ has: page.locator('.theme-name', { hasText: new RegExp(`^${THEME}$`) }) })
+    await expect(card).toHaveCount(0)
   })
 
   test('default theme has no delete button', async ({ page }) => {
