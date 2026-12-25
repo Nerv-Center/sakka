@@ -12,7 +12,7 @@ pub use draft_actions::{
 };
 mod file_edits;
 mod first_save;
-pub(crate) use file_edits::withdraw_refused_in;
+pub(crate) use file_edits::{is_drafted_as, withdraw_refused_in};
 pub use file_edits::{
     FileEditOutcome, FileEditSource, LiveFile, live_files, publishing_in, record_file_edit,
     record_file_edit_in, record_file_removal, removed_file_ids,

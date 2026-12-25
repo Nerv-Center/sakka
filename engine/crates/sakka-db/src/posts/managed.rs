@@ -332,6 +332,43 @@ pub async fn read_move_expects_file_in(
     .await
 }
 
+/// Whether `raw`, the file of the active post at `from`, is text that the site
+/// wrote or recorded for it, when the post was taken off the site. `None` while
+/// the site may show the post, and when no active post is at `from`. A
+/// withdrawal whose build failed leaves the public text in the file, so a move
+/// removes such a file and keeps one that somebody changed outside the site.
+/// The caller holds current content-write authority for this address.
+pub async fn read_withdrawn_file_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+    raw: &str,
+) -> Result<Option<bool>, DocumentError> {
+    // A post taken over from a file has its public text in the baseline until
+    // it has a live version.
+    let withdrawn: Option<(String, Option<String>)> = sqlx::query_as(sq(
+        "SELECT h.post_id,COALESCE(v.source_hash,b.source_hash) FROM post_document_heads h JOIN post_public_retirements t ON t.post_id=h.post_id LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version LEFT JOIN post_document_revisions b ON b.post_id=h.post_id AND b.revision=h.legacy_baseline_revision WHERE h.space=$1 AND h.category=$2 AND h.slug=$3 AND h.deleted_at IS NULL",
+    ))
+    .bind(&from.space)
+    .bind(&from.category)
+    .bind(&from.slug)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((post, live_hash)) = withdrawn else {
+        return Ok(None);
+    };
+    // An outside edit of a withdrawn post is recorded as a draft of its text.
+    if live_hash.is_some_and(|live| {
+        live == crate::post_documents::source_hash(raw)
+            || crate::post_documents::is_drafted_as(raw, &live)
+    }) {
+        return Ok(Some(true));
+    }
+    crate::post_exports::contains_source_in(conn, &post, raw)
+        .await
+        .map(Some)
+        .map_err(DocumentError::Storage)
+}
+
 /// Retain all indexed fields when moving a source that has no file.
 /// The caller holds current content-write authority for this address.
 pub async fn read_move_row_in(

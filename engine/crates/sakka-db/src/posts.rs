@@ -60,7 +60,7 @@ pub(crate) use date_order::backfill as backfill_date_order;
 pub use managed::{
     active_heads_in_category_in, carry_category_records_in, guard_legacy_in, managed_at_in,
     read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
-    read_move_row_in,
+    read_move_row_in, read_withdrawn_file_in,
 };
 pub(crate) use managed::{category_has_heads_in, guard_category_in, index_published_in};
 pub(crate) use portable::backfill as backfill_portable_keys;
