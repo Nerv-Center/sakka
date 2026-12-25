@@ -451,10 +451,7 @@ const { loading } = usePageLoad(async () => {
     ])
     scopeReady = true
 
-    // Fonts are file-based (FontManager uploads into the theme dir); a token
-    // theme owns no such dir, so the upload UI is skipped. Component colours
-    // and page-scope settings still apply.
-    await loadComponentColors()
+    await Promise.all([fonts.loadFonts(), loadComponentColors()])
   } else {
     const styleFile = await getThemeFile(themeSlug, 'static/style.css')
     tv.loadContent(styleFile.content)

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import * as client from '@/api/client'
+import type { FontFamily } from '@/api/types'
 import en from '@/i18n/locales/en.json'
 import FileThemeEditor, { isBgOverridden } from './FileThemeEditor.vue'
 import PublishState from '@/components/ui/PublishState.vue'
@@ -203,11 +204,11 @@ describe('page background colour', () => {
     template: '<div><slot name="toolbar-start" /><slot name="config" /><button data-testid="stub-save" @click="$emit(\'save\')" /></div>',
   })
 
-  async function mountPanels(tokenMode: boolean, componentColors: Record<string, string> = {}) {
+  async function mountPanels(tokenMode: boolean, componentColors: Record<string, string> = {}, fonts: FontFamily[] = []) {
     vi.mocked(client.listSpaces).mockResolvedValue([])
     vi.mocked(client.getSettings).mockResolvedValue({ config: {} } as never)
     vi.mocked(client.getComponentConfig).mockResolvedValue({ values: componentColors } as never)
-    vi.mocked(client.listThemeFonts).mockResolvedValue([])
+    vi.mocked(client.listThemeFonts).mockResolvedValue(fonts)
     vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
     vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
     api.getThemeFile.mockResolvedValue({ content: ':root { --bg: #fafafa; --fg: #222222; --accent: #2563eb; }' } as never)
@@ -269,6 +270,17 @@ describe('page background colour', () => {
     await back.trigger('click')
     await flushPromises()
     expect(document.activeElement === groups()[1]!.element).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([[true], [false]])('offers the theme\'s own fonts on opening, token theme %s', async (tokenMode) => {
+    const wrapper = await mountPanels(tokenMode, {}, [
+      { family: 'Lora', files: [{ filename: 'lora.woff2', format: 'woff2', weight: '400', style: 'normal', size: 4096 }] },
+    ])
+    wrapper.getComponent(PanelStub).vm.$emit('update:activeGroup', 'typography')
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'SearchSelect' }).flatMap(select => select.props('options') as unknown[]))
+      .toContainEqual({ name: 'Lora', slug: '"Lora", sans-serif' })
     wrapper.unmount()
   })
 
