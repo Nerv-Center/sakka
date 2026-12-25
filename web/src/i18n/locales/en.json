@@ -3145,7 +3145,6 @@
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
       "privateToS3Warning": "These files can be opened by anyone on the internet with the link.",
-      "mediaBackendHint": "Requires a site rebuild to take effect.",
       "sectionGitRemote": "Git remote",
       "labelPushContentTo": "Push content to",
       "gitRemoteNone": "None (local only)",

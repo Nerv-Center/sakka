@@ -815,6 +815,7 @@ async fn apply_space_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let local = crate::api::media::destination::local_storages(&state.project_dir).await;
     let before = crate::builder::change_counters(&state.pool).await;
     let mut writer =
         match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
@@ -859,6 +860,7 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
+    writer.leave_remote_storage_when_made_private(&mut row, local)?;
     // A space made private closes the publication gate in this save; only a
     // build opens it again. The save runs in a task the request does not
     // own, so a dropped request cannot come between its commit and the

@@ -34,7 +34,11 @@ pub(super) async fn fixture(media: &str) -> (tempfile::TempDir, Arc<AppState>, S
     (project, state, session)
 }
 
-async fn send(state: &Arc<AppState>, session: &str, parts: &[String]) -> (StatusCode, String) {
+pub(super) async fn send(
+    state: &Arc<AppState>,
+    session: &str,
+    parts: &[String],
+) -> (StatusCode, String) {
     let body = format!("{}--{BOUNDARY}--\r\n", parts.concat());
     let response = crate::api::router(state.clone())
         .oneshot(request(session, Body::from(body)))

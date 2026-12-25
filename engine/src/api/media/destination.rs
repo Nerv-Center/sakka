@@ -23,6 +23,22 @@ pub(crate) struct UploadSelection {
     selected_is_s3: bool,
 }
 
+/// The names of the saved storages that keep their files on this server.
+pub(crate) async fn local_storages(project_dir: &std::path::Path) -> Result<Vec<String>, ApiError> {
+    let config = crate::site_config::load(project_dir).await?;
+    Ok(storages_of_type(&config.media, "local"))
+}
+
+/// The names of the storages of `media` that have the type `backend_type`.
+pub(crate) fn storages_of_type(media: &MediaConfig, backend_type: &str) -> Vec<String> {
+    media
+        .resolved_backends()
+        .into_iter()
+        .filter(|(_, definition)| definition.backend_type == backend_type)
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// Admit a writer whose existing file or job already names the backend.
 pub(crate) async fn lease_named(
     state: &AppState,

@@ -377,26 +377,37 @@ mod enqueue_policy_tests {
     }
 }
 
-/// Derive the default `is_private` flag for a newly-uploaded file from the
-/// home space's `visibility`.
+/// What the space of a file name gives an upload to it.
+struct HomeSpace {
+    is_private: bool,
+    /// The storage chosen on the space's page.
+    storage: Option<String>,
+}
+
+/// Reads the space a new file belongs to.
 ///
-/// - Scoped path `"{space}/file.png"` → `true` iff the space's visibility is
-///   `"private"`. Spaces that don't exist default to public (matches the rest
-///   of the visibility model — unknown spaces are public).
-/// - Unscoped (`"logo.png"`) or `_meta/` paths → always `false` (public).
+/// - A scoped name `"{space}/file.png"` is private when the space's visibility
+///   is `"private"`. Spaces that don't exist default to public (matches the
+///   rest of the visibility model: unknown spaces are public).
+/// - An unscoped name (`"logo.png"`) or a `_meta/` path is public and has no
+///   storage of its own.
 ///
 /// A space that cannot be read is an error, never a public file. This is the
 /// default applied at upload time; admins can later flip the flag via
 /// `set_visibility`.
-async fn derive_is_private_from_space(
-    pool: &sakka_db::Pool,
-    filename: &str,
-) -> anyhow::Result<bool> {
-    let Some(space_slug) = media::scoped_prefix(filename) else {
-        return Ok(false);
+async fn home_space(pool: &sakka_db::Pool, filename: &str) -> anyhow::Result<HomeSpace> {
+    let space = match media::scoped_prefix(filename) {
+        Some(slug) => sakka_db::spaces::get(pool, slug).await?,
+        None => None,
     };
-    let space = sakka_db::spaces::get(pool, space_slug).await?;
-    Ok(space.is_some_and(|space| !space.visibility.is_readable_without_role()))
+    Ok(HomeSpace {
+        is_private: space
+            .as_ref()
+            .is_some_and(|space| !space.visibility.is_readable_without_role()),
+        storage: space
+            .and_then(|space| space.backend_name)
+            .filter(|name| !name.is_empty()),
+    })
 }
 
 /// Insert fixture metadata after deriving the upload's initial privacy.

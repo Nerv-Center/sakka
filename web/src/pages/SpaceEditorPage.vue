@@ -74,6 +74,44 @@ const formSettings = () => ({
   git_remote: spaceGitRemote.value,
 })
 let savedSettings = formSettings()
+// Picking Private takes S3 out of the storage field, so that a private space
+// gets S3 only when somebody picks it there afterwards. This keeps what the
+// field held, while that stands.
+let storageBeforePrivate: string | null = null
+let storagePickedSincePrivate = false
+
+function handleVisibilityPicked() {
+  storagePickedSincePrivate = false
+  if (spaceVisibility.value !== 'private') {
+    if (storageBeforePrivate !== null) spaceBackendName.value = storageBeforePrivate
+    storageBeforePrivate = null
+    return
+  }
+  if (savedSettings.visibility !== 'private' && s3Backends.value.includes(spaceBackendName.value)) {
+    storageBeforePrivate = spaceBackendName.value
+    spaceBackendName.value = ''
+  }
+}
+
+function handleStoragePicked() {
+  storagePickedSincePrivate = true
+  storageBeforePrivate = null
+}
+
+function fillForm(data: SpaceInfo) {
+  space.value = data
+  spaceName.value = data.name
+  spaceDescription.value = data.description ?? ''
+  spaceType.value = data.space_type ?? 'blog'
+  spaceVisibility.value = data.visibility ?? 'public'
+  spaceDefaultVisibility.value = data.default_visibility ?? ''
+  spaceDefaultLicense.value = data.default_license ?? ''
+  spaceBackendName.value = data.backend_name ?? ''
+  spaceGitRemote.value = data.git_remote ?? ''
+  storageBeforePrivate = null
+  storagePickedSincePrivate = false
+  savedSettings = formSettings()
+}
 const { isDirty, takeSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
 
 // Categories
@@ -183,19 +221,10 @@ const { loading } = usePageLoad(async () => {
     listMediaBackends(),
     listGitRemotes(),
   ])
-  space.value = spaceData
-  spaceName.value = spaceData.name
-  spaceDescription.value = spaceData.description ?? ''
   // Load theme assignment for this space
   const assigns = await getThemeAssignments()
   const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${slug}`)
   spaceTheme.value = spaceAssign ? spaceAssign[1] : ''
-  spaceType.value = spaceData.space_type ?? 'blog'
-  spaceVisibility.value = spaceData.visibility ?? 'public'
-  spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
-  spaceDefaultLicense.value = spaceData.default_license ?? ''
-  spaceBackendName.value = spaceData.backend_name ?? ''
-  spaceGitRemote.value = spaceData.git_remote ?? ''
   availableBackends.value = backends.backends
   s3Backends.value = backends.s3_backends
   uploadBackend.value = backends.upload_backend
@@ -206,7 +235,7 @@ const { loading } = usePageLoad(async () => {
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
   categories.value = cats
   allSpaces.value = spaces
-  savedSettings = formSettings()
+  fillForm(spaceData)
   takeSnapshot()
 }, error)
 
@@ -242,10 +271,18 @@ function saveSpace() {
     // here must not clobber them. A setting is sent only when it was changed
     // here, so that a change made elsewhere stays. An empty text clears it.
     const settings = formSettings()
-    const changed = (Object.keys(settings) as (keyof typeof settings)[])
-      .filter(key => settings[key] !== savedSettings[key])
-    space.value = await updateSpace(slug, Object.fromEntries(changed.map(key => [key, settings[key]])))
-    savedSettings = settings
+    const changed = new Set((Object.keys(settings) as (keyof typeof settings)[])
+      .filter(key => settings[key] !== savedSettings[key]))
+    // The server takes a remote storage off a space made private and logs it,
+    // unless the save names one. So a storage picked here is named, also when
+    // it is the saved one, and the removal of S3 is left to the server.
+    if (settings.visibility === 'private' && savedSettings.visibility !== 'private') {
+      if (storagePickedSincePrivate) changed.add('backend_name')
+      else if (storageBeforePrivate !== null && ['', ...s3Backends.value].includes(savedSettings.backend_name)) {
+        changed.delete('backend_name')
+      }
+    }
+    fillForm(await updateSpace(slug, Object.fromEntries([...changed].map(key => [key, settings[key]]))))
     takeSnapshot()
   })
 }
@@ -428,6 +465,7 @@ async function handleDeleteCategory(
               <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelSpaceVisibility') }}</label>
               <select
                 v-model="spaceVisibility"
+                @change="handleVisibilityPicked"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
                 <option value="public">{{ t('pages.spaceEditorPage.visibilityPublic') }}</option>
@@ -463,12 +501,9 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionMedia') }}</h3>
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="defaultStorageLabel" :clearable="false" pinned="" />
+            <SearchSelect v-model="spaceBackendName" @update:model-value="handleStoragePicked" :options="backendOptions" :placeholder="defaultStorageLabel" :clearable="false" pinned="" />
             <p v-if="spaceVisibility === 'private' && s3Backends.includes(spaceBackendName)" class="text-xs text-admin-warning-text mt-1">
               {{ t('pages.spaceEditorPage.privateToS3Warning') }}
-            </p>
-            <p class="text-xs text-admin-muted mt-1">
-              {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>
           </div>
         </SectionCard>

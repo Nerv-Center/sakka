@@ -17,6 +17,7 @@
 - Creating a submit key needs `--owner` and one of `--space`, `--all-spaces` or `--instance-media`; a key reaches only media its owner can read.
 - Resubmit queued encoding jobs created before source-bound worker capabilities were introduced. Use Retry in the admin queue for failed jobs whose originals are unchanged.
 - Existing sites keep their upload destination. An operator can select **Make default** on a loaded destination to redirect new uploads immediately. Existing files and space URLs stay unchanged. Restart Sakka after adding or editing a storage definition.
+- Uploads in a space now go to the storage chosen on the space's page. Check that choice for private spaces. Making a space private in its settings removes a storage chosen for it, unless that is a local storage.
 - Before removing a destination, make sure another working destination is the upload default. Move the files and reassign every space that uses the old destination. If the default is unavailable, choose another default or select a working destination for the upload. After an upload conflict, check the destination and file list before retrying.
 - Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
 

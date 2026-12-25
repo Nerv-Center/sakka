@@ -217,3 +217,77 @@ it('stores an uploaded category icon in the space', async () => {
   await wrapper.get('.cat-icon-btn').trigger('click')
   expect(wrapper.getComponent(MediaPickerModal).props('uploadSpace')).toBe('notes')
 })
+
+describe('making a space private on this page', () => {
+  const warning = () => t('pages.spaceEditorPage.privateToS3Warning')
+  const visibility = (wrapper: ReturnType<typeof mount>) => wrapper.findAll<HTMLSelectElement>('select')
+    .find(select => [...select.element.options].some(option => option.value === 'private'))!
+  const stored = (wrapper: ReturnType<typeof mount>) => storageSelect(wrapper)!.props('modelValue')
+
+  async function pickStorage(wrapper: ReturnType<typeof mount>, name: string) {
+    storageSelect(wrapper)!.vm.$emit('update:modelValue', name)
+    await flushPromises()
+  }
+
+  async function renderSaved(backend_name: string | null, answered: string | null = null) {
+    vi.mocked(getSpace).mockResolvedValue({ ...space, backend_name } as never)
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, visibility: 'private', backend_name: answered } as never)
+    return render()
+  }
+
+  const sent = () => vi.mocked(updateSpace).mock.calls
+
+  it('takes the S3 storage out of the field and leaves its removal to the server', async () => {
+    const wrapper = await renderSaved('bunny')
+    await visibility(wrapper).setValue('private')
+    expect(stored(wrapper)).toBe('')
+    expect(wrapper.text()).not.toContain(warning())
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['notes', { visibility: 'private' }]])
+    expect(stored(wrapper)).toBe('')
+  })
+
+  it('warns and sends S3 picked after Private, also the storage that was saved', async () => {
+    const wrapper = await renderSaved('bunny', 'bunny')
+    await visibility(wrapper).setValue('private')
+    await pickStorage(wrapper, 'bunny')
+    expect(wrapper.text()).toContain(warning())
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['notes', { visibility: 'private', backend_name: 'bunny' }]])
+    expect(stored(wrapper)).toBe('bunny')
+  })
+
+  it('takes out S3 picked before Private', async () => {
+    const wrapper = await renderSaved(null)
+    await pickStorage(wrapper, 'bunny')
+    await visibility(wrapper).setValue('private')
+    expect(stored(wrapper)).toBe('')
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['notes', { visibility: 'private' }]])
+  })
+
+  it('names no storage when S3 replaced a saved local one before Private', async () => {
+    const wrapper = await renderSaved('local')
+    await pickStorage(wrapper, 'bunny')
+    await visibility(wrapper).setValue('private')
+    await saveChanges(wrapper)
+    expect(sent()).toEqual([['notes', { visibility: 'private', backend_name: '' }]])
+  })
+
+  it('brings the storage back when the space is not made private after all', async () => {
+    const wrapper = await renderSaved('bunny')
+    await visibility(wrapper).setValue('private')
+    await visibility(wrapper).setValue('public')
+    expect(stored(wrapper)).toBe('bunny')
+  })
+
+  it('shows what the server stored after a save', async () => {
+    vi.mocked(updateSpace).mockResolvedValue({ ...space, name: 'Diary', backend_name: 'local' } as never)
+    const wrapper = await render()
+    const name = wrapper.findAll<HTMLInputElement>('input').find(input => input.element.value === 'Notes')!
+    await name.setValue('Diary ')
+    await saveChanges(wrapper)
+    expect(name.element.value).toBe('Diary')
+    expect(stored(wrapper)).toBe('local')
+  })
+})
