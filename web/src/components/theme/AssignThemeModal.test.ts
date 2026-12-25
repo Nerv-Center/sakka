@@ -70,6 +70,18 @@ describe('AssignThemeModal', () => {
     expect(deleteThemeAssignment).not.toHaveBeenCalled()
   })
 
+  it('records the theme it sent when the theme prop changes meanwhile', async () => {
+    let finish!: () => void
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }) as never)
+    const wrapper = await render()
+    await wrapper.findAll<HTMLInputElement>('input[type="checkbox"]')[0]!.setValue(true)
+    await wrapper.setProps({ theme: 'other' })
+    finish()
+    await flushPromises()
+    expect(setThemeAssignment).toHaveBeenCalledExactlyOnceWith('login', 'harbour')
+    expect(wrapper.findAll('.assign-current')[0]!.text()).toBe('harbour')
+  })
+
   it('shows the saved state and the error when saving fails', async () => {
     vi.mocked(setThemeAssignment).mockRejectedValueOnce(new Error('disk full'))
     const wrapper = await render()

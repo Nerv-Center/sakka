@@ -36,8 +36,8 @@ async function load() {
 }
 load()
 
-function isAssigned(scope: string): boolean {
-  return assignments.value.some(([s, x]) => s === scope && x === props.theme)
+function isAssigned(scope: string, theme = props.theme): boolean {
+  return assignments.value.some(([s, x]) => s === scope && x === theme)
 }
 function currentThemeFor(scope: string): string {
   const match = assignments.value.find(([s]) => s === scope)
@@ -47,18 +47,20 @@ function currentThemeFor(scope: string): string {
 async function save(scope: string, event: Event) {
   const box = event.target as HTMLInputElement
   const assign = box.checked
+  // The prop can change while the request runs.
+  const theme = props.theme
   error.value = ''
   try {
-    if (assign) await setThemeAssignment(scope, props.theme)
+    if (assign) await setThemeAssignment(scope, theme)
     else await deleteThemeAssignment(scope)
   } catch (e: unknown) {
     // The saved value did not change, so Vue would leave the box as clicked.
-    box.checked = isAssigned(scope)
+    box.checked = isAssigned(scope, theme)
     error.value = toErrorMessage(e, 'Could not update assignment. Try again.')
     return
   }
   const others = assignments.value.filter(([s]) => s !== scope)
-  assignments.value = assign ? [...others, [scope, props.theme]] : others
+  assignments.value = assign ? [...others, [scope, theme]] : others
   emit('changed')
 }
 </script>

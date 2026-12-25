@@ -38,8 +38,9 @@ const busy = ref('')
 const showAssign = ref(false)
 const showDuplicate = ref(false)
 const showDelete = ref(false)
-// The row whose saved values the open dialog asks to delete.
-const resetting = ref<ThemeScopeOverrides | null>(null)
+// The row whose saved values the open dialog asks to delete, and its theme.
+const resetting = ref<{ theme: string; scope: string; name: string } | null>(null)
+const resetPending = ref(false)
 const resetError = ref('')
 
 // Chrome overrides for this theme: component name → keys overridden in the DB
@@ -100,8 +101,12 @@ async function reload() {
 const { loading } = usePageLoad(reload, error)
 
 // The page stays mounted when it moves to another theme (Duplicate opens the
-// copy), so load that theme.
+// copy), so load that theme. An open dialog was about the old one.
 watch(slug, async () => {
+  showAssign.value = false
+  showDuplicate.value = false
+  showDelete.value = false
+  closeReset()
   try {
     await reload()
   } catch (e: unknown) {
@@ -180,24 +185,37 @@ const iconFor: Record<string, string> = {
 function edit(scope: string) {
   router.push(`/admin/themes/${slug.value}/edit?scope=${encodeURIComponent(scope)}`)
 }
+function askReset(row: ThemeScopeOverrides) {
+  resetError.value = ''
+  resetting.value = { theme: slug.value, scope: row.scope, name: row.name }
+}
+function closeReset() {
+  resetting.value = null
+  resetPending.value = false
+}
 async function confirmReset() {
-  const s = resetting.value
-  if (!s) return
-  busy.value = 'reset'
+  const target = resetting.value
+  if (!target) return
+  resetPending.value = true
   resetError.value = ''
   try {
-    // s.scope always has one of ThemeScope's shapes at runtime (it came from
+    // target.scope always has one of ThemeScope's shapes at runtime (it came from
     // the engine's own scope-selection set); the generated contract types it
     // as plain `string` because the `space.<slug>` suffix isn't a closed set.
-    await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope as ThemeScope)
-    s.overrides = {}
-    s.overridesDark = {}
-    resetting.value = null
+    await putThemeTokens(target.theme, { light: {}, dark: {} }, target.scope as ThemeScope)
   } catch (e: unknown) {
+    if (resetting.value !== target) return
+    resetPending.value = false
     resetError.value = toErrorMessage(e, t('pages.themeDetailPage.resetDialog.failed'))
-  } finally {
-    busy.value = ''
+    return
   }
+  if (slug.value !== target.theme) return
+  const row = data.value?.scopes.find(s => s.scope === target.scope)
+  if (row) {
+    row.overrides = {}
+    row.overridesDark = {}
+  }
+  if (resetting.value === target) closeReset()
 }
 async function openDuplicate(theme: ThemeInfo) {
   showDuplicate.value = false
@@ -335,7 +353,7 @@ async function doExport() {
           </div>
           <div class="row-actions">
             <span class="count" :class="{ zero: !deviations(s).length }">{{ deviations(s).length }}</span>
-            <button v-if="deviations(s).length" class="ghost" @click="resetting = s; resetError = ''">{{ t('pages.themeDetailPage.reset') }}</button>
+            <button v-if="deviations(s).length" class="ghost" @click="askReset(s)">{{ t('pages.themeDetailPage.reset') }}</button>
             <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.edit') }}</button>
           </div>
         </div>
@@ -360,10 +378,10 @@ async function doExport() {
       :title="t('pages.themeDetailPage.resetDialog.title', { name: resetting.name })"
       :details="[t('pages.themeDetailPage.resetDialog.lost'), t('pages.themeDetailPage.resetDialog.permanent')]"
       :confirm-label="t('pages.themeDetailPage.reset')"
-      :loading="busy === 'reset'"
-      :dismissible="busy !== 'reset'"
+      :loading="resetPending"
+      :dismissible="!resetPending"
       @confirm="confirmReset"
-      @cancel="resetting = null"
+      @cancel="closeReset"
     >
       <template #content>
         <ErrorBanner v-if="resetError" role="alert" :message="resetError" :dismissible="false" class="mt-3" />

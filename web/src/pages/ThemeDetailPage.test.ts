@@ -32,6 +32,7 @@ vi.mock('@/api/client', () => ({
 import { getThemeManifest } from '@/api/theme-manifest'
 import { createTheme, deleteTheme, getComponentConfig, getThemeOverrides, listComponents, putThemeTokens, waitForBuild } from '@/api/client'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -187,6 +188,74 @@ describe('theme page Reset', () => {
     await flushPromises()
     expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe('disk full')
     expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '1'])
+  })
+})
+
+// The page stays mounted when the slug changes, for example on browser Back
+// after Duplicate.
+describe('theme page dialogs when the slug changes', () => {
+  const scopes = (color: string) => ({
+    base: { 'color.paper': '#fafafa' }, baseDark: {},
+    scopes: [{ scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': color }, overridesDark: {} }],
+  }) as never
+
+  async function renderAnime() {
+    vi.mocked(putThemeTokens).mockReset()
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce(scopes('#dddddd'))
+    return await render()
+  }
+  async function openOther() {
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce(scopes('#123456'))
+    route.value!.params.slug = 'other'
+    await flushPromises()
+  }
+
+  it('closes Reset and sends nothing', async () => {
+    const wrapper = await renderAnime()
+    await wrapper.get('.row button.ghost').trigger('click')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(true)
+    await openOther()
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(putThemeTokens).not.toHaveBeenCalled()
+  })
+
+  it.each(['Duplicate', 'Delete'])('closes %s', async (title) => {
+    const wrapper = await renderAnime()
+    await wrapper.get(`button[title="${title}"]`).trigger('click')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(true)
+    await openOther()
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+  })
+
+  it('closes Assign', async () => {
+    const wrapper = await renderAnime()
+    await wrapper.get('button.assign-btn').trigger('click')
+    expect(wrapper.findComponent(AssignThemeModal).exists()).toBe(true)
+    await openOther()
+    expect(wrapper.findComponent(AssignThemeModal).exists()).toBe(false)
+  })
+
+  it.each([
+    ['succeeds', () => Promise.resolve()],
+    ['fails', () => Promise.reject(new Error('disk full'))],
+  ])('keeps the new theme\'s rows and dialog when a reset of the old one %s', async (_, answer) => {
+    const wrapper = await renderAnime()
+    let finish!: () => void
+    vi.mocked(putThemeTokens).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }).then(answer) as never)
+    await wrapper.get('.row button.ghost').trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await openOther()
+    await wrapper.get('.row button.ghost').trigger('click')
+    const confirm = wrapper.get('[data-testid="confirm-modal-confirm"]')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+
+    finish()
+    await flushPromises()
+
+    expect(putThemeTokens).toHaveBeenCalledExactlyOnceWith('harbour', { light: {}, dark: {} }, 'space.anime')
+    expect(wrapper.get('.row .count').text()).toBe('1')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('disk full')
   })
 })
 
