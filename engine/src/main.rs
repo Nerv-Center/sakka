@@ -37,6 +37,8 @@ mod log_capture;
 mod maintenance;
 mod media_read;
 #[cfg(feature = "serve")]
+mod media_renames;
+#[cfg(feature = "serve")]
 mod mutation_store;
 mod page_controls;
 mod project_lock;

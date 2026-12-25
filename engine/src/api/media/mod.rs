@@ -51,6 +51,14 @@ pub struct MediaBackendsResponse {
     pub backends: Vec<String>,
     /// Which of `backends` are S3 storages.
     pub s3_backends: Vec<String>,
+    /// The storage of a file that is uploaded to a public space when nothing
+    /// names another. `None` when that storage is not available.
+    #[schemars(schema_with = "crate::api::media_config::upload_default_schema")]
+    pub upload_backend: Option<String>,
+    /// The storage of a file that is uploaded to a private space when nothing
+    /// names another. `None` when that storage is not available.
+    #[schemars(schema_with = "crate::api::media_config::upload_default_schema")]
+    pub private_upload_backend: Option<String>,
 }
 
 /// `GET /api/media/backends` — list available named media backends.
@@ -70,10 +78,13 @@ pub async fn list_backends(
         .filter(|name| backends[name.as_str()].backend_type == "s3")
         .cloned()
         .collect();
+    let uploads = destination::UploadSelection::resolve(&state, &config.media);
     Ok(Json(MediaBackendsResponse {
         default_backend: config.media.default_backend_name().to_string(),
         backends: names,
         s3_backends,
+        upload_backend: uploads.effective,
+        private_upload_backend: uploads.private_effective,
     }))
 }
 

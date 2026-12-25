@@ -1,4 +1,6 @@
 //! Media relocation retains storage claims; source references commit separately.
+mod being_published;
+mod failure_text;
 mod old_name;
 mod reencode;
 mod references;
@@ -8,10 +10,9 @@ use references::{bulk_update_media_references, update_media_references};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::Extension;
-use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use sha2::{Digest, Sha256};
@@ -86,8 +87,14 @@ pub async fn move_file(
     headers: HeaderMap,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
+    let old_name = std::slice::from_ref(&body.from);
+    let names = state.media_renames.hold(old_name).await;
     let lease = recovery::read(&state.project_dir, &state.pool).await?;
-    crate::api::mutation::run_owned(move_file_owned(state, auth_user, headers, body, lease)).await
+    crate::api::mutation::run_owned(async move {
+        let _names = names;
+        move_file_owned(state, auth_user, headers, body, lease).await
+    })
+    .await
 }
 
 /// [`move_file`], under `lease` from its first check to the claim's
@@ -133,7 +140,8 @@ async fn move_file_owned(
         claim.finish_unchanged().await?;
         return Err(error);
     }
-    if let Err(error) = require_destination_write(&state, &auth_user, &body.to).await {
+    let movable = being_published::require_movable(&state, &auth_user, &body.from, &body.to);
+    if let Err(error) = movable.await {
         claim.finish_unchanged().await?;
         return Err(error);
     }
@@ -221,28 +229,11 @@ async fn move_file_owned(
     reencode::queue(&state, &auth_user, presenting_hash.as_deref(), &body.to).await;
 
     // Update references in content files (covers, inline helpers, etc.)
-    #[cfg(test)]
-    crate::api::auth::credential_race_tests::pause(
-        "media-reference-admission",
-        &state.project_dir.to_string_lossy(),
-    )
-    .await;
-    if let Err(error) = references::update(
-        state.clone(),
-        auth_user.clone(),
-        headers,
-        vec![BulkMoveEntry {
-            from: body.from.clone(),
-            to: body.to.clone(),
-        }],
-    )
-    .await
-    {
-        if super::operations::is_refusal(&error) {
-            return Err(error);
-        }
-        tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
-    }
+    let renames = vec![BulkMoveEntry {
+        from: body.from,
+        to: body.to,
+    }];
+    references::update(state.clone(), auth_user, headers, renames).await?;
     Ok(Json(MoveMediaResponse { entry }))
 }
 
@@ -312,6 +303,16 @@ pub async fn bulk_move(
     crate::api::mutation::run_owned(bulk_move_owned(state, auth_user, headers, body)).await
 }
 
+/// The name of `filename` after a move to `space`; an empty space is the shared root.
+fn name_in_space(filename: &str, space: &str) -> String {
+    let base_name = filename.rsplit('/').next().unwrap_or(filename);
+    if space.is_empty() {
+        base_name.to_string()
+    } else {
+        format!("{space}/{base_name}")
+    }
+}
+
 /// [`bulk_move`]. Each file is claimed and renamed under a lease of its own,
 /// and the batch commits or is put back under a fresh one, so revocations
 /// and file writes can run between files. The commit rechecks every file's
@@ -356,6 +357,13 @@ async fn bulk_move_owned(
     let mut renamed: Vec<Renamed> = Vec::new();
     let mut destinations = HashMap::new();
     let mut stopped = super::operations::Stopped::default();
+    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
+    let changing: Vec<String> = (body.filenames.iter())
+        .filter(|name| name_in_space(name, &body.target_space) != **name)
+        .cloned()
+        .collect();
+    let _names = state.media_renames.hold(&changing).await;
+    let kept = being_published::find(&state, &auth_user, &changing).await?;
 
     // Read each row after claiming its name so backend selection cannot use a
     // stale snapshot from before another storage operation completed.
@@ -371,14 +379,7 @@ async fn bulk_move_owned(
                 .await;
             }
         }
-        // Extract just the base filename (strip any existing space prefix)
-        let base_name = filename.rsplit('/').next().unwrap_or(filename);
-        let new_name = if body.target_space.is_empty() {
-            // Moving to root (shared)
-            base_name.to_string()
-        } else {
-            format!("{}/{}", body.target_space, base_name)
-        };
+        let new_name = name_in_space(filename, &body.target_space);
 
         if new_name == *filename {
             // Already in the right place
@@ -434,7 +435,8 @@ async fn bulk_move_owned(
         {
             Ok(()) => require_destination_write(&state, &auth_user, &new_name).await,
             Err(error) => Err(error),
-        };
+        }
+        .and_then(|()| being_published::check(&kept, filename, &mut rebuild));
         if let Err(error) = allowed {
             or_put_back(claim.finish_unchanged().await, &mut renamed).await?;
             if super::operations::is_refusal(&error) {
@@ -546,7 +548,6 @@ async fn bulk_move_owned(
     // (`db_sync_error`) so an operator can run a resync, rather than passing
     // silently.
     let mut db_sync_error = None;
-    let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
     let lease = lease_or_put_back(&state, &mut renamed).await?;
     let mut committing = false;
     if !renamed.is_empty() {
@@ -691,20 +692,7 @@ async fn bulk_move_owned(
 
     if moved.iter().any(|m| m.from != m.to) {
         rebuild.changed();
-        #[cfg(test)]
-        crate::api::auth::credential_race_tests::pause(
-            "media-reference-admission",
-            &state.project_dir.to_string_lossy(),
-        )
-        .await;
-        if let Err(error) =
-            references::update(state.clone(), auth_user, headers, moved.clone()).await
-        {
-            if super::operations::is_refusal(&error) {
-                return Err(error);
-            }
-            tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
-        }
+        references::update(state.clone(), auth_user, headers, moved.clone()).await?;
     }
 
     let changed = moved.iter().filter(|entry| entry.from != entry.to).count();
@@ -1067,7 +1055,7 @@ async fn migrate_owned(
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("read failed: {e}"),
+                    failure_text::reason(failure_text::READ, &row.filename, &body.source, &e),
                 ));
                 continue;
             }
@@ -1097,11 +1085,11 @@ async fn migrate_owned(
             Ok(()) => copy
                 .put_variants(src.as_ref(), dst.as_ref(), &row.filename, file_bytes)
                 .await
-                .map_err(|error| ("variant copy failed", error)),
-            Err(error) => Err(("upload failed", error.into())),
+                .map_err(|error| (failure_text::VERSIONS, error)),
+            Err(error) => Err((failure_text::STORE, error.into())),
         };
         if let Err((step, error)) = copied {
-            let message = format!("{step}: {error}");
+            let message = failure_text::reason(step, &row.filename, &body.destination, &error);
             stopped = sakka_media::is_unanswered(&error);
             let mut copy_may_remain = copy.has_unowned();
             if let Err(error) = copy.delete_written(dst.as_ref()).await {

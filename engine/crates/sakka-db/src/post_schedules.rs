@@ -322,8 +322,18 @@ pub async fn cancel_schedule_audited(
     tx.commit().await?;
     Ok(result)
 }
-/// Admit each due captured revision once. Blocked rows require explicit rescheduling.
+/// [`dispatch_due_posts_except`] for tests, with no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usize, DocumentError> {
+    dispatch_due_posts_except(pool, now, &[]).await
+}
+/// Admit each due captured revision once. Blocked rows require explicit rescheduling.
+/// A post that names a file in `renaming` keeps waiting for a later call.
+pub async fn dispatch_due_posts_except(
+    pool: &Pool,
+    now: jiff::Timestamp,
+    renaming: &[String],
+) -> Result<usize, DocumentError> {
     let deadline = dates::utc_nanos(now);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
@@ -354,6 +364,7 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
             &schedule.post_id,
             &schedule.saved_revision.to_string(),
             &schedule.request_id,
+            renaming,
         )
         .await;
         match &result {
@@ -371,7 +382,8 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
             Err(
                 DocumentError::Conflict
                 | DocumentError::PublishingInProgress
-                | DocumentError::QueueFull,
+                | DocumentError::QueueFull
+                | DocumentError::FileBeingRenamed,
             ) => {}
             Err(error) if error.is_database_failure() => return Err(error),
             Err(error) => {

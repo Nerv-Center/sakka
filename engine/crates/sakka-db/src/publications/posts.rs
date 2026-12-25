@@ -1,7 +1,9 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_visible_head};
+use crate::post_documents::{
+    DocumentError, HeadScope, PostLocation, lock_visible_head, refuse_during_rename_in,
+};
 use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
@@ -15,10 +17,14 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(any(test, feature = "test-support"), derive(Default))]
 pub struct PublishOptions<'a> {
     pub expected_live_version: Option<i64>,
     pub note: Option<&'a str>,
+    /// The media files that are being renamed. A version that names one, or whose
+    /// live copy does, is refused with [`DocumentError::FileBeingRenamed`].
+    pub renaming: &'a [String],
     /// An audit row committed with a newly admitted publication, by the
     /// checked actor, on the post's address. A request that replays an
     /// admission or joins a queued publication of the same revision writes
@@ -56,10 +62,12 @@ pub(crate) enum CaptureForm {
     AsIs,
 }
 
-pub(crate) struct Admission {
+pub(crate) struct Admission<'a> {
     pub form: CaptureForm,
     pub expected_live_version: Option<i64>,
     pub note: Option<String>,
+    /// See [`PublishOptions::renaming`]; a draft form is never refused for it.
+    pub renaming: &'a [String],
 }
 fn id(value: &str) -> Result<(), DocumentError> {
     if uuid::Uuid::parse_str(value)
@@ -167,7 +175,8 @@ fn valid_admission(post: &str, expected: &str, request: &str) -> Result<i64, Doc
     id(request)?;
     revision(expected)
 }
-/// A request explicitly selects a retained revision, independently of the current draft.
+/// [`enqueue_post_with`] for tests, with no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn enqueue_post(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -186,6 +195,7 @@ pub async fn enqueue_post(
     .await
 }
 
+/// A request explicitly selects a retained revision, independently of the current draft.
 pub async fn enqueue_post_with(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -210,6 +220,7 @@ pub async fn enqueue_post_with(
             form: CaptureForm::Publish,
             expected_live_version: options.expected_live_version,
             note,
+            renaming: options.renaming,
         },
     )
     .await?;
@@ -238,6 +249,7 @@ pub(crate) async fn enqueue_scheduled_in(
     post: &str,
     expected: &str,
     request: &str,
+    renaming: &[String],
 ) -> Result<(Operation, bool), DocumentError> {
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(tx).await?;
@@ -253,6 +265,7 @@ pub(crate) async fn enqueue_scheduled_in(
             form: CaptureForm::Publish,
             expected_live_version: None,
             note: None,
+            renaming,
         },
     )
     .await
@@ -262,6 +275,7 @@ pub(crate) async fn republish_in(
     actor: &WriteActor,
     post: &str,
     revision: i64,
+    renaming: &[String],
 ) -> Result<Operation, DocumentError> {
     let now = crate::sidebars::lock_queue(tx).await?;
     let (operation, _) = admit_in(
@@ -275,6 +289,7 @@ pub(crate) async fn republish_in(
             form: CaptureForm::Publish,
             expected_live_version: None,
             note: None,
+            renaming,
         },
     )
     .await?;
@@ -339,7 +354,7 @@ async fn admit_in(
     post: &str,
     expected: i64,
     request: &str,
-    admission: Admission,
+    admission: Admission<'_>,
 ) -> Result<(Operation, bool), DocumentError> {
     authorize(tx, actor, post).await?;
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
@@ -429,6 +444,7 @@ async fn admit_in(
     // post the build leaves out stays allowed.
     if !envelope.metadata().draft {
         publishable(&space, &category, &slug)?;
+        refuse_during_rename_in(tx, post, envelope.raw(), admission.renaming).await?;
     }
     let input = PublishedPostInput::new(
         post.into(),

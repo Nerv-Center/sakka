@@ -78,6 +78,8 @@ pub enum RestoreSource {
     DraftSlot(i64),
 }
 
+/// [`restore_version_audited`] for tests, with no audit row and no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn restore_version(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -85,11 +87,13 @@ pub async fn restore_version(
     expected: &str,
     source: RestoreSource,
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
-    restore_version_audited(pool, actor, post, expected, source, None).await
+    restore_version_audited(pool, actor, post, expected, source, None, &[]).await
 }
 
-/// [`restore_version`] that also commits `audit`, by the checked actor, with
-/// the restore, on the post's address after it.
+/// Make the text of `source` the draft again.
+/// Commits `audit`, by the checked actor, with the restore, on the post's
+/// address after it. `renaming` as for
+/// [`restore_revision_audited`](crate::post_documents::restore_revision_audited).
 pub async fn restore_version_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -97,11 +101,12 @@ pub async fn restore_version_audited(
     expected: &str,
     source: RestoreSource,
     audit: Option<crate::audit::PostEntry<'_>>,
+    renaming: &[String],
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     let (number, published) = match source {
         RestoreSource::Revision(id) => {
             return crate::post_documents::restore_revision_audited(
-                pool, actor, post, expected, &id, audit,
+                pool, actor, post, expected, &id, audit, renaming,
             )
             .await;
         }

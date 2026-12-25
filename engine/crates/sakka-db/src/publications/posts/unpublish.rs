@@ -99,6 +99,7 @@ pub async fn enqueue_unpublish_audited(
                 form: CaptureForm::AsIs,
                 expected_live_version: None,
                 note: None,
+                renaming: &[],
             },
         )
         .await?;
@@ -160,6 +161,7 @@ pub async fn enqueue_unpublish_audited(
             form: CaptureForm::AsIs,
             expected_live_version: Some(expected_live_version),
             note: None,
+            renaming: &[],
         },
     )
     .await?;

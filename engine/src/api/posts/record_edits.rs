@@ -184,6 +184,7 @@ pub(super) async fn save_draft(
     };
     let is_publishing = payload.draft == Some(false);
     if is_publishing {
+        let publishing = state.media_renames.publishing().await;
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause("record-publish", &user.username).await;
         let operation = sakka_db::publications::posts::enqueue_post_with(
@@ -196,10 +197,12 @@ pub(super) async fn save_draft(
                 expected_live_version: document.live_version,
                 note: payload.note.as_deref(),
                 audit: Some(audit(sakka_db::audit::actions::POST_PUBLISH)),
+                renaming: publishing.names(),
             },
         )
         .await
         .map_err(refused)?;
+        drop(publishing);
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

@@ -15,17 +15,33 @@
       "description": "The name of the instance default backend.",
       "type": "string"
     },
+    "private_upload_backend": {
+      "description": "The storage of a file that is uploaded to a private space when nothing\nnames another. `None` when that storage is not available.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "s3_backends": {
       "description": "Which of `backends` are S3 storages.",
       "type": "array",
       "items": {
         "type": "string"
       }
+    },
+    "upload_backend": {
+      "description": "The storage of a file that is uploaded to a public space when nothing\nnames another. `None` when that storage is not available.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
     "default_backend",
     "backends",
-    "s3_backends"
+    "s3_backends",
+    "upload_backend",
+    "private_upload_backend"
   ]
 }

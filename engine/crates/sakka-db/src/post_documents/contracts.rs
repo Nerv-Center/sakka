@@ -99,6 +99,8 @@ pub enum DocumentError {
     PublishingInProgress,
     /// As many publications of any post wait as the queue takes.
     QueueFull,
+    /// A file that the post names is getting a new name, so its texts still have the old one.
+    FileBeingRenamed,
     /// The post has left the site, but its live copy still says that it is public.
     Withdrawn,
     /// A publication started or ended after the request had read the post.
@@ -149,6 +151,7 @@ impl std::fmt::Display for DocumentError {
             Self::LiveChanged => "Live copy changed",
             Self::NotPublished => "Post is not published",
             Self::PublishingInProgress => "Publication is in progress",
+            Self::FileBeingRenamed => "A file in this post is being renamed",
             Self::Withdrawn => "Post was taken off the site",
             Self::PublicationChanged => "Publication changed",
             Self::CrossSpaceMove => "Cannot move a post across spaces",

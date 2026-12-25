@@ -57,7 +57,9 @@ const spaceDefaultLicense = ref('')
 const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
 const s3Backends = ref<string[]>([])
-const instanceBackend = ref('')
+// The storage of an upload into a space without its own, by the space's visibility. Null when it is unavailable.
+const uploadBackend = ref<string | null>(null)
+const privateUploadBackend = ref<string | null>(null)
 const spaceGitRemote = ref('')
 const gitRemotes = ref<GitRemoteInfo[]>([])
 // The theme is assigned on the Themes page.
@@ -196,7 +198,8 @@ const { loading } = usePageLoad(async () => {
   spaceGitRemote.value = spaceData.git_remote ?? ''
   availableBackends.value = backends.backends
   s3Backends.value = backends.s3_backends
-  instanceBackend.value = backends.default_backend
+  uploadBackend.value = backends.upload_backend
+  privateUploadBackend.value = backends.private_upload_backend
   gitRemotes.value = remotes
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
@@ -221,8 +224,12 @@ const themeEditorUrl = computed(() => {
 function storageLabel(name: string): string {
   return s3Backends.value.includes(name) ? t('settings.mediaSettings.migration.s3Name', { name }) : name
 }
-const defaultStorageLabel = computed(() =>
-  t('pages.spaceEditorPage.backendOptionSiteDefault', { value: storageLabel(instanceBackend.value) }))
+const defaultStorageLabel = computed(() => {
+  const name = spaceVisibility.value === 'private' ? privateUploadBackend.value : uploadBackend.value
+  return name === null
+    ? t('pages.spaceEditorPage.backendOptionSiteDefaultUnnamed')
+    : t('pages.spaceEditorPage.backendOptionSiteDefault', { value: storageLabel(name) })
+})
 const backendOptions = computed(() => [
   { name: defaultStorageLabel.value, slug: '' },
   ...availableBackends.value.map(b => ({ name: storageLabel(b), slug: b })),

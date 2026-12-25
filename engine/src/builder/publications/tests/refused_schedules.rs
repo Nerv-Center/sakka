@@ -226,9 +226,15 @@ impl Site {
 
     async fn tick(&self, queue: &std::sync::Arc<BuildQueue>) {
         let now = sakka_content::dates::now();
-        crate::post_schedules::run_tick(self.project(), &self.pool, queue, now)
-            .await
-            .unwrap();
+        crate::post_schedules::run_tick(
+            self.project(),
+            &self.pool,
+            queue,
+            &Default::default(),
+            now,
+        )
+        .await
+        .unwrap();
     }
 
     fn queue(&self) -> std::sync::Arc<BuildQueue> {
@@ -445,7 +451,7 @@ async fn a_tick_that_fails_after_a_withdrawal_leaves_the_site_open() {
     crate::mutation_store::test_support::fail_file_commits(&site.pool).await;
     let queue = site.queue();
     let now = sakka_content::dates::now();
-    crate::post_schedules::run_tick(site.project(), &site.pool, &queue, now)
+    crate::post_schedules::run_tick(site.project(), &site.pool, &queue, &Default::default(), now)
         .await
         .unwrap_err();
     assert_eq!(queue.requested(), 1);

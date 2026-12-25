@@ -283,7 +283,8 @@ pub(super) async fn advance(
     h.draft_publish_hash = Some(draft_publish_hash);
     Ok(())
 }
-/// Restore this article's saved full envelope with its own historical snapshots.
+/// [`restore_revision_audited`] for tests, with no audit row and no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn restore_revision(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -291,11 +292,13 @@ pub async fn restore_revision(
     expected: &str,
     saved: &str,
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
-    restore_revision_audited(pool, actor, post, expected, saved, None).await
+    restore_revision_audited(pool, actor, post, expected, saved, None, &[]).await
 }
 
-/// [`restore_revision`] that also commits `audit`, by the checked actor, with
-/// the restore, on the post's address after it.
+/// Restore this article's saved full envelope with its own historical snapshots.
+/// Commits `audit`, by the checked actor, with the restore, on the post's
+/// address after it. A restore from the trash that would publish a post again is
+/// refused while one of its files is in `renaming`.
 pub async fn restore_revision_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -303,6 +306,7 @@ pub async fn restore_revision_audited(
     expected: &str,
     saved: &str,
     audit: Option<crate::audit::PostEntry<'_>>,
+    renaming: &[String],
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
@@ -421,8 +425,10 @@ pub async fn restore_revision_audited(
             .await?;
             if let Some(revision) = revision {
                 operation = Some(
-                    crate::publications::posts::republish_in(&mut tx, &actor, post, revision)
-                        .await?,
+                    crate::publications::posts::republish_in(
+                        &mut tx, &actor, post, revision, renaming,
+                    )
+                    .await?,
                 );
             }
         }

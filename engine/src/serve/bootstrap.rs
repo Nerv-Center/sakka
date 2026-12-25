@@ -604,6 +604,7 @@ pub fn run(
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             upload_slots: Arc::default(),
             upload_stop: tokio::sync::watch::Sender::new(false),
+            media_renames: Arc::default(),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_slots: Arc::default(),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),

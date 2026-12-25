@@ -13,6 +13,10 @@ use crate::{Pool, Transaction, begin_write, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
 use std::collections::{HashMap, HashSet};
 
+mod being_published;
+pub use being_published::names_being_published;
+pub(crate) use being_published::refuse_during_rename_in;
+
 const SELECT: &str = "SELECT h.post_id,h.space,h.category,h.slug,h.owner_id,r.raw_post \
     FROM post_document_heads h JOIN post_document_revisions r \
     ON r.post_id=h.post_id AND r.revision=h.draft_revision WHERE h.deleted_at IS NULL";

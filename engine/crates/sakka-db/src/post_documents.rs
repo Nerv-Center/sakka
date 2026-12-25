@@ -8,7 +8,7 @@ pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
 mod draft_actions;
 pub use draft_actions::{
-    RestoreSource, discard_draft, discard_draft_audited, restore_version, restore_version_audited,
+    RestoreSource, discard_draft, discard_draft_audited, restore_version_audited,
 };
 mod file_edits;
 mod first_save;
@@ -24,14 +24,20 @@ pub use first_save::{
 };
 mod management;
 mod media_use;
+#[cfg(any(test, feature = "test-support"))]
+pub use draft_actions::restore_version;
 pub use management::{
     ManagedPostSummary, ManagementPost, count_blocked_posts, list_blocked_posts,
     list_management_posts,
 };
+pub(crate) use media_use::refuse_during_rename_in;
 pub use media_use::{
-    DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, rewrite_draft_media,
+    DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, names_being_published,
+    rewrite_draft_media,
 };
 mod mutations;
+#[cfg(any(test, feature = "test-support"))]
+pub use mutations::restore_revision;
 mod proofs;
 mod queries;
 mod retained;
@@ -54,8 +60,8 @@ mod storage;
 pub(crate) mod versions;
 pub use contracts::*;
 pub use mutations::{
-    create_document, create_document_audited, restore_revision, restore_revision_audited,
-    save_document, tombstone_document,
+    create_document, create_document_audited, restore_revision_audited, save_document,
+    tombstone_document,
 };
 pub use schedule_blocked::{blocked_for_administrator, told_when_blocked};
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};

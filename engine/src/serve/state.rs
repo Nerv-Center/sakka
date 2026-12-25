@@ -201,6 +201,8 @@ pub struct AppState {
     /// True once the server shuts down, which ends uploads still sending and
     /// limits how long requests for work on stored files wait for an answer.
     pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
+    /// The files being renamed. No post that names one is queued for publication.
+    pub(crate) media_renames: Arc<crate::media_renames::MediaRenames>,
     /// Retained by investigation response buffers until their bytes are released.
     pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
     /// Shared by all page renders, including the optional page for a post.
@@ -464,6 +466,7 @@ pub(crate) fn test_app_state_over(
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_slots: Arc::default(),
         upload_stop: tokio::sync::watch::Sender::new(false),
+        media_renames: Arc::default(),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_slots: Arc::default(),
         preview_rate_limiter: TokenBucket::new(64, 8.0),

@@ -86,7 +86,14 @@ impl Newsroom {
             .unwrap();
         // The tick may fail after admission or rewrite (no Git repository or
         // theme in this project); only what it did to the schedule matters.
-        let _ = crate::post_schedules::run_tick(&project, self.h.pool(), &queue, later).await;
+        let _ = crate::post_schedules::run_tick(
+            &project,
+            self.h.pool(),
+            &queue,
+            &Default::default(),
+            later,
+        )
+        .await;
     }
 
     async fn schedule_state(&self, post: &str) -> (String, i64) {
