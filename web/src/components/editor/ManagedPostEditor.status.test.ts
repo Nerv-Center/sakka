@@ -215,6 +215,7 @@ it('the status actions are disabled while another operation runs or the author i
 
 it.each([
   ['a conflict', new HttpError('Conflict', 409, 'conflict'), 'Review the newer saved version first.'],
+  ['a publication that runs', new HttpError('This post is being published. Try again in a moment.', 409, 'publishing_in_progress'), 'This post is being published. Try again in a moment.'],
   ['another failure', new Error('offline'), 'offline'],
 ])('a discard refused with %s closes the comparison and shows why', async (_, reason, text) => {
   hoisted.transport = vi.fn()

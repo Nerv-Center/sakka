@@ -550,7 +550,7 @@ function saveSettled(current: VisualPostDocument) {
   if (!current.busy.value) return Promise.resolve()
   return new Promise<void>(resolve => { const stop = watch(() => current.busy.value, busy => { if (!busy) { stop(); resolve() } }) })
 }
-const isConflict = (reason: unknown) => reason instanceof HttpError && reason.status === 409
+const isConflict = (reason: unknown) => reason instanceof HttpError && reason.code === 'conflict'
 /**
  * Opens the draft beside the live post. Sends the waiting change first, without adding a version, so "Your draft"
  * is the text on screen. A failed save still opens what the server has. `note` goes with the comparison it opens.
