@@ -114,9 +114,10 @@
       {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
 
       Save this NOW — sakka stored only the argon2id hash; the raw value
-      cannot be recovered. Use it as the bearer token on `Authorization:
-      Bearer <token>` for CLI/script access. Browser sessions use
-      separate cookie auth — this is the master key for automation.
+      cannot be recovered. Send it as `Authorization: Bearer <token>`.
+      It works only for requests from inside the container. Automation
+      from outside needs an administrator's API token, made after
+      signing in with a second factor.
       ───────────────────────────────────────────────────────────────────
 
 - name: Render sakka.container Quadlet
