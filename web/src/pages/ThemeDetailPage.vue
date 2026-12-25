@@ -108,8 +108,13 @@ const spaceCount = computed(() => data.value?.scopes.filter(s => s.kind === 'spa
 function isColor(path: string, val: string): boolean {
   return path.startsWith('color.') || /^(#|rgb|hsl)/i.test(val)
 }
+// The theme's own values with the ones saved for all pages over them.
+const siteValues = computed<Record<string, string>>(() => ({
+  ...data.value?.base,
+  ...data.value?.scopes.find(s => s.scope === 'default')?.overrides,
+}))
 const palette = computed<string[]>(() => {
-  const base = data.value?.base ?? {}
+  const base = siteValues.value
   const order = ['color.paper', 'color.ink', 'color.accent', 'color.rule', 'color.panel']
   const picked = order.map(p => base[p]).filter(Boolean) as string[]
   if (picked.length) return picked.slice(0, 6)
@@ -117,18 +122,15 @@ const palette = computed<string[]>(() => {
 })
 // A small palette-tinted preview window (bg / accent / ink).
 const preview = computed(() => ({
-  bg: data.value?.base['color.paper'] ?? '#0d100e',
-  fg: data.value?.base['color.ink'] ?? '#cfe5d3',
-  accent: data.value?.base['color.accent'] ?? '#7fdc8a',
-  rule: data.value?.base['color.rule'] ?? '#1f3a25',
+  bg: siteValues.value['color.paper'] ?? '#0d100e',
+  fg: siteValues.value['color.ink'] ?? '#cfe5d3',
+  accent: siteValues.value['color.accent'] ?? '#7fdc8a',
+  rule: siteValues.value['color.rule'] ?? '#1f3a25',
 }))
 
 // ── Applied-to rows ───────────────────────────────────────────────────────
 function baseline(scope: string): Record<string, string> {
-  const base = data.value?.base ?? {}
-  if (scope === 'default') return base
-  const def = data.value?.scopes.find(s => s.scope === 'default')?.overrides ?? {}
-  return { ...base, ...def }
+  return scope === 'default' ? data.value?.base ?? {} : siteValues.value
 }
 function tokenLabel(path: string): string {
   const label = manifest.value?.editable?.[path]?.label

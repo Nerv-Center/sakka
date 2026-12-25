@@ -85,6 +85,23 @@ it('links the Portal tile to the site home Portal', async () => {
   expect(wrapper.get('[data-testid="theme-tool-portal"]').attributes('href')).toBe('/admin/portal')
 })
 
+describe('theme page identity', () => {
+  it('shows the thumbnail and palette in the colours saved for all pages', async () => {
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce({
+      base: { 'color.paper': '#fafafa', 'color.ink': '#222222', 'color.accent': '#2563eb', 'color.rule': '#e5e5e5' }, base_dark: {},
+      scopes: [
+        { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.paper': '#ffeedd', 'color.accent': '#c2410c' } },
+        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': '#000000' } },
+      ],
+    } as never)
+    const wrapper = await render()
+    const colour = (el: { element: Element }) => (el.element as HTMLElement).style.background
+    expect(wrapper.findAll('.palette .sw').map(colour)).toEqual(['#ffeedd', '#222222', '#c2410c', '#e5e5e5'])
+    expect(colour(wrapper.get('.thumb'))).toBe('#ffeedd')
+    expect(colour(wrapper.get('.thumb-body .th'))).toBe('#c2410c')
+  })
+})
+
 describe('theme page Duplicate', () => {
   it('opens the copy even when its rebuild fails, and shows the failure there', async () => {
     vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'harbour-copy', templates: [], build_id: 'build-9' })
