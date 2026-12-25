@@ -33,6 +33,14 @@ describe('CategoryDeletionStatus', () => {
     expect(button(wrapper, 'Resume delete')).toBeUndefined()
   })
 
+  it('names the bar as a progress bar with its counts', () => {
+    const track = render(deletion()).get('[role="progressbar"]')
+    expect(track.attributes('aria-valuemin')).toBe('0')
+    expect(track.attributes('aria-valuemax')).toBe('48213')
+    expect(track.attributes('aria-valuenow')).toBe('19500')
+    expect(track.attributes('aria-valuetext')).toBe('Deleting: 19,500 of 48,213 posts moved')
+  })
+
   it('uses the singular for a one-post delete', () => {
     expect(render(deletion({ moved_to_general: 0, remaining: 1 })).text()).toContain('Deleting: 0 of 1 post moved')
     expect(render(deletion({ state: 'stopped', stop_reason: 'stopped_by', moved_to_general: 0, remaining: 1 })).text())

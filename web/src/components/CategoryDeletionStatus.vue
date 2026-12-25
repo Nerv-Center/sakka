@@ -41,7 +41,14 @@ const primary = `${button} border border-admin-accent bg-admin-accent text-admin
 
 <template>
   <div class="w-full mt-1.5 text-xs">
-    <div class="h-1 rounded-sm overflow-hidden bg-admin-border">
+    <div
+      class="h-1 rounded-sm overflow-hidden bg-admin-border"
+      role="progressbar"
+      aria-valuemin="0"
+      :aria-valuemax="total"
+      :aria-valuenow="moved"
+      :aria-valuetext="message"
+    >
       <div
         data-testid="deletion-bar"
         class="h-full"
