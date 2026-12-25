@@ -187,7 +187,7 @@ async fn can_preview_theme(
     user: &AuthUser,
     theme: &str,
 ) -> Result<bool, ApiError> {
-    if user.role == "admin" || (state.dev_mode && state.api_token_hash.is_none()) {
+    if user.role == "admin" {
         return Ok(true);
     }
     let permissions = sakka_db::permissions::list_for_user(&state.pool, user.id).await?;
@@ -311,7 +311,11 @@ mod tests {
         sakka_db::theme_assignments::set(&pool, "space.owned-space", "assigned")
             .await
             .unwrap();
-        let state = crate::serve::test_app_state(tmp.path(), pool).await;
+        // No instance token in development mode: only the request without a
+        // credential acts as the administrator, not an account that signed in.
+        let mut state = crate::serve::test_app_state(tmp.path(), pool).await;
+        state.api_token_hash = None;
+        state.dev_mode = true;
         let user = AuthUser {
             id: user_id,
             role: "user".into(),
