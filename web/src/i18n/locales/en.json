@@ -2348,6 +2348,7 @@
       "addGrainLayer": "Grain layer"
     },
     "fontManager": {
+      "deleteFile": "Delete {filename}",
       "deleteTitle": "Delete the font file “{filename}”?",
       "deleteLost": "It is removed from the theme “{theme}”.",
       "deleteFailed": "Could not delete the font file. Try again.",

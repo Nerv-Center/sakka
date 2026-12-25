@@ -22,6 +22,17 @@ describe('FontManager remove button', () => {
   })
 })
 
+describe('FontManager delete button name', () => {
+  it('names the file it deletes', () => {
+    const w = mount(FontManager, {
+      props: { families: [{ family: 'Inter', files: [{ filename: 'inter.woff2', format: 'woff2', weight: '400', style: 'normal', size: 4096 }] }], themeSlug: 'my-theme', readOnly: false },
+      global: { plugins: [i18n] },
+    })
+    const button = w.findAll('button').find(b => b.find('svg').exists())!
+    expect(button.attributes('aria-label')).toBe('Delete inter.woff2')
+  })
+})
+
 describe('FontManager delete', () => {
   afterEach(() => vi.clearAllMocks())
 

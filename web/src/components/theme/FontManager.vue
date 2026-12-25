@@ -113,7 +113,9 @@ function formatSize(bytes: number): string {
             <span class="text-admin-muted">{{ formatSize(file.size) }}</span>
             <button
               v-if="!readOnly"
-              class="text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 transition-all"
+              type="button"
+              class="font-delete text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all"
+              :aria-label="t('theme.fontManager.deleteFile', { filename: file.filename })"
               @click="askDelete(file.filename)"
             >
               <svg class="w-3 h-3" viewBox="0 0 20 20" fill="currentColor">
@@ -173,3 +175,10 @@ function formatSize(bytes: number): string {
     </ConfirmModal>
   </div>
 </template>
+
+<style scoped>
+/* Without hover there is no other way to find the button. */
+@media (hover: none) {
+  .font-delete { opacity: 1; }
+}
+</style>
