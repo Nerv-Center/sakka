@@ -873,13 +873,6 @@
       "duplicate": "Duplicate",
       "newStyle": "New style",
       "empty": "No card styles yet."
-    },
-    "sectionStyleLibrary": {
-      "loadError": "Could not load section styles. Reload the page to try again.",
-      "previewTitle": "{key} section preview",
-      "duplicate": "Duplicate",
-      "newStyle": "New style",
-      "empty": "No section styles yet."
     }
   },
   "library": {
@@ -3231,19 +3224,6 @@
       "deleteRemixTitle": "Delete remix",
       "deleteRemixMsg": "Delete this remix? Spaces using it will use the image's focal point, or its center.",
       "delete": "Delete"
-    },
-    "sectionEditorPage": {
-      "loading": "Loading...",
-      "loadingSection": "Loading section...",
-      "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "Dismiss",
-      "builtInBadge": "Built-in",
-      "breadcrumbSections": "Sections",
-      "ariaLabelSectionKey": "Section key",
-      "placeholderSectionKey": "my-section",
-      "iframeTitle": "Section preview",
-      "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "Live preview"
     },
     "cardEditorPage": {
       "loading": "Loading...",

@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<{
   modelValue: string
   styleKey?: string
   /** The CSS-hook prefix shown in the title bar before the key. Defaults to the
-   *  card hook `.space-card--`; the section editor passes `.section--`. Purely
+   *  card hook `.space-card--`; a section's hook is `.section--`. Purely
    *  the displayed selector chrome — the editor body is source-agnostic. */
   selectorPrefix?: string
   /** Save hook for the editor's Mod-S keybinding. */

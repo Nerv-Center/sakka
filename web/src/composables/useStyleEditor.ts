@@ -4,9 +4,10 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
 
-// The shared engine behind the card and section style editors. Both edit a
-// theme sub-resource keyed by a slug: a visual structure (slots) plus CSS, with
-// a create/duplicate/edit flow, a debounced live preview, and dirty tracking.
+// The engine behind the card style editor, which also fits a section style.
+// Both are a theme sub-resource keyed by a slug: a visual structure (slots)
+// plus CSS, with a create/duplicate/edit flow, a debounced live preview, and
+// dirty tracking.
 //
 // Everything that differs between a card and a section is CSS policy, captured
 // in a `StyleCssModel`: a card keeps a managed dimensions block separate from

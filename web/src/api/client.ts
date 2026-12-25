@@ -1641,48 +1641,6 @@ export async function cardPreview(
   return res.text()
 }
 
-// --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
-
-export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'PUT', body: JSON.stringify(body) },
-    OkKeyResponseSchema,
-  )
-
-export const deleteSection = (theme: string, key: string): Promise<{ ok: boolean }> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'DELETE' },
-    OkResponseSchema,
-  )
-
-/** Live preview from an in-progress section ({ spec, css }) — the section
- *  analogue of cardPreview. Returns the response **text** (a self-contained HTML
- *  page) for an iframe `srcdoc`. */
-export async function sectionPreview(
-  theme: string,
-  key: string,
-  body: { spec: SectionSpec; css: string },
-): Promise<string> {
-  const res = await fetch(`${API_BASE}/themes/${e(theme)}/section-preview`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, ...body }),
-  })
-  if (!res.ok) {
-    if (res.status === 401) {
-      removeToken()
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
-    }
-    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error)
-  }
-  return res.text()
-}
-
 export function updateComponentConfig(
   name: string,
   data: ComponentConfigPatch,

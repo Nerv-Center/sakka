@@ -21,7 +21,7 @@ import {
 //
 // Generic over the slot type `S` so the emitted array matches the parent's own
 // slot type exactly: a CardEditorPage passing CardSlot[] gets CardSlot[] back,
-// a SectionEditorPage passing SectionSlot[] gets SectionSlot[] back. Without the
+// a parent passing SectionSlot[] gets SectionSlot[] back. Without the
 // generic, a widened EditorSlot[] emit would not be assignable to the card
 // editor's CardSlot[] handler — breaking its (unchanged) typecheck.
 
