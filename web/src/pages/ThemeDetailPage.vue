@@ -482,7 +482,7 @@ async function doExport() {
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
 .palette { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
 .palette .lab { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--admin-muted); font-weight: 700; }
-.palette .sw { width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.1); }
+.palette .sw { width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--admin-fg) 25%, transparent); }
 
 .ident-actions { display: flex; align-items: center; gap: 0.4rem; align-self: flex-start; }
 .ibtn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
@@ -516,7 +516,7 @@ async function doExport() {
 .dev { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 7px; padding: 0.2rem 0.5rem; font-size: 0.68rem; color: var(--admin-fg); }
 .dev .tk { color: var(--admin-muted); }
 .dev .ar { color: var(--admin-muted); }
-.dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
+.dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--admin-fg) 25%, transparent); }
 .dev .old { color: var(--admin-muted); text-decoration: line-through; font-family: ui-monospace, monospace; }
 .dev .new { color: var(--admin-fg); font-weight: 600; font-family: ui-monospace, monospace; }
 .chrome-panel { padding: 0.85rem 1.1rem; }
