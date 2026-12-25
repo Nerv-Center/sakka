@@ -278,6 +278,12 @@ pub fn setup_totp(project_dir: &Path, username: &str) -> Result<()> {
     }
     let _maintenance_lease = crate::maintenance::exclusive(project_dir)?;
     let rt = tokio::runtime::Runtime::new()?;
+    // The first process of a container ends on Ctrl+C only if it asks to.
+    rt.spawn(async {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            std::process::exit(130);
+        }
+    });
     let saved = rt.block_on(async {
         let pool = sakka_db::init(project_dir).await?;
         enroll_account(
