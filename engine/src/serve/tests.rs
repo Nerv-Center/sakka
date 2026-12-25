@@ -251,6 +251,52 @@ fn dev_mode_consent_passes_with_explicit_dev_mode() {
 }
 
 #[test]
+fn a_public_site_without_a_trusted_proxy_gets_a_warning() {
+    let none = crate::api::client_ip::TrustedProxies::default();
+    for base_url in [
+        "https://example.com",
+        "http://example.com/blog",
+        "http://192.168.1.10:4444",
+        "https://[2001:db8::1]",
+    ] {
+        let warning = unnamed_proxy_warning(base_url, &none).expect(base_url);
+        for part in [base_url, "trusted_proxies", "X-Forwarded-For", "sakka.toml"] {
+            assert!(warning.contains(part), "{part} missing: {warning}");
+        }
+    }
+    for base_url in [
+        "",
+        "not a url",
+        "http://localhost:4444",
+        "https://site.localhost",
+        "http://127.0.0.1:4444",
+        "http://127.8.8.8",
+        "http://[::1]:4444",
+    ] {
+        assert_eq!(unnamed_proxy_warning(base_url, &none), None, "{base_url}");
+    }
+    // A name is not an address, so it names no proxy.
+    let name = crate::api::client_ip::TrustedProxies::from_strings(&["caddy".into()]);
+    assert!(unnamed_proxy_warning("https://example.com", &name).is_some());
+    let named = crate::api::client_ip::TrustedProxies::from_strings(&["127.0.0.1".into()]);
+    assert_eq!(unnamed_proxy_warning("https://example.com", &named), None);
+}
+
+#[test]
+fn trusted_proxies_that_are_no_address_are_reported() {
+    let entries = [
+        "127.0.0.1",
+        "caddy",
+        "10.89.244.0/24",
+        "10.0.0.1/99",
+        "::1",
+        "",
+    ]
+    .map(String::from);
+    assert_eq!(ignored_proxies(&entries), ["caddy", "10.0.0.1/99", ""]);
+}
+
+#[test]
 fn non_loopback_bind_without_token_is_downgraded() {
     // Regression: the silent __dev__ admin fallback must never bind a
     // public interface. Operators who forget `sakka token generate` get
