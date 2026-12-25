@@ -89,7 +89,9 @@ function handleVisibilityPicked() {
   }
   if (savedSettings.visibility !== 'private' && s3Backends.value.includes(spaceBackendName.value)) {
     storageBeforePrivate = spaceBackendName.value
-    spaceBackendName.value = ''
+    spaceBackendName.value = s3Backends.value.includes(savedSettings.backend_name)
+      ? ''
+      : savedSettings.backend_name
   }
 }
 
@@ -278,9 +280,7 @@ function saveSpace() {
     // it is the saved one, and the removal of S3 is left to the server.
     if (settings.visibility === 'private' && savedSettings.visibility !== 'private') {
       if (storagePickedSincePrivate) changed.add('backend_name')
-      else if (storageBeforePrivate !== null && ['', ...s3Backends.value].includes(savedSettings.backend_name)) {
-        changed.delete('backend_name')
-      }
+      else if (storageBeforePrivate !== null) changed.delete('backend_name')
     }
     fillForm(await updateSpace(slug, Object.fromEntries([...changed].map(key => [key, settings[key]]))))
     takeSnapshot()

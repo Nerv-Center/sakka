@@ -10,8 +10,8 @@ use crate::serve::AppState;
 pub struct PrivateChange {
     /// A new upload to the space that names no storage goes to S3 now.
     pub leaves_s3: bool,
-    /// Once the space is private such an upload would be refused, because the
-    /// site has no local storage.
+    /// Once the space is private such an upload would be refused, because no
+    /// local storage is available.
     pub private_uploads_refused: bool,
     /// The number of files of the space that are stored on S3.
     pub s3_files: i64,

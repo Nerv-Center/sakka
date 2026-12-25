@@ -266,12 +266,13 @@ describe('making a space private on this page', () => {
     expect(sent()).toEqual([['notes', { visibility: 'private' }]])
   })
 
-  it('names no storage when S3 replaced a saved local one before Private', async () => {
-    const wrapper = await renderSaved('local')
+  it('keeps a saved local storage when S3 replaced it in the form before Private', async () => {
+    const wrapper = await renderSaved('local', 'local')
     await pickStorage(wrapper, 'bunny')
     await visibility(wrapper).setValue('private')
+    expect(stored(wrapper)).toBe('local')
     await saveChanges(wrapper)
-    expect(sent()).toEqual([['notes', { visibility: 'private', backend_name: '' }]])
+    expect(sent()).toEqual([['notes', { visibility: 'private' }]])
   })
 
   it('brings the storage back when the space is not made private after all', async () => {
