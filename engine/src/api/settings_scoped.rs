@@ -37,6 +37,7 @@ use crate::serve::{AppState, CrawlerCache};
 
 mod admin_write;
 mod instance_apply;
+mod private_change;
 mod reputation;
 mod space_apply;
 
@@ -73,6 +74,10 @@ pub struct ScopeSettings {
     /// configured" without ever seeing the secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secrets_set: Option<HashMap<String, bool>>,
+    /// In the answer to a read of a space's settings only: what making the
+    /// space private would change about where its files are stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_change: Option<private_change::PrivateChange>,
 }
 
 /// Assemble the current settings for one scope.
@@ -161,6 +166,7 @@ fn instance_scope(
     ScopeSettings {
         values,
         secrets_set: Some(secrets_set),
+        private_change: None,
     }
 }
 
@@ -257,6 +263,7 @@ async fn read_space(state: &AppState, slug: &str) -> Result<ScopeSettings, ApiEr
     Ok(ScopeSettings {
         values,
         secrets_set: None,
+        private_change: None,
     })
 }
 
@@ -301,6 +308,7 @@ async fn read_user(state: &AppState, user_id: i64) -> Result<ScopeSettings, ApiE
     Ok(ScopeSettings {
         values,
         secrets_set: None,
+        private_change: None,
     })
 }
 
@@ -677,9 +685,9 @@ pub async fn get_space_settings(
     Extension(_auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
-    Ok(Json(
-        read_scope(&state, ScopeRef::Space(&space), false).await?,
-    ))
+    let mut settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
+    settings.private_change = Some(private_change::read(&state, &space).await?);
+    Ok(Json(settings))
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the

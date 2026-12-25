@@ -501,3 +501,131 @@ async fn a_space_made_private_leaves_a_storage_that_is_not_configured_as_local()
         );
     }
 }
+
+/// What the settings of `space` say that making it private changes.
+async fn private_change(
+    state: &Arc<AppState>,
+    session: &str,
+    space: &str,
+) -> (StatusCode, serde_json::Value) {
+    let request = Request::get(format!("/settings/space/{space}"))
+        .header("cookie", format!("sakka_session={session}"))
+        .body(Body::empty())
+        .unwrap();
+    let read = crate::api::router(state.clone()).oneshot(request);
+    let read = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, read).await;
+    let response = read.expect("the read must end").unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    (status, body["private_change"].clone())
+}
+
+async fn add_file(state: &AppState, name: &str, storage: &str) {
+    let row = sakka_db::media::MediaRow {
+        filename: name.into(),
+        content_type: "application/pdf".into(),
+        size: 1,
+        sha256: String::new(),
+        uploaded_at: 1,
+        uploaded_by: None,
+        backend: storage.into(),
+        is_private: false,
+        probe_json: None,
+    };
+    sakka_db::media::upsert(&state.pool, &row).await.unwrap();
+}
+
+fn changes(leaves_s3: bool, refused: bool, files: i64) -> serde_json::Value {
+    serde_json::json!({
+        "leaves_s3": leaves_s3, "private_uploads_refused": refused, "s3_files": files,
+    })
+}
+
+#[tokio::test]
+async fn the_space_settings_count_the_files_of_the_space_on_s3() {
+    let (_project, state, _session) = fixture(STORAGES).await;
+    let admin = administrator(&state).await;
+    choose(&state, "news", Some("frost")).await;
+    for (name, storage) in [
+        ("news/a.pdf", "frost"),
+        ("news/folder/b.pdf", "cold"),
+        ("news/c.pdf", "local"),
+        ("vault/d.pdf", "frost"),
+        ("newsroom/e.pdf", "frost"),
+        ("f.pdf", "frost"),
+    ] {
+        add_file(&state, name, storage).await;
+    }
+    let (status, change) = private_change(&state, &admin, "news").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(change, changes(true, false, 2));
+
+    let private = serde_json::json!({"visibility": "private"});
+    save_space(&state, &admin, ROUTES[0].0, ROUTES[0].1, private).await;
+    assert_eq!(choice_of(&state, "news").await, None);
+    let (_, change) = private_change(&state, &admin, "news").await;
+    assert_eq!(change, changes(false, false, 2));
+}
+
+#[tokio::test]
+async fn the_space_settings_say_where_new_files_of_a_private_space_would_go() {
+    let no_local = "
+[media]
+default_upload_backend = 'cold'
+[media.backends.cold]
+type = 's3'
+[media.backends.frost]
+type = 's3'
+[media.backends.local]
+type = 's3'
+";
+    for (media, choice, leaves_s3, refused) in [
+        (STORAGES, Some("frost"), true, false),
+        (STORAGES, Some("archive"), false, false),
+        (STORAGES, None, true, false),
+        (no_local, Some("frost"), true, true),
+        (no_local, None, true, true),
+    ] {
+        let (_project, state, _session) = fixture(media).await;
+        let admin = administrator(&state).await;
+        choose(&state, "news", choice).await;
+        let (status, change) = private_change(&state, &admin, "news").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(change, changes(leaves_s3, refused, 0), "{media} {choice:?}");
+    }
+}
+
+#[tokio::test]
+async fn only_a_space_administrator_reads_what_making_the_space_private_changes() {
+    let (_project, state, writer) = fixture(STORAGES).await;
+    let (status, change) = private_change(&state, &writer, "news").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(change, serde_json::Value::Null);
+
+    let role = sakka_db::users::Role::User;
+    let (id, session) = create_test_user(&state.pool, "space-keeper", role).await;
+    crate::api::rbac_http_test::grant_space_role(&state.pool, id, "news", "space-admin").await;
+    let (status, change) = private_change(&state, &session, "news").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(change, changes(true, false, 0));
+}
+
+/// Private uploads that name no storage are refused also when the default is
+/// a local storage that the running server has not loaded.
+#[tokio::test]
+async fn the_space_settings_say_private_uploads_are_refused_without_a_loaded_local_default() {
+    let media = STORAGES.replace("'cold'", "'archive'");
+    for (choice, leaves_s3) in [(Some("frost"), true), (None, false)] {
+        let (_project, mut state, _session) = fixture(&media).await;
+        Arc::get_mut(&mut state)
+            .expect("state not shared yet")
+            .media_backends
+            .remove("archive");
+        let admin = administrator(&state).await;
+        choose(&state, "news", choice).await;
+        let (status, change) = private_change(&state, &admin, "news").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(change, changes(leaves_s3, true, 0), "{choice:?}");
+    }
+}

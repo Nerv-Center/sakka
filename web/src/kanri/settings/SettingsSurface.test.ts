@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { config, flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config, enableAutoUnmount, flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo } from '@/api/types'
@@ -13,6 +13,8 @@ vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), triggerBuild: vi.fn(async () => ({})),
   lastRestartRequired: { value: [] },
 }))
+
+enableAutoUnmount(afterEach)
 
 const SPACE = {
   slug: 'tech', name: 'Tech', description: null, theme: null, space_type: 'blog',
@@ -236,5 +238,120 @@ describe('space area boundaries', () => {
     expect(wrapper.emitted('permission-denied')).toHaveLength(1)
     expect((wrapper.get('[data-setting-id="name"] input').element as HTMLInputElement).value).toBe('My draft')
     expect(wrapper.get('[data-setting-id="name"]').text()).toContain('Customization is restricted')
+  })
+})
+
+describe('SettingsSurface, making a space private', () => {
+  const REFUSED = 'Nobody can upload files here until an administrator adds local storage.'
+  const LOCAL = 'New files will go to local storage.'
+
+  function willChange(leaves_s3: boolean, private_uploads_refused: boolean, s3_files: number) {
+    vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({
+      values: VALUES,
+      private_change: { leaves_s3, private_uploads_refused, s3_files },
+    })
+  }
+
+  async function pickPrivate() {
+    const wrapper = await mountSurface(SPACE, 'settings')
+    const row = wrapper.get('[data-setting-id="visibility"]')
+    const option = (name: string) => row.findAll('[role="radio"]').find(radio => radio.text() === name)!
+    const picked = () => row.findAll('[role="radio"]').find(radio => radio.attributes('aria-checked') === 'true')!.text()
+    return { wrapper, row, option, picked, pick: async () => {
+      await option('Private').trigger('click')
+      await flushPromises()
+    } }
+  }
+
+  const inBody = <T extends Element>(selector: string) => document.body.querySelector<T>(selector)
+  const dialog = () => inBody('dialog')
+  const lines = () => [...dialog()!.querySelectorAll('p')].map(line => line.textContent!.trim())
+  async function click(testid: 'confirm-modal-confirm' | 'confirm-modal-cancel') {
+    inBody<HTMLButtonElement>(`[data-testid="${testid}"]`)!.click()
+    await flushPromises()
+  }
+
+  it.each([
+    [true, false, 1284, [LOCAL, '1,284 files already in this space can still be opened by anyone with the link.']],
+    [true, false, 1, [LOCAL, '1 file already in this space can still be opened by anyone with the link.']],
+    [true, false, 0, [LOCAL]],
+    [true, true, 0, [REFUSED]],
+    [true, true, 2, [REFUSED, '2 files already in this space can still be opened by anyone with the link.']],
+    [false, false, 2, ['2 files already in this space can still be opened by anyone with the link.']],
+  ])('asks first: leaves S3 %s, refused %s, %i files', async (leaves, refused, files, expected) => {
+    const { pick } = await pickPrivate()
+    willChange(leaves, refused, files)
+    await pick()
+    expect(dialog()!.textContent).toContain('Make this space private?')
+    expect(lines()).toEqual(expected)
+    const confirm = inBody('[data-testid="confirm-modal-confirm"]')!
+    expect(confirm.textContent!.trim()).toBe('Make private')
+    expect(confirm.className).toContain('btn-primary')
+    expect(inBody('[data-testid="confirm-modal-cancel"]')!.textContent!.trim()).toBe('Cancel')
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+  })
+
+  it('saves the visibility after the confirmation', async () => {
+    const { pick, picked } = await pickPrivate()
+    willChange(true, false, 0)
+    await pick()
+    await click('confirm-modal-confirm')
+    expect(patchSpaceSettings).toHaveBeenCalledOnce()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { visibility: 'private' })
+    expect(picked()).toBe('Private')
+    expect(dialog()).toBeNull()
+  })
+
+  it('keeps the old visibility after Cancel', async () => {
+    const { pick, picked } = await pickPrivate()
+    willChange(true, false, 3)
+    await pick()
+    await click('confirm-modal-cancel')
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+    expect(picked()).toBe('Public')
+    expect(dialog()).toBeNull()
+  })
+
+  it('saves at once when nothing of the space is on S3', async () => {
+    const { pick, picked } = await pickPrivate()
+    willChange(false, false, 0)
+    await pick()
+    expect(dialog()).toBeNull()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { visibility: 'private' })
+    expect(picked()).toBe('Private')
+  })
+
+  it('saves another visibility without reading what private would change', async () => {
+    const { option } = await pickPrivate()
+    await option('Unlisted').trigger('click')
+    await flushPromises()
+    expect(getSpaceScopedSettings).toHaveBeenCalledOnce()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { visibility: 'unlisted' })
+  })
+
+  it('shows the error of a failed read, saves nothing, and reads again on Retry', async () => {
+    const { pick, picked, row } = await pickPrivate()
+    vi.mocked(getSpaceScopedSettings).mockRejectedValueOnce(new Error('settings are unreadable'))
+    await pick()
+    expect(row.text()).toContain('settings are unreadable')
+    expect(picked()).toBe('Public')
+    expect(dialog()).toBeNull()
+
+    willChange(true, false, 0)
+    await row.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+    expect(dialog()).not.toBeNull()
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('SettingsSurface, an answer without what private would change', () => {
+  it('counts as a failed read and saves nothing', async () => {
+    const wrapper = await mountSurface(SPACE, 'settings')
+    const row = wrapper.get('[data-setting-id="visibility"]')
+    await row.findAll('[role="radio"]').find(radio => radio.text() === 'Private')!.trigger('click')
+    await flushPromises()
+    expect(row.text()).toContain('Could not load settings. Reload the page to try again.')
+    expect(patchSpaceSettings).not.toHaveBeenCalled()
   })
 })
