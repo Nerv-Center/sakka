@@ -79,6 +79,22 @@ describe('FontManager delete', () => {
     expect(w.emitted('refresh')).toHaveLength(2)
   })
 
+  it('takes the deleted file off the list, not one chosen meanwhile', async () => {
+    let answer!: () => void
+    vi.mocked(deleteThemeFont).mockReturnValueOnce(new Promise<void>(resolve => { answer = resolve }) as never)
+    const file = (filename: string) => ({ filename, format: 'woff2', weight: '400', style: 'normal', size: 4096 })
+    const w = mount(FontManager, {
+      props: { families: [{ family: 'Inter', files: [file('a.woff2'), file('b.woff2')] }], themeSlug: 'my-theme', readOnly: false },
+      global: { plugins: [i18n], stubs: { teleport: true } },
+    })
+    await w.get('[aria-label="Delete a.woff2"]').trigger('click')
+    await press(w)
+    await w.get('[aria-label="Delete b.woff2"]').trigger('click')
+    answer()
+    await flushPromises()
+    expect(w.findAll('.font-mono').map(f => f.text())).toEqual(['b.woff2'])
+  })
+
   it('takes each deleted file off the list before the list has reloaded, until it is uploaded again', async () => {
     const file = (filename: string) => ({ filename, format: 'woff2', weight: '400', style: 'normal', size: 4096 })
     const w = mount(FontManager, {

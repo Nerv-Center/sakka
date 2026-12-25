@@ -70,11 +70,12 @@ function askDelete(filename: string) {
 }
 
 async function confirmDelete() {
-  if (!pendingDelete.value) return
+  const filename = pendingDelete.value
+  if (!filename) return
   deleteError.value = ''
   deleting.value = true
   try {
-    await deleteThemeFont(props.themeSlug, pendingDelete.value)
+    await deleteThemeFont(props.themeSlug, filename)
   } catch (e: unknown) {
     deleteError.value = toErrorMessage(e, t('theme.fontManager.deleteFailed'))
     return
@@ -82,7 +83,7 @@ async function confirmDelete() {
     deleting.value = false
   }
   // The file is gone, so a failed build is reported in the panel instead.
-  deletedFiles.value.add(pendingDelete.value)
+  deletedFiles.value.add(filename)
   pendingDelete.value = null
   error.value = ''
   emit('refresh')
