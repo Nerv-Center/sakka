@@ -327,6 +327,15 @@ describe('theme create that fails', () => {
     expect(modal.props('initialFocus')).toBe('input')
   })
 
+  it('names its fields after their labels', async () => {
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    const label = modal.findAll('label').find(l => l.text() === 'Name')!
+    expect(label.attributes('for')).toBe(modal.get('input[type="text"]').attributes('id'))
+    expect(label.attributes('for')).toBeTruthy()
+  })
+
   it('keeps the name of the page button while the dialog is open', async () => {
     const wrapper = await render()
     await pageButton(wrapper).trigger('click')

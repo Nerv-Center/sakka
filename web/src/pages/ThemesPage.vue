@@ -379,8 +379,9 @@ const themeFromOptions = computed(() => [
       <ErrorBanner v-if="createError" role="alert" :message="createError" @dismiss="createError = ''" />
       <div class="create-row">
         <div class="create-field grow">
-          <label>{{ t('pages.themesPage.createModal.labelName') }}</label>
+          <label for="new-theme-name">{{ t('pages.themesPage.createModal.labelName') }}</label>
           <input
+            id="new-theme-name"
             v-model="newThemeName"
             type="text"
             :placeholder="t('pages.themesPage.createModal.namePlaceholder')"
