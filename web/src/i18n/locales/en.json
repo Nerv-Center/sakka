@@ -2361,6 +2361,8 @@
         "stateExpired": "Sign-in session expired — please try again.",
         "invalidState": "Invalid sign-in session — please try again.",
         "userError": "Could not create or find your account.",
+        "mfaRequired": "This network requires two-factor authentication. Contact an administrator.",
+        "mfaNotSetUp": "This account needs two-factor authentication to sign in from this network. Set it up on the server with: sakka setup totp USERNAME",
         "generic": "Sign-in error: {code}"
       },
       "setupTokenInvalid": "Setup token is invalid, expired, or setup is already complete. Check the token printed by the server, or sign in.",
