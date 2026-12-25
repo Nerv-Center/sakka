@@ -8,18 +8,29 @@
 use crate::post_documents::PostLocation;
 use crate::{Db, Pool, sq};
 
-/// What [`managed_time`] reads beside the document head `h`: its live version
-/// `v`, the index row `lp` of its live copy and its open schedule `sch`.
+/// What [`managed_time`] and [`LIVE_DRAFT`] read beside the document head `h`:
+/// its live version `v`, the index row `lp` of its live copy, its open schedule
+/// `sch`, and `gone` while the post is taken off the site and no build has
+/// replaced its live version.
 pub(super) const LIVE_JOINS: &str =
     "LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version
  LEFT JOIN posts lp ON h.live_version IS NOT NULL AND lp.space=h.space AND lp.category=h.category AND lp.slug=h.slug
- LEFT JOIN post_document_schedules sch ON sch.post_id=h.post_id AND sch.state IN ('waiting','blocked')";
+ LEFT JOIN post_document_schedules sch ON sch.post_id=h.post_id AND sch.state IN ('waiting','blocked')
+ LEFT JOIN post_public_retirements gone ON gone.post_id=h.post_id";
+
+/// Whether the live copy of the document head `h` is a draft. NULL for a post
+/// without a live version, unless it was taken off the site. The live version
+/// of a post that was taken off the site still says that it is public; its
+/// index row already says what the build makes of it, and a post without that
+/// row is a draft. Needs [`LIVE_JOINS`].
+pub(super) const LIVE_DRAFT: &str =
+    "CASE WHEN gone.post_id IS NULL THEN v.draft ELSE COALESCE(lp.draft,TRUE) END";
 
 /// The blocked time of the document head `h`, or NULL. Needs [`LIVE_JOINS`].
 pub(super) fn managed_time() -> String {
     format!(
         "CASE WHEN sch.state='waiting' THEN NULL WHEN {} THEN lp.publish_at \
-         WHEN sch.state='blocked' AND COALESCE(v.draft,TRUE)=TRUE THEN sch.due_at ELSE NULL END",
+         WHEN sch.state='blocked' AND COALESCE({LIVE_DRAFT},TRUE)=TRUE THEN sch.due_at ELSE NULL END",
         crate::reach::refused_schedule("lp")
     )
 }

@@ -525,6 +525,7 @@ fn a_waiting_schedule_shows_over_an_invalid_publish_time() {
         live: Some(crate::post_documents::status::LiveStatusInput {
             version: 1,
             draft: false,
+            withdrawn: false,
             publish_at: Some("soon"),
             publish_hash: "hash",
             published_at: 0,

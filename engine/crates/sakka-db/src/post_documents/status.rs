@@ -90,7 +90,10 @@ pub fn file_status(
 
 pub(crate) struct LiveStatusInput<'a> {
     pub version: i64,
+    /// [`schedule_blocked::LIVE_DRAFT`].
     pub draft: bool,
+    /// The post was taken off the site, and no build has replaced this version.
+    pub withdrawn: bool,
     pub publish_at: Option<&'a str>,
     pub publish_hash: &'a str,
     pub published_at: i64,
@@ -114,6 +117,8 @@ pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
         status = file_status(live.draft, live.publish_at, false, now);
         status.draft_differs = input.draft_publish_hash != Some(live.publish_hash);
         status.live_changed = status.draft_differs && input.live_version != input.base_version;
+        // Readers have no version of it, so publishing even the same text shows it.
+        status.draft_differs |= live.withdrawn && !live.draft;
         status.live = Some(LiveInfo {
             version: live.version,
             published_at: live.published_at,
@@ -137,12 +142,20 @@ pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
 #[derive(sqlx::FromRow)]
 struct StoredLive {
     version: i64,
-    draft: bool,
     raw_post: String,
     publish_hash: String,
     published_at: i64,
     person_id: Option<i64>,
     person_name: Option<String>,
+}
+
+/// What the tables beside the head say of a post.
+#[derive(sqlx::FromRow)]
+struct Placed {
+    live_draft: Option<bool>,
+    withdrawn: bool,
+    row_publish_at: Option<String>,
+    blocked_at: Option<String>,
 }
 
 pub(crate) async fn status_for(
@@ -156,8 +169,17 @@ pub(crate) async fn status_for(
     let stored_live: StoredLive;
     let live_envelope;
     let draft_hash;
+    let placed: Placed = sqlx::query_as(sq(&format!(
+        "SELECT {} AS live_draft,gone.post_id IS NOT NULL AS withdrawn,lp.publish_at AS row_publish_at,{} AS blocked_at FROM post_document_heads h {} WHERE h.post_id=$1",
+        schedule_blocked::LIVE_DRAFT,
+        schedule_blocked::managed_time(),
+        schedule_blocked::LIVE_JOINS
+    )))
+    .bind(post)
+    .fetch_one(&mut *conn)
+    .await?;
     let live = if let Some(version) = head.live_version {
-        stored_live = sqlx::query_as(sq("SELECT v.version,v.draft,v.raw_post,v.publish_hash,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND v.version=$2"))
+        stored_live = sqlx::query_as(sq("SELECT v.version,v.raw_post,v.publish_hash,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND v.version=$2"))
             .bind(post).bind(version).fetch_optional(&mut *conn).await?
             .ok_or(DocumentError::Missing)?;
         live_envelope = SourceEnvelope::parse(stored_live.raw_post)?;
@@ -181,8 +203,13 @@ pub(crate) async fn status_for(
         });
         Some(LiveStatusInput {
             version: stored_live.version,
-            draft: stored_live.draft,
-            publish_at: live_envelope.metadata().publish_at.as_deref(),
+            draft: placed.live_draft.unwrap_or_default(),
+            withdrawn: placed.withdrawn,
+            publish_at: if placed.withdrawn {
+                placed.row_publish_at.as_deref()
+            } else {
+                live_envelope.metadata().publish_at.as_deref()
+            },
             publish_hash: &stored_live.publish_hash,
             published_at: stored_live.published_at,
             published_by: stored_live
@@ -204,14 +231,6 @@ pub(crate) async fn status_for(
         .await?
         .ok_or(DocumentError::Missing)?,
     );
-    let blocked_at: Option<String> = sqlx::query_scalar(sq(&format!(
-        "SELECT {} FROM post_document_heads h {} WHERE h.post_id=$1",
-        schedule_blocked::managed_time(),
-        schedule_blocked::LIVE_JOINS
-    )))
-    .bind(post)
-    .fetch_one(&mut *conn)
-    .await?;
     Ok(status_from(
         StatusInput {
             live,
@@ -221,7 +240,7 @@ pub(crate) async fn status_for(
             waiting_due_at: schedule
                 .filter(|s| s.state == PostScheduleState::Waiting)
                 .map(|s| s.due_at.as_str()),
-            blocked_at: blocked_at.as_deref(),
+            blocked_at: placed.blocked_at.as_deref(),
             draft_saved_at,
         },
         now,

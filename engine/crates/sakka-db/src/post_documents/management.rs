@@ -111,6 +111,7 @@ async fn list(
                     Some(LiveStatusInput {
                         version,
                         draft: live_draft.unwrap_or_default(),
+                        withdrawn: row.try_get("status_withdrawn")?,
                         publish_at: live_publish_at.as_deref(),
                         publish_hash: live_hash.as_deref().ok_or_else(catalog::corrupt)?,
                         published_at: row.try_get("status_published_at")?,

@@ -62,9 +62,11 @@ pub(super) async fn require_legacy_write(
     };
     let live = !file_removed
         && live_draft.is_some_and(|draft| match document.status.state {
-            PostState::Draft => false,
-            // The tick makes its live copy a draft once the time has passed.
-            PostState::ScheduleBlocked => !draft,
+            // The live copy of a post that was taken off the site is no draft
+            // until a build has replaced it, and only the document editor can
+            // go on with the post. The tick makes the live copy of a blocked
+            // post a draft once the time has passed.
+            PostState::Draft | PostState::ScheduleBlocked => !draft,
             PostState::Published | PostState::Scheduled | PostState::InvalidPublishAt => true,
         });
     Ok(LegacyTarget::Record {
