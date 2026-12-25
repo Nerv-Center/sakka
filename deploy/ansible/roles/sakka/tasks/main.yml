@@ -10,6 +10,42 @@
     name: podman
     state: present
 
+# First, while nothing the running container uses has changed. Podman
+# refuses an address range the server already uses, and the run stops here.
+- name: Render sakka.network Quadlet
+  ansible.builtin.template:
+    src: sakka.network.j2
+    dest: "{{ sakka_quadlet_dir }}/sakka.network"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - sakka systemd reload
+    - sakka restart
+
+- name: "Create the Podman network (fails if {{ sakka_network_subnet }} is already in use)"
+  ansible.builtin.systemd:
+    name: sakka-network.service
+    state: started
+    daemon_reload: true
+  when: not sakka_skip_runtime | default(false)
+
+# Podman keeps a network that already exists, whatever its addresses are.
+# With another gateway, Sakka would not see the visitors' addresses.
+- name: "Check that the network's gateway is {{ sakka_network_gateway }} (the role's defaults say how to change it)"
+  ansible.builtin.command:
+    argv:
+      - podman
+      - network
+      - inspect
+      - sakka
+      - --format
+      - "{% raw %}{{ (index .Subnets 0).Gateway }}{% endraw %}"
+  register: sakka_network_inspect
+  changed_when: false
+  failed_when: sakka_network_inspect.stdout != sakka_network_gateway
+  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+
 - name: Ensure state directory tree exists
   ansible.builtin.file:
     path: "{{ item }}"
@@ -81,17 +117,6 @@
       Bearer <token>` for CLI/script access. Browser sessions use
       separate cookie auth — this is the master key for automation.
       ───────────────────────────────────────────────────────────────────
-
-- name: Render sakka.network Quadlet
-  ansible.builtin.template:
-    src: sakka.network.j2
-    dest: "{{ sakka_quadlet_dir }}/sakka.network"
-    owner: root
-    group: root
-    mode: "0644"
-  notify:
-    - sakka systemd reload
-    - sakka restart
 
 - name: Render sakka.container Quadlet
   ansible.builtin.template:

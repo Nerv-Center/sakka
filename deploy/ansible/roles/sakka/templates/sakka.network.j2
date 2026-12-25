@@ -14,7 +14,8 @@ Subnet={{ sakka_network_subnet }}
 Gateway={{ sakka_network_gateway }}
 
 # Podman gives traffic from its other networks the gateway address too.
-# Strict isolation blocks that traffic, so only the host has this address.
+# Strict isolation blocks that traffic. Every process on the host still has
+# this address and can name any client.
 Options=isolate=strict
 
 # Resolve names with the host's servers, like Podman's default network.
