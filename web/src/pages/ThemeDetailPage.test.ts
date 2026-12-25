@@ -30,7 +30,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { getThemeManifest } from '@/api/theme-manifest'
-import { createTheme, deleteTheme, getComponentConfig, getThemeOverrides, listComponents, putThemeTokens, waitForBuild } from '@/api/client'
+import { createTheme, deleteTheme, getComponentConfig, getSettings, getThemeOverrides, listComponents, putThemeTokens, waitForBuild } from '@/api/client'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import ThemeDetailPage from './ThemeDetailPage.vue'
@@ -47,6 +47,14 @@ async function render() {
   } })
   await flushPromises()
   return wrapper
+}
+
+/** A request whose answer the test gives. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
 }
 
 async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
@@ -174,6 +182,7 @@ describe('theme page Reset', () => {
     expect(modal.findAll('p').map(p => p.text())).toEqual(['Its saved colors, fonts and other theme values are deleted.', 'This cannot be undone.'])
     expect(putThemeTokens).not.toHaveBeenCalled()
     expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Reset')
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(new Promise(() => {}))
     await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
     expect(putThemeTokens).toHaveBeenCalledExactlyOnceWith('harbour', { light: {}, dark: {} }, 'space.anime')
@@ -259,6 +268,124 @@ describe('theme page dialogs when the slug changes', () => {
   })
 })
 
+describe('theme page reloads', () => {
+  afterEach(() => {
+    for (const mock of [getThemeOverrides, getThemeManifest, getSettings, putThemeTokens]) vi.mocked(mock).mockReset()
+  })
+
+  type Overrides = Awaited<ReturnType<typeof getThemeOverrides>>
+  /** A space row with one changed setting per colour. */
+  const scopes = (...colors: string[]) => ({
+    base: { 'color.paper': '#fafafa', 'color.ink': '#222222' }, baseDark: {},
+    scopes: [{ scope: 'space.anime', name: 'Anime', kind: 'space', overrides: Object.fromEntries(colors.map((c, i) => [['color.paper', 'color.ink'][i], c])), overridesDark: {} }],
+  }) as unknown as Overrides
+  const count = (wrapper: VueWrapper) => wrapper.findAll('.row .count').map(c => c.text())
+
+  async function renderAnime() {
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce(scopes('#dddddd'))
+    const wrapper = await render()
+    await wrapper.get('button.assign-btn').trigger('click')
+    return wrapper
+  }
+  /** Start a reload the way a changed assignment does. */
+  function startReload(wrapper: VueWrapper) {
+    const answer = deferred<Overrides>()
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(answer.promise)
+    wrapper.getComponent(AssignThemeModal).vm.$emit('changed')
+    return answer
+  }
+  async function reset(wrapper: VueWrapper) {
+    await wrapper.get('.row button.ghost').trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('keeps a row reset when an older reload answers with its old values', async () => {
+    const wrapper = await renderAnime()
+    const older = startReload(wrapper)
+    const newer = deferred<Overrides>()
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(newer.promise)
+    await reset(wrapper)
+    expect(count(wrapper)).toEqual(['0'])
+    older.resolve(scopes('#dddddd'))
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['0'])
+    newer.resolve(scopes())
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['0'])
+  })
+
+  it('empties the row now shown when a reload replaced it while Reset was open', async () => {
+    const wrapper = await renderAnime()
+    await wrapper.get('.row button.ghost').trigger('click')
+    startReload(wrapper).resolve(scopes('#dddddd', '#111111'))
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['2'])
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(new Promise(() => {}))
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['0'])
+  })
+
+  it('shows the newest of two reloads that answer in reverse order', async () => {
+    const wrapper = await renderAnime()
+    const older = startReload(wrapper)
+    const newer = startReload(wrapper)
+    newer.resolve(scopes('#dddddd', '#111111'))
+    await flushPromises()
+    older.resolve(scopes())
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['2'])
+  })
+
+  it('keeps the rows and labels when a reload fails, and shows the error on the page', async () => {
+    vi.mocked(getThemeManifest).mockResolvedValueOnce({ editable: { 'color.paper': { control: 'color', label: 'Background' } } } as never)
+    const wrapper = await renderAnime()
+    vi.mocked(getThemeManifest).mockRejectedValueOnce(new Error('manifest unreachable'))
+    startReload(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(count(wrapper)).toEqual(['1'])
+    expect(wrapper.get('.row .tk').text()).toBe('Background')
+    expect(wrapper.text()).toContain('server unreachable')
+  })
+
+  it('shows a failed settings request of a changed assignment on the page', async () => {
+    const wrapper = await renderAnime()
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error('settings unreachable'))
+    startReload(wrapper).resolve(scopes('#dddddd'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('settings unreachable')
+  })
+
+  it('does not report the failure of an older reload', async () => {
+    const wrapper = await renderAnime()
+    const older = startReload(wrapper)
+    startReload(wrapper).resolve(scopes('#dddddd'))
+    await flushPromises()
+    older.reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
+  })
+
+  it('closes Reset and reports a failed reload after it on the page', async () => {
+    const wrapper = await renderAnime()
+    vi.mocked(getThemeOverrides).mockRejectedValueOnce(new Error('server unreachable'))
+    await reset(wrapper)
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(count(wrapper)).toEqual(['0'])
+    expect(wrapper.text()).toContain('server unreachable')
+  })
+
+  it('never shows the old theme\'s rows when the new theme fails to load', async () => {
+    const wrapper = await renderAnime()
+    vi.mocked(getThemeOverrides).mockRejectedValueOnce(new Error('server unreachable'))
+    route.value!.params.slug = 'other'
+    await flushPromises()
+    expect(wrapper.get('.ident-name').text()).toContain('other')
+    expect(wrapper.findAll('.row')).toHaveLength(0)
+  })
+})
+
 describe('theme page dark mode changes', () => {
   async function renderScopes(baseDark: Record<string, string>, scopes: unknown[]) {
     vi.mocked(getThemeOverrides).mockResolvedValueOnce({ base: { 'color.accent': '#2563eb' }, baseDark, scopes } as never)
@@ -271,6 +398,7 @@ describe('theme page dark mode changes', () => {
     ])
     expect(wrapper.get('.row .count').text()).toBe('1')
     await wrapper.get('.row button.ghost').trigger('click')
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(new Promise(() => {}))
     await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('.row .count').text()).toBe('0')

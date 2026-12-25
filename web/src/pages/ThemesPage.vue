@@ -58,8 +58,16 @@ const { loading } = usePageLoad(async () => {
   spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
+// Only the newest reload may change the page; an older one can answer later.
+let newestReload = 0
 async function reloadAssignments() {
-  assignments.value = await getThemeAssignments()
+  const run = ++newestReload
+  try {
+    const loaded = await getThemeAssignments()
+    if (run === newestReload) assignments.value = loaded
+  } catch (e: unknown) {
+    if (run === newestReload) error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
+  }
 }
 
 // The site default and homepage themes (Settings, Appearance), as the server

@@ -6,6 +6,7 @@ import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { createTheme, deleteTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
@@ -37,6 +38,14 @@ function card(wrapper: VueWrapper, slug: string) {
 async function openDialog(wrapper: VueWrapper, slug: string, title: string) {
   await card(wrapper, slug).get(`button[title="${title}"]`).trigger('click')
   return wrapper.getComponent(BaseModal)
+}
+
+/** A request whose answer the test gives. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
 }
 
 describe('theme gallery header', () => {
@@ -107,6 +116,50 @@ describe('theme space usage', () => {
     vi.mocked(listAdminSpaces).mockResolvedValueOnce([{ slug: 'solo', name: 'Solo' }])
     const wrapper = await render()
     expect(card(wrapper, 'vanilla-base').get('.theme-spaces').text()).toBe('1 space, by default')
+  })
+})
+
+describe('theme gallery after a changed assignment', () => {
+  type Assignments = Awaited<ReturnType<typeof getThemeAssignments>>
+  function change(wrapper: VueWrapper) {
+    const answer = deferred<Assignments>()
+    vi.mocked(getThemeAssignments).mockReturnValueOnce(answer.promise)
+    wrapper.getComponent(AssignThemeModal).vm.$emit('changed')
+    return answer
+  }
+  async function renderAssigned() {
+    vi.mocked(getThemeAssignments).mockResolvedValueOnce([['space.kyoto', 'terminal']])
+    const wrapper = await render()
+    await card(wrapper, 'terminal').get('button[title="Assign theme"]').trigger('click')
+    return wrapper
+  }
+  const terminalSpaces = (wrapper: VueWrapper) => card(wrapper, 'terminal').get('.theme-spaces').text()
+
+  it('shows the newest of two reloads that answer in reverse order', async () => {
+    const wrapper = await renderAssigned()
+    const older = change(wrapper)
+    change(wrapper).resolve([['space.example', 'terminal']])
+    await flushPromises()
+    older.resolve([])
+    await flushPromises()
+    expect(terminalSpaces(wrapper)).toBe('example')
+  })
+
+  it('keeps the assignments and shows the error when the reload fails', async () => {
+    const wrapper = await renderAssigned()
+    change(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(terminalSpaces(wrapper)).toBe('kyoto')
+    expect(wrapper.text()).toContain('server unreachable')
+  })
+
+  it('does not report the failure of an older reload', async () => {
+    const wrapper = await renderAssigned()
+    const older = change(wrapper)
+    change(wrapper).resolve([])
+    older.reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
   })
 })
 

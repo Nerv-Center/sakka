@@ -50,28 +50,30 @@ const chromeOverrideCount = computed(() =>
   chromeOverrides.value.reduce((n, c) => n + c.keys.length, 0),
 )
 
-async function loadChromeOverrides() {
+async function fetchChromeOverrides(theme: string) {
   try {
     const comps = await listComponents()
     const entries = await Promise.all(comps.map(async (c) => {
-      const st = await getComponentConfig(c.name, slug.value)
+      const st = await getComponentConfig(c.name, theme)
       const keys = Object.entries(st.sources)
         .filter(([, src]) => src === 'instance')
         .map(([key]) => key)
       return { name: c.name, label: c.label, keys }
     }))
-    chromeOverrides.value = entries.filter(e => e.keys.length > 0)
+    return entries.filter(e => e.keys.length > 0)
   } catch {
-    chromeOverrides.value = []
+    return []
   }
 }
 
 async function resetChrome(name: string, keys: string[]) {
+  const theme = slug.value
   busy.value = `chrome-${name}`
   error.value = ''
   try {
-    await updateComponentConfig(name, { reset: keys }, slug.value)
-    await loadChromeOverrides()
+    await updateComponentConfig(name, { reset: keys }, theme)
+    const overridden = await fetchChromeOverrides(theme)
+    if (slug.value === theme) chromeOverrides.value = overridden
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not reset component overrides. Try again.')
   } finally {
@@ -79,39 +81,65 @@ async function resetChrome(name: string, keys: string[]) {
   }
 }
 
+// Only the newest reload may change the page; an older one can answer later.
+let newestReload = 0
+
+/** Load the theme shown. A failure ends in the page's error banner. */
 async function reload() {
-  // Token data may be absent for a non-tokenized (file) theme — degrade rather
-  // than fail the whole page.
+  const run = ++newestReload
+  const isOld = () => run !== newestReload
+  const theme = slug.value
+  const failures: unknown[] = []
   try {
-    data.value = await getThemeOverrides(slug.value)
-  } catch {
-    data.value = null
+    // Token data may be absent for a non-tokenized (file) theme: that is an
+    // error only for a theme whose data was already loaded, and then the
+    // loaded data stays.
+    try {
+      const overrides = await getThemeOverrides(theme)
+      if (isOld()) return
+      data.value = overrides
+    } catch (e: unknown) {
+      if (data.value) failures.push(e)
+    }
+    try {
+      const loaded = await getThemeManifest(theme)
+      if (isOld()) return
+      manifest.value = loaded
+    } catch (e: unknown) {
+      if (manifest.value) failures.push(e)
+    }
+    // The site default is set in Settings, Appearance; the server resolves it.
+    const settings = await getSettings()
+    if (isOld()) return
+    isDefault.value = (settings.config.default_theme ?? 'vanilla-base') === theme
+    const overridden = await fetchChromeOverrides(theme)
+    if (isOld()) return
+    chromeOverrides.value = overridden
+  } catch (e: unknown) {
+    failures.push(e)
   }
-  try {
-    manifest.value = await getThemeManifest(slug.value)
-  } catch {
-    manifest.value = null
-  }
-  // The site default is set in Settings, Appearance; the server resolves it.
-  const settings = await getSettings()
-  isDefault.value = (settings.config.default_theme ?? 'vanilla-base') === slug.value
-  await loadChromeOverrides()
+  if (isOld()) return
+  switchingTheme.value = false
+  if (failures.length) error.value = toErrorMessage(failures[0], 'Could not load this page. Reload the page to try again.')
 }
 
 const { loading } = usePageLoad(reload, error)
+// The page has no data between a slug change and the end of its reload.
+const switchingTheme = ref(false)
 
 // The page stays mounted when it moves to another theme (Duplicate opens the
 // copy), so load that theme. An open dialog was about the old one.
-watch(slug, async () => {
+watch(slug, () => {
   showAssign.value = false
   showDuplicate.value = false
   showDelete.value = false
   closeReset()
-  try {
-    await reload()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
-  }
+  data.value = null
+  manifest.value = null
+  isDefault.value = false
+  chromeOverrides.value = []
+  switchingTheme.value = true
+  void reload()
 })
 
 // ── Identity ────────────────────────────────────────────────────────────────
@@ -216,6 +244,8 @@ async function confirmReset() {
     row.overridesDark = {}
   }
   if (resetting.value === target) closeReset()
+  // A new run, so an older one cannot bring the deleted values back.
+  void reload()
 }
 async function openDuplicate(theme: ThemeInfo) {
   showDuplicate.value = false
@@ -242,7 +272,7 @@ async function doExport() {
 
 <template>
   <div class="theme-workspace flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" :text="t('pages.themeDetailPage.loading')" />
+    <LoadingPlaceholder v-if="loading || switchingTheme" :text="t('pages.themeDetailPage.loading')" />
 
     <template v-else>
       <!-- Breadcrumb -->
