@@ -32,6 +32,7 @@ const { t } = useI18n()
     <slot />
     <button
       v-if="dismissible"
+      type="button"
       class="error-banner-dismiss ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs"
       @click="$emit('dismiss')"
     >
