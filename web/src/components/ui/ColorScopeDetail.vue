@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -14,11 +15,15 @@ defineEmits<{
   change: [name: string, value: string]
   'open-picker': [name: string, event: MouseEvent]
 }>()
+
+const backButton = ref<HTMLButtonElement | null>(null)
+defineExpose({ focusBack: () => backButton.value?.focus() })
 </script>
 
 <template>
   <div>
     <button
+      ref="backButton"
       class="text-xs text-admin-accent hover:text-admin-accent mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
       @click="$emit('back')"
     >

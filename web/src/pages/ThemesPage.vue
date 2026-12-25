@@ -38,6 +38,7 @@ const showNewTheme = ref(false)
 const newThemeName = ref('')
 const newThemeFrom = ref('')
 const creatingTheme = ref(false)
+const filterBar = ref<InstanceType<typeof FilterBar> | null>(null)
 const deletingTheme = ref<string | null>(null)
 const duplicatingTheme = ref<string | null>(null)
 const search = ref('')
@@ -172,6 +173,10 @@ function removeDeletedTheme(slug: string) {
   themeList.value = themeList.value.filter(x => x.slug !== slug)
 }
 
+function searchField(): HTMLElement | null {
+  return filterBar.value?.$el.querySelector('input') ?? null
+}
+
 function showDuplicate(theme: ThemeInfo) {
   duplicatingTheme.value = null
   addTheme(theme)
@@ -249,6 +254,7 @@ const themeFromOptions = computed(() => [
       <!-- Search -->
       <FilterBar
         v-if="themeList.length > 2"
+        ref="filterBar"
         v-model:search="search"
         class="mb-4"
         search-class="w-full max-w-xs"
@@ -401,6 +407,7 @@ const themeFromOptions = computed(() => [
   <DeleteThemeDialog
     v-if="deletingTheme"
     :theme="deletingTheme"
+    :fallback-focus="searchField"
     @deleted="removeDeletedTheme(deletingTheme)"
     @close="deletingTheme = null"
   />

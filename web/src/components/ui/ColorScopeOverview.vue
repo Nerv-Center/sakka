@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 export interface ColorGroup {
@@ -7,17 +8,25 @@ export interface ColorGroup {
   colors: { name: string; label: string; value: string }[]
 }
 
-defineProps<{
+const props = defineProps<{
   groups: ColorGroup[]
 }>()
 
 defineEmits<{ select: [groupName: string] }>()
 
 const { t } = useI18n()
+
+const root = ref<HTMLElement | null>(null)
+/** Move the focus to a group's button. */
+function focusGroup(name: string) {
+  const index = props.groups.findIndex(group => group.name === name)
+  root.value?.querySelectorAll('button')[index]?.focus()
+}
+defineExpose({ focusGroup })
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <div ref="root" class="flex flex-col gap-2">
     <button
       v-for="group in groups"
       :key="group.name"

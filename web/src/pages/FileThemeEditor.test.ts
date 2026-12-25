@@ -203,10 +203,10 @@ describe('page background colour', () => {
     template: '<div><slot name="toolbar-start" /><slot name="config" /><button data-testid="stub-save" @click="$emit(\'save\')" /></div>',
   })
 
-  async function mountPanels(tokenMode: boolean) {
+  async function mountPanels(tokenMode: boolean, componentColors: Record<string, string> = {}) {
     vi.mocked(client.listSpaces).mockResolvedValue([])
     vi.mocked(client.getSettings).mockResolvedValue({ config: {} } as never)
-    vi.mocked(client.getComponentConfig).mockResolvedValue({ values: {} } as never)
+    vi.mocked(client.getComponentConfig).mockResolvedValue({ values: componentColors } as never)
     vi.mocked(client.listThemeFonts).mockResolvedValue([])
     vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
     vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
@@ -218,6 +218,7 @@ describe('page background colour', () => {
       overrides: {}, darkOverrides: {},
     } as never)
     const wrapper = mount(FileThemeEditor, {
+      attachTo: document.body,
       props: { tokenMode },
       global: {
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
@@ -252,6 +253,22 @@ describe('page background colour', () => {
     expect(client.putThemeTokens).toHaveBeenCalledWith(
       'my-theme', { light: { 'color.paper': '#ffeedd' }, dark: { 'color.paper': '#101820' } }, 'default',
     )
+    wrapper.unmount()
+  })
+
+  // The pressed button is replaced by the other view, which would drop the focus.
+  it('moves the focus to Back in an opened group, and back to that group\'s button', async () => {
+    const wrapper = await mountPanels(true, { placeholder_bg: '#111111' })
+    const groups = () => wrapper.findAll<HTMLButtonElement>('.color-scope-card')
+    expect(groups().map(g => g.get('.font-semibold').text())).toEqual(['Site', 'Spoiler'])
+    groups()[1]!.element.focus()
+    await groups()[1]!.trigger('click')
+    await flushPromises()
+    const back = wrapper.getComponent({ name: 'ColorScopeDetail' }).get('button')
+    expect(document.activeElement === back.element).toBe(true)
+    await back.trigger('click')
+    await flushPromises()
+    expect(document.activeElement === groups()[1]!.element).toBe(true)
     wrapper.unmount()
   })
 

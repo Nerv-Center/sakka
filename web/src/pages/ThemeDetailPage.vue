@@ -213,7 +213,11 @@ const iconFor: Record<string, string> = {
 function edit(scope: string) {
   router.push(`/admin/themes/${slug.value}/edit?scope=${encodeURIComponent(scope)}`)
 }
-function askReset(row: ThemeScopeOverrides) {
+// The Edit button of the row Reset was opened from. It takes the focus after a
+// reset, because the row's Reset button goes with its last change.
+let resetRowEdit: HTMLElement | null = null
+function askReset(row: ThemeScopeOverrides, event: MouseEvent) {
+  resetRowEdit = (event.currentTarget as HTMLElement).closest('.row')?.querySelector<HTMLElement>('.edit') ?? null
   resetError.value = ''
   resetting.value = { theme: slug.value, scope: row.scope, name: row.name }
 }
@@ -383,7 +387,7 @@ async function doExport() {
           </div>
           <div class="row-actions">
             <span class="count" :class="{ zero: !deviations(s).length }">{{ deviations(s).length }}</span>
-            <button v-if="deviations(s).length" class="ghost" @click="askReset(s)">{{ t('pages.themeDetailPage.reset') }}</button>
+            <button v-if="deviations(s).length" class="ghost" @click="askReset(s, $event)">{{ t('pages.themeDetailPage.reset') }}</button>
             <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.edit') }}</button>
           </div>
         </div>
@@ -410,6 +414,7 @@ async function doExport() {
       :confirm-label="t('pages.themeDetailPage.reset')"
       :loading="resetPending"
       :dismissible="!resetPending"
+      :fallback-focus="() => resetRowEdit"
       @confirm="confirmReset"
       @cancel="closeReset"
     >

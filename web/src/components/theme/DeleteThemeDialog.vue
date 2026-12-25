@@ -7,7 +7,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
 
 /** Asks before deleting a theme and deletes it; a refusal shows its text and keeps the dialog open. */
-const props = defineProps<{ theme: string }>()
+const props = defineProps<{ theme: string; fallbackFocus?: () => HTMLElement | null }>()
 const emit = defineEmits<{ deleted: []; close: [] }>()
 const { t } = useI18n()
 
@@ -36,6 +36,7 @@ async function confirmDelete() {
     :confirm-label="t('common.delete')"
     :loading="deleting"
     :dismissible="!deleting"
+    :fallback-focus="fallbackFocus"
     @confirm="confirmDelete"
     @cancel="emit('close')"
   >

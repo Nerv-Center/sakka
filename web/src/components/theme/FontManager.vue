@@ -22,12 +22,16 @@ const emit = defineEmits<{
 const uploading = ref(false)
 const pendingDelete = ref<string | null>(null)
 const deleting = ref(false)
+// The file just deleted. Its button goes at once, before the list has reloaded.
+const deletedFile = ref('')
+const filePicker = ref<HTMLInputElement | null>(null)
 const deleteError = ref('')
 const error = ref('')
 const dragOver = ref(false)
 
 async function handleFiles(files: FileList | File[]) {
   error.value = ''
+  deletedFile.value = ''
   uploading.value = true
   try {
     for (const file of files) {
@@ -75,6 +79,7 @@ async function confirmDelete() {
     deleting.value = false
   }
   // The file is gone, so a failed build is reported in the panel instead.
+  deletedFile.value = pendingDelete.value
   pendingDelete.value = null
   error.value = ''
   emit('refresh')
@@ -114,7 +119,7 @@ function formatSize(bytes: number): string {
             <span class="text-admin-muted">{{ file.weight }}</span>
             <span class="text-admin-muted">{{ formatSize(file.size) }}</span>
             <button
-              v-if="!readOnly"
+              v-if="!readOnly && file.filename !== deletedFile"
               type="button"
               class="font-delete text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all"
               :aria-label="t('theme.fontManager.deleteFile', { filename: file.filename })"
@@ -138,17 +143,18 @@ function formatSize(bytes: number): string {
       @dragleave="dragOver = false"
       @drop.prevent="onDrop"
     >
-      <label class="cursor-pointer text-xs text-admin-muted hover:text-admin-fg">
+      <label class="font-picker relative cursor-pointer text-xs text-admin-muted hover:text-admin-fg">
         <span v-if="uploading">{{ t('theme.fontManager.uploading') }}</span>
         <span v-else>
           {{ t('theme.fontManager.dropOrBrowse') }}
           <span class="text-admin-accent underline">{{ t('theme.fontManager.browse') }}</span>
         </span>
         <input
+          ref="filePicker"
           type="file"
           accept=".woff2"
           multiple
-          class="hidden"
+          class="sr-only"
           :disabled="uploading"
           @change="onFileInput"
         >
@@ -168,6 +174,7 @@ function formatSize(bytes: number): string {
       :confirm-label="t('common.delete')"
       :loading="deleting"
       :dismissible="!deleting"
+      :fallback-focus="() => filePicker"
       @confirm="confirmDelete"
       @cancel="pendingDelete = null"
     >
@@ -179,6 +186,7 @@ function formatSize(bytes: number): string {
 </template>
 
 <style scoped>
+.font-picker:has(:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 /* Without hover there is no other way to find the button. */
 @media (hover: none) {
   .font-delete { opacity: 1; }

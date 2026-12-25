@@ -40,8 +40,11 @@ describe('FontManager delete', () => {
     const w = mount(FontManager, {
       props: { families: [{ family: 'Inter', files: [{ filename: 'inter.woff2', format: 'woff2', weight: '400', style: 'normal', size: 4096 }] }], themeSlug: 'my-theme', readOnly: false },
       global: { plugins: [i18n], stubs: { teleport: true } },
+      attachTo: document.body,
     })
-    await w.findAll('button').find(b => b.find('svg').exists())!.trigger('click')
+    const button = w.findAll('button').find(b => b.find('svg').exists())!
+    button.element.focus()
+    await button.trigger('click')
     return w
   }
   const press = async (w: Awaited<ReturnType<typeof openDelete>>) => {
@@ -74,6 +77,17 @@ describe('FontManager delete', () => {
     finish()
     await flushPromises()
     expect(w.emitted('refresh')).toHaveLength(2)
+  })
+
+  // The file's own button goes with the file.
+  it('moves the focus to the file picker after a delete', async () => {
+    const w = await openDelete()
+    await press(w)
+    const picker = w.get<HTMLInputElement>('input[type="file"]')
+    // A picker without a box cannot take the focus in a browser.
+    expect(picker.classes()).not.toContain('hidden')
+    expect(document.activeElement === picker.element).toBe(true)
+    w.unmount()
   })
 
   it('stays open with the error when the file is not deleted', async () => {

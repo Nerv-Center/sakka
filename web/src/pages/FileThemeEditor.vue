@@ -18,7 +18,7 @@ export function isBgOverridden(effect: string, backdrop: BackdropConfig | null):
 <script setup lang="ts">
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { patchPreview } from '@/composables/previewBridge'
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -264,6 +264,21 @@ const activeGroupVars = computed(() =>
 
 // --- Color drill-down state ---
 const colorDrillGroup = ref<string | null>(null)
+const colorOverview = ref<InstanceType<typeof ColorScopeOverview> | null>(null)
+const colorDetail = ref<InstanceType<typeof ColorScopeDetail> | null>(null)
+
+// Each view replaces the other, and with it the button that had the focus.
+async function openColorGroup(name: string) {
+  colorDrillGroup.value = name
+  await nextTick()
+  colorDetail.value?.focusBack()
+}
+async function closeColorGroup() {
+  const name = colorDrillGroup.value
+  colorDrillGroup.value = null
+  await nextTick()
+  if (name) colorOverview.value?.focusGroup(name)
+}
 
 /** Known component color fields — matches the Rust KeyDef registry. */
 const COMPONENT_COLOR_FIELDS: Record<string, { label: string; fields: { key: string; label: string }[] }> = {
@@ -820,8 +835,9 @@ function resetAll() {
 
             <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.colorsHeading') }}</h3>
             <ColorScopeOverview
+              ref="colorOverview"
               :groups="colorGroups"
-              @select="colorDrillGroup = $event"
+              @select="openColorGroup"
             />
           </template>
 
@@ -829,19 +845,21 @@ function resetAll() {
           <template v-else>
             <ColorScopeDetail
               v-if="colorDrillGroup === 'site'"
+              ref="colorDetail"
               group-label="Site"
               :colors="colorGroups.find(g => g.name === 'site')?.colors ?? []"
               :read-only="isReadOnly"
-              @back="colorDrillGroup = null"
+              @back="closeColorGroup"
               @change="tv.updateCssVar"
               @open-picker="openPickerAt"
             />
             <ColorScopeDetail
               v-else
+              ref="colorDetail"
               :group-label="colorGroups.find(g => g.name === colorDrillGroup)?.label ?? ''"
               :colors="colorGroups.find(g => g.name === colorDrillGroup)?.colors ?? []"
               :read-only="isReadOnly"
-              @back="colorDrillGroup = null"
+              @back="closeColorGroup"
               @change="handleColorScopeChange"
               @open-picker="openPickerAt"
             />

@@ -14,6 +14,8 @@ withDefaults(defineProps<{
   variant?: 'danger' | 'primary'
   loading?: boolean
   dismissible?: boolean
+  /** Where the focus goes on closing when the element that opened the modal is gone. */
+  fallbackFocus?: () => HTMLElement | null
 }>(), {
   variant: 'danger',
   dismissible: true,
@@ -28,7 +30,7 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <BaseModal :title="title" :dismissible="dismissible" @close="emit('cancel')">
+  <BaseModal :title="title" :dismissible="dismissible" :fallback-focus="fallbackFocus" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted [overflow-wrap:anywhere]">
       <div v-if="subject" data-testid="confirm-modal-subject" class="mb-1 flex flex-wrap items-baseline gap-2">
         <code class="min-w-0 px-1.5 py-0.5 rounded border border-solid border-admin-border bg-admin-accent-soft font-mono text-admin-fg [overflow-wrap:anywhere]">{{ subject.name }}</code>

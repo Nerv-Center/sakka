@@ -37,11 +37,11 @@ import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
 
-async function render() {
+async function render(attachTo?: HTMLElement) {
   route.value = reactive({ params: { slug: 'harbour' } })
   push.mockClear()
   push.mockImplementation(async (path: string) => { route.value!.params.slug = path.split('/').pop()! })
-  const wrapper = mount(ThemeDetailPage, { global: {
+  const wrapper = mount(ThemeDetailPage, { attachTo, global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
     stubs: { teleport: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
   } })
@@ -161,7 +161,7 @@ describe('theme page Delete', () => {
 })
 
 describe('theme page Reset', () => {
-  async function openReset() {
+  async function openReset(attachTo?: HTMLElement) {
     vi.mocked(putThemeTokens).mockClear()
     vi.mocked(getThemeOverrides).mockResolvedValueOnce({
       base: { 'color.paper': '#fafafa' }, base_dark: {},
@@ -170,8 +170,10 @@ describe('theme page Reset', () => {
         { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': '#dddddd' }, overridesDark: { 'color.paper': '#111111' } },
       ],
     } as never)
-    const wrapper = await render()
-    await wrapper.findAll('.row')[1]!.get('button.ghost').trigger('click')
+    const wrapper = await render(attachTo)
+    const reset = wrapper.findAll<HTMLButtonElement>('.row')[1]!.get<HTMLButtonElement>('button.ghost')
+    reset.element.focus()
+    await reset.trigger('click')
     return wrapper
   }
 
@@ -188,6 +190,17 @@ describe('theme page Reset', () => {
     expect(putThemeTokens).toHaveBeenCalledExactlyOnceWith('harbour', { light: {}, dark: {} }, 'space.anime')
     expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
     expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '0'])
+  })
+
+  // The row's Reset button goes with its last change.
+  it('moves the focus to the row\'s Edit button after a reset', async () => {
+    const wrapper = await openReset(document.body)
+    vi.mocked(getThemeOverrides).mockReturnValueOnce(new Promise(() => {}))
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    const row = wrapper.findAll('.row')[1]!
+    expect(row.find('button.ghost').exists()).toBe(false)
+    expect(document.activeElement === row.get('button.edit').element).toBe(true)
   })
 
   it('stays open with the error when nothing is reset', async () => {

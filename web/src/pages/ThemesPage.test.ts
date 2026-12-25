@@ -19,8 +19,8 @@ vi.mock('@/api/client', () => ({
 }))
 enableAutoUnmount(afterEach)
 
-async function render() {
-  const wrapper = mount(ThemesPage, { global: {
+async function render(attachTo?: HTMLElement) {
+  const wrapper = mount(ThemesPage, { attachTo, global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
     stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, teleport: true },
   } })
@@ -217,6 +217,16 @@ describe('theme delete', () => {
     expect(deleteTheme).toHaveBeenCalledExactlyOnceWith('terminal')
     expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
     expect(wrapper.findAll('.theme-name').map(el => el.text())).not.toContain('terminal')
+  })
+
+  // The pressed button goes with the theme's card.
+  it('moves the focus to the search field after a delete', async () => {
+    const wrapper = await render(document.body)
+    card(wrapper, 'terminal').get<HTMLButtonElement>('button[title="Delete"]').element.focus()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement === wrapper.getComponent(FilterBar).get('input').element).toBe(true)
   })
 
   it('deletes nothing on Cancel', async () => {
