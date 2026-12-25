@@ -275,11 +275,17 @@ fn a_public_site_without_a_trusted_proxy_gets_a_warning() {
     ] {
         assert_eq!(unnamed_proxy_warning(base_url, &none), None, "{base_url}");
     }
-    // A name is not an address, so it names no proxy.
-    let name = crate::api::client_ip::TrustedProxies::from_strings(&["caddy".into()]);
-    assert!(unnamed_proxy_warning("https://example.com", &name).is_some());
-    let named = crate::api::client_ip::TrustedProxies::from_strings(&["127.0.0.1".into()]);
-    assert_eq!(unnamed_proxy_warning("https://example.com", &named), None);
+    let warning = |entry: &str| {
+        let (proxies, _) = split_proxies(&[entry.into()]);
+        let trusted = crate::api::client_ip::TrustedProxies::from_strings(&proxies);
+        unnamed_proxy_warning("https://example.com", &trusted)
+    };
+    for no_proxy in ["caddy", "10.89.244.1/33", "0.0.0.0"] {
+        assert!(warning(no_proxy).is_some(), "{no_proxy}");
+    }
+    for proxy in ["127.0.0.1", "10.89.244.0/24"] {
+        assert_eq!(warning(proxy), None, "{proxy}");
+    }
 }
 
 #[test]
@@ -293,7 +299,9 @@ fn trusted_proxies_that_are_no_address_are_reported() {
         "",
     ]
     .map(String::from);
-    assert_eq!(ignored_proxies(&entries), ["caddy", "10.0.0.1/99", ""]);
+    let (proxies, ignored) = split_proxies(&entries);
+    assert_eq!(proxies, ["127.0.0.1", "10.89.244.0/24", "::1"]);
+    assert_eq!(ignored, ["caddy", "10.0.0.1/99", ""]);
 }
 
 #[test]

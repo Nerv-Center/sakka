@@ -80,7 +80,7 @@ pub(crate) mod web_config;
 pub use bootstrap::run;
 #[cfg(test)]
 use bootstrap::{
-    check_dev_mode_consent, downgrade_bind_for_dev, ignored_proxies, is_loopback_bind,
+    check_dev_mode_consent, downgrade_bind_for_dev, is_loopback_bind, split_proxies,
     unnamed_proxy_warning,
 };
 use handlers::{

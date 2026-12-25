@@ -211,9 +211,9 @@ pub fn run(
         // reverse proxy the firewall and audit log must act on the client from
         // X-Forwarded-For (only when the peer is a trusted proxy), not the
         // proxy's own address.
-        let trusted_proxies =
-            crate::api::client_ip::TrustedProxies::from_strings(&config.trusted_proxies);
-        for entry in ignored_proxies(&config.trusted_proxies) {
+        let (proxies, ignored) = split_proxies(&config.trusted_proxies);
+        let trusted_proxies = crate::api::client_ip::TrustedProxies::from_strings(&proxies);
+        for entry in ignored {
             tracing::warn!("trusted_proxies: {entry:?} is not an IP address or range and is ignored.");
         }
         if let Some(warning) = unnamed_proxy_warning(&config.base_url, &trusted_proxies) {
@@ -224,7 +224,7 @@ pub fn run(
             // more than the reverse proxy: any host inside it can then forge
             // X-Forwarded-For to spoof its client IP past the firewall / audit
             // log. Warn so the operator narrows it to the specific proxy address.
-            for entry in &config.trusted_proxies {
+            for entry in &proxies {
                 let e = entry.trim();
                 let broad = matches!(e, "0.0.0.0/0" | "::/0")
                     || e.split_once('/')
@@ -242,8 +242,8 @@ pub fn run(
             tracing::info!(
                 "trusted_proxies configured ({} entr{}); real client IP resolved \
                  from X-Forwarded-For for those peers.",
-                config.trusted_proxies.len(),
-                if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
+                proxies.len(),
+                if proxies.len() == 1 { "y" } else { "ies" },
             );
         }
 
@@ -795,13 +795,12 @@ fn has_public_host(url: &url::Url) -> bool {
     url.has_host() && !crate::api::names_this_machine(url)
 }
 
-/// The entries of `trusted_proxies` that are no address or range. No proxy is
-/// trusted because of them.
-pub(super) fn ignored_proxies(entries: &[String]) -> Vec<&String> {
-    let ignored = |entry: &&String| {
-        crate::api::client_ip::TrustedProxies::parse(std::slice::from_ref(*entry)).is_err()
-    };
-    entries.iter().filter(ignored).collect()
+/// Splits `trusted_proxies` into the entries that name a proxy and the ones
+/// that are no address or range.
+pub(super) fn split_proxies(entries: &[String]) -> (Vec<String>, Vec<String>) {
+    entries.iter().cloned().partition(|entry| {
+        crate::api::client_ip::TrustedProxies::parse(std::slice::from_ref(entry)).is_ok()
+    })
 }
 
 /// The startup warning for a site with a public address and no trusted proxy.
