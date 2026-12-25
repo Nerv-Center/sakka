@@ -260,10 +260,7 @@ pub(crate) async fn record_file_removal_in(
     let raw: String = sqlx::query_scalar(sq(
         "SELECT v.raw_post FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
     )).bind(post).fetch_one(&mut **tx).await?;
-    let envelope = SourceEnvelope::parse(raw)?;
-    let mut d = envelope.draft();
-    d.metadata.draft = true;
-    let removed = envelope.apply(&d)?;
+    let removed = as_draft(raw)?;
     let was_public = currently_public(tx, post).await?;
     let rev = allocate_revision_in(tx, post).await?;
     insert_revision_at(tx, post, location, rev, &removed, 0, now).await?;
@@ -289,6 +286,14 @@ pub(crate) async fn record_file_removal_in(
         crate::build_revision::mark_privacy_change_in(tx).await?;
     }
     Ok(FileEditOutcome::Removed { version })
+}
+
+/// The live text `raw` with `draft = true`.
+fn as_draft(raw: String) -> Result<SourceEnvelope, DocumentError> {
+    let live = SourceEnvelope::parse(raw)?;
+    let mut draft = live.draft();
+    draft.metadata.draft = true;
+    Ok(live.apply(&draft)?)
 }
 
 async fn store_source_in(
