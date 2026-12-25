@@ -1,7 +1,7 @@
 import { patchPreview } from './previewBridge'
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
 import { parseCssVars, classifyValue, replaceVarInBlock, varLabel, RANGE_META, VAR_GROUPS, KIND_OVERRIDES, ensureRequiredVars } from '@/utils/css-vars'
-import type { BaseCssVar } from '@/utils/css-vars'
+import type { BaseCssVar, VarGroup } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 
 /**
@@ -235,8 +235,8 @@ export function useThemeVars(
   })
 
   // --- Active group vars filtering ---
-  function activeGroupVars(activeGroup: string, filterText: string): BaseCssVar[] {
-    const group = VAR_GROUPS.find(g => g.key === activeGroup)
+  function activeGroupVars(activeGroup: string, filterText: string, groups: VarGroup[] = VAR_GROUPS): BaseCssVar[] {
+    const group = groups.find(g => g.key === activeGroup)
     if (!group) return []
     const filter = filterText.toLowerCase()
     return group.vars

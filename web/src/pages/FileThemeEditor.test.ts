@@ -14,6 +14,12 @@ vi.mock('@/api/client', async importOriginal => {
   const actual = await importOriginal<Record<string, unknown>>()
   return Object.fromEntries(Object.entries(actual).map(([name, value]) => [name, typeof value === 'function' ? vi.fn().mockResolvedValue({}) : value]))
 })
+// Keeps what the editor sends to the preview, so a test can read it.
+const patchPreview = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/previewBridge', async importOriginal => ({
+  ...await importOriginal<typeof import('@/composables/previewBridge')>(),
+  patchPreview,
+}))
 const api = {
   getThemeFile: vi.mocked(client.getThemeFile),
   updateThemeFile: vi.mocked(client.updateThemeFile),
@@ -201,6 +207,81 @@ describe('theme editor publishing', () => {
       expect(wrapper.get('[data-testid="publish-state"]').text()).toBe('Publish failed. The previous version is still live.')
       wrapper.unmount()
     })
+  })
+})
+
+// The Background panel of a token theme edits effects only, so the page
+// background colour belongs with the other site colours there. A theme edited
+// as a stylesheet sets it in the Background panel.
+describe('page background colour', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  const PanelStub = defineComponent({
+    name: 'UiEditor',
+    props: { groups: Array, activeGroup: String },
+    emits: ['save', 'update:activeGroup'],
+    template: '<div><slot name="toolbar-start" /><slot name="config" /><button data-testid="stub-save" @click="$emit(\'save\')" /></div>',
+  })
+
+  async function mountPanels(tokenMode: boolean) {
+    vi.mocked(client.listSpaces).mockResolvedValue([])
+    vi.mocked(client.getSettings).mockResolvedValue({ config: {} } as never)
+    vi.mocked(client.getComponentConfig).mockResolvedValue({ values: {} } as never)
+    vi.mocked(client.listThemeFonts).mockResolvedValue([])
+    vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
+    vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
+    api.getThemeFile.mockResolvedValue({ content: ':root { --bg: #fafafa; --fg: #222222; --accent: #2563eb; }' } as never)
+    vi.mocked(client.getThemeTokens).mockResolvedValue({
+      values: { 'color.paper': '#fafafa', 'color.ink': '#222222' },
+      darkValues: { 'color.paper': '#141414', 'color.ink': '#e8e8e8' },
+      cssVars: { 'color.paper': '--bg', 'color.ink': '--fg' },
+      overrides: {}, darkOverrides: {},
+    } as never)
+    const wrapper = mount(FileThemeEditor, {
+      props: { tokenMode },
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { UiEditor: PanelStub, FixturePreview: true, EditorToolbarNav: true, MediaPickerModal: true, SearchSelect: true, teleport: true },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  const siteLabels = (w: Awaited<ReturnType<typeof mountPanels>>) =>
+    w.getComponent({ name: 'ColorScopeOverview' }).props('groups')
+      .find((g: { name: string }) => g.name === 'site').colors.map((c: { label: string }) => c.label)
+
+  it('is set, previewed and saved per mode with the site colours of a token theme', async () => {
+    const wrapper = await mountPanels(true)
+    expect(siteLabels(wrapper)).toEqual(['Background', 'Foreground'])
+
+    await wrapper.get('.color-scope-card').trigger('click')
+    const background = () => wrapper.getComponent({ name: 'ColorScopeDetail' }).get('input')
+    expect(background().element.value).toBe('#fafafa')
+    await background().setValue('#ffeedd')
+    expect(patchPreview).toHaveBeenLastCalledWith(null, { variables: { '--bg': '#ffeedd' } })
+
+    await wrapper.findAll('button').find(b => b.text() === 'Dark')!.trigger('click')
+    expect(background().element.value).toBe('#141414')
+    await background().setValue('#101820')
+    expect(patchPreview).toHaveBeenLastCalledWith(null, { variables: { '--bg': '#101820' } })
+
+    await wrapper.get('[data-testid="stub-save"]').trigger('click')
+    await flushPromises()
+    expect(client.putThemeTokens).toHaveBeenCalledWith(
+      'my-theme', { light: { 'color.paper': '#ffeedd' }, dark: { 'color.paper': '#101820' } }, 'default',
+    )
+    wrapper.unmount()
+  })
+
+  it('stays in the Background panel of a theme edited as a stylesheet', async () => {
+    const wrapper = await mountPanels(false)
+    expect(siteLabels(wrapper)).toEqual(['Foreground', 'Accent'])
+    wrapper.getComponent(PanelStub).vm.$emit('update:activeGroup', 'background')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'BackgroundPanel' }).text()).toContain('Background color')
+    wrapper.unmount()
   })
 })
 

@@ -40,7 +40,7 @@ import {
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex, varLabel } from '@/utils/css-vars'
+import { colorToHex, varLabel, TOKEN_VAR_GROUPS, VAR_GROUPS } from '@/utils/css-vars'
 import { optionLabel } from '@/utils/option-label'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
@@ -265,7 +265,11 @@ const editorGroups = computed<UiEditorGroup[]>(() => {
 })
 
 const activeGroupVars = computed(() =>
-  tv.activeGroupVars(activeGroup.value, editorRef.value?.filterText ?? ''),
+  tv.activeGroupVars(
+    activeGroup.value,
+    editorRef.value?.filterText ?? '',
+    props.tokenMode ? TOKEN_VAR_GROUPS : VAR_GROUPS,
+  ),
 )
 
 // --- Color drill-down state ---

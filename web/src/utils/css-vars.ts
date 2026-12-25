@@ -235,3 +235,11 @@ export const VAR_GROUPS: VarGroup[] = [
     vars: ['deco-image', 'deco-x', 'deco-y', 'deco-width', 'deco-scale', 'deco-rotate', 'deco-opacity'],
   },
 ]
+
+/** The groups of a theme edited through its tokens. Its Background panel edits
+ *  effects only, so the page background colour is one of the site colours. */
+export const TOKEN_VAR_GROUPS: VarGroup[] = VAR_GROUPS.map((group) => {
+  if (group.key === 'colors') return { ...group, vars: ['bg', ...group.vars] }
+  if (group.key === 'background') return { ...group, vars: group.vars.filter(name => name !== 'bg') }
+  return group
+})
