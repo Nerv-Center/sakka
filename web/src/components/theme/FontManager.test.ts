@@ -79,6 +79,26 @@ describe('FontManager delete', () => {
     expect(w.emitted('refresh')).toHaveLength(2)
   })
 
+  it('takes each deleted file off the list before the list has reloaded, until it is uploaded again', async () => {
+    const file = (filename: string) => ({ filename, format: 'woff2', weight: '400', style: 'normal', size: 4096 })
+    const w = mount(FontManager, {
+      props: { families: [{ family: 'Inter', files: [file('a.woff2'), file('b.woff2')] }, { family: 'Lora', files: [file('c.woff2')] }], themeSlug: 'my-theme', readOnly: false },
+      global: { plugins: [i18n], stubs: { teleport: true } },
+    })
+    const listed = () => w.findAll('.font-mono').map(f => f.text())
+    for (const name of ['a.woff2', 'c.woff2']) {
+      await w.get(`[aria-label="Delete ${name}"]`).trigger('click')
+      await press(w)
+    }
+    expect(listed()).toEqual(['b.woff2'])
+    expect(w.text()).not.toContain('Lora')
+    const picker = w.get<HTMLInputElement>('input[type="file"]')
+    Object.defineProperty(picker.element, 'files', { value: [new File(['x'], 'a.woff2')], configurable: true })
+    await picker.trigger('change')
+    await flushPromises()
+    expect(listed()).toEqual(['a.woff2', 'b.woff2'])
+  })
+
   // The file's own button goes with the file.
   it('moves the focus to the file picker after a delete', async () => {
     const w = await openDelete()

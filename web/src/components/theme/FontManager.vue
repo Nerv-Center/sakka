@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
@@ -22,8 +22,11 @@ const emit = defineEmits<{
 const uploading = ref(false)
 const pendingDelete = ref<string | null>(null)
 const deleting = ref(false)
-// The file just deleted. Its button goes at once, before the list has reloaded.
-const deletedFile = ref('')
+// Files deleted here. They leave the list at once, before it has reloaded.
+const deletedFiles = ref(new Set<string>())
+const listedFamilies = computed(() => props.families
+  .map(family => ({ ...family, files: family.files.filter(file => !deletedFiles.value.has(file.filename)) }))
+  .filter(family => family.files.length > 0))
 const filePicker = ref<HTMLInputElement | null>(null)
 const deleteError = ref('')
 const error = ref('')
@@ -31,11 +34,11 @@ const dragOver = ref(false)
 
 async function handleFiles(files: FileList | File[]) {
   error.value = ''
-  deletedFile.value = ''
   uploading.value = true
   try {
     for (const file of files) {
       await uploadThemeFont(props.themeSlug, file)
+      deletedFiles.value.delete(file.name)
     }
     await triggerBuild()
     emit('refresh')
@@ -79,7 +82,7 @@ async function confirmDelete() {
     deleting.value = false
   }
   // The file is gone, so a failed build is reported in the panel instead.
-  deletedFile.value = pendingDelete.value
+  deletedFiles.value.add(pendingDelete.value)
   pendingDelete.value = null
   error.value = ''
   emit('refresh')
@@ -103,8 +106,8 @@ function formatSize(bytes: number): string {
 <template>
   <div class="mb-4">
     <!-- Font list -->
-    <div v-if="families.length > 0" class="mb-3">
-      <div v-for="fam in families" :key="fam.family" class="mb-2">
+    <div v-if="listedFamilies.length > 0" class="mb-3">
+      <div v-for="fam in listedFamilies" :key="fam.family" class="mb-2">
         <div class="text-xs font-medium text-admin-fg mb-1" :style="{ fontFamily: `'${fam.family}', sans-serif` }">
           {{ fam.family }}
         </div>
@@ -119,7 +122,7 @@ function formatSize(bytes: number): string {
             <span class="text-admin-muted">{{ file.weight }}</span>
             <span class="text-admin-muted">{{ formatSize(file.size) }}</span>
             <button
-              v-if="!readOnly && file.filename !== deletedFile"
+              v-if="!readOnly"
               type="button"
               class="font-delete text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all"
               :aria-label="t('theme.fontManager.deleteFile', { filename: file.filename })"
