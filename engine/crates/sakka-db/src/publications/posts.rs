@@ -734,6 +734,7 @@ pub use removal::{
 };
 pub(crate) use unpublish::unpublished_form;
 pub use unpublish::{enqueue_unpublish, enqueue_unpublish_audited};
+pub(crate) use unpublish::{record_unpublished_in, unpublished_form};
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

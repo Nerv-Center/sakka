@@ -6,7 +6,9 @@ use crate::post_documents::{
     lock_visible_head, publishing_in,
 };
 use crate::publications::Operation;
-use crate::publications::posts::{Admission, CaptureForm, admit_in, id};
+use crate::publications::posts::{
+    Admission, CaptureForm, Tx, admit_in, id, record_live_version_in,
+};
 use crate::{Pool, begin_write, sq};
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
@@ -19,6 +21,43 @@ pub(crate) fn unpublished_form(live: &SourceEnvelope) -> Result<SourceEnvelope, 
     draft.metadata.draft = true;
     draft.metadata.publish_at = None;
     Ok(live.apply(&draft)?)
+}
+
+/// Record the unpublished form of the live version `live` as the post's live
+/// version, as a finished unpublish does, and return its number. `None` when the
+/// live version is an unpublish already.
+pub(crate) async fn record_unpublished_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    location: &PostLocation,
+    live: i64,
+    by: i64,
+) -> Result<Option<i64>, DocumentError> {
+    let (raw, draft): (String, bool) = sqlx::query_as(sq(
+        "SELECT raw_post,draft FROM post_document_versions WHERE post_id=$1 AND version=$2",
+    ))
+    .bind(post)
+    .bind(live)
+    .fetch_one(&mut **tx)
+    .await?;
+    if draft {
+        return Ok(None);
+    }
+    let unpublished = unpublished_form(&SourceEnvelope::parse(raw)?)?;
+    let revision = allocate_revision_in(tx, post).await?;
+    insert_revision_at(
+        tx,
+        post,
+        location,
+        revision,
+        &unpublished,
+        by,
+        sakka_content::dates::now_seconds(),
+    )
+    .await?;
+    record_live_version_in(tx, post, revision, &unpublished, Some(by), None)
+        .await
+        .map(Some)
 }
 
 /// [`enqueue_unpublish`] that also commits `audit`, by the checked actor,
