@@ -6,7 +6,7 @@ import type { SaveFlight } from '../../editor/visual/save-flight'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
-import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave, server } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -40,6 +40,7 @@ it('shows restored changes with Discard them, which loads the last saved draft',
   const { wrapper } = await mountEditor(markRaw(postFixture()))
   expect(wrapper.find('.editor-notice > span').text()).toBe('Unsaved changes from this browser were restored.')
   expect(wrapper.find('.editor-status').text()).not.toContain('Recovered')
+  server.post = postFixture(documentFixture('Saved on the server'), '2')
   await discard(wrapper)!.trigger('click')
   await flushPromises()
   expect(getPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post)

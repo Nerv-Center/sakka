@@ -158,10 +158,13 @@ const headerState = computed(() => !owner.value ? 'none' : signedOutReason.value
   pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }))
 /** Restored changes with no save pending can be discarded. A pending save shows Retry in the header instead, because it may have reached the server. */
 const restoredChanges = computed(() => !!owner.value?.recovered.value && !owner.value.pendingSave.value)
+/** Whether Retry in the notice publishes or schedules anew, because no request is waiting. */
+const offersAgain = computed(() => !actions.value?.pending.value && !!actions.value?.failure.value?.retry)
 const notice = computed(() => {
   const message = error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '')
   return { message: message || (restoredChanges.value ? t('notice.restored') : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''),
-    conflict: !!owner.value?.conflict.value, pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value),
+    conflict: !!owner.value?.conflict.value, pending: !!actions.value?.pending.value || (offersAgain.value && !owner.value?.conflict.value),
+    retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value) || (offersAgain.value && publishHeld.value),
     discard: !message && restoredChanges.value, discardDisabled: blocked.value, recovery: owner.value?.recoveryOutcome.value }
 })
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
@@ -299,11 +302,22 @@ function seenLiveVersion(): number | null {
   const saved = owner.value?.saved.value
   return (saved ? saved.liveVersion : props.file?.status?.live?.version) ?? null
 }
+/** The last publish or schedule, for Retry when the page has to start it anew. */
+let again: (() => Promise<void>) | undefined
+/** Retry in the notice: sends a request that got no answer once more, or starts a refused publish or schedule anew. */
+async function retryAction() {
+  const current = actions.value
+  if (!current) return
+  if (current.pending.value) { await current.retry(); return }
+  current.failure.value = null
+  await again?.()
+}
 /**
  * Publishes the saved draft. `expectedLiveVersion` is read once the post is ready, so the server refuses it when the
  * live post changed meanwhile, and that change opens beside the draft. `null` sends no live version.
  */
 async function publish(note: string, expectedLiveVersion: () => number | null) {
+  again = () => publish(note, expectedLiveVersion)
   if (!await readyToPublish() || !actions.value) return
   modal.value = null
   const expected = expectedLiveVersion()
@@ -332,6 +346,7 @@ function openSchedule() {
   modal.value = 'schedule'
 }
 async function schedule() {
+  again = schedule
   if (!await readyToPublish() || !actions.value) return
   modal.value = null
   await actions.value.schedule(dueAt.value)
@@ -470,6 +485,14 @@ async function discardRestored() {
     emit('restored', latest)
   } catch (reason) { feedback.value = failed(reason) }
   finally { operationBusy.value = false }
+}
+/** Opens a newer saved draft, unless text here is not saved: then the author chooses, as after a save that found one. */
+async function openReplaced(latest: PostDocumentState) {
+  await settled()
+  const current = owner.value
+  if (!active || !current) return
+  if (current.dirty.value || current.pendingSave.value || composing()) { current.conflict.value = true; current.failure.value = { code: 'conflict' }; return }
+  emit('restored', latest)
 }
 async function resolveConflict() {
   const current = owner.value
@@ -659,7 +682,8 @@ onMounted(async () => {
     if (pending?.creation) { typedSlug.value = pending.creation.slug ?? null; category.value = pending.creation.category }
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value,
       allowed: () => !signedOut.value, gate: gate.run })
-    actions.value = createDocumentActions(current, creation, { gate: gate.run }, { onSucceeded: postId => gate.run(() => getPostDocument(postId)).then(current.updateStatus) })
+    actions.value = createDocumentActions(current, creation, { gate: gate.run }, {
+      onSucceeded: postId => gate.run(() => getPostDocument(postId)).then(current.updateStatus), onReplaced: openReplaced })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
       retry: async () => { const result = await current.retry(); reportSaved(result); return result } })
@@ -695,7 +719,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
         :status="postStatus" :status-busy="operationBlocked" opens-signed-out-dialog @show-signed-out="signedOutDialog = true" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
-          <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
+          <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="retryAction" @discard="discardRestored" />
           <div v-if="outsideChange" class="editor-notice" role="status">
             <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
           </div>
@@ -706,7 +730,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       </WritingEditor>
       <template v-else>
         <ManagedWritingToolbar mode="visual" :disabled="true" />
-        <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
+        <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="retryAction" @discard="discardRestored" />
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
