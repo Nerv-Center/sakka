@@ -46,6 +46,7 @@ async fn invited_wan_signup_rechecks_mac_policy_before_claim() {
             register(
                 State(state),
                 crate::api::origin_from("203.0.113.91"),
+                axum::http::HeaderMap::new(),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -177,6 +178,7 @@ async fn registration_closed_during_password_hash_cannot_create_an_account() {
             register(
                 State(state),
                 crate::api::origin_from("203.0.113.91"),
+                axum::http::HeaderMap::new(),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -229,6 +231,7 @@ async fn wan_registration_denied_during_password_hash_cannot_create_an_account()
             register(
                 State(state),
                 crate::api::origin_from("203.0.113.91"),
+                axum::http::HeaderMap::new(),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -347,6 +350,7 @@ async fn stored_default_role_admin_does_not_make_a_self_registered_account_admin
     let response = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "newcomer".to_string(),
             password: "password12345".to_string(),

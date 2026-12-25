@@ -141,6 +141,12 @@ fn is_loopback_ip(ip: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the first administrator can be created without a setup token: on
+/// a development server, by a local request.
+fn setup_needs_no_token(dev_mode: bool, ip: Option<&str>, headers: &HeaderMap) -> bool {
+    dev_mode && is_loopback_ip(ip) && super::network_boundary::addressed_to_this_machine(headers)
+}
+
 async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool {
     let Some(hash) = hash else {
         return false;
@@ -510,7 +516,7 @@ pub async fn bootstrap_status(
         return Json(BootstrapStatus { needs_setup: false });
     };
 
-    let dev_local = config.server.dev_mode && is_loopback_ip(ip.0.as_deref());
+    let dev_local = setup_needs_no_token(config.server.dev_mode, ip.0.as_deref(), &headers);
     let header_token = headers
         .get(SETUP_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());

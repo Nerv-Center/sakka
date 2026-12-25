@@ -17,6 +17,7 @@ use tower::ServiceExt;
 mod audit_rows;
 mod coverage;
 mod credential_zones;
+mod development_server;
 mod forwarded_client;
 mod inviter_authority;
 mod lan_credentials;

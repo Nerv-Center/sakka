@@ -22,7 +22,7 @@ pub(crate) use network_boundary::apply_global_limits;
 use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
-pub(crate) use network_boundary::{RequestOrigin, request_origin};
+pub(crate) use network_boundary::{RequestOrigin, names_this_machine, request_origin};
 #[cfg(test)]
 pub(crate) use network_boundary::{
     local_peer, local_router, origin_from, origin_unknown, router_from,

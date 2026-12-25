@@ -3,7 +3,7 @@
 use crate::api::ApiState;
 use crate::serve::AppState;
 use axum::{
-    http::{Extensions, HeaderMap, StatusCode},
+    http::{Extensions, HeaderMap, StatusCode, header},
     response::IntoResponse,
 };
 use kiban::host::{AccessFailure, NetworkInput};
@@ -63,9 +63,49 @@ pub(super) fn came_through_proxy(headers: &HeaderMap) -> bool {
 
 /// Whether this request has an administrator's rights without a credential.
 /// A server without an instance token listens on localhost and gives them to
-/// every request made there, but not to one that a proxy passed on.
+/// every request made there under one of this machine's own names, but not to
+/// one that a proxy passed on.
 pub(super) fn open_without_credential(state: &AppState, headers: &HeaderMap) -> bool {
-    state.api_token_hash.is_none() && !came_through_proxy(headers)
+    state.api_token_hash.is_none()
+        && !came_through_proxy(headers)
+        && addressed_to_this_machine(headers)
+}
+
+/// Whether `url` names the machine Sakka runs on.
+pub(crate) fn names_this_machine(url: &url::Url) -> bool {
+    match url.host() {
+        None => false,
+        Some(url::Host::Domain(name)) => name == "localhost" || name.ends_with(".localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+    }
+}
+
+/// Whether the request asks for one of this machine's own names. The name of
+/// another website can resolve to this machine, and its pages then reach
+/// Sakka from the browser here. Browsers always send the header, so a request
+/// without it comes from another program.
+pub(super) fn addressed_to_this_machine(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST) else {
+        return true;
+    };
+    host.to_str()
+        .ok()
+        .and_then(|host| url::Url::parse(&format!("http://{host}")).ok())
+        .is_some_and(|url| names_this_machine(&url))
+}
+
+/// Whether the page that sent this request came from this machine. A request
+/// that no page sent has no `Origin`.
+pub(super) fn sent_by_this_machine(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    origin
+        .to_str()
+        .ok()
+        .and_then(|origin| url::Url::parse(origin).ok())
+        .is_some_and(|url| names_this_machine(&url))
 }
 
 /// The client address Sakka acts on, given the `resolved` one.

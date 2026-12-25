@@ -134,11 +134,19 @@ async fn native_sakka_uses_current_sessions_policy_and_transport_identity() {
     server.await.unwrap().unwrap();
 }
 
-/// Without an instance token, the language server opens the whole project for
-/// a local request. It is switched off here, so a request that gets that far
-/// is answered with 503.
-#[tokio::test]
-async fn the_language_server_needs_a_token_through_a_proxy() {
+/// The headers with which a browser opens a WebSocket.
+const UPGRADE: [(&str, &str); 4] = [
+    ("connection", "upgrade"),
+    ("upgrade", "websocket"),
+    ("sec-websocket-version", "13"),
+    ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+];
+
+/// Ask a server without an instance token for the language server, once with
+/// each of `headers` added, and return the answers. The language server opens
+/// the whole project for a local request. It is switched off here, so a
+/// request that gets that far is answered with 503.
+async fn open_language_server(headers: &[Option<(&str, &str)>]) -> Vec<(u16, String)> {
     let (state, _, _, tmp) = fixture().await;
     let config =
         "title = \"Test\"\nbase_url = \"http://localhost\"\n[editor]\ntinymist_lsp = false\n";
@@ -149,18 +157,35 @@ async fn the_language_server_needs_a_token_through_a_proxy() {
     open.api_token_hash = None;
     open.dev_mode = true;
     let (address, stop_tx, server) = listen(&Arc::new(open)).await;
-    let upgrade = [
-        ("connection", "upgrade"),
-        ("upgrade", "websocket"),
-        ("sec-websocket-version", "13"),
-        ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
-    ];
-    let (status, reply) = request(address, "GET", "/api/lsp", &upgrade).await;
-    assert_eq!(status, 503, "{reply}");
-    let mut proxied = upgrade.to_vec();
-    proxied.push(("x-forwarded-for", "203.0.113.9"));
-    let (status, reply) = request(address, "GET", "/api/lsp", &proxied).await;
-    assert_eq!(status, 401, "{reply}");
+    let mut replies = Vec::new();
+    for header in headers {
+        let sent: Vec<_> = UPGRADE.into_iter().chain(*header).collect();
+        replies.push(request(address, "GET", "/api/lsp", &sent).await);
+    }
     stop_tx.send(()).unwrap();
     server.await.unwrap().unwrap();
+    replies
+}
+
+#[tokio::test]
+async fn the_language_server_needs_a_token_through_a_proxy() {
+    let replies = open_language_server(&[None, Some(("x-forwarded-for", "203.0.113.9"))]).await;
+    assert_eq!(replies[0].0, 503, "{}", replies[0].1);
+    assert_eq!(replies[1].0, 401, "{}", replies[1].1);
+}
+
+/// A browser lets every page open a WebSocket to this machine and read from it.
+#[tokio::test]
+async fn the_language_server_needs_a_token_for_a_page_from_elsewhere() {
+    let pages = [
+        ("http://localhost:5173", 503),
+        ("http://127.0.0.1:4444", 503),
+        ("https://other-site.example", 401),
+        ("http://localhost.example", 401),
+        ("null", 401),
+    ];
+    let replies = open_language_server(&pages.map(|(page, _)| Some(("origin", page)))).await;
+    for ((page, status), reply) in pages.iter().zip(replies) {
+        assert_eq!(reply.0, *status, "{page}: {}", reply.1);
+    }
 }

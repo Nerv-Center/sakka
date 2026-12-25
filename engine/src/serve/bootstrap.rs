@@ -792,12 +792,7 @@ pub fn run(
 
 /// Whether `url` names a host other than this machine.
 fn has_public_host(url: &url::Url) -> bool {
-    match url.host() {
-        None => false,
-        Some(url::Host::Domain(name)) => name != "localhost" && !name.ends_with(".localhost"),
-        Some(url::Host::Ipv4(ip)) => !ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => !ip.is_loopback(),
-    }
+    url.has_host() && !crate::api::names_this_machine(url)
 }
 
 /// The entries of `trusted_proxies` that are no address or range. No proxy is

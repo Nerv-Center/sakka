@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 
 use serde::Serialize;
 
-use crate::api::network_boundary::open_without_credential;
+use crate::api::network_boundary::{open_without_credential, sent_by_this_machine};
 use crate::serve::AppState;
 mod framing;
 #[cfg(test)]
@@ -66,7 +66,10 @@ pub async fn lsp_ws_handler(
     //
     // Resolve the credential's scope. Dev mode (no api_token_hash) keeps the
     // project-wide root for local requests, matching the API's authentication.
-    let scope = if !open_without_credential(&state, &headers) {
+    // Browsers let a page open a WebSocket to any server and read from it, so
+    // the page has to be local too.
+    let open = open_without_credential(&state, &headers) && sent_by_this_machine(&headers);
+    let scope = if !open {
         let Some(token) = params.get("token").map(String::as_str) else {
             return (
                 StatusCode::UNAUTHORIZED,

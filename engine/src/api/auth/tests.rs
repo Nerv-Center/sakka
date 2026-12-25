@@ -224,6 +224,7 @@ async fn register_user(state: Arc<AppState>, username: &str, password: &str) -> 
     let resp = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: username.to_string(),
             password: password.to_string(),

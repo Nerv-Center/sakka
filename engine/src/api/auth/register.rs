@@ -14,6 +14,7 @@ use super::*;
 pub async fn register(
     State(state): State<Arc<AppState>>,
     Extension(origin): Extension<sakka_db::admission::Origin>,
+    headers: HeaderMap,
     Json(body): Json<RegisterRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
@@ -46,7 +47,7 @@ pub async fn register(
     let mut setup_token_verified = false;
     if is_bootstrap {
         let config = crate::site_config::load(&state.project_dir).await?;
-        let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
+        let dev_local = setup_needs_no_token(config.server.dev_mode, ip.as_deref(), &headers);
         let token_ok =
             setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
         setup_token_verified = token_ok;

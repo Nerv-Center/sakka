@@ -359,6 +359,7 @@ async fn ordinary_user_registration_still_issues_a_wan_session() {
     let response = crate::api::auth::register(
         State(state.clone()),
         crate::api::origin_from("8.8.8.8"),
+        axum::http::HeaderMap::new(),
         Json(crate::api::auth::RegisterRequest {
             username: "wan-user".into(),
             password: "registration-password123".into(),
@@ -484,6 +485,7 @@ async fn admin_invitation_cannot_issue_a_wan_session_without_mfa() {
     let result = crate::api::auth::register(
         State(state.clone()),
         crate::api::origin_from("8.8.8.8"),
+        axum::http::HeaderMap::new(),
         Json(crate::api::auth::RegisterRequest {
             username: "invited-admin".into(),
             password: "registration-password123".into(),
