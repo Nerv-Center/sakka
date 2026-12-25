@@ -168,6 +168,10 @@ function requestClose() {
   font-size: 0.625rem;
   color: var(--admin-muted);
   font-family: ui-monospace, monospace;
-  white-space: nowrap;
+  /* A long name wraps instead of covering the row's own name. */
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 </style>
