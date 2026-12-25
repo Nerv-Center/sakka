@@ -13,24 +13,21 @@ import {
 // change its source. No raw region/source enum is shown to a user — the
 // allowlist stays the safety gate, but the UI speaks prose.
 //
-// Parameterized: the same component edits a card's zones (sources = the space
-// fields, the default) or a section's per-item zones (sources = the post
-// fields). The `sources` prop is the allowlist offered; the palette of
-// per-region defaults follows from it. Card behavior is identical when the prop
-// is omitted (defaults to CARD_SOURCES + the card region→source map).
+// The `sources` prop is the allowlist offered: the space fields a card shows by
+// default, or the post fields (POST_SOURCES). The palette of per-region defaults
+// follows from it.
 //
 // Generic over the slot type `S` so the emitted array matches the parent's own
-// slot type exactly: a CardEditorPage passing CardSlot[] gets CardSlot[] back,
-// a parent passing SectionSlot[] gets SectionSlot[] back. Without the
-// generic, a widened EditorSlot[] emit would not be assignable to the card
-// editor's CardSlot[] handler — breaking its (unchanged) typecheck.
+// slot type exactly: a CardEditorPage passing CardSlot[] gets CardSlot[] back.
+// Without the generic, a widened EditorSlot[] emit would not be assignable to
+// its CardSlot[] handler.
 
 const props = withDefaults(defineProps<{
   slots: S[]
   /** The slot index currently selected (for inline config + preview overlay). */
   selected: number | null
   /** The allowlist of sources this editor may offer. CARD_SOURCES (space
-   *  fields) by default; POST_SOURCES for section authoring. */
+   *  fields) by default; POST_SOURCES offers the post fields. */
   sources?: readonly EditorSource[]
 }>(), {
   sources: () => CARD_SOURCES,
@@ -43,7 +40,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-// Which per-region default palette to read: the section map when the offered
+// Which per-region default palette to read: the post-field map when the offered
 // allowlist is the post-field set, else the card map. Detected by membership
 // (the prop is the contract; this just picks sensible per-region defaults).
 const isSectionSources = computed(() => props.sources.includes('title') && props.sources.includes('summary'))

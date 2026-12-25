@@ -640,8 +640,6 @@ export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read
 /** One per-post item slot of a section style: a region (reused from cards) + the
  *  post field it shows (+ optional effect). The section analogue of CardSlot. */
 export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName | null }
-export interface SectionSpec { style: string; slots?: SectionSlot[] }
-export interface SectionPayload { spec: SectionSpec; css: string }
 
 export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
 
@@ -1562,7 +1560,7 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
 }
 
 /** The theme's section-style catalog (every `[sections.*]` key). The single
- *  source of truth for the section-style library + the in-page section picker:
+ *  source of truth for the in-page section picker:
  *  a theme that ships a new `[sections.*]` style appears here automatically.
  *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
  *  catalog is a flat key list). */
@@ -1589,8 +1587,7 @@ export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
 
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
-/** A style-catalog write's result: confirmation plus the key written —
- *  shared by the card and section style PUTs below. */
+/** A style-catalog write's result: confirmation plus the key written. */
 export interface OkKeyResponse {
   ok: boolean
   key: string

@@ -6,15 +6,14 @@ import { regionBadge, type EditorSource } from './cardFriendly'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 
 // Effects panel — pick a premade effect (an SVG filter you can't hand-write)
-// and see it on the card/section. "Apply to:" chooses which zone receives it;
+// and see it on the card. "Apply to:" chooses which zone receives it;
 // the chosen zone's `effect` is set on the slots array, so the live preview
 // updates. Effects are curated (CARD_EFFECTS); None clears the zone's effect.
 //
 // Generic over the slot type `S` so the emitted array matches the parent's slot
-// type exactly (CardSlot[] for cards, SectionSlot[] for sections) — the same
-// reuse the structure editor uses. Effects are source-agnostic (the same SVG
-// filter set applies to either), so `sources` is accepted for a uniform
-// editing-component contract but does not change the gallery.
+// type exactly, as the structure editor is. Effects are source-agnostic, so
+// `sources` is accepted for a uniform editing-component contract but does not
+// change the gallery.
 
 const props = withDefaults(defineProps<{
   slots: S[]
