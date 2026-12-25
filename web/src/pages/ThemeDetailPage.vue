@@ -72,8 +72,8 @@ async function resetChrome(name: string, keys: string[]) {
   error.value = ''
   try {
     await updateComponentConfig(name, { reset: keys }, theme)
-    const overridden = await fetchChromeOverrides(theme)
-    if (slug.value === theme) chromeOverrides.value = overridden
+    // A new run, so an older one cannot bring the reset values back.
+    if (slug.value === theme) await reload()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not reset component overrides. Try again.')
   } finally {
@@ -130,6 +130,9 @@ const switchingTheme = ref(false)
 // The page stays mounted when it moves to another theme (Duplicate opens the
 // copy), so load that theme. An open dialog was about the old one.
 watch(slug, () => {
+  // Without a slug the page is being left.
+  if (!slug.value) return
+  error.value = ''
   showAssign.value = false
   showDuplicate.value = false
   showDelete.value = false

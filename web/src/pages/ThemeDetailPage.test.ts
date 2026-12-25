@@ -30,7 +30,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { getThemeManifest } from '@/api/theme-manifest'
-import { createTheme, deleteTheme, getComponentConfig, getSettings, getThemeOverrides, listComponents, putThemeTokens, waitForBuild } from '@/api/client'
+import { createTheme, deleteTheme, exportTheme, getComponentConfig, getSettings, getThemeOverrides, listComponents, putThemeTokens, updateComponentConfig, waitForBuild } from '@/api/client'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import ThemeDetailPage from './ThemeDetailPage.vue'
@@ -68,6 +68,27 @@ it('prints the component override count once', async () => {
   vi.mocked(getComponentConfig).mockResolvedValueOnce({ sources: { sticky: 'instance' } } as never)
   const wrapper = await render()
   expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 component override')
+})
+
+it('keeps component overrides reset when an older reload answers later', async () => {
+  const overridden = { sources: { sticky: 'instance' } } as never
+  vi.mocked(listComponents).mockResolvedValue([{ name: 'header', label: 'Header' }] as never)
+  vi.mocked(getComponentConfig).mockResolvedValueOnce(overridden)
+  const wrapper = await render()
+  // A reload that read the overrides before the reset and answers after it.
+  const older = deferred<never>()
+  vi.mocked(getComponentConfig).mockReturnValueOnce(older.promise)
+  await wrapper.get('button.assign-btn').trigger('click')
+  wrapper.getComponent(AssignThemeModal).vm.$emit('changed')
+  await flushPromises()
+  vi.mocked(getComponentConfig).mockResolvedValue({ sources: {} } as never)
+  await wrapper.get('[data-testid="chrome-overrides"] button').trigger('click')
+  await flushPromises()
+  expect(updateComponentConfig).toHaveBeenCalledWith('header', { reset: ['sticky'] }, 'harbour')
+  older.resolve(overridden)
+  await flushPromises()
+  expect(wrapper.find('[data-testid="chrome-overrides"]').exists()).toBe(false)
+  vi.mocked(listComponents).mockResolvedValue([])
 })
 
 it('draws the component override count as the amber Badge', async () => {
@@ -247,6 +268,24 @@ describe('theme page dialogs when the slug changes', () => {
     expect(wrapper.findComponent(BaseModal).exists()).toBe(true)
     await openOther()
     expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+  })
+
+  it('drops the error of the theme shown before', async () => {
+    const wrapper = await renderAnime()
+    vi.mocked(exportTheme).mockRejectedValueOnce(new Error('disk full'))
+    await wrapper.get('button[title="Export"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('disk full')
+    await openOther()
+    expect(wrapper.text()).not.toContain('disk full')
+  })
+
+  it('loads nothing when the page is left', async () => {
+    await renderAnime()
+    vi.mocked(getThemeOverrides).mockClear()
+    route.value!.params.slug = undefined as never
+    await flushPromises()
+    expect(getThemeOverrides).not.toHaveBeenCalled()
   })
 
   it('closes Assign', async () => {
