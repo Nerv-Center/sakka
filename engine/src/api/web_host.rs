@@ -2,7 +2,7 @@
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
     ApiError, ApiState, access, auth, client_ip, csrf, errors::unauthorized_response,
-    operator_access, policy, require_admin,
+    network_boundary::open_without_credential, operator_access, policy, require_admin,
 };
 use axum::response::IntoResponse;
 use kiban::{
@@ -156,7 +156,7 @@ impl SakkaWebHost {
             .map(|credential| credential.expose_secret());
         let origin = self.origin(input.peer, input.headers);
         // This is Sakka's explicit legacy local fallback, not a shared default.
-        if self.legacy_without_global_token {
+        if open_without_credential(state, input.headers) {
             if let Some(token) = token
                 && let Some(user) = self.session_user(origin, token).await?
             {

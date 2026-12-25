@@ -7,12 +7,12 @@ use sakka_db::users::Role;
 
 const X_FORWARDED_FOR: &str = "x-forwarded-for";
 
-/// A harness that trusts `proxy` as its reverse proxy.
-async fn behind(proxy: &str) -> Harness {
+/// A harness that trusts `proxies` as its reverse proxies.
+pub(super) async fn behind(proxies: &[&str]) -> Harness {
+    let rows: Vec<String> = proxies.iter().map(|proxy| proxy.to_string()).collect();
     Harness::with(|state| {
-        state.trusted_proxies = Arc::new(crate::api::client_ip::TrustedProxies::from_strings(&[
-            proxy.to_owned(),
-        ]));
+        state.trusted_proxies =
+            Arc::new(crate::api::client_ip::TrustedProxies::from_strings(&rows));
     })
     .await
 }
@@ -32,7 +32,7 @@ fn forwarded(mut request: Request<Body>, line: &[u8]) -> Request<Body> {
 async fn a_blocked_client_stays_blocked_whatever_its_proxy_line_holds() {
     let mut admitted = Vec::new();
     for proxy in [LOCAL, "10.0.0.2"] {
-        let h = behind(proxy).await;
+        let h = behind(&[proxy]).await;
         h.block_ip(WAN).await;
         h.block_ip("2001:db8::80").await;
         for line in [
@@ -63,7 +63,7 @@ async fn a_blocked_client_stays_blocked_whatever_its_proxy_line_holds() {
 /// localhost only.
 #[tokio::test]
 async fn a_byte_that_is_not_text_does_not_make_an_instance_token_local() {
-    let h = behind(LOCAL).await;
+    let h = behind(&[LOCAL]).await;
     let reply = h
         .send(forwarded(
             bearer_request(Method::GET, "/admin/users", LOCAL, GLOBAL_TOKEN),
@@ -76,7 +76,7 @@ async fn a_byte_that_is_not_text_does_not_make_an_instance_token_local() {
 /// An administrator without a second factor can sign in on localhost only.
 #[tokio::test]
 async fn a_byte_that_is_not_text_does_not_make_an_admin_sign_in_local() {
-    let h = behind(LOCAL).await;
+    let h = behind(&[LOCAL]).await;
     let id = h.user("remote-admin", Role::Admin).await;
     let reply = h
         .send(forwarded(
@@ -99,7 +99,7 @@ async fn a_byte_that_is_not_text_does_not_make_an_admin_sign_in_local() {
 /// it connects from.
 #[tokio::test]
 async fn a_client_its_proxy_cannot_name_does_not_choose_its_network_zone() {
-    let h = behind(WAN).await;
+    let h = behind(&[WAN]).await;
     let id = h.user("zone-chooser", Role::User).await;
     h.set_network_policy(DENY_USER_WAN).await;
     for line in [b"192.168.1.80, unknown".as_slice(), b"192.168.1.80,"] {

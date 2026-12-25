@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use serde::Serialize;
 
+use crate::api::network_boundary::open_without_credential;
 use crate::serve::AppState;
 mod framing;
 #[cfg(test)]
@@ -47,6 +48,7 @@ pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
     crate::api::RequestOrigin(origin): crate::api::RequestOrigin,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     // WebSocket connections cannot carry the Authorization header, so the
@@ -63,8 +65,8 @@ pub async fn lsp_ws_handler(
     // viewer drive tinymist over `project_dir` (read+write).
     //
     // Resolve the credential's scope. Dev mode (no api_token_hash) keeps the
-    // project-wide root, matching auth_middleware.
-    let scope = if state.api_token_hash.is_some() {
+    // project-wide root for local requests, matching the API's authentication.
+    let scope = if !open_without_credential(&state, &headers) {
         let Some(token) = params.get("token").map(String::as_str) else {
             return (
                 StatusCode::UNAUTHORIZED,

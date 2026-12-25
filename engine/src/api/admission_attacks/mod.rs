@@ -29,6 +29,7 @@ mod passkey_signer;
 mod password;
 mod registration;
 mod sign_in_rows;
+mod through_a_proxy;
 mod tokens;
 mod totp;
 

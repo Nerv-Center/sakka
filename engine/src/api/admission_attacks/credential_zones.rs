@@ -103,8 +103,9 @@ async fn mint_lsp_ticket(h: &Harness, session: &str) -> String {
 }
 
 /// Open `/lsp?token=` on a real connection as client `ip` and return the
-/// response status. A refusal is 401 or 403; anything else (101, or 503 when
-/// tinymist is unavailable) means the ticket was accepted.
+/// response status. A localhost client connects directly, without the proxy's
+/// header. A refusal is 401 or 403; anything else (101, or 503 when tinymist
+/// is unavailable) means the ticket was accepted.
 async fn redeem_lsp_ticket(h: &Harness, ticket: &str, ip: &str) -> StatusCode {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -118,8 +119,13 @@ async fn redeem_lsp_ticket(h: &Harness, ticket: &str, ip: &str) -> StatusCode {
         .unwrap();
     });
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let forwarded = if ip == LOCAL {
+        String::new()
+    } else {
+        format!("X-Forwarded-For: {ip}\r\n")
+    };
     let handshake = format!(
-        "GET /lsp?token={ticket} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: {ip}\r\n\
+        "GET /lsp?token={ticket} HTTP/1.1\r\nHost: localhost\r\n{forwarded}\
          Upgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
     );

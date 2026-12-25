@@ -85,7 +85,8 @@ pub async fn get_settings(
     // before adding either field to this public endpoint's response.
     let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     let operator_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin");
-    let dev_admin = state.dev_mode && state.api_token_hash.is_none();
+    let dev_admin =
+        state.dev_mode && crate::api::network_boundary::open_without_credential(&state, &headers);
     let roles = if let Some(user) = auth_user.as_ref().filter(|_| !operator_admin) {
         sakka_db::permissions::list_for_user(&state.pool, user.id).await?
     } else {
