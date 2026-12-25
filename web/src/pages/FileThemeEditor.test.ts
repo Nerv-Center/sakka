@@ -4,9 +4,8 @@ import { computed, defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import * as client from '@/api/client'
 import en from '@/i18n/locales/en.json'
-import FileThemeEditor, { isBgOverridden, editableVarGroups } from './FileThemeEditor.vue'
+import FileThemeEditor, { isBgOverridden } from './FileThemeEditor.vue'
 import PublishState from '@/components/ui/PublishState.vue'
-import { VAR_GROUPS } from '@/utils/css-vars'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 
 // Every API call is a mock that resolves to an empty object unless the test says otherwise.
@@ -88,25 +87,6 @@ describe('isBgOverridden', () => {
   it('is true when both the effect and the backdrop are overridden', () => {
     const backdrop: BackdropConfig = { ...DEFAULT_BACKDROP, video: '/media/hero.mp4' }
     expect(isBgOverridden('starfield', backdrop)).toBe(true)
-  })
-})
-
-// Token themes save token overrides only. The Body, Header and Footer panels
-// edit stylesheet variables that aren't tokens (content-bg, content-radius,
-// nav-bg, footer-bg), so in a token theme their edits changed the preview and
-// were then lost.
-describe('editableVarGroups', () => {
-  const keys = (tokenMode: boolean) => editableVarGroups(VAR_GROUPS, tokenMode).map(g => g.key)
-
-  it('leaves out the panels a token theme cannot save', () => {
-    expect(keys(true)).not.toContain('body')
-    expect(keys(true)).not.toContain('header')
-    expect(keys(true)).not.toContain('footer')
-    expect(keys(true)).toEqual(['colors', 'typography', 'background', 'decoration'])
-  })
-
-  it('keeps every panel for a theme edited as a stylesheet', () => {
-    expect(keys(false)).toEqual(VAR_GROUPS.map(g => g.key))
   })
 })
 

@@ -13,16 +13,6 @@ import { backdropHasMedia, type BackdropConfig } from '@/composables/useThemePag
 export function isBgOverridden(effect: string, backdrop: BackdropConfig | null): boolean {
   return effect !== 'none' || backdropHasMedia(backdrop)
 }
-
-// Panels whose variables a token theme cannot store: they are stylesheet
-// variables, not tokens, and token themes save token overrides only.
-const FILE_ONLY_GROUPS = new Set(['body', 'header', 'footer'])
-
-/** The variable groups the editor offers: all of them for a theme edited as a
- *  stylesheet, and only those whose edits can be saved for a token theme. */
-export function editableVarGroups<G extends { key: string }>(groups: G[], tokenMode: boolean): G[] {
-  return tokenMode ? groups.filter(g => !FILE_ONLY_GROUPS.has(g.key)) : groups
-}
 </script>
 
 <script setup lang="ts">
@@ -40,7 +30,7 @@ import {
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex, varLabel, TOKEN_VAR_GROUPS, VAR_GROUPS } from '@/utils/css-vars'
+import { colorToHex, editableVarGroups, varLabel, TOKEN_VAR_GROUPS, VAR_GROUPS } from '@/utils/css-vars'
 import { optionLabel } from '@/utils/option-label'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'

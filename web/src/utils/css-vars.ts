@@ -236,9 +236,19 @@ export const VAR_GROUPS: VarGroup[] = [
   },
 ]
 
+// Panels whose variables a token theme cannot store: they are stylesheet
+// variables, not tokens, and token themes save token overrides only.
+const FILE_ONLY_GROUPS = new Set(['body', 'header', 'footer'])
+
+/** The variable groups the editor offers: all of them for a theme edited as a
+ *  stylesheet, and only those whose edits can be saved for a token theme. */
+export function editableVarGroups<G extends { key: string }>(groups: G[], tokenMode: boolean): G[] {
+  return tokenMode ? groups.filter(g => !FILE_ONLY_GROUPS.has(g.key)) : groups
+}
+
 /** The groups of a theme edited through its tokens. Its Background panel edits
  *  effects only, so the page background colour is one of the site colours. */
-export const TOKEN_VAR_GROUPS: VarGroup[] = VAR_GROUPS.map((group) => {
+export const TOKEN_VAR_GROUPS: VarGroup[] = editableVarGroups(VAR_GROUPS, true).map((group) => {
   if (group.key === 'colors') return { ...group, vars: ['bg', ...group.vars] }
   if (group.key === 'background') return { ...group, vars: group.vars.filter(name => name !== 'bg') }
   return group
