@@ -622,7 +622,7 @@ function resetAll() {
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'light'
-              ? 'bg-admin-warning-soft text-admin-warning-text font-medium'
+              ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'light'"
           >

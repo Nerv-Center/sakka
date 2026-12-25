@@ -286,8 +286,8 @@ describe('page background colour', () => {
 })
 
 describe('Light and Dark buttons', () => {
-  // The active Light button takes the warning tint and text, which pass in every admin theme.
-  it('draws the active Light button on the warning tint', async () => {
+  // The active Light button takes the colours of a selected item; the warning tint is for things that need the user.
+  it('draws the active Light button as a selected item', async () => {
     api.getThemeFile.mockResolvedValue({ content: ':root { --accent: #336699; }' } as never)
     vi.mocked(client.listThemeFonts).mockResolvedValue([])
     vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
@@ -300,7 +300,7 @@ describe('Light and Dark buttons', () => {
     })
     await flushPromises()
     const light = wrapper.findAll('button').find(b => b.text() === 'Light')!
-    expect(light.classes()).toEqual(expect.arrayContaining(['bg-admin-warning-soft', 'text-admin-warning-text']))
+    expect(light.classes()).toEqual(expect.arrayContaining(['bg-admin-accent-soft', 'text-admin-accent-text']))
     wrapper.unmount()
   })
 })
