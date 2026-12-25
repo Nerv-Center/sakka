@@ -82,6 +82,33 @@ pub async fn list_named_in_space(
     Ok(query.fetch_all(pool).await?)
 }
 
+/// The number of files of one space on the storages `backends`, excluding
+/// unfinished storage writes.
+pub async fn count_in_space_on(pool: &Pool, space: &str, backends: &[String]) -> Result<i64> {
+    if backends.is_empty() {
+        return Ok(0);
+    }
+
+    let (prefix, pattern) = space_prefix(space);
+    let placeholders = (5..5 + backends.len())
+        .map(|index| format!("${index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql =
+        format!("SELECT COUNT(*) FROM media m WHERE {IN_SPACE} AND backend IN ({placeholders})");
+    // Different numbers of storages produce different statements.
+    let mut query = sqlx::query_scalar::<_, i64>(crate::sq(&sql))
+        .persistent(false)
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .bind(true);
+    for backend in backends {
+        query = query.bind(backend);
+    }
+    Ok(query.fetch_one(pool).await?)
+}
+
 /// The space folder of the `media` row aliased `m`, `NULL` for a file outside
 /// any space and in the `_meta/` folder.
 #[cfg(feature = "sqlite")]

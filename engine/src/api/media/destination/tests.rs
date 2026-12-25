@@ -15,6 +15,7 @@ use tower::ServiceExt;
 mod open_body;
 mod page_addresses;
 mod private_space;
+mod space_storage;
 
 const SITE: &str = "title = 'Storage test'\nbase_url = 'http://localhost:8080'\n";
 const BOTH_BACKENDS: &str = "

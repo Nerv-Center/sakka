@@ -159,7 +159,7 @@ async fn upload_for_test(
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect::<String>();
-    let is_private = derive_is_private_from_space(pool, filename).await?;
+    let is_private = home_space(pool, filename).await?.is_private;
     insert_uploaded_media_row(
         pool,
         &sakka_db::media::MediaRow {

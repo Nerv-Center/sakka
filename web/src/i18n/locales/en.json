@@ -1021,6 +1021,13 @@
           "appearance": "Appearance",
           "access": "Access",
           "publishing": "Publishing"
+        },
+        "makePrivate": {
+          "title": "Make this space private?",
+          "confirm": "Make private",
+          "newFilesLocal": "New files will go to local storage.",
+          "uploadsRefused": "Nobody can upload files here until an administrator adds local storage.",
+          "s3Files": "{count} file already in this space can still be opened by anyone with the link. | {count} files already in this space can still be opened by anyone with the link."
         }
       }
     },
@@ -3145,7 +3152,6 @@
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
       "privateToS3Warning": "These files can be opened by anyone on the internet with the link.",
-      "mediaBackendHint": "Requires a site rebuild to take effect.",
       "sectionGitRemote": "Git remote",
       "labelPushContentTo": "Push content to",
       "gitRemoteNone": "None (local only)",

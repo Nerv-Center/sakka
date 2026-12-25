@@ -240,8 +240,14 @@ pub(super) fn assert_source_kept(answer: &serde_json::Value, names: &[&str]) {
     let failed = answer["failed"].as_array().unwrap();
     let mut kept = Vec::new();
     for failure in failed {
-        let reason = "source cleanup failed: the destination already had this file";
-        assert_eq!(failure["error"], reason, "{answer}");
+        let error = failure["error"].as_str().unwrap();
+        assert!(
+            error.starts_with("The file was moved. The old copy was kept, because ")
+                && [" this file.", " one of its encoded versions."]
+                    .iter()
+                    .any(|had| error.ends_with(&format!(" already had{had}"))),
+            "{answer}"
+        );
         kept.push(failure["filename"].as_str().unwrap());
     }
     kept.sort_unstable();

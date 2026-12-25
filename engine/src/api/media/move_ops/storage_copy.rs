@@ -4,6 +4,12 @@
 
 use sakka_media::{MediaBackend, UploadNewError};
 
+/// Which storage [`StorageCopy::put_variants`] failed on.
+pub(super) enum VersionError {
+    Read(anyhow::Error),
+    Store(anyhow::Error),
+}
+
 #[derive(Default)]
 pub(super) struct StorageCopy {
     /// The paths this move wrote, in order.
@@ -39,7 +45,15 @@ impl StorageCopy {
                     Err(error) if sakka_media::is_unanswered(&error) => {
                         Err(UploadNewError::Rejected(error))
                     }
-                    _ => Err(UploadNewError::Conflict),
+                    Err(error) => {
+                        tracing::warn!(
+                            path = %path,
+                            error = %format!("{error:#}"),
+                            "The file already at the destination could not be read"
+                        );
+                        Err(UploadNewError::Conflict)
+                    }
+                    Ok(_) => Err(UploadNewError::Conflict),
                 }
             }
             Err(error) => {
@@ -60,7 +74,7 @@ impl StorageCopy {
         destination: &dyn MediaBackend,
         filename: &str,
         size: u64,
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), VersionError> {
         let mut paths = Vec::new();
         if baitai_media::is_image_convertible(filename) {
             let variants = sakka_media::variants::image_variant_paths(filename);
@@ -82,12 +96,24 @@ impl StorageCopy {
                     self.unread.push(path);
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(error) => return Err(VersionError::Read(error)),
             };
             let content_type = mime_guess::from_path(&path)
                 .first_or_octet_stream()
                 .to_string();
-            self.put(destination, &path, &data, &content_type).await?;
+            self.put(destination, &path, &data, &content_type)
+                .await
+                .map_err(|error| {
+                    VersionError::Store(match error {
+                        // Not the name of the file itself, so not a plain
+                        // conflict to the caller.
+                        UploadNewError::Conflict => anyhow::anyhow!(
+                            "the destination has a file at {path} that is not this version or could \
+                             not be read"
+                        ),
+                        error => error.into(),
+                    })
+                })?;
         }
         Ok(())
     }

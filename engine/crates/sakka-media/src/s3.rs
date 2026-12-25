@@ -127,16 +127,19 @@ impl S3Backend {
             .await
             .with_context(|| format!("Failed to get {} from S3", filename))?;
         let status = response.status_code();
+        let answered = crate::HttpAnswer {
+            request: "S3 read returned",
+            status,
+        };
         if status == 404 {
-            return Err(crate::missing(format!("S3 read returned HTTP {status}")));
+            return Err(crate::missing(answered));
         }
         if status == 403 {
             return Err(crate::Denied(format!("S3 read returned HTTP {status}")).into());
         }
-        anyhow::ensure!(
-            (200..300).contains(&status),
-            "S3 read returned HTTP {status}"
-        );
+        if !(200..300).contains(&status) {
+            return Err(answered.into());
+        }
 
         Ok(response.to_vec())
     }
@@ -189,11 +192,11 @@ impl MediaBackend for S3Backend {
         let response = in_time(Some(data.len() as u64), write)
             .await
             .with_context(|| format!("Failed to upload {} to S3", safe_name))?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status_code()),
-            "S3 write returned HTTP {}",
-            response.status_code()
-        );
+        let status = response.status_code();
+        if !(200..300).contains(&status) {
+            let request = "S3 write returned";
+            return Err(crate::HttpAnswer { request, status }.into());
+        }
 
         let url = format!("{}/{}", self.public_url, safe_name);
 
@@ -230,12 +233,20 @@ impl MediaBackend for S3Backend {
                 size: data.len() as u64,
             }),
             409 | 412 => Err(UploadNewError::Conflict),
-            400..=499 => Err(UploadNewError::Rejected(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
-            _ => Err(UploadNewError::Unknown(anyhow::anyhow!(
-                "S3 returned HTTP {status}"
-            ))),
+            400..=499 => Err(UploadNewError::Rejected(
+                crate::HttpAnswer {
+                    request: "S3 returned",
+                    status,
+                }
+                .into(),
+            )),
+            _ => Err(UploadNewError::Unknown(
+                crate::HttpAnswer {
+                    request: "S3 returned",
+                    status,
+                }
+                .into(),
+            )),
         }
     }
 
@@ -256,11 +267,11 @@ impl MediaBackend for S3Backend {
         let response = in_time(Some(0), self.bucket.delete_object(filename))
             .await
             .with_context(|| format!("Failed to delete {} from S3", filename))?;
-        anyhow::ensure!(
-            (200..300).contains(&response.status_code()) || response.status_code() == 404,
-            "S3 delete returned HTTP {}",
-            response.status_code()
-        );
+        let status = response.status_code();
+        if !(200..300).contains(&status) && status != 404 {
+            let request = "S3 delete returned";
+            return Err(crate::HttpAnswer { request, status }.into());
+        }
 
         Ok(())
     }

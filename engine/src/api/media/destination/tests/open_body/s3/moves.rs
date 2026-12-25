@@ -15,6 +15,8 @@ struct Bucket {
     stuck: Option<String>,
     /// The object whose write fails.
     unwritable: Option<String>,
+    /// The object whose writing is not permitted.
+    forbidden: Option<String>,
     /// The object whose reading fails.
     unreadable: Option<String>,
     /// The object whose reading is not permitted, whether it exists or not.
@@ -36,6 +38,7 @@ async fn serve_bucket(listener: TcpListener, bucket: Arc<Mutex<Bucket>>) {
                 "get" if bucket.objects.contains(&path) => (200, "a"),
                 "get" => (404, ""),
                 "put" if bucket.unwritable.as_ref() == Some(&path) => (500, ""),
+                "put" if bucket.forbidden.as_ref() == Some(&path) => (403, ""),
                 "put" if bucket.objects.insert(path.clone()) => (200, ""),
                 "put" => (412, ""),
                 "delete" if bucket.stuck.as_ref() == Some(&path) => (500, ""),
@@ -457,7 +460,10 @@ async fn a_move_between_two_storages_with_one_bucket_keeps_the_files() {
         assert_eq!(body["migrated"], 1, "{body}");
         assert_eq!(
             body["failed"][0]["error"],
-            "source cleanup failed: the destination already had this file",
+            format!(
+                "The file was moved. The old copy was kept, because {destination} already had \
+                 this file."
+            ),
             "{body}"
         );
         assert_eq!(moves.objects(), [THUMBNAIL, FILE], "{body}");
@@ -569,4 +575,42 @@ async fn a_file_that_may_not_be_read_is_not_moved_to_another_storage() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
     assert_eq!(body["failed"][0]["filename"], "from.mov", "{body}");
     assert_eq!(moves.objects(), ["/fixture/from.mov"]);
+}
+
+#[tokio::test]
+async fn a_storage_move_names_the_http_status_s3_answered_with() {
+    const FILE: &str = "/fixture/from.mov";
+    let moves = with_archive().await;
+    for (fault, sentence) in [
+        ("unreadable", "The file could not be read."),
+        ("denied", "The file could not be read."),
+        ("forbidden", "The file could not be stored."),
+    ] {
+        let status = if fault == "unreadable" { 500 } else { 403 };
+        let (source, destination) = if fault == "forbidden" {
+            assert_eq!(moves.archive().await.1["migrated"], 1);
+            ("archive", "local")
+        } else {
+            ("local", "archive")
+        };
+        {
+            let mut bucket = moves.bucket.lock().unwrap();
+            bucket.unreadable = (fault == "unreadable").then(|| FILE.into());
+            bucket.denied = (fault == "denied").then(|| FILE.into());
+            bucket.forbidden = (fault == "forbidden").then(|| FILE.into());
+        }
+        let body = serde_json::json!({
+            "source": source, "destination": destination, "delete_source": true,
+        });
+        let request = post_request("/admin/media/migrate", Some(&moves.session), body);
+        let app = crate::api::router(moves.state.clone());
+        let answer = app.oneshot(request).await.unwrap();
+        let body = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            body["failed"][0]["error"],
+            format!("{sentence} The storage answered with HTTP {status}."),
+            "{fault}: {body}"
+        );
+    }
 }

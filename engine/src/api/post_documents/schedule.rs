@@ -49,6 +49,7 @@ pub(crate) async fn schedule_post(
                 action: sakka_db::audit::actions::POST_UPDATE,
                 detail: Some(&detail),
             }),
+            sakka_content::dates::now,
         )
         .await
         .map_err(|refusal| error(&state.build_queue, refusal))?,

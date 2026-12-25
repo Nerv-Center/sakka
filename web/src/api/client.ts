@@ -850,6 +850,12 @@ export function getSettings(): Promise<SettingsResponse> {
 export interface ScopeSettings {
   values: unknown
   secrets_set?: Record<string, boolean> | null
+  /** Space settings reads only: what making the space private would change. */
+  private_change?: {
+    leaves_s3: boolean
+    private_uploads_refused: boolean
+    s3_files: number
+  } | null
 }
 
 /** A scoped PATCH response, and GET /settings/instance: the re-read scope,

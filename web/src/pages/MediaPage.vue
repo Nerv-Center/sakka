@@ -62,7 +62,11 @@ const {
   showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault, isS3, privateToS3,
   canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
   onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
-} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, uploadTargetIsPrivate, reloadAfterUpload, () => { void usageLine.value?.reload() })
+} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, {
+  isPrivate: () => uploadTargetInfo()?.visibility === 'private',
+  storage: () => uploadTargetInfo()?.backend_name,
+  reload: async () => { spaces.value = await listSpaces() },
+}, reloadAfterUpload, () => { void usageLine.value?.reload() })
 
 // Selection
 const selected = ref<AdminMediaEntry | null>(null)
@@ -393,9 +397,9 @@ function storageLabel(name: string): string {
   return isS3(name) ? mediaText('mediaPage.s3Name', { name }) : name
 }
 
-function uploadTargetIsPrivate(): boolean {
+function uploadTargetInfo(): SpaceInfo | undefined {
   const target = uploadTargetSpace()
-  return spaces.value.some(space => space.slug === target && space.visibility === 'private')
+  return spaces.value.find(space => space.slug === target)
 }
 
 /** Files before a refused one in the same batch are stored, so the list reloads either way. */
@@ -774,6 +778,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         </p>
         <p v-else-if="!loading && mediaConfig && !uploadBackends.length" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadStorageUnavailable') }}
+        </p>
+        <p v-else-if="!loading && !effectiveDefault && !canUpload && uploadTargetInfo()?.backend_name" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadSpaceStorageUnavailable', { name: uploadTargetInfo()?.backend_name }) }}
         </p>
         <p v-else-if="!loading && !effectiveDefault && !canUpload" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadDefaultUnavailable') }}

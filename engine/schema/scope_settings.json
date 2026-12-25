@@ -4,6 +4,17 @@
   "description": "One scope's settings, ready to serialize as a GET response.",
   "type": "object",
   "properties": {
+    "private_change": {
+      "description": "In the answer to a read of a space's settings only: what making the\nspace private would change about where its files are stored.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrivateChange"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "secrets_set": {
       "description": "Instance scope only: for every `Secret`-flagged key, whether a\nnon-empty value is currently stored. The value itself never appears\nin `values` — this lets a settings UI render \"configured\" / \"not\nconfigured\" without ever seeing the secret.",
       "type": [
@@ -22,5 +33,30 @@
   },
   "required": [
     "values"
-  ]
+  ],
+  "$defs": {
+    "PrivateChange": {
+      "type": "object",
+      "properties": {
+        "leaves_s3": {
+          "description": "A new upload to the space that names no storage goes to S3 now.",
+          "type": "boolean"
+        },
+        "private_uploads_refused": {
+          "description": "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+          "type": "boolean"
+        },
+        "s3_files": {
+          "description": "The number of files of the space that are stored on S3.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "leaves_s3",
+        "private_uploads_refused",
+        "s3_files"
+      ]
+    }
+  }
 }

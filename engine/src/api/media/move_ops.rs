@@ -5,6 +5,7 @@ mod old_name;
 mod reencode;
 mod references;
 mod storage_copy;
+mod transfer;
 #[cfg(test)]
 use references::{bulk_update_media_references, update_media_references};
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ use super::super::ApiError;
 use super::BulkDeleteFailure;
 use super::destination::{lease::DestinationLease, lease_named, require_available};
 use storage_copy::StorageCopy;
+use transfer::Transfer;
 
 #[derive(Deserialize)]
 pub struct MoveMediaRequest {
@@ -959,14 +961,13 @@ async fn migrate_owned(
             continue;
         }
         let gate = recovery::read(&state.project_dir, &state.pool).await?;
-        if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
-            .await
-            .is_err()
+        if let Some(why) =
+            transfer::unusable_name(dst.as_ref(), &row.filename, &body.destination).await
         {
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::BAD_REQUEST,
-                "invalid local media filename",
+                why,
             ));
             continue;
         }
@@ -983,11 +984,17 @@ async fn migrate_owned(
             Ok(claim) => claim,
             Err(error) if super::operations::is_refusal(&error) => return Err(error),
             Err(error) => {
-                failed.push(BulkDeleteFailure::new(
-                    row.filename.clone(),
-                    error.0,
-                    error.1,
-                ));
+                let (name, from, status) = (&row.filename, &body.source, error.0);
+                let why = failure_text::claim_refused(
+                    &state.pool,
+                    src.as_ref(),
+                    name,
+                    from,
+                    status,
+                    &error.1,
+                )
+                .await?;
+                failed.push(BulkDeleteFailure::new(row.filename.clone(), error.0, why));
                 continue;
             }
         };
@@ -1028,7 +1035,7 @@ async fn migrate_owned(
                 }
             }
         }
-        if super::upload::limits::check_floor(
+        if let Err(error) = super::upload::limits::check_floor(
             dst.as_ref(),
             &row.filename,
             file_bytes,
@@ -1036,13 +1043,13 @@ async fn migrate_owned(
             "migration",
         )
         .await
-        .is_err()
         {
+            failure_text::log(&row.filename, &body.destination, error.1);
             claim.finish_unchanged().await?;
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INSUFFICIENT_STORAGE,
-                "the server's disk is too full",
+                failure_text::DISK,
             ));
             continue;
         }
@@ -1068,51 +1075,40 @@ async fn migrate_owned(
             .collect();
         if hash != row.sha256 {
             claim.finish_unchanged().await?;
+            failure_text::log(
+                &row.filename,
+                &body.source,
+                format!("checksum mismatch: expected {} got {hash}", row.sha256),
+            );
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("checksum mismatch: expected {} got {}", row.sha256, hash),
+                failure_text::CHANGED,
             ));
             continue;
         }
 
         claim.storage_started();
         let mut copy = StorageCopy::default();
-        let copied = match copy
-            .put(dst.as_ref(), &row.filename, &data, &row.content_type)
+        let transfer = Transfer {
+            src: src.as_ref(),
+            dst: dst.as_ref(),
+            source: &body.source,
+            destination: &body.destination,
+            filename: &row.filename,
+        };
+        let had_file = match transfer
+            .copy(&mut copy, &data, &row.content_type, file_bytes)
             .await
         {
-            Ok(()) => copy
-                .put_variants(src.as_ref(), dst.as_ref(), &row.filename, file_bytes)
-                .await
-                .map_err(|error| (failure_text::VERSIONS, error)),
-            Err(error) => Err((failure_text::STORE, error.into())),
+            Ok(had_file) => had_file,
+            Err(not_copied) => {
+                let (failure, unanswered) = transfer.undo(copy, claim, not_copied).await?;
+                stopped = unanswered;
+                failed.push(failure);
+                continue;
+            }
         };
-        if let Err((step, error)) = copied {
-            let message = failure_text::reason(step, &row.filename, &body.destination, &error);
-            stopped = sakka_media::is_unanswered(&error);
-            let mut copy_may_remain = copy.has_unowned();
-            if let Err(error) = copy.delete_written(dst.as_ref()).await {
-                copy_may_remain = true;
-                stopped |= sakka_media::is_unanswered(&error);
-                tracing::warn!(
-                    filename = %row.filename,
-                    backend = %body.destination,
-                    error = %format!("{error:#}"),
-                    "Media was not moved and its copy could not be deleted"
-                );
-            }
-            if copy_may_remain {
-                claim.record_replica().await?;
-            }
-            claim.finish_unchanged().await?;
-            failed.push(BulkDeleteFailure::new(
-                row.filename.clone(),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                message,
-            ));
-            continue;
-        }
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause(
             "media-migrate-metadata",
@@ -1180,10 +1176,11 @@ async fn migrate_owned(
             }
             Err(e) => {
                 super::operations::storage_move_not_recorded(claim, &row.filename).await;
+                failure_text::log(&row.filename, &body.destination, format!("{e:#}"));
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("DB update failed: {e}"),
+                    failure_text::DATABASE,
                 ));
                 continue;
             }
@@ -1216,10 +1213,11 @@ async fn migrate_owned(
         rebuild.changed();
         if let Err(error) = tx.commit().await {
             // The move may be stored. The dropped claim blocks the name.
+            failure_text::log(&row.filename, &body.destination, format!("{error:#}"));
             failed.push(BulkDeleteFailure::new(
                 row.filename.clone(),
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("DB update failed: {error}"),
+                failure_text::COMMIT,
             ));
             continue;
         }
@@ -1239,7 +1237,7 @@ async fn migrate_owned(
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "source cleanup failed: the destination already had this file",
+                    failure_text::old_copy_kept(&body.destination, had_file),
                 ));
             } else if let Err(error) =
                 super::operations::delete_with_variants(src.as_ref(), &row.filename, copy.unread())
@@ -1249,7 +1247,7 @@ async fn migrate_owned(
                 failed.push(BulkDeleteFailure::new(
                     row.filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("source cleanup failed: {error}"),
+                    failure_text::old_copy_not_deleted(&row.filename, &body.source, &error),
                 ));
                 claim.record_replica().await?;
             }

@@ -20,6 +20,32 @@ import { Value } from "@sinclair/typebox/value";
 export type ScopeSettings = Static<typeof ScopeSettings>;
 export const ScopeSettings = /* @__PURE__ */ (() => (Type.Object(
   {
+    private_change: Type.Optional(
+      Type.Union(
+        [
+          Type.Object({
+            leaves_s3: Type.Boolean({
+              description:
+                "A new upload to the space that names no storage goes to S3 now.",
+            }),
+            private_uploads_refused: Type.Boolean({
+              description:
+                "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+            }),
+            s3_files: Type.Number({
+              description:
+                "The number of files of the space that are stored on S3.",
+              format: "int64",
+            }),
+          }),
+          Type.Null(),
+        ],
+        {
+          description:
+            "In the answer to a read of a space's settings only: what making the\nspace private would change about where its files are stored.",
+        }
+      )
+    ),
     secrets_set: Type.Optional(
       Type.Union([
         Type.Record(Type.String(), Type.Boolean()),
@@ -35,6 +61,30 @@ export const ScopeSettings = /* @__PURE__ */ (() => (Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description: "One scope's settings, ready to serialize as a GET response.",
+    $defs: {
+      PrivateChange: {
+        type: "object",
+        properties: {
+          leaves_s3: {
+            description:
+              "A new upload to the space that names no storage goes to S3 now.",
+            type: "boolean",
+          },
+          private_uploads_refused: {
+            description:
+              "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+            type: "boolean",
+          },
+          s3_files: {
+            description:
+              "The number of files of the space that are stored on S3.",
+            type: "integer",
+            format: "int64",
+          },
+        },
+        required: ["leaves_s3", "private_uploads_refused", "s3_files"],
+      },
+    },
     $id: "ScopeSettings",
   }
 )))();

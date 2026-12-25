@@ -7,6 +7,7 @@
     "selectBackend": "Select backend",
     "chooseFiles": "Choose files",
     "uploadDefaultUnavailable": "Default storage is unavailable. Select a backend to upload files.",
+    "uploadSpaceStorageUnavailable": "The storage '{name}' of this space is not available. Choose another one on the space's page.",
     "uploadStorageUnavailable": "Storage is unavailable. Contact an administrator.",
     "uploadDefaultChanged": "Default storage changed. Check the backend and choose your files again.",
     "refreshingUploadDestinations": "Refreshing upload destinations…",

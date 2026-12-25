@@ -9,7 +9,12 @@ export function useMediaPageUpload(
   config: Ref<MediaConfigResponse | null>,
   error: Ref<string>,
   targetSpace: () => string | undefined | null,
-  targetIsPrivate: () => boolean,
+  target: {
+    isPrivate: () => boolean,
+    /** The storage chosen on the space's page. */
+    storage: () => string | null | undefined,
+    reload: () => Promise<void>,
+  },
   reloadAfterUpload: () => Promise<void>,
   reloadUsage: () => void,
 ) {
@@ -37,20 +42,22 @@ export function useMediaPageUpload(
   function clearBackendChoice() { backendChoice.value = null }
   watch(targetSpace, clearBackendChoice, { flush: 'sync' })
   watch(showUpload, open => { if (!open) clearBackendChoice() }, { flush: 'sync' })
-  const effectiveDefault = computed(() => {
-    if (refreshFailed.value) return null
-    const name = targetIsPrivate() ? config.value?.private_upload_default : config.value?.upload_default
-    return name ?? null
-  })
   const uploadBackends = computed(() => refreshFailed.value
     ? []
     : (config.value?.backends ?? []).filter(backend => backend.upload_available))
+  const effectiveDefault = computed(() => {
+    if (refreshFailed.value) return null
+    const own = target.storage()
+    if (own) return uploadBackends.value.some(backend => backend.name === own) ? own : null
+    const name = target.isPrivate() ? config.value?.private_upload_default : config.value?.upload_default
+    return name ?? null
+  })
   const uploadBackend = computed({
     get: () => backendChoice.value ?? effectiveDefault.value ?? '',
     set: (name: string) => { backendChoice.value = name === effectiveDefault.value ? null : name },
   })
   const isS3 = (name: string) => config.value?.backends.some(backend => backend.name === name && backend.type === 's3') ?? false
-  const privateToS3 = computed(() => targetIsPrivate() && isS3(uploadBackend.value))
+  const privateToS3 = computed(() => target.isPrivate() && isS3(uploadBackend.value))
   const hasSelectedBackend = computed(() => uploadBackends.value.some(backend => backend.name === uploadBackend.value))
   const destinationReady = computed(() => settingsForbidden.value || hasSelectedBackend.value)
   const canUpload = computed(() => targetSpace() !== null && destinationReady.value)
@@ -74,7 +81,8 @@ export function useMediaPageUpload(
   async function refreshDestinations(previousDefault?: string) {
     refreshingDestinations.value = true
     try {
-      config.value = await getMediaConfig()
+      const [media] = await Promise.all([getMediaConfig(), target.reload()])
+      config.value = media
       if (backendChoice.value && !hasSelectedBackend.value) backendChoice.value = ''
       defaultChanged.value = !!previousDefault && previousDefault !== effectiveDefault.value
     } catch {

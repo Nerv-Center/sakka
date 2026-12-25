@@ -12,7 +12,7 @@ const STOPPED: &str = "The storage stopped answering.";
 const NAMES: [&str; 3] = ["a.mov", "b.mov", "c.mov"];
 
 /// A storage that copies on a rename, notes each request and cuts off `silent`.
-struct Silent {
+pub(super) struct Silent {
     storage: LocalBackend,
     silent: String,
     /// Answer `silent` with an error at once instead of cutting it off.
@@ -85,7 +85,7 @@ impl MediaBackend for Silent {
 
 /// A project with the videos of [`NAMES`] on `local`, where the storage
 /// `storage` does not answer the request `silent`.
-async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
+pub(super) async fn project(storage: &str, silent: &str) -> (Setup, Arc<Silent>) {
     project_where(storage, silent, false).await
 }
 
@@ -143,12 +143,13 @@ async fn a_storage_move_stops_at_the_first_request_without_an_answer() {
         (
             "other",
             "delete b.mov".to_owned(),
-            "The encoded versions could not be stored: file already exists",
+            "The encoded versions could not be stored. The reason is in the server log.",
         ),
         (
             "local",
             "delete b.mov".to_owned(),
-            "source cleanup failed: ",
+            "The file was moved. The old copy could not be deleted. \
+             The storage stopped answering.",
         ),
     ] {
         let (setup, backend) = project(storage, &silent).await;
@@ -181,27 +182,38 @@ async fn a_storage_move_stops_at_the_first_request_without_an_answer() {
 #[tokio::test]
 async fn a_storage_move_names_what_failed_when_the_storage_answers_with_an_error() {
     const ERROR: &str = "503 Service Unavailable";
+    const IN_LOG: &str = "The reason is in the server log.";
     let thumbnail = sakka_media::variants::thumbnail_path("b.mov");
-    for (storage, refused, sentence) in [
+    for (storage, refused, sentence, failing) in [
         (
             "local",
             "get b.mov".to_owned(),
-            "The file could not be read",
+            "The file could not be read.",
+            "local",
         ),
         (
             "other",
             "put b.mov".to_owned(),
-            "The file could not be stored",
+            "The file could not be stored.",
+            "other",
         ),
         (
             "local",
             format!("get {thumbnail}"),
-            "The encoded versions could not be stored",
+            "The encoded versions could not be read.",
+            "local",
         ),
         (
             "other",
             format!("put {thumbnail}"),
-            "The encoded versions could not be stored",
+            "The encoded versions could not be stored.",
+            "other",
+        ),
+        (
+            "local",
+            "delete b.mov".to_owned(),
+            "The file was moved. The old copy could not be deleted.",
+            "local",
         ),
     ] {
         let (setup, _backend) = project_where(storage, &refused, true).await;
@@ -219,23 +231,16 @@ async fn a_storage_move_names_what_failed_when_the_storage_answers_with_an_error
         assert_eq!(failed[0]["filename"], "b.mov", "{refused}");
         assert_eq!(
             failed[0]["error"],
-            format!("{sentence}: {ERROR}"),
+            format!("{sentence} {IN_LOG}"),
             "{refused}"
         );
-        assert_eq!(answer["migrated"], 2, "{refused}: {answer}");
         let logs = logs.text();
         let line = logs
             .lines()
-            .find(|line| line.contains("Media was not moved to another storage"))
+            .find(|line| line.contains("filename=b.mov") && line.contains(ERROR))
             .unwrap_or_else(|| panic!("{refused}: {logs}"));
-        let backend = if refused.starts_with("get b") {
-            "backend=local"
-        } else {
-            "backend=other"
-        };
-        for part in ["filename=b.mov", backend, ERROR] {
-            assert!(line.contains(part), "{refused}: {line}");
-        }
+        let backend = format!("backend={failing}");
+        assert!(line.contains(&backend), "{refused}: {line}");
     }
 }
 

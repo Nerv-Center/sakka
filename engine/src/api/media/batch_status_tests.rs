@@ -402,11 +402,8 @@ async fn a_migration_that_moves_nothing_answers_500() {
     .await;
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(
-        body["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("1 file(s) could not be migrated: checksum mismatch")
-    );
+    assert!(body["error"].as_str().unwrap().starts_with(
+        "1 file(s) could not be migrated: The file has changed since it was uploaded."
+    ));
     assert_eq!(failed(&body, 0)["status"], 500);
 }

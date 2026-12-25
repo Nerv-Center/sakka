@@ -11,6 +11,17 @@
         "null"
       ]
     },
+    "private_change": {
+      "description": "In the answer to a read of a space's settings only: what making the\nspace private would change about where its files are stored.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrivateChange"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "restart_required": {
       "description": "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",
       "type": "array",
@@ -37,5 +48,30 @@
   "required": [
     "values",
     "restart_required"
-  ]
+  ],
+  "$defs": {
+    "PrivateChange": {
+      "type": "object",
+      "properties": {
+        "leaves_s3": {
+          "description": "A new upload to the space that names no storage goes to S3 now.",
+          "type": "boolean"
+        },
+        "private_uploads_refused": {
+          "description": "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+          "type": "boolean"
+        },
+        "s3_files": {
+          "description": "The number of files of the space that are stored on S3.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "leaves_s3",
+        "private_uploads_refused",
+        "s3_files"
+      ]
+    }
+  }
 }
