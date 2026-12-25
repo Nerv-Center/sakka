@@ -19,12 +19,13 @@ async function confirmDelete() {
   error.value = ''
   try {
     await deleteTheme(props.theme)
-    emit('deleted')
   } catch (e: unknown) {
     error.value = toErrorMessage(e, t('theme.deleteThemeDialog.failed'))
-  } finally {
     deleting.value = false
+    return
   }
+  // Still busy: the parent may take a moment to remove the dialog.
+  emit('deleted')
 }
 </script>
 
