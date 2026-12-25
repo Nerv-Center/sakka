@@ -78,6 +78,8 @@ const deletingCategory = ref<CategoryInfo | null>(null)
 const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
+/** The error of the last delete, shown in its open dialog. */
+const deleteError = ref('')
 
 // --- Category deletes ---
 const deletions = useCategoryDeletions(slug, handleDeleteFinished)
@@ -344,6 +346,7 @@ async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value:
 }
 
 async function startDelete(cat: CategoryInfo) {
+  deleteError.value = ''
   if (cat.post_count === 0) {
     confirmDeleteEmpty.value = cat
   } else {
@@ -358,22 +361,38 @@ async function startDelete(cat: CategoryInfo) {
   }
 }
 
+/**
+ * Whether the delete of `category` went ahead although its request failed: the
+ * response can be lost after the server started or finished the delete. Reads
+ * the deletes and the categories again, so the page shows what happened.
+ */
+async function deleteWentAhead(category: string): Promise<boolean> {
+  const [, list] = await Promise.all([
+    deletions.load().catch(() => {}),
+    listCategories(slug).catch(() => null),
+  ])
+  if (list) categories.value = list
+  return deletions.forCategory(category) !== undefined || !categories.value.some(c => c.slug === category)
+}
+
 async function handleDeleteEmpty() {
   if (!confirmDeleteEmpty.value) return
+  const category = confirmDeleteEmpty.value.slug
   deleteLoading.value = true
-  error.value = ''
+  deleteError.value = ''
   try {
-    const result = await deleteCategory(slug, confirmDeleteEmpty.value.slug)
+    const result = await deleteCategory(slug, category)
     if ('deletion' in result) {
       deletions.add(result.deletion)
     } else {
       categories.value = categories.value.filter(
-        c => c.slug !== confirmDeleteEmpty.value!.slug,
+        c => c.slug !== category,
       )
     }
     confirmDeleteEmpty.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    if (await deleteWentAhead(category)) confirmDeleteEmpty.value = null
+    else deleteError.value = toErrorMessage(e, 'Could not delete category. Try again.')
   } finally {
     deleteLoading.value = false
   }
@@ -385,10 +404,11 @@ async function handleDeleteCategory(
   targetCategory?: string,
 ) {
   if (!deletingCategory.value) return
+  const category = deletingCategory.value.slug
   deleteLoading.value = true
-  error.value = ''
+  deleteError.value = ''
   try {
-    const result = await deleteCategory(slug, deletingCategory.value.slug, {
+    const result = await deleteCategory(slug, category, {
       selected_posts: selectedSlugs,
       target_space: targetSpace,
       target_category: targetCategory,
@@ -400,7 +420,7 @@ async function handleDeleteCategory(
       return
     }
     categories.value = categories.value.filter(
-      c => c.slug !== deletingCategory.value!.slug,
+      c => c.slug !== category,
     )
     // Update general's count
     const general = categories.value.find(c => c.slug === 'general')
@@ -417,7 +437,12 @@ async function handleDeleteCategory(
     deletingCategory.value = null
     deletingPosts.value = []
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    if (await deleteWentAhead(category)) {
+      deletingCategory.value = null
+      deletingPosts.value = []
+    } else {
+      deleteError.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    }
   } finally {
     deleteLoading.value = false
   }
@@ -758,7 +783,9 @@ async function handleDeleteCategory(
     :message="t('pages.spaceEditorPage.deleteCategoryEmptyMsg')"
     :confirm-label="t('pages.spaceEditorPage.delete')"
     :loading="deleteLoading"
+    :error="deleteError"
     @confirm="handleDeleteEmpty"
+    @dismiss-error="deleteError = ''"
     @cancel="confirmDeleteEmpty = null"
   />
 
@@ -785,7 +812,9 @@ async function handleDeleteCategory(
     :spaces="allSpaces"
     :current-space="slug"
     :loading="deleteLoading"
+    :error="deleteError"
     @confirm="handleDeleteCategory"
+    @dismiss-error="deleteError = ''"
     @close="deletingCategory = null; deletingPosts = []"
   />
 

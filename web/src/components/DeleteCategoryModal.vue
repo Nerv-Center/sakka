@@ -7,6 +7,7 @@ import { destinationCategories } from '@/api/categories'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './ui/BaseModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import { postStatus } from '@/utils/post-status'
 
@@ -16,11 +17,14 @@ const props = defineProps<{
   spaces: SpaceInfo[]
   currentSpace: string
   loading?: boolean
+  /** Shown inside the dialog, above the post list. */
+  error?: string
 }>()
 
 const emit = defineEmits<{
   confirm: [selectedSlugs: string[], targetSpace?: string, targetCategory?: string]
   close: []
+  dismissError: []
 }>()
 
 // Selection state
@@ -98,6 +102,7 @@ function handleConfirm() {
 <template>
   <BaseModal :title="t('components.deleteCategoryModal.title', { name: category.name })" width="480px" max-height="80vh" @close="emit('close')">
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
+      <ErrorBanner v-if="error" :message="error" @dismiss="emit('dismissError')" />
       <p class="text-sm text-admin-muted">
         {{ t('components.deleteCategoryModal.willBeRedistributed', posts.length) }}
       </p>

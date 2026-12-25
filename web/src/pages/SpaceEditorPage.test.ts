@@ -12,6 +12,7 @@ import en from '@/i18n/locales/en.json'
 import messages from '@/i18n/messages'
 import type { CategoryDeletion } from '@/api/generated'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
@@ -104,6 +105,55 @@ describe('space editor category delete', () => {
     expect(wrapper.findComponent(DeleteCategoryModal).exists()).toBe(false)
     expect(row(wrapper, 'travel').text()).toContain('Deleting: 19,500 of 48,213 posts moved')
     expect(row(wrapper, 'general').text()).toContain('212 posts')
+  })
+
+  const pageErrors = (wrapper: Wrapper) => wrapper.findAllComponents(ErrorBanner).map(banner => banner.props('message'))
+
+  async function failDelete(wrapper: Wrapper) {
+    await deleteButton(wrapper, 'travel').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(DeleteCategoryModal).vm.$emit('confirm', [])
+    await flushPromises()
+  }
+
+  it('a failed delete shows its error in the dialog and not on the page', async () => {
+    vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
+    const wrapper = await render()
+    await failDelete(wrapper)
+    expect(wrapper.findComponent(DeleteCategoryModal).props('error')).toBe('Gateway Timeout')
+    expect(pageErrors(wrapper)).toEqual([])
+    expect(row(wrapper, 'travel').text()).toContain('48,213 posts')
+  })
+
+  it('a failed delete of an empty category shows its error in the dialog and not on the page', async () => {
+    vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
+    const wrapper = await render()
+    await deleteButton(wrapper, 'reviews').trigger('click')
+    wrapper.findComponent(ConfirmModal).vm.$emit('confirm')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmModal).props('error')).toBe('Gateway Timeout')
+    expect(pageErrors(wrapper)).toEqual([])
+  })
+
+  it('a delete that started although its request failed closes the dialog and shows the row\'s progress', async () => {
+    vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
+    const wrapper = await render()
+    vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('running')])
+    await failDelete(wrapper)
+    expect(wrapper.findComponent(DeleteCategoryModal).exists()).toBe(false)
+    expect(row(wrapper, 'travel').text()).toContain('Deleting: 19,500 of 48,213 posts moved')
+    expect(pageErrors(wrapper)).toEqual([])
+  })
+
+  it('a delete that finished although its request failed closes the dialog and removes the row', async () => {
+    vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
+    const wrapper = await render()
+    vi.mocked(listCategories).mockResolvedValue([{ ...general, post_count: 48425 }, reviews])
+    await failDelete(wrapper)
+    expect(wrapper.findComponent(DeleteCategoryModal).exists()).toBe(false)
+    expect(row(wrapper, 'travel').exists()).toBe(false)
+    expect(row(wrapper, 'general').text()).toContain('48,425 posts')
+    expect(pageErrors(wrapper)).toEqual([])
   })
 
   it('an empty category whose delete continues in the background keeps its row', async () => {

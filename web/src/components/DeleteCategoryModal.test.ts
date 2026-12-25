@@ -47,3 +47,14 @@ it('does not offer a category that is being deleted as a destination', async () 
   const options = wrapper.findComponent({ name: 'SearchSelect' }).props('options') as { slug: string }[]
   expect(options.map(c => c.slug)).toEqual(['general'])
 })
+
+it('shows an error inside the dialog, and Dismiss asks to clear it', async () => {
+  const wrapper = mount(DeleteCategoryModal, {
+    props: { category: { slug: 'travel', name: 'Travel', post_count: 1 } as never, spaces: [], currentSpace: 'example',
+      posts: [post('unpublished', { draft: true, status: status('draft') })] as never, error: 'Gateway Timeout' },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { BaseModal: { template: '<div><slot /><slot name="footer" /></div>' }, SearchSelect: true } } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('Gateway Timeout')
+  await wrapper.get('.error-banner-dismiss').trigger('click')
+  expect(wrapper.emitted('dismissError')).toHaveLength(1)
+})

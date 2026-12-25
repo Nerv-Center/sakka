@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import BaseModal from './BaseModal.vue'
+import ErrorBanner from './ErrorBanner.vue'
 
 withDefaults(defineProps<{
   title: string
@@ -11,6 +12,8 @@ withDefaults(defineProps<{
   cancelLabel?: string
   variant?: 'danger' | 'primary'
   loading?: boolean
+  /** Shown inside the dialog, above the message. */
+  error?: string
 }>(), {
   variant: 'danger',
 })
@@ -18,6 +21,7 @@ withDefaults(defineProps<{
 const emit = defineEmits<{
   confirm: []
   cancel: []
+  dismissError: []
 }>()
 
 const { t } = useI18n()
@@ -26,6 +30,7 @@ const { t } = useI18n()
 <template>
   <BaseModal :title="title" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted">
+      <ErrorBanner v-if="error" :message="error" @dismiss="emit('dismissError')" />
       <template v-if="details?.length">
         <p v-if="message" class="m-0">{{ message }}</p>
         <p v-for="(sentence, i) in details" :key="i" class="m-0 mt-2 first:mt-0">{{ sentence }}</p>
