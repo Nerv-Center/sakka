@@ -38,6 +38,7 @@ const showNewTheme = ref(false)
 const newThemeName = ref('')
 const newThemeFrom = ref('')
 const creatingTheme = ref(false)
+const createError = ref('')
 const filterBar = ref<InstanceType<typeof FilterBar> | null>(null)
 const deletingTheme = ref<string | null>(null)
 const duplicatingTheme = ref<string | null>(null)
@@ -146,10 +147,15 @@ async function followBuild(slug: string, buildId: string) {
   }
 }
 
+function toggleNewTheme() {
+  createError.value = ''
+  showNewTheme.value = !showNewTheme.value
+}
+
 async function handleCreateTheme() {
-  if (!newThemeName.value.trim()) return
+  if (!newThemeName.value.trim() || creatingTheme.value) return
   creatingTheme.value = true
-  error.value = ''
+  createError.value = ''
   try {
     const theme = await createTheme({
       name: newThemeName.value.trim(),
@@ -162,7 +168,7 @@ async function handleCreateTheme() {
     showNewTheme.value = false
     addTheme(theme)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not create theme. Try again.')
+    createError.value = toErrorMessage(e, 'Could not create theme. Try again.')
   } finally {
     creatingTheme.value = false
   }
@@ -236,7 +242,7 @@ const themeFromOptions = computed(() => [
         </button>
         <button
           class="btn-primary flex items-center gap-1.5"
-          @click="showNewTheme = !showNewTheme"
+          @click="toggleNewTheme"
         >
           <div class="i-carbon-add text-base"></div>
           {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
@@ -357,9 +363,11 @@ const themeFromOptions = computed(() => [
     v-if="showNewTheme"
     :title="t('pages.themesPage.createModal.title')"
     width="400px"
+    :dismissible="!creatingTheme"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
+      <ErrorBanner v-if="createError" role="alert" :message="createError" @dismiss="createError = ''" />
       <div class="create-row">
         <div class="create-field grow">
           <label>{{ t('pages.themesPage.createModal.labelName') }}</label>
@@ -378,7 +386,7 @@ const themeFromOptions = computed(() => [
       </div>
     </div>
     <template #footer>
-      <button class="btn-secondary" @click="showNewTheme = false">{{ t('pages.themesPage.createModal.cancel') }}</button>
+      <button class="btn-secondary" :disabled="creatingTheme" @click="showNewTheme = false">{{ t('pages.themesPage.createModal.cancel') }}</button>
       <button
         class="btn-primary"
         :disabled="!newThemeName.trim() || creatingTheme"

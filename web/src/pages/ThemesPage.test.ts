@@ -263,6 +263,54 @@ describe('theme create', () => {
   })
 })
 
+describe('theme create that fails', () => {
+  const pageButton = (wrapper: VueWrapper) => wrapper.getComponent(PageHeader).findAll('button').at(-1)!
+  const button = (wrapper: VueWrapper, text: string) => wrapper.getComponent(BaseModal).findAll('button').find(b => b.text() === text)!
+
+  async function startCreate() {
+    const answer = deferred<Awaited<ReturnType<typeof createTheme>>>()
+    vi.mocked(createTheme).mockClear()
+    vi.mocked(createTheme).mockReturnValueOnce(answer.promise)
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    const name = wrapper.getComponent(BaseModal).get('input[type="text"]')
+    await name.setValue('Codex')
+    await name.trigger('keydown', { key: 'Enter' })
+    return { wrapper, name, answer }
+  }
+
+  it('shows the error in the dialog and keeps the name', async () => {
+    const { wrapper, answer } = await startCreate()
+    answer.reject(new Error("Theme 'codex' already exists"))
+    await flushPromises()
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.get('[role="alert"]').text()).toContain("Theme 'codex' already exists")
+    expect(modal.get<HTMLInputElement>('input[type="text"]').element.value).toBe('Codex')
+    expect(wrapper.get('.theme-gallery').text()).not.toContain('already exists')
+  })
+
+  it('cannot be closed or sent again while the request runs', async () => {
+    const { wrapper, name, answer } = await startCreate()
+    expect(wrapper.getComponent(BaseModal).props('dismissible')).toBe(false)
+    expect(button(wrapper, 'Cancel').attributes('disabled')).toBeDefined()
+    await name.trigger('keydown', { key: 'Enter' })
+    expect(createTheme).toHaveBeenCalledOnce()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).props('dismissible')).toBe(true)
+    expect(button(wrapper, 'Cancel').attributes('disabled')).toBeUndefined()
+  })
+
+  it('opens again without the old error', async () => {
+    const { wrapper, answer } = await startCreate()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    await button(wrapper, 'Cancel').trigger('click')
+    await pageButton(wrapper).trigger('click')
+    expect(wrapper.getComponent(BaseModal).find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
 describe('theme build after create', () => {
   // The server answers before the rebuild that publishes the new theme's
   // stylesheet finishes; the gallery waits for it and reports a failure.
