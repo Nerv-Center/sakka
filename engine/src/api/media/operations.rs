@@ -332,7 +332,15 @@ pub(super) async fn claim_current(
             .ok_or_else(|| ApiError::internal(format!("Backend '{backend_name}' not found")))?;
         sakka_media::local_identity::validate(backend.as_ref(), name)
             .await
-            .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
+            .map_err(|error| {
+                tracing::warn!(
+                    filename = %name,
+                    backend = %backend_name,
+                    error = %format!("{error:#}"),
+                    "The media name could not be checked"
+                );
+                ApiError::bad_request("invalid local media filename")
+            })?;
     }
     use sakka_db::media::uploads::AuthorizedMutation;
     let claim = match sakka_db::media::uploads::acquire_mutation_authorized(

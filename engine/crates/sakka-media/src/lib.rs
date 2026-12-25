@@ -111,9 +111,43 @@ impl UploadNewError {
     }
 }
 
-/// The error of a read of a file that the storage does not have, shown as `text`.
-fn missing(text: String) -> anyhow::Error {
-    std::io::Error::new(std::io::ErrorKind::NotFound, text).into()
+/// A request that a remote storage answered with an HTTP status that is not a
+/// success.
+#[derive(Debug)]
+pub struct HttpAnswer {
+    pub(crate) request: &'static str,
+    pub(crate) status: u16,
+}
+
+impl std::fmt::Display for HttpAnswer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} HTTP {}", self.request, self.status)
+    }
+}
+
+impl std::error::Error for HttpAnswer {}
+
+/// The HTTP status a storage answered with, when `error`, from a
+/// [`MediaBackend`], holds one.
+pub fn http_status(error: &anyhow::Error) -> Option<u16> {
+    match error.downcast_ref() {
+        Some(UploadNewError::Rejected(error) | UploadNewError::Unknown(error)) => {
+            http_status(error)
+        }
+        _ if error.is::<Denied>() => Some(403),
+        _ => error
+            .downcast_ref::<HttpAnswer>()
+            .or_else(|| {
+                let missing = error.downcast_ref::<std::io::Error>()?;
+                missing.get_ref()?.downcast_ref()
+            })
+            .map(|answer| answer.status),
+    }
+}
+
+/// The error of a read of a file that the storage does not have, shown as `cause`.
+fn missing(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> anyhow::Error {
+    std::io::Error::new(std::io::ErrorKind::NotFound, cause).into()
 }
 
 /// Whether `error`, from [`MediaBackend::get`], says that the storage does not

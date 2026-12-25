@@ -7,6 +7,7 @@ mod destination_name;
 mod left_request;
 mod migrate_access;
 mod old_name;
+mod reasons;
 mod records;
 mod reencode;
 mod reference_access;
@@ -308,7 +309,7 @@ async fn migration_refuses_when_the_free_space_floor_is_too_high() {
     assert!(
         result.failed[0]
             .error
-            .contains("the server's disk is too full")
+            .contains("The server's disk does not have enough free space.")
     );
     assert_eq!(
         state

@@ -577,6 +577,18 @@ pub async fn read_blocked<'e>(
     Ok(row.is_some_and(|row| row.0))
 }
 
+/// Whether an operation on `filename` ended without confirming what it left in
+/// storage, which keeps the name blocked. One that still runs does not count.
+pub async fn unresolved(pool: &Pool, filename: &str) -> Result<bool> {
+    let row: Option<(bool,)> = sqlx::query_as(crate::sq(
+        "SELECT NOT pending AND NOT verified FROM media_uploads WHERE filename = $1",
+    ))
+    .bind(filename)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.is_some_and(|row| row.0))
+}
+
 /// Return the filenames whose unfinished upload state blocks reads.
 pub async fn read_blocked_many(pool: &Pool, filenames: &[String]) -> Result<HashSet<String>> {
     let mut blocked = HashSet::new();
