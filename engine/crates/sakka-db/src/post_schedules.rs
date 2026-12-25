@@ -387,6 +387,19 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
     tx.commit().await?;
     Ok(admitted)
 }
+/// Whether a post is due by `now` that [`dispatch_due_posts`] left waiting while
+/// publications wait for a build. The build of these makes room for the post.
+pub async fn due_posts_wait_for_a_build(
+    pool: &Pool,
+    now: jiff::Timestamp,
+) -> Result<bool, DocumentError> {
+    Ok(sqlx::query_scalar(sq(
+        "SELECT EXISTS(SELECT 1 FROM post_document_schedules WHERE state='waiting' AND due_at<=$1) AND EXISTS(SELECT 1 FROM publication_operations WHERE status IN ('queued','building'))",
+    ))
+    .bind(dates::utc_nanos(now))
+    .fetch_one(pool)
+    .await?)
+}
 /// Whether the scheduler publishes the file post at `space`, `category`, `slug`
 /// when its time has passed, by removing that time. It does so for a blog post
 /// and for a post with no stored author, which comes from a file on disk. A

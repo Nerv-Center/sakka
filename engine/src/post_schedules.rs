@@ -85,7 +85,9 @@ fn open_writable(path: &Path) -> Option<std::fs::File> {
     let protected = file.metadata().ok()?.permissions().readonly();
     (!protected).then_some(file)
 }
-/// One background tick; private saves and empty ticks never request a build.
+/// One background tick; private saves and empty ticks never request a build. A
+/// due post that has to wait for another publication requests the build of that,
+/// unless one is running.
 /// A tick that fails part way requests one for what it committed before.
 pub(crate) async fn run_tick(
     project: &Path,
@@ -100,7 +102,11 @@ pub(crate) async fn run_tick(
         }
         return Err(error);
     }
-    if due.needs_build() {
+    // A build that runs ends publications as well, and the next tick follows it.
+    if due.needs_build()
+        || (!queue.is_running()
+            && db::post_schedules::due_posts_wait_for_a_build(pool, now).await?)
+    {
         queue.build().await?;
     }
     if due.commit_message().is_some() {
@@ -308,5 +314,137 @@ mod tests {
         assert_eq!(queue.requested(), 0);
         assert!(!dir.path().join("output").exists());
         db::test_support::cleanup(pool).await;
+    }
+    /// A post that is due from 2099-01-01 on.
+    async fn scheduled(waiting: Waiting) -> db::Pool {
+        let p = db::test_support::pool().await;
+        sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+            .execute(&p)
+            .await
+            .unwrap();
+        let user = db::users::create(&p, "owner", "fake", db::users::Role::User)
+            .await
+            .unwrap();
+        db::permissions::set(&p, user, "news", "author")
+            .await
+            .unwrap();
+        let actor = db::test_support::writer(&p, user).await;
+        let first = post_documents::create_document(
+            &p,
+            actor.grant(),
+            CreateDocumentRequest {
+                mode: Default::default(),
+                space: "news".into(),
+                category: "articles".into(),
+                slug: Some("managed".into()),
+                title_slug: None,
+                document: SourceEnvelope::parse(RAW.into()).unwrap().draft(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+                draft_session_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        match waiting {
+            Waiting::OlderVersion => {
+                db::publications::posts::enqueue_post(
+                    &p,
+                    actor.grant(),
+                    &first.post_id,
+                    &first.draft_revision,
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .await
+                .unwrap();
+            }
+            Waiting::FullQueue => {
+                for n in 0..64i64 {
+                    sqlx::query(db::sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'page',$3,0,'{}','queued',0,0)"))
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(n)
+                        .execute(&p)
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        let mut next = first.document.clone();
+        next.body = "Newer".into();
+        let saved = post_documents::save_document(
+            &p,
+            actor.grant(),
+            &first.post_id,
+            &first.draft_revision,
+            next,
+            None,
+        )
+        .await
+        .unwrap();
+        db::post_schedules::schedule_post(
+            &p,
+            actor.grant(),
+            &first.post_id,
+            db::post_schedules::ScheduleRequest {
+                expected_revision: saved.draft_revision,
+                expected_schedule_version: None,
+                due_at: "2099-01-01T00:00:00Z".into(),
+                request_id: uuid::Uuid::new_v4().to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        p
+    }
+    /// What keeps a due post from being queued.
+    enum Waiting {
+        OlderVersion,
+        FullQueue,
+    }
+    /// Nobody requested the build of the publications that it waits for.
+    #[tokio::test]
+    async fn a_due_post_that_waits_for_publications_requests_their_build() {
+        for waiting in [Waiting::OlderVersion, Waiting::FullQueue] {
+            let p = scheduled(waiting).await;
+            let dir = tempfile::tempdir().unwrap();
+            let queue =
+                BuildQueue::new(dir.path().to_owned(), dir.path().join("output"), p.clone());
+            let early = "2098-12-31T00:00:00Z".parse().unwrap();
+            run_tick(dir.path(), &p, &queue, early).await.unwrap();
+            assert_eq!(queue.requested(), 0);
+            let due = "2099-01-02T00:00:00Z".parse().unwrap();
+            // This project has nothing to build, so the build itself fails.
+            let _ = run_tick(dir.path(), &p, &queue, due).await;
+            assert_eq!(queue.requested(), 1);
+            let state: String = sqlx::query_scalar("SELECT state FROM post_document_schedules")
+                .fetch_one(&p)
+                .await
+                .unwrap();
+            assert_eq!(state, "waiting");
+            queue.idle().await;
+            db::test_support::cleanup(p).await;
+        }
+    }
+    #[tokio::test]
+    async fn a_due_post_that_waits_requests_no_build_while_one_runs() {
+        let p = scheduled(Waiting::OlderVersion).await;
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("output");
+        let queue = BuildQueue::new(dir.path().to_owned(), output.clone(), p.clone());
+        // The build that runs waits for this one.
+        let held = crate::publication::BuildGeneration::begin(&output).unwrap();
+        queue.build_background();
+        let due = "2099-01-02T00:00:00Z".parse().unwrap();
+        tokio::time::timeout(
+            db::test_support::HANG_LIMIT,
+            run_tick(dir.path(), &p, &queue, due),
+        )
+        .await
+        .expect("the tick waited for the build that runs")
+        .unwrap();
+        assert_eq!(queue.requested(), 1);
+        drop(held);
+        queue.idle().await;
+        db::test_support::cleanup(p).await;
     }
 }

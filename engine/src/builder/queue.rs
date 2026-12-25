@@ -178,6 +178,14 @@ impl BuildQueue {
             .get(id)
     }
 
+    /// Whether a build is running or about to start.
+    pub(crate) fn is_running(&self) -> bool {
+        self.requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .running
+    }
+
     /// How many builds have been requested since the queue was created,
     /// counting requests that a single build covers.
     #[cfg(test)]
@@ -201,7 +209,7 @@ impl BuildQueue {
     /// Wait until no build is running or queued.
     #[cfg(test)]
     pub(crate) async fn idle(&self) {
-        while self.requests.lock().unwrap().running {
+        while self.is_running() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
