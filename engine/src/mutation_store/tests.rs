@@ -323,6 +323,50 @@ fn move_bound_covers_the_recorded_move() {
 }
 
 #[test]
+fn a_removal_of_checked_bytes_keeps_a_file_that_changed() {
+    let (tmp, _, mut journal) = fixture();
+    std::fs::write(tmp.path().join("checked.typ"), b"checked").unwrap();
+    std::fs::write(tmp.path().join("checked.typ"), b"saved since").unwrap();
+    assert!(
+        !journal
+            .remove_if_holds(Path::new("checked.typ"), b"checked")
+            .unwrap()
+    );
+    assert_eq!(
+        std::fs::read(tmp.path().join("checked.typ")).unwrap(),
+        b"saved since"
+    );
+    assert!(
+        journal
+            .remove_if_holds(Path::new("checked.typ"), b"saved since")
+            .unwrap()
+    );
+    assert!(!tmp.path().join("checked.typ").exists());
+    assert!(
+        !journal
+            .remove_if_holds(Path::new("checked.typ"), b"saved since")
+            .unwrap()
+    );
+    journal.resolve(Outcome::Aborted).unwrap();
+}
+
+#[test]
+fn a_removal_refuses_a_file_that_was_saved_after_its_state_was_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("checked.typ");
+    std::fs::write(&file, b"checked").unwrap();
+    let removal = super::actions::Action::Remove {
+        path: "checked.typ".into(),
+        before: super::paths::state(&file).unwrap().unwrap(),
+        backup: "backup".into(),
+    };
+    std::fs::write(&file, b"saved since").unwrap();
+    let artifacts = tempfile::tempdir().unwrap();
+    assert!(removal.apply(tmp.path(), artifacts.path()).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"saved since");
+}
+
+#[test]
 fn committed_cleanup_preserves_an_unexpected_backup_edit() {
     let (tmp, id, mut journal) = fixture();
     std::fs::write(tmp.path().join("source.typ"), b"before").unwrap();
