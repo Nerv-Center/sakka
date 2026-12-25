@@ -538,3 +538,31 @@ async fn older_delete_route_on_a_file_post_writes_post_delete() {
         )]
     );
 }
+
+#[tokio::test]
+async fn a_schedule_for_a_passed_time_is_refused_and_writes_nothing() {
+    let (_tmp, state, _, token) = author().await;
+    let created = create(&state, &token, Some("late"), "Late").await;
+    let (status, body) = send(
+        &state,
+        &token,
+        "PUT",
+        &format!(
+            "/post-documents/{}/schedule",
+            created["postId"].as_str().unwrap()
+        ),
+        serde_json::json!({
+            "expectedRevision": "1",
+            "expectedScheduleVersion": null,
+            "dueAt": "2020-01-01T00:00:00Z",
+            "requestId": uuid::Uuid::new_v4().to_string(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body,
+        serde_json::json!({"code": "invalid", "error": "The publish time has passed."})
+    );
+    assert_eq!(post_rows(&state, "post.update").await, vec![]);
+}

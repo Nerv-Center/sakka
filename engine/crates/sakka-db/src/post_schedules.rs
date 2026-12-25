@@ -149,24 +149,32 @@ pub(crate) async fn normalize_legacy_due_times(pool: &Pool) -> Result<(), Docume
     tx.commit().await?;
     Ok(())
 }
-/// Capture a chosen retained revision without admitting publication work.
+/// [`schedule_post_audited`] without an audit row, for tests: it takes a time
+/// that has passed too.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn schedule_post(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     request: ScheduleRequest,
 ) -> Result<PostSchedule, DocumentError> {
-    schedule_post_audited(pool, actor, post, request, None).await
+    schedule_post_audited(pool, actor, post, request, None, || {
+        jiff::Timestamp::UNIX_EPOCH
+    })
+    .await
 }
 
-/// [`schedule_post`] that also commits `audit`, by the checked actor, with a
-/// new schedule, on the post's address. A replayed request writes no row.
+/// Capture a chosen retained revision without admitting publication work, for
+/// a time after `now`, which is read once the write lock is held. Commits `audit`, by the checked actor, with a new
+/// schedule, on the post's address. A replayed request writes no row, and gets
+/// its answer also when its time has passed since.
 pub async fn schedule_post_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     request: ScheduleRequest,
     audit: Option<crate::audit::PostEntry<'_>>,
+    now: impl FnOnce() -> jiff::Timestamp,
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
     valid_id(&request.request_id)?;
@@ -195,6 +203,12 @@ pub async fn schedule_post_audited(
         let result = serde_json::from_str(&json).map_err(|e| DocumentError::Storage(e.into()))?;
         tx.commit().await?;
         return Ok(result);
+    }
+    // The next tick would publish the post, which only publishing it may do.
+    if due <= dates::utc_nanos(now()) {
+        return Err(DocumentError::Invalid(
+            "The publish time has passed.".into(),
+        ));
     }
     let exists: Option<i64> = sqlx::query_scalar(sq(
         "SELECT revision FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
@@ -494,6 +508,8 @@ pub async fn managed_locations<'e>(
 mod explicit_save_tests;
 #[cfg(test)]
 mod legacy_tests;
+#[cfg(test)]
+mod passed_time_tests;
 #[cfg(test)]
 mod refused_tests;
 #[cfg(test)]

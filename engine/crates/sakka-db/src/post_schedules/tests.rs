@@ -6,10 +6,10 @@ use crate::{
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
 };
-fn now() -> jiff::Timestamp {
+pub(super) fn now() -> jiff::Timestamp {
     "2026-10-27T12:00:00Z".parse().unwrap()
 }
-fn req(due: &str) -> ScheduleRequest {
+pub(super) fn req(due: &str) -> ScheduleRequest {
     ScheduleRequest {
         expected_revision: "1".into(),
         expected_schedule_version: None,
@@ -98,7 +98,7 @@ async fn seed_legacy_schedule_document(
     tx.commit().await.unwrap();
     (actor, post_id)
 }
-async fn fixture() -> (
+pub(super) async fn fixture() -> (
     Pool,
     crate::test_support::TestWriter,
     post_documents::PostDocumentState,

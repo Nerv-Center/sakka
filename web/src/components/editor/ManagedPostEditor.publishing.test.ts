@@ -350,4 +350,31 @@ describe('scheduling an article again', () => {
   it('leaves the field empty when the time of a blocked article has passed', async () => {
     expect(time(await openSchedule(blockedAt(past)))).toBe('')
   })
+
+  it('drops a retried request whose time the server says has passed, and keeps the post', async () => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/schedule')) return new Response('[]', { status: 200 })
+      sent.push(JSON.parse(String(init?.body)))
+      if (sent.length === 1) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ code: 'invalid', error: 'The publish time has passed.' }), { status: 400 })
+    }))
+    const wrapper = await openSchedule(blockedAt(dueAt))
+    const owner = (wrapper.vm as unknown as { owner: { document: unknown } }).owner
+    const written = JSON.stringify(owner.document)
+    const retry = () => wrapper.findAll('button').find(button => button.text() === 'Retry')
+    await wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!.trigger('click')
+    await flushPromises()
+    await retry()!.trigger('click')
+    await flushPromises()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toEqual(sent[0])
+    expect(retry()).toBeUndefined()
+    expect(notice(wrapper)).toBe('Article saved. The publish time has passed.')
+    expect(JSON.stringify(owner.document)).toBe(written)
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+    await flushPromises()
+    expect(time(wrapper)).toBe(localTimeValue(dueAt))
+  })
 })
