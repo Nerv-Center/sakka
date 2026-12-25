@@ -40,6 +40,13 @@ pub async fn move_post(
     })
 }
 
+/// The refusal to move a withdrawn post whose file holds text of somebody else.
+fn changed_on_the_server(slug: &str) -> ApiError {
+    ApiError::conflict(format!(
+        "“{slug}.typ” was changed on the server. Remove it before moving this post."
+    ))
+}
+
 pub(crate) async fn move_post_core(
     state: &AppState,
     operation: &crate::mutation_store::operation::Operation,
@@ -119,9 +126,40 @@ pub(crate) async fn move_post_core(
     if dest_path.exists() {
         return Ok(Err(DocumentError::AddressInUse));
     }
-    let (fm, row) = if has_file {
+    // A post that was taken off the site keeps the public text in its file until
+    // a build has replaced it. No build looks for that text at a new address, so
+    // the file goes, and the post moves without it.
+    let mut dropped = None;
+    let mut file = None;
+    if has_file {
         let raw = tokio::fs::read_to_string(&src_path).await?;
-        let (fm, _) = parse_frontmatter(&raw)?;
+        let withdrawn = sakka_db::posts::read_withdrawn_file_in(&mut tx, from, &raw)
+            .await
+            .map_err(managed::record_write_error)?;
+        // The build of the withdrawal or of a new publication replaces the file.
+        if withdrawn.is_some()
+            && let Some(post) =
+                sakka_db::posts::managed_at_in(&mut tx, &from.space, &from.category, &from.slug)
+                    .await?
+            && sakka_db::post_documents::publishing_in(&mut tx, &post)
+                .await
+                .map_err(managed::record_write_error)?
+        {
+            let refusal = DocumentError::PublishingInProgress;
+            request_awaited_build(&state.build_queue, &refusal);
+            return Ok(Err(refusal));
+        }
+        match withdrawn {
+            None => file = Some(raw),
+            Some(true) => dropped = Some(raw),
+            Some(false) => return Err(changed_on_the_server(&from.slug)),
+        }
+    }
+    let drops_file = dropped.is_some();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("post-move", &user.username).await;
+    let (fm, row) = if let Some(raw) = &file {
+        let (fm, _) = parse_frontmatter(raw)?;
         let row = sakka_db::posts::row_from_fm(
             &to.space,
             &to.category,
@@ -137,7 +175,12 @@ pub(crate) async fn move_post_core(
         row.category = to.category.clone();
         row.slug = to.slug.clone();
         let raw = sakka_db::posts::read_move_draft_source_in(&mut tx, from).await?;
-        (parse_frontmatter(&raw)?.0, row)
+        let mut fm = parse_frontmatter(&raw)?.0;
+        // The working draft says what a publication would make of the post.
+        fm.draft = row.draft;
+        fm.publish_at.clone_from(&row.publish_at);
+        fm.visibility = row.visibility;
+        (fm, row)
     };
     let loses_public_readability = moves_to_private_space
         && sakka_db::publications::posts::released_in(&mut tx, from, &fm)
@@ -182,20 +225,29 @@ pub(crate) async fn move_post_core(
     operation
         .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
         .await?;
-    if has_file {
+    if let Some(checked) = dropped {
+        if !operation
+            .remove_if_holds(&src_path, checked.into_bytes())
+            .await?
+        {
+            return Err(changed_on_the_server(&from.slug));
+        }
+    } else if has_file {
         operation.move_path(&src_path, &dest_path).await?;
     }
     operation.finish(tx.commit().await).await?;
-    if has_file {
+    let old_rel = format!("content/{}/{}/{}.typ", from.space, from.category, from.slug);
+    let msg = format!(
+        "Move {}/{}/{} to {}/{}/{}",
+        from.space, from.category, from.slug, to.space, to.category, to.slug
+    );
+    if drops_file {
+        crate::api::commit_for_space(state, &from.space, vec![old_rel], msg).await;
+    } else if has_file {
         let target_head_before =
             crate::api::posts::mirror_head::before(&state.project_dir, target_codename.as_deref())
                 .await;
-        let old_rel = format!("content/{}/{}/{}.typ", from.space, from.category, from.slug);
         let new_rel = format!("content/{}/{}/{}.typ", to.space, to.category, to.slug);
-        let msg = format!(
-            "Move {}/{}/{} to {}/{}/{}",
-            from.space, from.category, from.slug, to.space, to.category, to.slug
-        );
         crate::api::commit_for_space(state, &from.space, vec![old_rel], msg.clone()).await;
         crate::api::commit_for_space(state, &to.space, vec![new_rel], msg).await;
         if let Some(codename) = target_codename.as_deref()
