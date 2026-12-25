@@ -55,6 +55,7 @@ it('shows an error inside the dialog, and Dismiss asks to clear it', async () =>
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { BaseModal: { template: '<div><slot /><slot name="footer" /></div>' }, SearchSelect: true } } })
   await flushPromises()
   expect(wrapper.text()).toContain('Gateway Timeout')
+  expect(wrapper.get('[role="alert"]').text()).toContain('Gateway Timeout')
   await wrapper.get('.error-banner-dismiss').trigger('click')
   expect(wrapper.emitted('dismissError')).toHaveLength(1)
 })

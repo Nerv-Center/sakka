@@ -47,6 +47,7 @@ describe('ConfirmModal', () => {
   it('shows an error inside the dialog, and Dismiss asks to clear it', async () => {
     const w = mountModal({ error: 'Gateway Timeout' })
     expect(w.text()).toContain('Gateway Timeout')
+    expect(w.get('[role="alert"]').text()).toContain('Gateway Timeout')
     await w.get('.error-banner-dismiss').trigger('click')
     expect(w.emitted('dismissError')).toHaveLength(1)
   })

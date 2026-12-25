@@ -102,7 +102,7 @@ function handleConfirm() {
 <template>
   <BaseModal :title="t('components.deleteCategoryModal.title', { name: category.name })" width="480px" max-height="80vh" @close="emit('close')">
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
-      <ErrorBanner v-if="error" :message="error" @dismiss="emit('dismissError')" />
+      <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="emit('dismissError')" />
       <p class="text-sm text-admin-muted">
         {{ t('components.deleteCategoryModal.willBeRedistributed', posts.length) }}
       </p>
