@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { deleteTheme } from '@/api/client'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
 
 /** Asks before deleting a theme and deletes it; a refusal shows its text and keeps the dialog open. */
@@ -38,7 +39,7 @@ async function confirmDelete() {
     @cancel="emit('close')"
   >
     <template #content>
-      <div v-if="error" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">{{ error }}</div>
+      <ErrorBanner v-if="error" role="alert" :message="error" :dismissible="false" class="mt-3" />
     </template>
   </ConfirmModal>
 </template>

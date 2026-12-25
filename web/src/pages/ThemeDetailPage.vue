@@ -350,7 +350,7 @@ async function doExport() {
       @cancel="resetting = null"
     >
       <template #content>
-        <div v-if="resetError" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">{{ resetError }}</div>
+        <ErrorBanner v-if="resetError" role="alert" :message="resetError" :dismissible="false" class="mt-3" />
       </template>
     </ConfirmModal>
   </div>

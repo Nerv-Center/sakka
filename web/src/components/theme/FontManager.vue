@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
@@ -167,7 +168,7 @@ function formatSize(bytes: number): string {
       @cancel="pendingDelete = null"
     >
       <template #content>
-        <div v-if="deleteError" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">{{ deleteError }}</div>
+        <ErrorBanner v-if="deleteError" role="alert" :message="deleteError" :dismissible="false" class="mt-3" />
       </template>
     </ConfirmModal>
   </div>
