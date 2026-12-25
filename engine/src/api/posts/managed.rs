@@ -1,5 +1,6 @@
 //! Frozen public sources and migration-aware legacy mutation admission.
 use super::*;
+use crate::api::post_documents::errors::request_awaited_build;
 use sakka_content::content::published_inputs::{PostLocation, PublishedInputOverlay};
 use sakka_db::post_documents::PostState;
 pub(super) async fn overlay(
@@ -140,18 +141,13 @@ pub(super) async fn refuse_off_site(state: &AppState, post: &str) -> Result<(), 
     }))
 }
 
-/// [`record_write_error`] for a write that is refused. A publication that it is
-/// refused for may wait without a build, and the refused write requests none.
+/// [`record_write_error`] for a write that is refused, see
+/// [`request_awaited_build`].
 pub(super) fn refuse_write(
     queue: &std::sync::Arc<crate::builder::BuildQueue>,
     error: sakka_db::post_documents::DocumentError,
 ) -> ApiError {
-    if matches!(
-        error,
-        sakka_db::post_documents::DocumentError::PublishingInProgress
-    ) {
-        queue.build_background();
-    }
+    request_awaited_build(queue, &error);
     record_write_error(error)
 }
 

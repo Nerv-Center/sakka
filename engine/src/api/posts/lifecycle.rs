@@ -1,5 +1,5 @@
 //! Move, trash and restore-safe source mutations with retained content identities.
-use crate::api::posts::*;
+use crate::api::{post_documents::errors::request_awaited_build, posts::*};
 use sakka_db::post_documents::{DocumentError, PostLocation};
 
 #[derive(Deserialize)]
@@ -153,9 +153,7 @@ pub(crate) async fn move_post_core(
                 | DocumentError::PublishingInProgress
                 | DocumentError::Conflict),
             ) => {
-                if matches!(refusal, DocumentError::PublishingInProgress) {
-                    state.build_queue.build_background();
-                }
+                request_awaited_build(&state.build_queue, &refusal);
                 return Ok(Err(refusal));
             }
             Ok(error) => return Err(ApiError::from(anyhow::Error::new(error))),
@@ -283,8 +281,10 @@ pub async fn delete(
             let operation = match removal {
                 Ok(operation) => operation,
                 Err(error) => {
-                    crate::builder::build_if_changed_since(&queue, &pool, before).await;
-                    return Err(managed::refuse_write(&queue, error));
+                    if !request_awaited_build(&queue, &error) {
+                        crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                    }
+                    return Err(managed::record_write_error(error));
                 }
             };
             if matches!(operation.status.as_str(), "queued" | "building") {

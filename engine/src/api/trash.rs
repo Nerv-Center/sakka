@@ -7,6 +7,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::post_documents::errors::request_awaited_build;
 use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
@@ -391,7 +392,10 @@ pub async fn destroy_route(
         &revision,
     )
     .await
-    .map_err(managed_trash_error)?;
+    .map_err(|error| {
+        request_awaited_build(&state.build_queue, &error);
+        managed_trash_error(error)
+    })?;
     let project_dir = state.project_dir.clone();
     tokio::task::spawn_blocking(move || {
         for location in locations {
@@ -438,6 +442,9 @@ fn managed_trash_error(error: sakka_db::post_documents::DocumentError) -> ApiErr
         DocumentError::Missing => ApiError::not_found("Retained document not found"),
         DocumentError::Invalid(reason) => ApiError::conflict(reason),
         DocumentError::Conflict => ApiError::conflict("Retained document changed"),
+        DocumentError::PublishingInProgress => {
+            ApiError::conflict("Publication work must finish before purge")
+        }
         other => ApiError::service_unavailable(other),
     }
 }

@@ -453,9 +453,9 @@ pub(crate) async fn rename_category_in(
     super::managed::carry_category_records_in(conn, space, old, new)
         .await
         .map_err(|error| match error {
-            DocumentError::PublishingInProgress => sqlx::Error::Protocol(
-                "A post in this category is being published. Try again in a moment.".into(),
-            ),
+            DocumentError::PublishingInProgress => {
+                sqlx::Error::Protocol(super::managed::CATEGORY_IS_PUBLISHING.into())
+            }
             DocumentError::AddressInUse => {
                 sqlx::Error::Protocol("A post already exists at one of the new addresses".into())
             }

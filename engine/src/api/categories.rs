@@ -343,12 +343,15 @@ pub async fn update(
             }
             sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug)
                 .await
-                .map_err(
-                    |error| match sakka_db::categories::rename_conflict_message(&error) {
+                .map_err(|error| {
+                    if sakka_db::categories::rename_waits_for_publication(&error) {
+                        state.build_queue.build_background();
+                    }
+                    match sakka_db::categories::rename_conflict_message(&error) {
                         Some(message) => ApiError::conflict(message),
                         None => ApiError::from(error),
-                    },
-                )?;
+                    }
+                })?;
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;

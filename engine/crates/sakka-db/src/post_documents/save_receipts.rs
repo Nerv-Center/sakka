@@ -35,7 +35,8 @@ pub async fn save_document_once(
 /// [`save_document_once`] that also commits `audit`, by the checked actor,
 /// with a new revision, on the post's address after the save. A replayed
 /// request changes nothing and writes no row. Nothing is stored when the
-/// publication of the post is no longer the `judged` one.
+/// publication of the post is no longer the `judged` one, which is
+/// [`DocumentError::PublishingInProgress`] while one waits.
 pub async fn save_document_once_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -90,7 +91,11 @@ pub async fn save_document_once_audited(
             live_version: head.live_version,
         };
         if now != judged {
-            return Err(DocumentError::PublicationChanged);
+            return Err(if now.is_pending {
+                DocumentError::PublishingInProgress
+            } else {
+                DocumentError::PublicationChanged
+            });
         }
     }
     let result = crate::post_documents::mutations::save_authorized_in(

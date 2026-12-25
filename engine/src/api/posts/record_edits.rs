@@ -1,6 +1,7 @@
 //! Legacy post-route edits applied to posts made in the document editor.
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
+use crate::api::post_documents::errors::request_awaited_build;
 use crate::api::posts::{
     SaveAnswer, UpdatePost, managed,
     mutations::{apply_update, requested_slug, validate_parent_assignment},
@@ -173,7 +174,10 @@ pub(super) async fn save_draft(
     )
     .await;
     let saved = match saved {
-        Err(DocumentError::PublicationChanged) if payload.expected_state.is_some() => {
+        Err(error @ (DocumentError::PublicationChanged | DocumentError::PublishingInProgress))
+            if payload.expected_state.is_some() =>
+        {
+            request_awaited_build(&state.build_queue, &error);
             return Ok(SaveAnswer::Changed);
         }
         saved => saved.map_err(refused)?,

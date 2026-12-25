@@ -3,7 +3,7 @@
 use super::*;
 use sakka_db::post_documents::{CreateDocumentRequest, PostDocumentState, SaveMode};
 
-async fn fixture() -> (
+pub(super) async fn fixture() -> (
     TempDir,
     std::sync::Arc<crate::serve::AppState>,
     String,

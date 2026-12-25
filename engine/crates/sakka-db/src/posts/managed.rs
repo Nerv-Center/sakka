@@ -396,15 +396,17 @@ pub async fn read_move_draft_source_in(
     )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_one(conn).await
 }
 
+/// The refusal of a change to a category while a post in it is published.
+pub(crate) const CATEGORY_IS_PUBLISHING: &str =
+    "A post in this category is being published. Try again in a moment.";
+
 pub(crate) async fn guard_category_in(
     conn: &mut Connection,
     space: &str,
     category: &str,
 ) -> Result<(), sqlx::Error> {
     if category_is_publishing_in(conn, space, category).await? {
-        return Err(sqlx::Error::Protocol(
-            "A post in this category is being published. Try again in a moment.".into(),
-        ));
+        return Err(sqlx::Error::Protocol(CATEGORY_IS_PUBLISHING.into()));
     }
     Ok(())
 }

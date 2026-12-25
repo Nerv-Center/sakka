@@ -1,10 +1,12 @@
 //! Stable authoring errors preserve HTTP status without disclosing storage details.
+use crate::builder::BuildQueue;
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use sakka_db::post_documents::DocumentError;
+use std::sync::Arc;
 /// Only the document editor can go on with the post.
 pub(crate) const OPEN_IN_EDITOR: &str = "Open this post in the editor to publish or schedule it.";
 
@@ -130,6 +132,26 @@ impl From<DocumentError> for AuthoringError {
         }
     }
 }
+
+/// Request the build of the publications that a write was refused for, and say
+/// whether it was refused for any. They can wait without a build: the worker
+/// stops when it cannot open the output, and the refused write requests none.
+/// Pass only a refusal that somebody who may write the post gets.
+pub(crate) fn request_awaited_build(queue: &Arc<BuildQueue>, refusal: &DocumentError) -> bool {
+    let awaited = matches!(refusal, DocumentError::PublishingInProgress);
+    if awaited {
+        queue.build_background();
+    }
+    awaited
+}
+
+/// The answer to a refused write of the document editor, see
+/// [`request_awaited_build`].
+pub(crate) fn refuse_action(queue: &Arc<BuildQueue>, error: DocumentError) -> AuthoringError {
+    request_awaited_build(queue, &error);
+    error.into()
+}
+
 impl From<crate::api::ApiError> for AuthoringError {
     fn from(error: crate::api::ApiError) -> Self {
         let mut mapped = match error.status() {

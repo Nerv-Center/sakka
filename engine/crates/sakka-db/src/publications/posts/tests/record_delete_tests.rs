@@ -233,7 +233,7 @@ async fn permanent_delete_waits_for_queued_work() {
     let removal = remove(&p, &a, &first.post_id).await;
     let result = post_documents::purge_retained_document(&p, a.grant(), &first.post_id, "1").await;
     assert!(
-        matches!(result, Err(DocumentError::Invalid(ref reason)) if reason == "Publication work must finish before purge"),
+        matches!(result, Err(DocumentError::PublishingInProgress)),
         "{result:?}"
     );
     assert!(deleted(&p, &first.post_id).await.is_some());

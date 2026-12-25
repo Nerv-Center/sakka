@@ -113,7 +113,7 @@ pub async fn enqueue_post_removal_audited(
             .as_ref()
             != Some(&input)
         {
-            return Err(DocumentError::Conflict);
+            return Err(DocumentError::PublishingInProgress);
         }
         tx.commit().await?;
         return Ok(op);

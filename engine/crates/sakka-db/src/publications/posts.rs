@@ -386,7 +386,18 @@ async fn admit_in(
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
     if let Some(op) = pending {
         if op.revision != expected {
-            return Err(DocumentError::Conflict);
+            let draft: i64 = sqlx::query_scalar(sq(
+                "SELECT draft_revision FROM post_document_heads WHERE post_id=$1",
+            ))
+            .bind(post)
+            .fetch_one(&mut **tx)
+            .await?;
+            // Waiting does not help somebody whose working draft is not the newest.
+            return Err(if draft > expected {
+                DocumentError::Conflict
+            } else {
+                DocumentError::PublishingInProgress
+            });
         }
         sqlx::query(sq(
             "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",

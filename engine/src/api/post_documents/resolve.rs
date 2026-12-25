@@ -1,5 +1,6 @@
 //! Opening reads the current file; the first save creates its durable identity.
 //! Address reads retain authorization through the pinned filesystem read.
+use super::errors::refuse_action;
 use super::*;
 use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
 use sakka_db::post_documents::{DocumentError, PostLocation};
@@ -260,7 +261,8 @@ pub(crate) async fn tombstone(
                 detail: Some("Moved to trash"),
             }),
         )
-        .await?;
+        .await
+        .map_err(|error| refuse_action(&state.build_queue, error))?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

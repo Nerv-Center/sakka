@@ -2,8 +2,13 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError, writer},
+        post_documents::{
+            PrivateJson,
+            errors::{AuthoringError, refuse_action},
+            writer,
+        },
     },
+    builder::BuildQueue,
     serve::AppState,
 };
 use axum::{
@@ -16,14 +21,14 @@ use sakka_db::{
     post_schedules::{self, CancelScheduleRequest, ScheduleRequest},
 };
 use std::sync::Arc;
-fn error(e: DocumentError) -> AuthoringError {
+fn error(queue: &Arc<BuildQueue>, e: DocumentError) -> AuthoringError {
     match e {
         DocumentError::Conflict => AuthoringError::new(
             StatusCode::CONFLICT,
             "conflict",
             "Schedule changed. Reload the schedule.",
         ),
-        other => other.into(),
+        other => refuse_action(queue, other),
     }
 }
 pub(crate) async fn schedule_post(
@@ -46,7 +51,7 @@ pub(crate) async fn schedule_post(
             }),
         )
         .await
-        .map_err(error)?,
+        .map_err(|refusal| error(&state.build_queue, refusal))?,
     ))
 }
 pub(crate) async fn cancel_schedule(
@@ -68,6 +73,6 @@ pub(crate) async fn cancel_schedule(
             }),
         )
         .await
-        .map_err(error)?,
+        .map_err(|refusal| error(&state.build_queue, refusal))?,
     ))
 }

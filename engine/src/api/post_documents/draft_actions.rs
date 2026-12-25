@@ -3,7 +3,11 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError, writer},
+        post_documents::{
+            PrivateJson,
+            errors::{AuthoringError, refuse_action},
+            writer,
+        },
     },
     serve::AppState,
 };
@@ -50,7 +54,8 @@ pub(crate) async fn unpublish_post(
                 detail: Some("Unpublished"),
             }),
         )
-        .await?;
+        .await
+        .map_err(|error| refuse_action(&state.build_queue, error))?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }
@@ -91,6 +96,7 @@ pub(crate) async fn discard_draft(
                 detail: Some("Draft discarded"),
             }),
         )
-        .await?,
+        .await
+        .map_err(|error| refuse_action(&state.build_queue, error))?,
     ))
 }

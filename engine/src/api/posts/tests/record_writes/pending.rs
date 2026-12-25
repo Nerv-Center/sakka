@@ -26,6 +26,15 @@ async fn fail_build(state: &AppState, operation: &str) {
         .unwrap();
 }
 
+async fn waiting_publications(state: &AppState) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap()
+}
+
 /// No build starts while the returned value lives, so a queued publication waits.
 fn hold_builds(state: &AppState) -> crate::publication::BuildGeneration {
     crate::publication::BuildGeneration::begin(&state.output_dir).unwrap()
@@ -169,8 +178,14 @@ async fn a_publication_that_starts_or_ends_while_a_save_waits_is_seen() {
             let response = edit.await.unwrap();
             if names_state && meanwhile != NewerQueued {
                 assert_changed(response).await;
+            } else if meanwhile == Queued {
+                assert_publishing(response, &"text".into()).await;
             } else {
                 assert_conflict(response).await;
+            }
+            if meanwhile == Queued {
+                state.build_queue.idle().await;
+                assert_eq!(waiting_publications(&state).await, 0, "{names_state}");
             }
             let after = document(&state, owner, &first.post_id).await;
             assert_eq!(after.document, head.document, "{meanwhile:?} {names_state}");
@@ -300,13 +315,7 @@ async fn an_edit_that_is_refused_for_a_publication_requests_its_build() {
         assert_publishing(quick_edit(&state, &token, edit.clone()).await, &edit).await;
 
         state.build_queue.idle().await;
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
-        )
-        .fetch_one(&state.pool)
-        .await
-        .unwrap();
-        assert_eq!(waiting, 0, "{edit}");
+        assert_eq!(waiting_publications(&state).await, 0, "{edit}");
         let response = quick_edit(&state, &token, edit).await;
         assert_eq!(response.status(), StatusCode::OK);
     }
@@ -385,6 +394,31 @@ async fn text_is_saved_after_the_first_publication_failed() {
     let response = quick_edit(&state, &token, publish).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(json(response).await["draft"], false);
+}
+
+/// Somebody else published the draft from before the save of a post, between that
+/// save and its publication, so this publication waits for theirs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_publication_that_waits_for_an_older_one_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = withdrawn(&tmp, "public", "public").await;
+    let (reached, resume) =
+        crate::api::auth::credential_race_tests::install("record-publish", "owner");
+    let publish = serde_json::json!({"title": "Edited", "draft": false});
+    let edit = tokio::spawn({
+        let (state, token, publish) = (state.clone(), token.clone(), publish.clone());
+        async move { quick_edit(&state, &token, publish).await }
+    });
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, reached)
+        .await
+        .unwrap()
+        .unwrap();
+    queue(&state, owner, &first).await;
+    resume.send(()).unwrap();
+
+    assert_publishing(edit.await.unwrap(), &publish).await;
+    state.build_queue.idle().await;
+    assert_eq!(waiting_publications(&state).await, 0);
 }
 
 /// Takes the public post `head` off the site, by making it private or a draft.

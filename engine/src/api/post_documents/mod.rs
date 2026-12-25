@@ -286,7 +286,9 @@ pub(crate) async fn restore(
         let (document, operation) = match restored {
             Ok(restored) => restored,
             Err(error) => {
-                crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                if !errors::request_awaited_build(&queue, &error) {
+                    crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                }
                 return Err(AuthoringError::from(error));
             }
         };

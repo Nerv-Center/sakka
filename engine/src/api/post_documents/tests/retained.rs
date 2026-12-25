@@ -325,3 +325,43 @@ async fn retained_trash_prints_deleted_at_as_utc_seconds() {
             .unwrap();
     assert_eq!(list[0]["deleted_at"], "1970-01-01T00:16:40Z");
 }
+
+/// A permanent delete that is refused for the removal of the post starts it.
+#[tokio::test]
+async fn a_purge_that_waits_for_the_removal_requests_its_build() {
+    let (_tmp, state, token, doc) = fixture(true).await;
+    let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='retained-owner'")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post_removal(
+        &state.pool,
+        actor.grant(),
+        &doc.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!(
+                    "/trash/news/general/retained?managedPostId={}&revision=1",
+                    doc.post_id
+                ))
+                .header("cookie", format!("sakka_session={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(response).await["error"],
+        "Publication work must finish before purge"
+    );
+    assert_eq!(state.build_queue.requested(), 1);
+}
