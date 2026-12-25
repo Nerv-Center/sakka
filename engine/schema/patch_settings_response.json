@@ -58,7 +58,7 @@
           "type": "boolean"
         },
         "private_uploads_refused": {
-          "description": "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+          "description": "Once the space is private such an upload would be refused, because no\nlocal storage is available.",
           "type": "boolean"
         },
         "s3_files": {

@@ -30,7 +30,7 @@ export const ScopeSettings = /* @__PURE__ */ (() => (Type.Object(
             }),
             private_uploads_refused: Type.Boolean({
               description:
-                "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+                "Once the space is private such an upload would be refused, because no\nlocal storage is available.",
             }),
             s3_files: Type.Number({
               description:
@@ -72,7 +72,7 @@ export const ScopeSettings = /* @__PURE__ */ (() => (Type.Object(
           },
           private_uploads_refused: {
             description:
-              "Once the space is private such an upload would be refused, because the\nsite has no local storage.",
+              "Once the space is private such an upload would be refused, because no\nlocal storage is available.",
             type: "boolean",
           },
           s3_files: {
