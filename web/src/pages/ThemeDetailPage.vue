@@ -3,9 +3,10 @@
 // to (with how each is tuned) and a single Edit per surface. Folds in the old
 // customization map + the assign-to-scopes modal + theme-level actions; the
 // editor is the tool opened from a row's Edit (deep-linked with ?scope=).
-import { ref, computed, watch } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { HttpError } from '@/api/http-error'
 import { getThemeManifest } from '@/api/theme-manifest'
 import {
   getThemeOverrides, putThemeTokens,
@@ -51,19 +52,20 @@ const chromeOverrideCount = computed(() =>
 )
 
 async function fetchChromeOverrides(theme: string) {
-  try {
-    const comps = await listComponents()
-    const entries = await Promise.all(comps.map(async (c) => {
-      const st = await getComponentConfig(c.name, theme)
-      const keys = Object.entries(st.sources)
-        .filter(([, src]) => src === 'instance')
-        .map(([key]) => key)
-      return { name: c.name, label: c.label, keys }
-    }))
-    return entries.filter(e => e.keys.length > 0)
-  } catch {
-    return []
-  }
+  const comps = await listComponents()
+  const entries = await Promise.all(comps.map(async (c) => {
+    const st = await getComponentConfig(c.name, theme)
+    const keys = Object.entries(st.sources)
+      .filter(([, src]) => src === 'instance')
+      .map(([key]) => key)
+    return { name: c.name, label: c.label, keys }
+  }))
+  return entries.filter(e => e.keys.length > 0)
+}
+
+/** Report a failed action on the page of the theme it was for. */
+function showError(theme: string, e: unknown, fallback: string) {
+  if (slug.value === theme) error.value = toErrorMessage(e, fallback)
 }
 
 async function resetChrome(name: string, keys: string[]) {
@@ -72,17 +74,22 @@ async function resetChrome(name: string, keys: string[]) {
   error.value = ''
   try {
     await updateComponentConfig(name, { reset: keys }, theme)
-    // A new run, so an older one cannot bring the reset values back.
-    if (slug.value === theme) await reload()
+    if (slug.value === theme) {
+      chromeOverrides.value = chromeOverrides.value.filter(c => c.name !== name)
+      // A new run, so an older one cannot bring the reset values back.
+      await reload()
+    }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not reset component overrides. Try again.')
+    showError(theme, e, 'Could not reset component overrides. Try again.')
   } finally {
-    busy.value = ''
+    if (slug.value === theme) busy.value = ''
   }
 }
 
 // Only the newest reload may change the page; an older one can answer later.
 let newestReload = 0
+let reloadError = ''
+const themeName = ref<HTMLElement | null>(null)
 
 /** Load the theme shown. A failure ends in the page's error banner. */
 async function reload() {
@@ -91,22 +98,22 @@ async function reload() {
   const theme = slug.value
   const failures: unknown[] = []
   try {
-    // Token data may be absent for a non-tokenized (file) theme: that is an
-    // error only for a theme whose data was already loaded, and then the
-    // loaded data stays.
+    // A theme edited as a stylesheet has no token data, which the server
+    // answers with 400. Every other failure is reported, and data already
+    // loaded stays.
     try {
       const overrides = await getThemeOverrides(theme)
       if (isOld()) return
       data.value = overrides
     } catch (e: unknown) {
-      if (data.value) failures.push(e)
+      if (data.value || !(e instanceof HttpError && e.status === 400)) failures.push(e)
     }
     try {
       const loaded = await getThemeManifest(theme)
       if (isOld()) return
       manifest.value = loaded
     } catch (e: unknown) {
-      if (manifest.value) failures.push(e)
+      failures.push(e)
     }
     // The site default is set in Settings, Appearance; the server resolves it.
     const settings = await getSettings()
@@ -119,8 +126,18 @@ async function reload() {
     failures.push(e)
   }
   if (isOld()) return
-  switchingTheme.value = false
-  if (failures.length) error.value = toErrorMessage(failures[0], 'Could not load this page. Reload the page to try again.')
+  if (failures.length) {
+    reloadError = toErrorMessage(failures[0], 'Could not load this page. Reload the page to try again.')
+    error.value = reloadError
+  } else if (error.value === reloadError) {
+    error.value = ''
+  }
+  if (switchingTheme.value) {
+    switchingTheme.value = false
+    await nextTick()
+    // The loading text replaced the button that had the focus.
+    if (document.activeElement === document.body) themeName.value?.focus()
+  }
 }
 
 const { loading } = usePageLoad(reload, error)
@@ -133,6 +150,7 @@ watch(slug, () => {
   // Without a slug the page is being left.
   if (!slug.value) return
   error.value = ''
+  busy.value = ''
   showAssign.value = false
   showDuplicate.value = false
   showDelete.value = false
@@ -264,15 +282,16 @@ async function openDuplicate(theme: ThemeInfo) {
   try {
     await waitForBuild(theme.build_id)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Build failed. Check the server logs.')
+    showError(theme.slug, e, 'Build failed. Check the server logs.')
   }
 }
 async function doExport() {
+  const theme = slug.value
   error.value = ''
   try {
-    await exportTheme(slug.value)
+    await exportTheme(theme)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not export theme. Try again.')
+    showError(theme, e, 'Could not export theme. Try again.')
   }
 }
 </script>
@@ -306,7 +325,7 @@ async function doExport() {
 
         <div class="ident-main">
           <div class="ident-name">
-            {{ slug }}
+            <span ref="themeName" tabindex="-1">{{ slug }}</span>
             <span v-if="isTokenTheme" class="badge token">{{ t('pages.themeDetailPage.badgeToken') }}</span>
             <span v-if="isBuiltin" class="badge builtin">{{ t('pages.themeDetailPage.badgeBuiltin') }}</span>
             <RouterLink v-if="isDefault" to="/admin/settings/appearance" class="badge default site-default">{{ t('pages.themeDetailPage.badgeSiteDefault') }}</RouterLink>

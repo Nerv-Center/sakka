@@ -33,6 +33,8 @@ import { getThemeManifest } from '@/api/theme-manifest'
 import { createTheme, deleteTheme, exportTheme, getComponentConfig, getSettings, getThemeOverrides, listComponents, putThemeTokens, updateComponentConfig, waitForBuild } from '@/api/client'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import { HttpError } from '@/api/http-error'
+import { deferred } from '@/composables/visual-post/test-fixtures'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -49,14 +51,6 @@ async function render(attachTo?: HTMLElement) {
   return wrapper
 }
 
-/** A request whose answer the test gives. */
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: Error) => void
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
-  return { promise, resolve, reject }
-}
-
 async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
   await wrapper.get('button[title="Duplicate"]').trigger('click')
   await wrapper.getComponent(BaseModal).get('form').trigger('submit')
@@ -70,9 +64,58 @@ it('prints the component override count once', async () => {
   expect(wrapper.get('[data-testid="chrome-overrides"] .chrome-head').text()).toBe('1 component override')
 })
 
+describe('theme page component overrides', () => {
+  const overridden = { sources: { sticky: 'instance' } } as never
+  const panel = (wrapper: VueWrapper) => wrapper.find('[data-testid="chrome-overrides"]')
+  afterEach(() => {
+    for (const mock of [listComponents, getComponentConfig, updateComponentConfig, getSettings]) vi.mocked(mock).mockReset()
+  })
+
+  async function renderOverridden() {
+    vi.mocked(listComponents).mockResolvedValue([{ name: 'header', label: 'Header' }] as never)
+    vi.mocked(getComponentConfig).mockResolvedValue(overridden)
+    return await render()
+  }
+  const reset = async (wrapper: VueWrapper) => {
+    await panel(wrapper).get('button').trigger('click')
+    await flushPromises()
+  }
+
+  it('stay listed, with the error, when loading them again fails', async () => {
+    const wrapper = await renderOverridden()
+    vi.mocked(getComponentConfig).mockRejectedValue(new Error('server unreachable'))
+    await wrapper.get('button.assign-btn').trigger('click')
+    wrapper.getComponent(AssignThemeModal).vm.$emit('changed')
+    await flushPromises()
+    expect(panel(wrapper).exists()).toBe(true)
+    expect(wrapper.text()).toContain('server unreachable')
+  })
+
+  it('leave the list with their reset, even when the reload after it fails', async () => {
+    const wrapper = await renderOverridden()
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error('settings unreachable'))
+    await reset(wrapper)
+    expect(panel(wrapper).exists()).toBe(false)
+  })
+
+  it('report a failed reset only on the page of their theme', async () => {
+    const wrapper = await renderOverridden()
+    const answer = deferred<never>()
+    vi.mocked(updateComponentConfig).mockReturnValueOnce(answer.promise)
+    await reset(wrapper)
+    route.value!.params.slug = 'other'
+    await flushPromises()
+    expect(panel(wrapper).get('button').attributes('disabled')).toBeUndefined()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('disk full')
+  })
+})
+
 it('keeps component overrides reset when an older reload answers later', async () => {
   const overridden = { sources: { sticky: 'instance' } } as never
-  vi.mocked(listComponents).mockResolvedValue([{ name: 'header', label: 'Header' }] as never)
+  vi.mocked(listComponents).mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never)
+    .mockResolvedValueOnce([{ name: 'header', label: 'Header' }] as never)
   vi.mocked(getComponentConfig).mockResolvedValueOnce(overridden)
   const wrapper = await render()
   // A reload that read the overrides before the reset and answers after it.
@@ -88,7 +131,6 @@ it('keeps component overrides reset when an older reload answers later', async (
   older.resolve(overridden)
   await flushPromises()
   expect(wrapper.find('[data-testid="chrome-overrides"]').exists()).toBe(false)
-  vi.mocked(listComponents).mockResolvedValue([])
 })
 
 it('draws the component override count as the amber Badge', async () => {
@@ -280,6 +322,26 @@ describe('theme page dialogs when the slug changes', () => {
     expect(wrapper.text()).not.toContain('disk full')
   })
 
+  it('does not show a late error of the theme shown before', async () => {
+    const wrapper = await renderAnime()
+    const answer = deferred<never>()
+    vi.mocked(exportTheme).mockReturnValueOnce(answer.promise)
+    await wrapper.get('button[title="Export"]').trigger('click')
+    await openOther()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('disk full')
+  })
+
+  it('moves the focus to the name of the new theme', async () => {
+    vi.mocked(putThemeTokens).mockReset()
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce(scopes('#dddddd'))
+    const wrapper = await render(document.body)
+    wrapper.get<HTMLElement>('button[title="Duplicate"]').element.focus()
+    await openOther()
+    expect(document.activeElement?.textContent).toBe('other')
+  })
+
   it('loads nothing when the page is left', async () => {
     await renderAnime()
     vi.mocked(getThemeOverrides).mockClear()
@@ -407,6 +469,23 @@ describe('theme page reloads', () => {
     startReload(wrapper).resolve(scopes('#dddddd'))
     await flushPromises()
     expect(wrapper.text()).toContain('settings unreachable')
+  })
+
+  it('drops the error of a failed reload once a reload succeeds', async () => {
+    const wrapper = await renderAnime()
+    startReload(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('server unreachable')
+    startReload(wrapper).resolve(scopes('#dddddd'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
+  })
+
+  // The server answers 400 for a theme edited as a stylesheet: it has no tokens.
+  it.each([[400, false], [500, true]])('on the first load reports answer %i for the values: %s', async (status, reported) => {
+    vi.mocked(getThemeOverrides).mockRejectedValueOnce(new HttpError('no values', status))
+    const wrapper = await render()
+    expect(wrapper.text().includes('no values')).toBe(reported)
   })
 
   it('does not report the failure of an older reload', async () => {
