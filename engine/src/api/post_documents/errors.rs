@@ -64,6 +64,11 @@ impl From<DocumentError> for AuthoringError {
                 "conflict",
                 "Document changed. Reload before saving.",
             ),
+            DocumentError::QueueFull => Self::new(
+                StatusCode::CONFLICT,
+                "publication_queue_full",
+                "Too many posts are waiting to be published. Try again in a moment.",
+            ),
             DocumentError::AddressInUse => Self::new(
                 StatusCode::CONFLICT,
                 "address_in_use",
@@ -138,7 +143,10 @@ impl From<DocumentError> for AuthoringError {
 /// stops when it cannot open the output, and the refused write requests none.
 /// Pass only a refusal that somebody who may write the post gets.
 pub(crate) fn request_awaited_build(queue: &Arc<BuildQueue>, refusal: &DocumentError) -> bool {
-    let awaited = matches!(refusal, DocumentError::PublishingInProgress);
+    let awaited = matches!(
+        refusal,
+        DocumentError::PublishingInProgress | DocumentError::QueueFull
+    );
     if awaited {
         queue.build_background();
     }

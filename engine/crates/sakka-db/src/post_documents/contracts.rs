@@ -97,6 +97,8 @@ pub enum DocumentError {
     LiveChanged,
     NotPublished,
     PublishingInProgress,
+    /// As many publications of any post wait as the queue takes.
+    QueueFull,
     /// The post has left the site, but its live copy still says that it is public.
     Withdrawn,
     /// A publication started or ended after the request had read the post.
@@ -142,6 +144,7 @@ impl std::fmt::Display for DocumentError {
             Self::Expired => "Source snapshot expired",
             Self::SourceChanged => "Source configuration changed",
             Self::Conflict => "Document changed",
+            Self::QueueFull => "Too many posts are waiting to be published",
             Self::FileChanged => "File changed",
             Self::LiveChanged => "Live copy changed",
             Self::NotPublished => "Post is not published",

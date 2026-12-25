@@ -413,7 +413,7 @@ async fn admit_in(
     .fetch_one(&mut **tx)
     .await?;
     if count >= 64 {
-        return Err(DocumentError::Conflict);
+        return Err(DocumentError::QueueFull);
     }
     let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT r.raw_post,r.source_hash,h.space,h.category,h.slug FROM post_document_revisions r JOIN post_document_heads h ON h.post_id=r.post_id WHERE r.post_id=$1 AND r.revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
     let (raw, source_hash, space, category, slug) = source.ok_or(DocumentError::Missing)?;
@@ -732,7 +732,6 @@ pub use removal::{
     PostRemovalInput, PostRemovalKind, enqueue_post_removal, enqueue_post_removal_audited,
     operation_for_actor, removal_input,
 };
-pub(crate) use unpublish::unpublished_form;
 pub use unpublish::{enqueue_unpublish, enqueue_unpublish_audited};
 pub(crate) use unpublish::{record_unpublished_in, unpublished_form};
 

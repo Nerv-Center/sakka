@@ -578,7 +578,7 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
             &uuid::Uuid::new_v4().to_string()
         )
         .await,
-        Err(DocumentError::Conflict)
+        Err(DocumentError::QueueFull)
     ));
     let resources: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_publication_resources")
         .fetch_one(&p)

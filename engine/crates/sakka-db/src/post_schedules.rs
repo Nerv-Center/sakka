@@ -368,7 +368,11 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
             Err(DocumentError::Missing) => {
                 sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND version=$2 AND state='waiting'")).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
             }
-            Err(DocumentError::Conflict | DocumentError::PublishingInProgress) => {}
+            Err(
+                DocumentError::Conflict
+                | DocumentError::PublishingInProgress
+                | DocumentError::QueueFull,
+            ) => {}
             Err(error) if error.is_database_failure() => return Err(error),
             Err(error) => {
                 eprintln!(

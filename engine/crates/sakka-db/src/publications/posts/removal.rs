@@ -125,7 +125,7 @@ pub async fn enqueue_post_removal_audited(
     .fetch_one(&mut **tx)
     .await?;
     if count >= 64 {
-        return Err(DocumentError::Conflict);
+        return Err(DocumentError::QueueFull);
     }
     let op = Operation {
         id: uuid::Uuid::new_v4().to_string(),

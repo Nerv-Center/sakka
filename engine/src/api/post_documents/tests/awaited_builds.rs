@@ -352,3 +352,84 @@ async fn a_new_time_for_a_post_whose_schedule_is_being_published_requests_its_bu
     .unwrap();
     assert_eq!(waiting, 0);
 }
+
+const QUEUE_FULL: &str = "Too many posts are waiting to be published. Try again in a moment.";
+
+/// The queue takes no more until a build has ended a publication.
+async fn fill_queue(pool: &sakka_db::Pool) {
+    for n in 0..64i64 {
+        sqlx::query(sakka_db::sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'page',$3,0,'{}','queued',0,0)"))
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(n)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_action_that_finds_the_queue_full_requests_a_build() {
+    for (method, action) in [
+        ("POST", "/publish"),
+        ("DELETE", ""),
+        ("POST", "/restore"),
+        ("DELETE", "list"),
+    ] {
+        let (_tmp, state, token, first) = fixture().await;
+        let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='draft-actions'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        let revision = &first.draft_revision;
+        let request = uuid::Uuid::new_v4().to_string();
+        if action != "/publish" {
+            make_live(&state.pool, owner, &first).await;
+        }
+        if action == "/restore" {
+            let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+            let removal = sakka_db::publications::posts::enqueue_post_removal(
+                &state.pool,
+                actor.grant(),
+                &first.post_id,
+                revision,
+                &request,
+            )
+            .await
+            .unwrap();
+            sakka_db::publications::terminal(&state.pool, &removal.id, "failed", "test")
+                .await
+                .unwrap();
+        }
+        fill_queue(&state.pool).await;
+        let uri = if action == "list" {
+            "/spaces/news/general/posts/entry".into()
+        } else {
+            format!("/post-documents/{}{action}", first.post_id)
+        };
+        let body = match action {
+            "/restore" => serde_json::json!({"expectedRevision":revision,"revision":revision}),
+            "list" => serde_json::json!({}),
+            _ => serde_json::json!({"expectedRevision":revision,"requestId":request}),
+        };
+        let response = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .header("cookie", format!("sakka_session={token}"))
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT, "{method} {action}");
+        let answer = json_body(response).await;
+        assert_eq!(answer["error"], QUEUE_FULL, "{method} {action}");
+        if action != "list" {
+            assert_eq!(answer["code"], "publication_queue_full");
+        }
+        assert_eq!(state.build_queue.requested(), 1, "{method} {action}");
+    }
+}
