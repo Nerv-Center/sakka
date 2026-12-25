@@ -44,16 +44,22 @@ function currentThemeFor(scope: string): string {
   return match ? match[1] : siteDefault.value
 }
 
-async function toggle(scope: string) {
+async function save(scope: string, event: Event) {
+  const box = event.target as HTMLInputElement
+  const assign = box.checked
   error.value = ''
   try {
-    if (isAssigned(scope)) await deleteThemeAssignment(scope)
-    else await setThemeAssignment(scope, props.theme)
-    assignments.value = await getThemeAssignments()
-    emit('changed')
+    if (assign) await setThemeAssignment(scope, props.theme)
+    else await deleteThemeAssignment(scope)
   } catch (e: unknown) {
+    // The saved value did not change, so Vue would leave the box as clicked.
+    box.checked = isAssigned(scope)
     error.value = toErrorMessage(e, 'Could not update assignment. Try again.')
+    return
   }
+  const others = assignments.value.filter(([s]) => s !== scope)
+  assignments.value = assign ? [...others, [scope, props.theme]] : others
+  emit('changed')
 }
 </script>
 
@@ -62,46 +68,43 @@ async function toggle(scope: string) {
     <div class="px-5 py-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
       <!-- Login -->
-      <div
+      <label
         class="assign-row"
         :class="isAssigned('login') ? 'assign-row-active' : ''"
-        @click="toggle('login')"
       >
-        <input type="checkbox" :checked="isAssigned('login')" class="pointer-events-none accent-admin-accent">
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.login') }}</div>
-        </div>
+        <input type="checkbox" :checked="isAssigned('login')" class="accent-admin-accent" @change="save('login', $event)">
+        <span class="flex-1 min-w-0">
+          <span class="block text-sm font-medium">{{ t('theme.assignThemeModal.login') }}</span>
+        </span>
         <span class="assign-current">{{ currentThemeFor('login') }}</span>
-      </div>
+      </label>
 
       <!-- Invitation -->
-      <div
+      <label
         class="assign-row"
         :class="isAssigned('invitation') ? 'assign-row-active' : ''"
-        @click="toggle('invitation')"
       >
-        <input type="checkbox" :checked="isAssigned('invitation')" class="pointer-events-none accent-admin-accent">
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.invitation') }}</div>
-        </div>
+        <input type="checkbox" :checked="isAssigned('invitation')" class="accent-admin-accent" @change="save('invitation', $event)">
+        <span class="flex-1 min-w-0">
+          <span class="block text-sm font-medium">{{ t('theme.assignThemeModal.invitation') }}</span>
+        </span>
         <span class="assign-current">{{ currentThemeFor('invitation') }}</span>
-      </div>
+      </label>
 
       <div class="text-[10px] text-admin-muted uppercase tracking-wider mt-3 mb-1.5 px-1">{{ t('theme.assignThemeModal.spacesHeading') }}</div>
 
       <template v-for="sp in spaces" :key="sp.slug">
-        <div
+        <label
           class="assign-row"
           :class="isAssigned(`space.${sp.slug}`) ? 'assign-row-active' : ''"
-          @click="toggle(`space.${sp.slug}`)"
         >
-          <input type="checkbox" :checked="isAssigned(`space.${sp.slug}`)" class="pointer-events-none accent-admin-accent">
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
-            <div class="text-[10px] text-admin-muted">{{ sp.space_type || 'blog' }}</div>
-          </div>
+          <input type="checkbox" :checked="isAssigned(`space.${sp.slug}`)" class="accent-admin-accent" @change="save(`space.${sp.slug}`, $event)">
+          <span class="flex-1 min-w-0">
+            <span class="block text-sm font-medium">{{ sp.name || sp.slug }}</span>
+            <span class="block text-[10px] text-admin-muted">{{ sp.space_type || 'blog' }}</span>
+          </span>
           <span class="assign-current">{{ currentThemeFor(`space.${sp.slug}`) }}</span>
-        </div>
+        </label>
       </template>
 
       <EmptyState v-if="spaces.length === 0" compact>{{ t('theme.assignThemeModal.noSpaces') }}</EmptyState>
