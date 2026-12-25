@@ -22,4 +22,16 @@ describe('ColorScopeOverview', () => {
     await buttons[1]!.trigger('click')
     expect(w.emitted('select')).toEqual([['text']])
   })
+
+  // The squares' titles would become part of the button's name otherwise.
+  it('hides the colour squares from a screen reader', () => {
+    const w = mount(ColorScopeOverview, {
+      props: { groups },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+    })
+    const square = w.get('button [title="Paper"]')
+    expect(square.element.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(w.get('button').element.closest('[aria-hidden="true"]')).toBeNull()
+    expect(w.get('button').text()).toMatch(/^Surfaces\s*1 color/)
+  })
 })

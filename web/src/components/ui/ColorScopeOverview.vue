@@ -29,7 +29,7 @@ const { t } = useI18n()
         <span class="text-xs font-semibold">{{ group.label }}</span>
         <span class="text-[10px] text-admin-muted">{{ group.colors.length !== 1 ? t('ui.colorScopeOverview.colorCountPlural', { n: group.colors.length }) : t('ui.colorScopeOverview.colorCountSingular') }} &#8250;</span>
       </span>
-      <span class="flex gap-1 flex-wrap">
+      <span class="flex gap-1 flex-wrap" aria-hidden="true">
         <span
           v-for="color in group.colors"
           :key="color.name"
