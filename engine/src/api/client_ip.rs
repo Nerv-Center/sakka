@@ -143,13 +143,22 @@ mod tests {
         );
     }
 
-    /// Malformed XFF entries are skipped, landing on the first valid untrusted
-    /// address from the right.
+    /// The entry the proxy wrote is no address, so the client is unknown. The
+    /// entries to its left came from the client and are not believed.
     #[test]
-    fn garbage_xff_entries_are_skipped() {
+    fn an_entry_that_is_no_address_ends_the_walk() {
         let proxies = tp(&["10.0.0.1"]);
-        let real = proxies.real_client_ip(ip("10.0.0.1"), Some("203.0.113.9, not-an-ip"));
-        assert_eq!(real, ip("203.0.113.9"));
+        for line in [
+            "203.0.113.9, not-an-ip",
+            "203.0.113.9, unknown",
+            "203.0.113.9,",
+        ] {
+            assert_eq!(
+                proxies.real_client_ip(ip("10.0.0.1"), Some(line)),
+                ip("10.0.0.1"),
+                "{line}"
+            );
+        }
     }
 
     /// A CIDR trust range matches proxies within it.

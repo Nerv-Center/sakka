@@ -3,7 +3,8 @@
 use crate::serve::*;
 
 /// Wait for a shutdown signal (Ctrl+C or SIGTERM on Unix).
-/// Once received, axum drains in-flight requests before stopping.
+/// Once received, the server finishes in-flight requests until its shutdown
+/// deadline and then drops the connections still open.
 pub(super) async fn shutdown_signal() {
     use tokio::signal;
 
