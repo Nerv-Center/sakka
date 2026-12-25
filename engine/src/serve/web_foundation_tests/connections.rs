@@ -73,7 +73,7 @@ async fn a_connection_idle_for_two_minutes_still_takes_a_request() {
 }
 
 /// The event stream of the admin queue never ends. A shutdown leaves a request
-/// the 30 seconds it may run and then drops what is still open.
+/// more than the 30 seconds it may run and then drops what is still open.
 #[tokio::test]
 async fn a_shutdown_ends_while_an_event_stream_is_open() {
     let mut served = serve(Router::new().route(
@@ -96,7 +96,7 @@ async fn a_shutdown_ends_while_an_event_stream_is_open() {
         .unwrap()
         .unwrap();
     assert!(
-        stopping.elapsed() > Duration::from_secs(30),
+        stopping.elapsed() >= Duration::from_secs(35),
         "{:?}",
         stopping.elapsed()
     );
