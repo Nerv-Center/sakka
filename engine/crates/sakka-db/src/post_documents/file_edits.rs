@@ -71,6 +71,22 @@ pub async fn removed_file_ids(pool: &Pool) -> Result<BTreeSet<String>, DocumentE
     .collect())
 }
 
+/// The file of a post that was taken off the site, as far as the site knows it:
+/// the current address of the post and its live copy's source hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithdrawnFile {
+    pub location: PostLocation,
+    pub source_hash: String,
+}
+
+impl WithdrawnFile {
+    /// Whether the site has the text `raw` of the file: it is the live copy, or
+    /// the outside edit that the live copy was recorded from.
+    pub fn is_recorded(&self, raw: &str) -> bool {
+        source_hash(raw) == self.source_hash || is_drafted_as(raw, &self.source_hash)
+    }
+}
+
 /// Whether the live copy with the hash `live` is what an outside edit of a
 /// withdrawn post, or an unpublish, makes of the text `raw`.
 pub(crate) fn is_drafted_as(raw: &str, live: &str) -> bool {
@@ -81,6 +97,28 @@ pub(crate) fn is_drafted_as(raw: &str, live: &str) -> bool {
         .iter()
         .flatten()
         .any(|draft| source_hash(draft.raw()) == live)
+}
+
+/// The files of posts that were taken off the site and whose live copy no build
+/// has replaced. The exports of earlier builds can name another address or an
+/// older text. A deleted post is included until its removal is over.
+pub async fn withdrawn_files(pool: &Pool) -> Result<Vec<WithdrawnFile>, DocumentError> {
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT COALESCE(s.space,h.space),COALESCE(s.category,h.category),COALESCE(s.slug,h.slug),COALESCE(v.source_hash,b.source_hash) FROM post_public_retirements t JOIN post_document_heads h ON h.post_id=t.post_id LEFT JOIN post_published_sources s ON s.post_id=h.post_id LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version LEFT JOIN post_document_revisions b ON b.post_id=h.post_id AND b.revision=h.legacy_baseline_revision WHERE COALESCE(v.source_hash,b.source_hash) IS NOT NULL AND (h.deleted_at IS NULL OR EXISTS(SELECT 1 FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=h.post_id AND o.status IN ('queued','building')))",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(space, category, slug, source_hash)| WithdrawnFile {
+            location: PostLocation {
+                space,
+                category,
+                slug,
+            },
+            source_hash,
+        })
+        .collect())
 }
 
 async fn find_head(

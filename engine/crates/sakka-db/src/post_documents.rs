@@ -13,8 +13,9 @@ pub use draft_actions::{
 mod file_edits;
 mod first_save;
 pub use file_edits::{
-    FileEditOutcome, FileEditSource, LiveFile, is_withdrawn_in, live_files, publishing_in,
-    record_file_edit, record_file_edit_in, record_file_removal, removed_file_ids,
+    FileEditOutcome, FileEditSource, LiveFile, WithdrawnFile, is_withdrawn_in, live_files,
+    publishing_in, record_file_edit, record_file_edit_in, record_file_removal, removed_file_ids,
+    withdrawn_files,
 };
 pub(crate) use file_edits::{is_drafted_as, withdraw_refused_in};
 pub use first_save::{
