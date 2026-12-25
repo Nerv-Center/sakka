@@ -268,9 +268,11 @@ pub(crate) async fn restore(
     // The restore runs in a task the request does not own, so a dropped
     // request cannot come between its commit and the build request.
     let (pool, queue) = (state.pool.clone(), state.build_queue.clone());
+    let renames = state.media_renames.clone();
     let before = crate::builder::change_counters(&state.pool).await;
     let expected_revision = body.expected_revision;
     crate::api::mutation::run_owned(async move {
+        let publishing = renames.publishing().await;
         let restored = store::restore_version_audited(
             &pool,
             credential.actor(),
@@ -281,8 +283,10 @@ pub(crate) async fn restore(
                 action: sakka_db::audit::actions::POST_UPDATE,
                 detail: Some(&detail),
             }),
+            publishing.names(),
         )
         .await;
+        drop(publishing);
         let (document, operation) = match restored {
             Ok(restored) => restored,
             Err(error) => {

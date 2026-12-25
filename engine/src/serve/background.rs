@@ -39,6 +39,7 @@ pub(super) fn start(
         let proj = project_dir.to_path_buf();
         let queue = state.build_queue.clone();
         let sched_pool = pool.clone();
+        let renames = state.media_renames.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(60));
             interval.tick().await; // skip immediate first tick
@@ -48,6 +49,7 @@ pub(super) fn start(
                     &proj,
                     &sched_pool,
                     &queue,
+                    &renames,
                     sakka_content::dates::now(),
                 )
                 .await

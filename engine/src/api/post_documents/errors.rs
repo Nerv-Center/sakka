@@ -109,6 +109,11 @@ impl From<DocumentError> for AuthoringError {
                 "publishing_in_progress",
                 "Publication is in progress",
             ),
+            DocumentError::FileBeingRenamed => Self::new(
+                StatusCode::CONFLICT,
+                "file_being_renamed",
+                "A file in this post is being renamed. Try again in a moment.",
+            ),
             DocumentError::Withdrawn => {
                 Self::new(StatusCode::CONFLICT, "withdrawn", OPEN_IN_EDITOR)
             }

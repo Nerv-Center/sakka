@@ -1,5 +1,6 @@
 //! Captured schedule ticks and metadata-only protection for legacy file publication.
 use crate::builder::BuildQueue;
+use crate::media_renames::MediaRenames;
 use sakka_db as db;
 use std::{path::Path, sync::Arc};
 mod legacy;
@@ -37,10 +38,14 @@ impl DuePosts {
 async fn collect_due(
     project: &Path,
     pool: &db::Pool,
+    renames: &MediaRenames,
     now: jiff::Timestamp,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
-    due.admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
+    due.admitted = {
+        let publishing = renames.publishing().await;
+        db::post_schedules::dispatch_due_posts_except(pool, now, publishing.names()).await?
+    };
     due.withdrawn = withdraw_refused(project, pool, now).await?;
     let legacy = legacy::publish_due(project, pool, now).await?;
     due.legacy_changed = legacy.published;
@@ -91,10 +96,11 @@ pub(crate) async fn run_tick(
     project: &Path,
     pool: &db::Pool,
     queue: &Arc<BuildQueue>,
+    renames: &MediaRenames,
     now: jiff::Timestamp,
 ) -> anyhow::Result<()> {
     let mut due = DuePosts::default();
-    if let Err(error) = change_sources(project, pool, now, &mut due).await {
+    if let Err(error) = change_sources(project, pool, renames, now, &mut due).await {
         if due.needs_build() {
             queue.build_background();
         }
@@ -116,10 +122,11 @@ pub(crate) async fn run_tick(
 async fn change_sources(
     project: &Path,
     pool: &db::Pool,
+    renames: &MediaRenames,
     now: jiff::Timestamp,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
-    collect_due(project, pool, now, due).await?;
+    collect_due(project, pool, renames, now, due).await?;
     if let Some(message) = due.commit_message() {
         crate::source_git::commit(project, pool, message).await?;
     }
@@ -132,7 +139,15 @@ mod tests {
     use sakka_content::content::source_envelope::SourceEnvelope;
     async fn due_at_now(project: &Path, pool: &db::Pool) -> anyhow::Result<DuePosts> {
         let mut due = DuePosts::default();
-        collect_due(project, pool, sakka_content::dates::now(), &mut due).await?;
+        let renames = MediaRenames::default();
+        collect_due(
+            project,
+            pool,
+            &renames,
+            sakka_content::dates::now(),
+            &mut due,
+        )
+        .await?;
         Ok(due)
     }
     const RAW: &str = "---\r\ntitle = \"Scheduled\" # keep\r\ndate = \"2026-10-27\"\r\npublish_at = \"2020-01-01T00:00:00Z\"\r\ncustom = 7\r\n---\r\nBody\r\n";
@@ -299,12 +314,24 @@ mod tests {
             dir.path().join("output"),
             pool.clone(),
         );
-        run_tick(dir.path(), &pool, &queue, sakka_content::dates::now())
-            .await
-            .unwrap();
-        run_tick(dir.path(), &pool, &queue, sakka_content::dates::now())
-            .await
-            .unwrap();
+        run_tick(
+            dir.path(),
+            &pool,
+            &queue,
+            &Default::default(),
+            sakka_content::dates::now(),
+        )
+        .await
+        .unwrap();
+        run_tick(
+            dir.path(),
+            &pool,
+            &queue,
+            &Default::default(),
+            sakka_content::dates::now(),
+        )
+        .await
+        .unwrap();
         assert_eq!(queue.requested(), 0);
         assert!(!dir.path().join("output").exists());
         db::test_support::cleanup(pool).await;

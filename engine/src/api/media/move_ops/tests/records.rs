@@ -12,6 +12,9 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod being_published;
+mod queued_during_rename;
+
 async fn fixture() -> (TempDir, Arc<AppState>, i64, String) {
     let (tmp, state, owner, session) = operator().await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -430,49 +433,4 @@ async fn moving_two_files_in_one_request_updates_a_post_naming_both() {
         assert!(!source.contains("\"a.png\""), "{source}");
         assert!(!source.contains("\"c.png\""), "{source}");
     }
-}
-
-/// The queued version still names the old file, and so does the live copy. The
-/// working draft names the new one.
-#[tokio::test]
-async fn renaming_an_image_leaves_the_live_copy_of_a_post_that_is_being_published() {
-    let (tmp, state, owner, session) = fixture().await;
-    let first = create_record(&state, owner, "news", "entry").await;
-    publish_record(&state, owner, &first).await;
-    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
-    let mut draft = first.document.clone();
-    draft.body.push_str("\nNewer text");
-    let saved = post_documents::save_document(
-        &state.pool,
-        actor.grant(),
-        &first.post_id,
-        &first.draft_revision,
-        draft,
-        None,
-    )
-    .await
-    .unwrap();
-    sakka_db::publications::posts::enqueue_post(
-        &state.pool,
-        actor.grant(),
-        &first.post_id,
-        &saved.draft_revision,
-        &uuid::Uuid::new_v4().to_string(),
-    )
-    .await
-    .unwrap();
-
-    rename(&state, &session).await;
-
-    let reader = DocumentReader::new(owner);
-    let sources = post_documents::live_comparison(&state.pool, &reader, &first.post_id)
-        .await
-        .unwrap();
-    assert!(sources.live_source.unwrap().contains("\"a.png\""));
-    assert!(sources.draft_source.contains("\"b.png\""));
-    assert!(
-        std::fs::read_to_string(tmp.path().join("content/news/general/entry.typ"))
-            .unwrap()
-            .contains("\"a.png\"")
-    );
 }
