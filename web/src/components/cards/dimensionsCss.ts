@@ -95,24 +95,6 @@ export function rekeyCardCss(css: string, oldKey: string, newKey: string): strin
 }
 
 /**
- * Rewrite every `.section--<oldKey>` selector in a CSS string to
- * `.section--<newKey>`. The section analogue of [`rekeyCardCss`]: used when a
- * section style's key changes (duplicate flow, or a new style whose key is still
- * being typed) so the hand-written CSS keeps targeting the current key —
- * otherwise the rules reference a stale class and the live preview (which renders
- * the section as `.section--<currentKey>`) is unstyled.
- *
- * Only the exact `--<oldKey>` token is replaced (anchored on a non-identifier
- * boundary), so `.section--foo` is not rewritten when oldKey is `fo`. A no-op
- * when oldKey === newKey or oldKey is empty.
- */
-export function rekeySectionCss(css: string, oldKey: string, newKey: string): string {
-  if (!oldKey || oldKey === newKey) return css
-  const re = new RegExp(`(\\.section--)${escapeRe(oldKey)}(?![A-Za-z0-9_-])`, 'g')
-  return css.replace(re, `$1${newKey}`)
-}
-
-/**
  * Split stored CSS into the hand-written part and the recovered dimensions.
  * The managed block (between the BEGIN/END markers) is removed from userCss
  * and parsed back into a CardDimensions. When no block is present (legacy CSS
