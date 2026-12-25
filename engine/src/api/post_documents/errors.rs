@@ -9,6 +9,8 @@ use sakka_db::post_documents::DocumentError;
 use std::sync::Arc;
 /// Only the document editor can go on with the post.
 pub(crate) const OPEN_IN_EDITOR: &str = "Open this post in the editor to publish or schedule it.";
+/// A publication of the post waits for its build or is built.
+pub(crate) const PUBLISHING: &str = "This post is being published. Try again in a moment.";
 
 #[derive(Debug)]
 pub(crate) struct AuthoringError {
@@ -111,11 +113,9 @@ impl From<DocumentError> for AuthoringError {
                 "not_published",
                 "Post is not published",
             ),
-            DocumentError::PublishingInProgress => Self::new(
-                StatusCode::CONFLICT,
-                "publishing_in_progress",
-                "Publication is in progress",
-            ),
+            DocumentError::PublishingInProgress => {
+                Self::new(StatusCode::CONFLICT, "publishing_in_progress", PUBLISHING)
+            }
             DocumentError::Withdrawn => {
                 Self::new(StatusCode::CONFLICT, "withdrawn", OPEN_IN_EDITOR)
             }

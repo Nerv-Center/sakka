@@ -5,6 +5,8 @@ use super::*;
 use crate::api::rbac_http_test::put_request;
 use sakka_db::post_documents::{DocumentReader, PostDocumentState};
 
+const PUBLISHING: &str = "This post is being published. Try again in a moment.";
+
 struct Waiting {
     _tmp: TempDir,
     state: std::sync::Arc<crate::serve::AppState>,
@@ -149,11 +151,9 @@ async fn an_action_of_the_editor_that_is_refused_for_a_publication_requests_its_
         assert_eq!(waiting.publications().await, (1, 0), "{method} {path}");
         let response = waiting.send(&waiting.token, method, &path, body).await;
         assert_eq!(response.status(), StatusCode::CONFLICT, "{method} {path}");
-        assert_eq!(
-            json_body(response).await["code"],
-            "publishing_in_progress",
-            "{method} {path}"
-        );
+        let answer = json_body(response).await;
+        assert_eq!(answer["code"], "publishing_in_progress", "{method} {path}");
+        assert_eq!(answer["error"], PUBLISHING, "{method} {path}");
         // One build ran and failed, and nothing asks for another.
         assert_eq!(waiting.publications().await, (0, 1), "{method} {path}");
 
@@ -187,11 +187,7 @@ async fn an_action_of_the_list_that_is_refused_for_a_publication_requests_its_bu
             .send(&waiting.token, method, path, body.clone())
             .await;
         assert_eq!(response.status(), StatusCode::CONFLICT, "{method}");
-        let error = json_body(response).await["error"].to_string();
-        assert!(
-            error.contains("This post is being published") || error.contains("in progress"),
-            "{method}: {error}"
-        );
+        assert_eq!(json_body(response).await["error"], PUBLISHING, "{method}");
         assert_eq!(waiting.publications().await, (0, 1), "{method}");
     }
 }

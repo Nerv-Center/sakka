@@ -1,6 +1,6 @@
 //! Frozen public sources and migration-aware legacy mutation admission.
 use super::*;
-use crate::api::post_documents::errors::request_awaited_build;
+use crate::api::post_documents::errors::{PUBLISHING, request_awaited_build};
 use sakka_content::content::published_inputs::{PostLocation, PublishedInputOverlay};
 use sakka_db::post_documents::PostState;
 pub(super) async fn overlay(
@@ -164,9 +164,7 @@ pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError)
         DocumentError::Conflict | DocumentError::PublicationChanged => {
             ApiError::conflict("Post changed. Reload and try again.")
         }
-        DocumentError::PublishingInProgress => {
-            ApiError::conflict("This post is being published. Try again in a moment.")
-        }
+        DocumentError::PublishingInProgress => ApiError::conflict(PUBLISHING),
         DocumentError::Storage(error) => {
             tracing::error!(%error, "post record write failed");
             ApiError::service_unavailable("Document storage failed. Try again.")

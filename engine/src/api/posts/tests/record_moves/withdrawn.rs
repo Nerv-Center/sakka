@@ -324,33 +324,42 @@ async fn a_file_that_is_saved_while_a_withdrawn_post_is_moved_is_kept() {
 /// A build that waits replaces the file, so nobody has to remove it by hand.
 #[tokio::test]
 async fn moving_a_withdrawn_post_that_is_published_again_requests_the_build() {
-    let mut site = Site::new(Withdrawal::Unpublished).await;
-    let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+    for to in [Move::Category, Move::Slug] {
+        let mut site = Site::new(Withdrawal::Unpublished).await;
+        let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+            .fetch_one(&site.state.pool)
+            .await
+            .unwrap();
+        let actor = sakka_db::test_support::writer(&site.state.pool, owner).await;
+        sakka_db::publications::posts::enqueue_post(
+            &site.state.pool,
+            actor.grant(),
+            &site.post.post_id,
+            &site.post.draft_revision,
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .unwrap();
+        std::fs::write(site.file("general/entry"), "Of somebody else").unwrap();
+        drop(site.builds.take());
+
+        let response = site.relocate(to).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT, "{to:?}");
+        let answer = json(response).await;
+        assert_eq!(
+            answer["error"], "This post is being published. Try again in a moment.",
+            "{to:?}"
+        );
+        if to == Move::Slug {
+            assert_eq!(answer["code"], "publishing_in_progress");
+        }
+        site.state.build_queue.idle().await;
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+        )
         .fetch_one(&site.state.pool)
         .await
         .unwrap();
-    let actor = sakka_db::test_support::writer(&site.state.pool, owner).await;
-    sakka_db::publications::posts::enqueue_post(
-        &site.state.pool,
-        actor.grant(),
-        &site.post.post_id,
-        &site.post.draft_revision,
-        &uuid::Uuid::new_v4().to_string(),
-    )
-    .await
-    .unwrap();
-    std::fs::write(site.file("general/entry"), "Of somebody else").unwrap();
-    drop(site.builds.take());
-
-    let response = site.relocate(Move::Slug).await;
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    assert_eq!(json(response).await["code"], "publishing_in_progress");
-    site.state.build_queue.idle().await;
-    let waiting: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
-    )
-    .fetch_one(&site.state.pool)
-    .await
-    .unwrap();
-    assert_eq!(waiting, 0);
+        assert_eq!(waiting, 0, "{to:?}");
+    }
 }

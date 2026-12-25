@@ -1,5 +1,8 @@
 //! Move, trash and restore-safe source mutations with retained content identities.
-use crate::api::{post_documents::errors::request_awaited_build, posts::*};
+use crate::api::{
+    post_documents::errors::{PUBLISHING, request_awaited_build},
+    posts::*,
+};
 use sakka_db::post_documents::{DocumentError, PostLocation};
 
 #[derive(Deserialize)]
@@ -36,6 +39,7 @@ pub async fn move_post(
             "Post '{}' already exists in {}/{}",
             to.slug, to.space, to.category,
         )),
+        DocumentError::PublishingInProgress => ApiError::conflict(PUBLISHING),
         other => ApiError::conflict(other.to_string()),
     })
 }
