@@ -4,7 +4,9 @@
 //! without the sender: other tabs, administrators, the scheduler. A save of a
 //! file post, or of a public post of the document store, is stored only while
 //! they are still what the sender knows. For any other post of the document
-//! store only the draft state is compared, see [`ExpectedState`]. These checks
+//! store only the draft state is compared, see [`ExpectedState`], and text is
+//! stored even when that differs after a first publication that failed: no other
+//! answer could tell the sender that the post is a draft again. These checks
 //! read the post and store nothing.
 use crate::api::ApiError;
 use crate::api::access::{PostAccess, tells_of_block};
@@ -21,7 +23,9 @@ use serde::{Deserialize, Serialize};
 /// The state that the sender was told last, by reading the post or by the answer
 /// to a save. For a post of the document store that is not public only `draft`
 /// counts, and such a post is a draft: reading it tells the settings of its live
-/// copy or nothing, and a save changes its working draft.
+/// copy or nothing, and a save changes its working draft. A sender that takes a
+/// post that was never public for published may still save its text, and learns
+/// from the answer that it is a draft.
 #[derive(Clone, Deserialize)]
 pub struct ExpectedState {
     draft: bool,
