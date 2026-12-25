@@ -443,6 +443,8 @@ async fn resume_by_another_editor_runs_as_that_editor() {
 async fn a_publishing_post_makes_the_delete_wait_then_stop() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token, first) = setup(&tmp, false, 5).await;
+    // No build starts while this lives, so the publication keeps waiting.
+    let _builds = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
     delete_category(&state, &token, "articles").await;
     let actor = sakka_db::test_support::writer(&state.pool, owner).await;
     sakka_db::publications::posts::enqueue_post(
@@ -464,6 +466,38 @@ async fn a_publishing_post_makes_the_delete_wait_then_stop() {
     let stopped = job(&state, "articles").await;
     assert_eq!(stopped.state, "stopped");
     assert_eq!(stopped.stop_reason.as_deref(), Some("publishing"));
+}
+
+/// A publication can wait without a build, for example when the worker could
+/// not open the output. A delete that waits for it starts one.
+#[tokio::test]
+async fn a_delete_that_waits_for_a_publication_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = setup(&tmp, false, 5).await;
+    delete_category(&state, &token, "articles").await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    assert!(run_once(&state, 1000).await.unwrap());
+    assert_eq!(job(&state, "articles").await.waiting_since, Some(1000));
+
+    state.build_queue.idle().await;
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0);
+    run_deletions_to_end(&state).await;
+    assert_eq!(job(&state, "articles").await.state, "finished");
 }
 
 #[tokio::test]

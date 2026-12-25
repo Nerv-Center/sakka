@@ -237,7 +237,13 @@ pub async fn delete(
         .await
         {
             Ok(done) => done,
-            Err(StepError::Stop(reason)) => return Err(reason.request_error()),
+            Err(StepError::Stop(reason)) => {
+                if matches!(reason, step::StopReason::Publishing) {
+                    // A queued publication can be left without a build.
+                    state.build_queue.build_background();
+                }
+                return Err(reason.request_error());
+            }
             Err(StepError::Fault(error)) => return Err(error),
         };
         operation.finish(tx.commit().await).await?;

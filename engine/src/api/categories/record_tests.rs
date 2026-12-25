@@ -733,3 +733,44 @@ async fn deleting_a_category_keeps_an_edited_file_of_a_withdrawn_post() {
     assert!(public_titles(&state).await.is_empty());
     assert_address(&state, &first, "articles", false).await;
 }
+
+/// A publication can wait without a build. A delete refused for it starts one,
+/// so trying again works.
+#[tokio::test]
+async fn deleting_a_category_while_a_publication_waits_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, false).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    state.build_queue.idle().await;
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0);
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

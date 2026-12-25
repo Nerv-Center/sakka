@@ -109,6 +109,8 @@ pub(crate) async fn run_batch(
                     }
                     Err(step::StepError::Stop(step::StopReason::Publishing)) => {
                         tx.rollback().await?;
+                        // A queued publication can be left without a build.
+                        state.build_queue.build_background();
                         match category_deletions::record_wait(&state.pool, id, now, 300).await? {
                             Wait::Waiting => Ok(BatchResult::Waiting),
                             Wait::TimedOut => Ok(BatchResult::Stopped),
