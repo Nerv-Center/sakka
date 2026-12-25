@@ -28,11 +28,12 @@
     name: sakka-network.service
     state: started
     daemon_reload: true
-  when: not sakka_skip_runtime | default(false)
+  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
 
-# Podman keeps a network that already exists, whatever its addresses are.
-# With another gateway, Sakka would not see the visitors' addresses.
-- name: "Check that the network's gateway is {{ sakka_network_gateway }} (the role's defaults say how to change it)"
+# Podman keeps a network that already exists, whatever its settings are.
+# With another gateway, Sakka would not see the visitors' addresses. Without
+# isolation, containers on other networks could name any client.
+- name: "Check that the network is isolated and its gateway is {{ sakka_network_gateway }} (the role's defaults say how to change it)"
   ansible.builtin.command:
     argv:
       - podman
@@ -40,10 +41,10 @@
       - inspect
       - sakka
       - --format
-      - "{% raw %}{{ (index .Subnets 0).Gateway }}{% endraw %}"
+      - '{% raw %}{{ (index .Subnets 0).Gateway }} {{ index .Options "isolate" }}{% endraw %}'
   register: sakka_network_inspect
   changed_when: false
-  failed_when: sakka_network_inspect.stdout != sakka_network_gateway
+  failed_when: sakka_network_inspect.stdout != sakka_network_gateway ~ ' strict'
   when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
 
 - name: Ensure state directory tree exists
