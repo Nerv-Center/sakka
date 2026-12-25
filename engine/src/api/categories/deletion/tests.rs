@@ -20,6 +20,6 @@ fn later_post_is_read_only_after_the_first_observation() {
     observe_post(&paths[0].1).unwrap();
     let later = paths[1].1.clone();
     std::fs::write(later, raw("Changed after first observation")).unwrap();
-    let fm = observe_post(&paths[1].1).unwrap();
+    let (_, fm) = observe_post(&paths[1].1).unwrap();
     assert_eq!(fm.title, "Changed after first observation");
 }

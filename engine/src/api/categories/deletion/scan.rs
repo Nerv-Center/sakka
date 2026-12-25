@@ -45,10 +45,10 @@ pub(super) struct FolderPage {
 
 pub(super) fn observe_post(
     path: &FsPath,
-) -> Result<sakka_content::content::frontmatter::Frontmatter, ApiError> {
+) -> Result<(String, sakka_content::content::frontmatter::Frontmatter), ApiError> {
     let raw = std::fs::read_to_string(path)?;
     let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-    Ok(fm)
+    Ok((raw, fm))
 }
 
 /// Read up to one more post file than this batch can take.

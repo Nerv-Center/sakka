@@ -226,7 +226,7 @@ async fn a_batch_ends_when_its_time_is_up() {
 async fn a_step_stops_at_the_journal_byte_limit() {
     let tmp = TempDir::new().unwrap();
     let (state, _, id) = legacy_job(&tmp, None, &[]).await;
-    let bound = crate::mutation_store::move_metadata_bound(
+    let bound = step::post_journal_bound(
         "content/news/articles/post-0.typ",
         "content/news/general/post-0.typ",
     );

@@ -28,6 +28,14 @@ impl BatchLimits {
     };
 }
 
+/// The most journal metadata one post of a batch can append. A post's file
+/// is moved from `from` to `to`, or removed when the post was withdrawn;
+/// which one is decided later, so the batch reserves room for either.
+pub(crate) fn post_journal_bound(from: &str, to: &str) -> u64 {
+    crate::mutation_store::move_metadata_bound(from, to)
+        .max(crate::mutation_store::remove_metadata_bound(from))
+}
+
 #[cfg(test)]
 static TEST_LIMITS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, BatchLimits>>,
@@ -332,7 +340,7 @@ pub(crate) async fn run(
             .join(destination_space)
             .join(destination_category)
             .join(format!("{slug}.typ"));
-        let bound = crate::mutation_store::move_metadata_bound(
+        let bound = post_journal_bound(
             &format!("content/{space}/{category}/{slug}.typ"),
             &format!("content/{destination_space}/{destination_category}/{slug}.typ"),
         );
@@ -397,41 +405,77 @@ pub(crate) async fn run(
             break;
         }
         let path_for_read = path.clone();
-        let fm = tokio::task::spawn_blocking(move || observe_post(&path_for_read))
+        let (raw, fm) = tokio::task::spawn_blocking(move || observe_post(&path_for_read))
             .await
             .map_err(anyhow::Error::from)??;
         let chosen = selected.contains(slug);
         let (destination_space, destination_category) = destination(space, target, chosen);
-        loses_public_readability |= chosen
-            && moves_to_private_space
-            && !fm.draft
-            && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
-        let old = sakka_db::posts::row_from_fm(space, category, slug, &fm, path, None);
-        if managed.holds(slug) {
-            let from = PostLocation {
-                space: space.to_owned(),
-                category: category.to_owned(),
-                slug: slug.clone(),
-            };
+        let from = PostLocation {
+            space: space.to_owned(),
+            category: category.to_owned(),
+            slug: slug.clone(),
+        };
+        let withdrawn = if managed.holds(slug) {
             if sakka_db::posts::read_move_file_state_in(tx, &from)
                 .await?
                 .is_none()
             {
                 return Err(StepError::Stop(StopReason::UnmatchedFile(slug.clone())));
             }
+            match sakka_db::posts::read_withdrawn_file_in(tx, &from, &raw)
+                .await
+                .map_err(|error| relocate_error(anyhow::Error::new(error), slug))?
+            {
+                Some(false) => {
+                    return Err(StepError::Stop(StopReason::UnmatchedFile(slug.clone())));
+                }
+                withdrawn => withdrawn == Some(true),
+            }
         } else {
-            sakka_db::posts::upsert_in(tx, &old).await?;
-        }
-        let new = sakka_db::posts::PostRow {
-            space: destination_space.into(),
-            category: destination_category.into(),
-            ..old
+            false
+        };
+        let new = if withdrawn {
+            // The post was taken off the site and the build that was to
+            // remove its file failed, so the file still holds the public
+            // text. The index row says how the post is listed, and the file
+            // goes, as that build would have removed it.
+            let mut row = sakka_db::posts::read_move_row_in(tx, &from).await?;
+            row.space = destination_space.into();
+            row.category = destination_category.into();
+            row
+        } else {
+            loses_public_readability |= chosen
+                && moves_to_private_space
+                && !fm.draft
+                && fm.visibility.is_readable_without_grant()
+                && !sakka_content::content::publish_at::hidden_by_publish_at(
+                    fm.publish_at.as_deref(),
+                );
+            let old = sakka_db::posts::row_from_fm(space, category, slug, &fm, path, None);
+            if !managed.holds(slug) {
+                sakka_db::posts::upsert_in(tx, &old).await?;
+            }
+            sakka_db::posts::PostRow {
+                space: destination_space.into(),
+                category: destination_category.into(),
+                ..old
+            }
         };
         sakka_db::posts::relocate_in(tx, space, category, slug, &new)
             .await
             .map_err(|error| relocate_error(error, slug))?;
-        operation.move_path(path, new_path).await?;
+        if withdrawn {
+            // The file may have changed since it was checked; text the site
+            // did not write is kept.
+            if !operation
+                .remove_if_holds(path, raw.as_bytes().to_vec())
+                .await?
+            {
+                return Err(StepError::Stop(StopReason::UnmatchedFile(slug.clone())));
+            }
+        } else {
+            operation.move_path(path, new_path).await?;
+        }
         if chosen {
             moved_to_target += 1;
         } else {

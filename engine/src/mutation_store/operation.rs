@@ -180,7 +180,6 @@ impl Operation {
 
     /// Remove `path` only while it holds `expected`; `false` when it holds
     /// anything else, which stays in place.
-    #[allow(dead_code)]
     pub(crate) async fn remove_if_holds(
         &self,
         path: &Path,
