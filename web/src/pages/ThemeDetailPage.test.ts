@@ -272,7 +272,7 @@ describe('theme page Reset', () => {
     await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
     expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe('disk full')
-    expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '1'])
+    expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '2'])
   })
 })
 
@@ -549,15 +549,14 @@ describe('theme page dark mode changes', () => {
     expect(chips(1)).toEqual([['Accent (dark)', '#111111', '#222222'], ['Ink (dark)', '#eeeeee', '#333333']])
   })
 
-  it('lists a setting changed in both modes once, with its light value', async () => {
+  it('lists the light and the dark value of a setting changed in both modes', async () => {
     const wrapper = await renderScopes({ 'color.accent': '#60a5fa' }, [
       { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.accent': '#c2410c' }, overridesDark: { 'color.accent': '#111111' } },
     ])
-    const chip = wrapper.get('.row .dev')
-    expect(wrapper.findAll('.row .dev')).toHaveLength(1)
-    expect(chip.get('.tk').text()).toBe('Accent')
-    expect(chip.findAll('.sw').map(el => (el.element as HTMLElement).style.background)).toEqual(['#2563eb', '#c2410c'])
-    expect(wrapper.get('.row .count').text()).toBe('1')
+    expect(wrapper.findAll('.row .dev').map(d => [
+      d.get('.tk').text(), ...d.findAll('.sw').map(el => (el.element as HTMLElement).style.background),
+    ])).toEqual([['Accent', '#2563eb', '#c2410c'], ['Accent (dark)', '#60a5fa', '#111111']])
+    expect(wrapper.get('.row .count').text()).toBe('2')
   })
 })
 

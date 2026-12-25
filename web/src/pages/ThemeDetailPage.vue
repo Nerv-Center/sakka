@@ -212,7 +212,7 @@ interface Deviation { path: string; label: string; from: string; to: string; col
 function deviation(path: string, to: string, bl: Record<string, string>, label: string): Deviation {
   return { path, label, from: bl[path] ?? '', to, color: isColor(path, to) }
 }
-/** One entry per changed setting; a setting changed in light is shown with its light value. */
+/** One entry per changed value; a setting changed in light and dark has two. */
 function deviations(s: ThemeScopeOverrides): Deviation[] {
   const light = baseline(s.scope)
   const dark = darkBaseline(s.scope)
@@ -220,7 +220,6 @@ function deviations(s: ThemeScopeOverrides): Deviation[] {
     ...Object.entries(s.overrides)
       .map(([path, to]) => deviation(path, to, light, tokenLabel(path))),
     ...Object.entries(s.overridesDark)
-      .filter(([path]) => !(path in s.overrides))
       .map(([path, to]) => deviation(path, to, dark, t('pages.themeDetailPage.darkOnly', { name: tokenLabel(path) }))),
   ].sort((a, b) => a.path.localeCompare(b.path))
 }
@@ -395,7 +394,7 @@ async function doExport() {
           </div>
           <div class="devs">
             <template v-if="deviations(s).length">
-              <span v-for="d in deviations(s)" :key="d.path" class="dev">
+              <span v-for="d in deviations(s)" :key="`${d.path} ${d.label}`" class="dev">
                 <span class="tk">{{ d.label }}</span>
                 <template v-if="d.color">
                   <span class="sw" :style="{ background: d.from }"></span><span class="ar">→</span><span class="sw" :style="{ background: d.to }"></span>
