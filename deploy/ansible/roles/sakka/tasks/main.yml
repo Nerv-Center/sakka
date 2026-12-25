@@ -89,12 +89,13 @@
 # Run `sakka token generate` inside a one-shot container. The binary
 # loads sakka.toml, generates a 48-char alphanumeric token, hashes it
 # with argon2id, writes the hash to .secrets.toml in the bind-mounted
-# /site, and prints the raw token to stdout.
+# /site, and prints the raw token to stdout. Podman's default log driver
+# would keep that output in the system journal.
 - name: Generate api_token (one-shot in container)
   when: sakka_should_generate_token
   ansible.builtin.command:
     cmd: >-
-      podman run --rm
+      podman run --rm --log-driver=none
       --volume {{ sakka_state_dir }}/site:/site:Z,U
       --userns auto
       --entrypoint sakka
