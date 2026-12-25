@@ -342,7 +342,7 @@ const themeFromOptions = computed(() => [
   <BaseModal
     v-if="showNewTheme"
     :title="t('pages.themesPage.createModal.title')"
-    width="400"
+    width="400px"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
