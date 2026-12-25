@@ -3634,6 +3634,12 @@
       "selected": "{count} selected",
       "clear": "Clear"
     },
+    "fixturePreview": {
+      "toggleHeader": "Toggle header",
+      "toggleContent": "Toggle content",
+      "toggleFooter": "Toggle footer",
+      "containedWidth": "Contained content width"
+    },
     "colorScopeOverview": {
       "colorCountSingular": "1 color",
       "colorCountPlural": "{n} colors"

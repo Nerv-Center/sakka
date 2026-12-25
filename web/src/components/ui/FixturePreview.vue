@@ -12,6 +12,7 @@ import {
   FIXTURE_INVITE,
 } from './fixtureContent'
 import { ref, computed, watch, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PreviewViewport from './PreviewViewport.vue'
 import PreviewStatus from './PreviewStatus.vue'
 
@@ -86,6 +87,8 @@ const emit = defineEmits<{
 // Two iframes: one visible (front), one hidden (back).
 // Structural changes build into the back iframe, then swap after readiness.
 // CSS-only changes inject directly into the front iframe (no rebuild).
+const { t } = useI18n()
+
 const iframeA = ref<HTMLIFrameElement | null>(null)
 const iframeB = ref<HTMLIFrameElement | null>(null)
 
@@ -463,13 +466,13 @@ function fixtureHome(): string {
     <div class="preview-toolbar">
       <div class="preview-tabs">
         <button
-          v-for="t in filteredTabs"
-          :key="t.key"
+          v-for="tab in filteredTabs"
+          :key="tab.key"
           class="preview-tab"
-          :class="activeTab === t.key && 'preview-tab-active'"
-          @click="activeTab = t.key"
+          :class="activeTab === tab.key && 'preview-tab-active'"
+          @click="activeTab = tab.key"
         >
-          {{ t.label }}
+          {{ tab.label }}
         </button>
       </div>
       <div class="preview-toggles">
@@ -477,19 +480,19 @@ function fixtureHome(): string {
           <button
             class="preview-toggle"
             :class="showHeader && 'preview-toggle-active'"
-            title="Toggle header"
+            :title="t('ui.fixturePreview.toggleHeader')"
             @click="showHeader = !showHeader"
           >H</button>
           <button
             class="preview-toggle"
             :class="showBody && 'preview-toggle-active'"
-            title="Toggle content"
+            :title="t('ui.fixturePreview.toggleContent')"
             @click="showBody = !showBody"
           >B</button>
           <button
             class="preview-toggle"
             :class="showFooter && 'preview-toggle-active'"
-            title="Toggle footer"
+            :title="t('ui.fixturePreview.toggleFooter')"
             @click="showFooter = !showFooter"
           >F</button>
           <span v-if="!viewportControls" class="preview-toggle-sep"></span>
@@ -497,7 +500,7 @@ function fixtureHome(): string {
             class="preview-toggle"
             :class="contentContained && 'preview-toggle-active'"
             v-if="!viewportControls"
-            title="Contained content width"
+            :title="t('ui.fixturePreview.containedWidth')"
             @click="contentContained = !contentContained"
           >
             <div class="i-carbon-fit-to-width text-xs"></div>
