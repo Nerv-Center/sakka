@@ -266,6 +266,11 @@ async fn passkey_sign_in_refuses_admin_without_mfa_outside_localhost() {
         let body = signed_assertion(&h, ip, id).await;
         let reply = h.send(finish(ip, body)).await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{ip}: {}", reply.body);
+        assert!(
+            reply.body.contains("sakka setup totp pk-admin"),
+            "{ip}: {}",
+            reply.body
+        );
         assert_eq!(reply.session_cookie, None, "{ip}");
     }
     assert_eq!(h.sessions_of(id).await, 0);

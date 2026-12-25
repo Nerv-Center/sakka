@@ -161,14 +161,15 @@ pub async fn register(
             role_enum.as_str(),
             zone,
         ) {
-            MacDecision::Deny => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            )),
-            MacDecision::Allow(MfaRequirement::Required) => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            )),
+            MacDecision::Deny => {
+                return Err(ApiError(
+                    StatusCode::FORBIDDEN,
+                    format!("login from {zone} is not allowed for this account"),
+                ));
+            }
+            MacDecision::Allow(MfaRequirement::Required) => {
+                return Err(ApiError(StatusCode::FORBIDDEN, TWO_FACTOR_REQUIRED.into()));
+            }
             MacDecision::Allow(_) => {}
         }
     }
@@ -304,6 +305,11 @@ pub async fn register(
         .into_response())
 }
 
+/// The refusal of a registration from a network that requires a second factor,
+/// which a new account does not have.
+const TWO_FACTOR_REQUIRED: &str =
+    "This network requires two-factor authentication. Contact an administrator.";
+
 /// The response to a refused account admission.
 fn account_refusal(
     refusal: sakka_db::admission::Refusal,
@@ -330,11 +336,7 @@ fn account_refusal(
             StatusCode::FORBIDDEN,
             format!("login from {zone} is not allowed for this account"),
         ),
-        Refusal::MfaRequired => ApiError(
-            StatusCode::FORBIDDEN,
-            "MFA is required for this network zone but not enrolled. Set up MFA via localhost first."
-                .into(),
-        ),
+        Refusal::MfaRequired => ApiError(StatusCode::FORBIDDEN, TWO_FACTOR_REQUIRED.into()),
         other => sign_in_refusal(other),
     }
 }

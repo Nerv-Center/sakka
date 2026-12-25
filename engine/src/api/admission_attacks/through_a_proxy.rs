@@ -64,6 +64,40 @@ async fn an_admin_without_a_second_factor_cannot_sign_in_through_a_proxy() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The refusal names the command that sets up a second factor on the server.
+/// With it, the same administrator signs in through the proxy.
+#[tokio::test]
+async fn an_admin_signs_in_through_a_proxy_after_setting_up_totp_on_the_server() {
+    let h = behind(&[LOCAL]).await;
+    let id = h.user("enrolling-admin", Role::Admin).await;
+    let from_wan = |request| proxied(request, ("x-forwarded-for", WAN));
+    let reply = h.send(from_wan(login("enrolling-admin", LOCAL))).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    assert!(
+        reply.body.contains("sakka setup totp enrolling-admin"),
+        "{}",
+        reply.body
+    );
+
+    let mut secret = String::new();
+    let saved = crate::commands::enroll_account(
+        h.pool(),
+        &h.state.project_dir,
+        "enrolling-admin",
+        || panic!("there is no authenticator to replace"),
+        |authenticator| {
+            secret.clone_from(&authenticator.secret);
+            Ok(totp_code(&secret))
+        },
+    )
+    .await
+    .unwrap();
+    assert!(saved);
+
+    sign_in_from_wan(&h, "enrolling-admin", &secret).await;
+    assert_eq!(h.sessions_of(id).await, 1);
+}
+
 /// Sign in through the proxy with password and code and return the session.
 async fn sign_in_from_wan(h: &Harness, username: &str, secret: &str) -> String {
     let from_wan = |request| proxied(request, ("x-forwarded-for", WAN));

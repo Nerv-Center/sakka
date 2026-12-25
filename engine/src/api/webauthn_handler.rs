@@ -479,10 +479,7 @@ async fn finish_verified_passkey_login(
                 }))
                 .into_response());
             }
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            ));
+            return Err(crate::api::auth::second_factor_missing(&user.username));
         }
         Err(
             sakka_db::admission::Refusal::CredentialsChanged

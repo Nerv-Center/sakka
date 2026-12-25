@@ -176,6 +176,13 @@ async fn verify_and_persist_totp(
     base32_secret: &str,
     code: &str,
 ) -> Result<()> {
+    verify_totp(base32_secret, code)?;
+    sakka_db::totp::set_secret(pool, user_id, base32_secret).await
+}
+
+/// Check a code against the base32 secret it should come from.
+#[cfg(feature = "serve")]
+fn verify_totp(base32_secret: &str, code: &str) -> Result<()> {
     use totp_rs::{Algorithm, Secret, TOTP};
 
     let secret_bytes = Secret::Encoded(base32_secret.to_string())
@@ -187,8 +194,6 @@ async fn verify_and_persist_totp(
     if !ct_check_totp_cli(&totp, code)? {
         return Err(anyhow!("Invalid authenticator code"));
     }
-
-    sakka_db::totp::set_secret(pool, user_id, base32_secret).await?;
     Ok(())
 }
 
@@ -244,10 +249,14 @@ pub fn setup(project_dir: &Path) -> Result<()> {
         let answer = answer.trim();
 
         if answer.is_empty() || answer.eq_ignore_ascii_case("y") {
-            enroll_totp_interactive(&pool, user_id, &username, project_dir).await?;
+            let authenticator = NewAuthenticator::generate(project_dir, &username)?;
+            let code = ask_for_code(&authenticator)?;
+            verify_and_persist_totp(&pool, user_id, &authenticator.secret, &code).await?;
+            println!("TOTP enrolled successfully.");
         } else {
             println!("\nSkipped TOTP enrollment.");
-            println!("Enroll later via the admin UI at /_kanri/settings.");
+            println!("Enroll later with: sakka setup totp {username}");
+            println!("Or in the admin UI at /_kanri/settings.");
         }
 
         println!("\nTo assign operator permission: sakka operator grant {username}");
@@ -256,44 +265,134 @@ pub fn setup(project_dir: &Path) -> Result<()> {
     })
 }
 
+/// Set up an authenticator app for the existing account `username`.
 #[cfg(feature = "serve")]
-async fn enroll_totp_interactive(
+pub fn setup_totp(project_dir: &Path, username: &str) -> Result<()> {
+    // Opening the database would create one in the wrong folder.
+    let config = project_dir.join("sakka.toml");
+    if !config.is_file() {
+        return Err(anyhow!(
+            "{} not found. Run this command in the project folder.",
+            config.display()
+        ));
+    }
+    let _maintenance_lease = crate::maintenance::exclusive(project_dir)?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let saved = rt.block_on(async {
+        let pool = sakka_db::init(project_dir).await?;
+        enroll_account(
+            &pool,
+            project_dir,
+            username,
+            || confirm_replacement(username),
+            ask_for_code,
+        )
+        .await
+    })?;
+    if saved {
+        println!("TOTP set up for '{username}'.");
+    } else {
+        println!("Aborted.");
+    }
+    Ok(())
+}
+
+/// Give the account `username` a new authenticator. `replace` decides whether
+/// an existing one is replaced. `code` presents the new authenticator and
+/// returns the code the person read from it. Returns whether it was saved.
+#[cfg(feature = "serve")]
+pub(crate) async fn enroll_account(
     pool: &sakka_db::Pool,
-    user_id: i64,
-    username: &str,
     project_dir: &Path,
-) -> Result<()> {
-    use rand::RngExt;
-    use totp_rs::{Algorithm, Secret, TOTP};
+    username: &str,
+    replace: impl FnOnce() -> Result<bool>,
+    code: impl FnOnce(&NewAuthenticator) -> Result<String>,
+) -> Result<bool> {
+    let account = sakka_db::users::find_by_username(pool, username)
+        .await?
+        .ok_or_else(|| anyhow!("Account '{username}' not found"))?;
+    let replaces = sakka_db::totp::has_totp(pool, account.id).await?;
+    if replaces && !replace()? {
+        return Ok(false);
+    }
+    let authenticator = NewAuthenticator::generate(project_dir, &account.username)?;
+    let code = code(&authenticator)?;
+    if replaces {
+        verify_and_persist_totp(pool, account.id, &authenticator.secret, &code).await?;
+        return Ok(true);
+    }
+    verify_totp(&authenticator.secret, &code)?;
+    // A server in another project folder can share this database, and the
+    // account can enroll there while the code is typed here.
+    if !sakka_db::totp::enroll_secret(pool, account.id, &authenticator.secret).await? {
+        return Err(anyhow!(
+            "'{username}' has just set up another authenticator app. Nothing was changed."
+        ));
+    }
+    Ok(true)
+}
 
-    // --- Generate 160-bit secret ---
-    let mut secret_bytes = [0u8; 20];
-    rand::rng().fill(&mut secret_bytes);
+#[cfg(feature = "serve")]
+fn confirm_replacement(username: &str) -> Result<bool> {
+    eprint!(
+        "'{username}' already has an authenticator app. If you replace it, its codes stop \
+         working.\nReplace it? [y/N] "
+    );
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer)?;
+    Ok(answer.trim().eq_ignore_ascii_case("y"))
+}
 
-    let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
-        unreachable!()
-    };
+/// A TOTP secret no account has yet, and the link that adds it to an
+/// authenticator app.
+#[cfg(feature = "serve")]
+pub(crate) struct NewAuthenticator {
+    /// Base32, as authenticator apps take it by hand.
+    pub(crate) secret: String,
+    uri: String,
+}
 
-    let issuer = SiteConfig::load(project_dir)
-        .map(|c| c.title)
-        .unwrap_or_else(|_| "Sakka".to_string());
+#[cfg(feature = "serve")]
+impl NewAuthenticator {
+    fn generate(project_dir: &Path, username: &str) -> Result<Self> {
+        use rand::RngExt;
+        use totp_rs::{Algorithm, Secret, TOTP};
 
-    let totp = TOTP::new(
-        Algorithm::SHA1,
-        6,
-        1,
-        30,
-        secret_bytes.to_vec(),
-        Some(issuer),
-        username.to_string(),
-    )
-    .map_err(|e| anyhow!("TOTP setup error: {e}"))?;
+        // --- Generate 160-bit secret ---
+        let mut secret_bytes = [0u8; 20];
+        rand::rng().fill(&mut secret_bytes);
 
-    let otpauth_uri = totp.get_url();
+        let Secret::Encoded(secret) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+            unreachable!()
+        };
 
-    // --- Render QR code in terminal ---
+        let title = SiteConfig::load(project_dir)
+            .map(|c| c.title)
+            .unwrap_or_default();
+
+        let totp = TOTP::new(
+            Algorithm::SHA1,
+            6,
+            1,
+            30,
+            secret_bytes.to_vec(),
+            Some(crate::api::totp_handler::authenticator_issuer(&title)),
+            username.to_string(),
+        )
+        .map_err(|e| anyhow!("TOTP setup error: {e}"))?;
+        Ok(Self {
+            secret,
+            uri: totp.get_url(),
+        })
+    }
+}
+
+/// Show the authenticator in the terminal and read the code its app gives.
+#[cfg(feature = "serve")]
+fn ask_for_code(authenticator: &NewAuthenticator) -> Result<String> {
     println!("\nScan this QR code with your authenticator app:\n");
-    match qrcode::QrCode::new(otpauth_uri.as_bytes()) {
+    match qrcode::QrCode::new(authenticator.uri.as_bytes()) {
         Ok(qr) => {
             let rendered = qr
                 .render::<char>()
@@ -307,20 +406,14 @@ async fn enroll_totp_interactive(
         }
     }
 
-    println!("Manual entry:  {base32}");
-    println!("Full URI:      {otpauth_uri}\n");
+    println!("Manual entry:  {}", authenticator.secret);
+    println!("Full URI:      {}\n", authenticator.uri);
 
-    // --- Prompt for verification code ---
     eprint!("Enter code from authenticator: ");
     io::stderr().flush()?;
     let mut code = String::new();
     io::stdin().lock().read_line(&mut code)?;
-    let code = code.trim();
-
-    verify_and_persist_totp(pool, user_id, &base32, code).await?;
-    println!("TOTP enrolled successfully.");
-
-    Ok(())
+    Ok(code.trim().to_owned())
 }
 
 #[cfg(all(test, feature = "serve"))]
@@ -521,6 +614,185 @@ mod setup_tests {
         if result.is_err() {
             assert!(!sakka_db::totp::has_totp(&pool, uid).await.unwrap());
         }
+    }
+
+    // ── sakka setup totp ───────────────────────────────────────────────
+
+    /// The code an authenticator app shows for `secret`.
+    fn app_code(secret: &str) -> String {
+        use totp_rs::{Algorithm, Secret, TOTP};
+        let bytes = Secret::Encoded(secret.to_owned())
+            .to_bytes()
+            .expect("base32 secret");
+        TOTP::new(Algorithm::SHA1, 6, 1, 30, bytes, None, String::new())
+            .expect("TOTP settings")
+            .generate_current()
+            .expect("system time")
+    }
+
+    /// A project folder, its database and the account `flynn` without a role.
+    async fn with_user() -> (tempfile::TempDir, sakka_db::Pool, i64) {
+        let pool = sakka_db::test_support::pool().await;
+        let id = sakka_db::users::create(&pool, "flynn", "*", sakka_db::users::Role::User)
+            .await
+            .expect("create account");
+        (tempfile::tempdir().expect("project folder"), pool, id)
+    }
+
+    fn not_asked() -> Result<bool> {
+        panic!("there is no authenticator to replace")
+    }
+
+    #[tokio::test]
+    async fn setup_totp_saves_the_authenticator_its_code_came_from() {
+        let (project, pool, id) = with_user().await;
+        let mut shown = String::new();
+        let saved = enroll_account(&pool, project.path(), "flynn", not_asked, |new| {
+            shown.clone_from(&new.secret);
+            assert!(new.uri.contains(&new.secret) && new.uri.contains("flynn"));
+            Ok(app_code(&new.secret))
+        })
+        .await
+        .unwrap();
+        assert!(saved);
+        let stored = sakka_db::totp::get_secret(&pool, id).await.unwrap();
+        assert_eq!(stored, Some(shown));
+    }
+
+    #[tokio::test]
+    async fn setup_totp_saves_nothing_for_a_wrong_code() {
+        let (project, pool, id) = with_user().await;
+        let wrong = |_: &NewAuthenticator| Ok("AAAAAA".to_owned());
+        let result = enroll_account(&pool, project.path(), "flynn", not_asked, wrong).await;
+        assert!(result.is_err(), "{result:?}");
+        assert!(!sakka_db::totp::has_totp(&pool, id).await.unwrap());
+
+        sakka_db::totp::set_secret(&pool, id, "OLDSECRET")
+            .await
+            .unwrap();
+        let result = enroll_account(&pool, project.path(), "flynn", || Ok(true), wrong).await;
+        assert!(result.is_err(), "{result:?}");
+        let stored = sakka_db::totp::get_secret(&pool, id).await.unwrap();
+        assert_eq!(stored.as_deref(), Some("OLDSECRET"));
+    }
+
+    #[tokio::test]
+    async fn setup_totp_refuses_an_unknown_username() {
+        let (project, pool, _) = with_user().await;
+        let error = enroll_account(&pool, project.path(), "ada", not_asked, |_| {
+            panic!("there is no account to show a code for")
+        })
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("'ada' not found"), "{error}");
+        let enrolled: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_totp")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(enrolled, 0);
+    }
+
+    #[tokio::test]
+    async fn setup_totp_replaces_an_authenticator_only_after_a_yes() {
+        let (project, pool, id) = with_user().await;
+        sakka_db::totp::set_secret(&pool, id, "OLDSECRET")
+            .await
+            .unwrap();
+        let mut asked = false;
+        let saved = enroll_account(
+            &pool,
+            project.path(),
+            "flynn",
+            || {
+                asked = true;
+                Ok(false)
+            },
+            |_| panic!("the answer was no"),
+        )
+        .await
+        .unwrap();
+        assert!(asked && !saved);
+        let stored = sakka_db::totp::get_secret(&pool, id).await.unwrap();
+        assert_eq!(stored.as_deref(), Some("OLDSECRET"));
+
+        // The account stays signed in where it was.
+        let session = sakka_auth::generate_token();
+        sakka_db::sessions::create(&pool, &session, id, 3600)
+            .await
+            .unwrap();
+        let mut shown = String::new();
+        let saved = enroll_account(
+            &pool,
+            project.path(),
+            "flynn",
+            || Ok(true),
+            |new| {
+                shown.clone_from(&new.secret);
+                Ok(app_code(&new.secret))
+            },
+        )
+        .await
+        .unwrap();
+        assert!(saved);
+        let stored = sakka_db::totp::get_secret(&pool, id).await.unwrap();
+        assert_eq!(stored, Some(shown));
+        let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn setup_totp_keeps_an_authenticator_enrolled_in_the_meantime() {
+        let (project, pool, id) = with_user().await;
+        let result = enroll_account(&pool, project.path(), "flynn", not_asked, |new| {
+            let elsewhere = sakka_db::totp::set_secret(&pool, id, "OTHERSECRET");
+            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(elsewhere))?;
+            Ok(app_code(&new.secret))
+        })
+        .await;
+        assert!(result.is_err(), "{result:?}");
+        let stored = sakka_db::totp::get_secret(&pool, id).await.unwrap();
+        assert_eq!(stored.as_deref(), Some("OTHERSECRET"));
+    }
+
+    #[tokio::test]
+    async fn setup_totp_works_on_a_site_with_a_colon_in_its_title() {
+        let (project, pool, _) = with_user().await;
+        std::fs::write(
+            project.path().join("sakka.toml"),
+            "title = \"My Site: Blog\"\nbase_url = \"http://localhost\"\n",
+        )
+        .unwrap();
+        let saved = enroll_account(&pool, project.path(), "flynn", not_asked, |new| {
+            assert!(new.uri.contains("issuer=My%20Site%20Blog"), "{}", new.uri);
+            Ok(app_code(&new.secret))
+        })
+        .await
+        .unwrap();
+        assert!(saved);
+    }
+
+    #[test]
+    fn setup_totp_creates_nothing_outside_a_project_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let error = setup_totp(folder.path(), "flynn").unwrap_err();
+        assert!(
+            error.to_string().contains("sakka.toml not found"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn setup_totp_is_refused_while_a_server_runs() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("sakka.toml"), "").unwrap();
+        let _server = crate::maintenance::serving(project.path()).unwrap();
+        let error = setup_totp(project.path(), "flynn").unwrap_err();
+        assert!(error.to_string().contains("stop all servers"), "{error}");
     }
 
     // ── Direct ct_check_totp_cli tests ─────────────────────────────────
