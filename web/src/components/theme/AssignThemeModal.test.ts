@@ -204,6 +204,21 @@ describe('AssignThemeModal closing', () => {
     expect(events).toEqual(['changed', 'changed', 'close'])
   })
 
+  it('says that it is saving while it waits, and offers Done again after a failure', async () => {
+    const login = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(login.promise)
+    const wrapper = await render()
+    // Looked up each time: the teleport stub replaces the buttons on every render.
+    const done = () => wrapper.findAll('button').at(-1)!
+    await box(wrapper, 0).setValue(true)
+    expect(done().text()).toBe('Done')
+    await done().trigger('click')
+    expect(done().text()).toBe('Saving...')
+    login.reject(new Error('disk full'))
+    await flushPromises()
+    expect(done().text()).toBe('Done')
+  })
+
   it('stays open with the error when one of the saves fails', async () => {
     const login = deferred<Saved>()
     const invitation = deferred<Saved>()

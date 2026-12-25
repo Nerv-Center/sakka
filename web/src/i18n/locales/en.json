@@ -2176,7 +2176,8 @@
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
       "noSpaces": "No spaces yet.",
-      "done": "Done"
+      "done": "Done",
+      "saving": "Saving..."
     },
     "duplicateThemeDialog": {
       "title": "Duplicate the theme “{theme}”",

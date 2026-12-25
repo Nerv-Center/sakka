@@ -55,7 +55,7 @@ function currentThemeFor(scope: string): string {
 // row's colour and theme name show what is saved.
 const choices = reactive(new Map<string, boolean>())
 // Set while a close waits for the running saves.
-let closing = false
+const closing = ref(false)
 
 /** Save a row's choice, one request at a time, until the newest one is saved. */
 async function save(scope: string, event: Event) {
@@ -76,19 +76,19 @@ async function save(scope: string, event: Event) {
       emit('changed')
     }
   } catch (e: unknown) {
-    closing = false
+    closing.value = false
     error.value = toErrorMessage(e, 'Could not update assignment. Try again.')
   }
   choices.delete(scope)
   // When the saved value did not change, Vue would leave the box as clicked.
   box.checked = isAssigned(scope, theme)
-  if (closing && choices.size === 0) emit('close')
+  if (closing.value && choices.size === 0) emit('close')
 }
 
 /** Close once every running save is done: the opener hears of a change only
  *  while the dialog is there, and a failure must stay visible. */
 function requestClose() {
-  if (choices.size > 0) closing = true
+  if (choices.size > 0) closing.value = true
   else emit('close')
 }
 </script>
@@ -143,7 +143,7 @@ function requestClose() {
       </template>
     </div>
     <template #footer>
-      <button class="btn-secondary" @click="requestClose">{{ t('theme.assignThemeModal.done') }}</button>
+      <button class="btn-secondary" @click="requestClose">{{ closing ? t('theme.assignThemeModal.saving') : t('theme.assignThemeModal.done') }}</button>
     </template>
   </BaseModal>
 </template>
