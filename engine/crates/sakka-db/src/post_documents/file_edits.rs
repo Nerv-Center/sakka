@@ -5,9 +5,9 @@ use crate::post_documents::storage::{
     self, HEAD_COLUMNS, Head, Tx, allocate_revision_in, insert_revision_at, publish_hash,
 };
 use crate::post_documents::{
-    DocumentError, NewVersion, PostLocation, VersionOrigin, slots, versions,
+    DocumentError, NewVersion, PostLocation, VersionOrigin, slots, source_hash, versions,
 };
-use crate::publications::posts::{currently_public, publicly_readable};
+use crate::publications::posts::{currently_public, publicly_readable, unpublished_form};
 use crate::{Pool, begin_write, sq};
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
@@ -69,6 +69,18 @@ pub async fn removed_file_ids(pool: &Pool) -> Result<BTreeSet<String>, DocumentE
     .await?
     .into_iter()
     .collect())
+}
+
+/// Whether the live copy with the hash `live` is what an outside edit of a
+/// withdrawn post, or an unpublish, makes of the text `raw`.
+pub(crate) fn is_drafted_as(raw: &str, live: &str) -> bool {
+    let Ok(text) = SourceEnvelope::parse(raw.to_owned()) else {
+        return false;
+    };
+    [as_draft(raw.to_owned()), unpublished_form(&text)]
+        .iter()
+        .flatten()
+        .any(|draft| source_hash(draft.raw()) == live)
 }
 
 async fn find_head(

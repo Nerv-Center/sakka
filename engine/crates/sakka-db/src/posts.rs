@@ -62,7 +62,7 @@ pub use managed::{
     carry_category_records_batch_in, carry_category_records_in, category_publishing_in,
     guard_legacy_in, managed_at_in, managed_slugs_among_in, managed_slugs_in_category_in,
     read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
-    read_move_row_in,
+    read_move_row_in, read_withdrawn_file_in,
 };
 pub(crate) use managed::{category_has_heads_in, guard_category_in, index_published_in};
 pub(crate) use portable::backfill as backfill_portable_keys;
