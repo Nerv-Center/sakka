@@ -19,6 +19,9 @@
 //! - call [`MediaRenames::hold`] with no transaction, claim lease or project
 //!   gate held. It releases the lock before it returns.
 //!
+//! A held name stops publications in every space, so whoever calls
+//! [`MediaRenames::hold`] has checked that the caller may move the files.
+//!
 //! The names are in the memory of this server only. A publication that another
 //! server on the same project queues during a rename here is not refused, and a
 //! server that stops during a rename forgets them.
@@ -36,7 +39,7 @@ pub(crate) struct MediaRenames {
 
 impl MediaRenames {
     /// Hold `names` until the returned guard is dropped. Waits for the
-    /// publications that are being queued.
+    /// publications that are being queued. The caller may move these files.
     pub(crate) async fn hold(self: &Arc<Self>, names: &[String]) -> HeldNames {
         let _alone = self.admissions.write().await;
         let mut held = self.lock();

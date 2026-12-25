@@ -1,6 +1,7 @@
 //! A file stays under its name while a post that names it is being published.
 
 use super::*;
+use crate::api::auth::credential_race_tests::install;
 use sakka_db::test_support::HANG_LIMIT;
 
 pub(super) const REFUSAL: &str =
@@ -401,18 +402,35 @@ async fn a_post_that_is_being_removed_does_not_stop_a_rename() {
 }
 
 /// The files before the one that ends the batch stay where they are, and the
-/// publication that kept one of them still gets its build.
+/// publication that kept one of them still gets its build. The caller loses
+/// access to the second file after the first one was looked at.
 #[tokio::test]
 async fn a_bulk_move_that_ends_early_requests_the_build_of_a_refused_file() {
     let (tmp, state, owner, session) = fixture().await;
     seed_space(&state.pool, tmp.path(), "other", "private").await;
+    grant_space_role(&state.pool, owner, "other", "author").await;
     upload(&state, "other/hidden.png").await;
     let first = create_record(&state, owner, "news", "entry").await;
     queue(&state, owner, &first).await;
     let builds = state.build_queue.requested();
 
     let body = serde_json::json!({"filenames":["a.png","other/hidden.png"],"target_space":"news"});
-    let (status, body) = answer(&state, &session, "/admin/media/bulk-move", body).await;
+    let (first_claim, resume_first) = install("media-claim", "mutation-operator");
+    let moving = {
+        let state = state.clone();
+        tokio::spawn(async move { answer(&state, &session, "/admin/media/bulk-move", body).await })
+    };
+    let reached = tokio::time::timeout(HANG_LIMIT, first_claim).await;
+    reached.unwrap().unwrap();
+    let (second_claim, resume_second) = install("media-claim", "mutation-operator");
+    resume_first.send(()).unwrap();
+    let reached = tokio::time::timeout(HANG_LIMIT, second_claim).await;
+    reached.unwrap().unwrap();
+    sakka_db::permissions::delete(&state.pool, owner, "other")
+        .await
+        .unwrap();
+    resume_second.send(()).unwrap();
+    let (status, body) = moving.await.unwrap();
 
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert!(stored(&state, "a.png").await);

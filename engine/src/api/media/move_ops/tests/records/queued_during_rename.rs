@@ -10,6 +10,8 @@ use sakka_db::test_support::HANG_LIMIT;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+mod held_names;
+
 const RENAMING: &str = "A file in this post is being renamed. Try again in a moment.";
 /// The account that `fixture` signs in.
 const OPERATOR: &str = "mutation-operator";
