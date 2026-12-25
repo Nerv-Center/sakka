@@ -2583,7 +2583,6 @@
       "buildTimedOut": "The build for {slug} did not finish in time. Check the server logs.",
       "title": "Themes",
       "count": "{n} theme | {n} themes",
-      "cancel": "Cancel",
       "newTheme": "New theme",
       "import": "Import",
       "importing": "Importing...",

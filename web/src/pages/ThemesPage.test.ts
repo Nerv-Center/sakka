@@ -315,13 +315,22 @@ describe('theme create that fails', () => {
     expect(button(wrapper, 'Cancel').attributes('disabled')).toBeUndefined()
   })
 
-  it('opens again without the old error', async () => {
+  it('opens again without the old error and name, ready to type', async () => {
     const { wrapper, answer } = await startCreate()
     answer.reject(new Error('disk full'))
     await flushPromises()
     await button(wrapper, 'Cancel').trigger('click')
     await pageButton(wrapper).trigger('click')
-    expect(wrapper.getComponent(BaseModal).find('[role="alert"]').exists()).toBe(false)
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.find('[role="alert"]').exists()).toBe(false)
+    expect(modal.get<HTMLInputElement>('input[type="text"]').element.value).toBe('')
+    expect(modal.props('initialFocus')).toBe('input')
+  })
+
+  it('keeps the name of the page button while the dialog is open', async () => {
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    expect(pageButton(wrapper).text()).toBe('New theme')
   })
 })
 

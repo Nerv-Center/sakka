@@ -153,9 +153,11 @@ async function followBuild(slug: string, buildId: string) {
   }
 }
 
-function toggleNewTheme() {
+function openNewTheme() {
   createError.value = ''
-  showNewTheme.value = !showNewTheme.value
+  newThemeName.value = ''
+  newThemeFrom.value = ''
+  showNewTheme.value = true
 }
 
 async function handleCreateTheme() {
@@ -169,8 +171,6 @@ async function handleCreateTheme() {
       // A theme based on another starts out looking like it, edits included.
       copy_settings: true,
     })
-    newThemeName.value = ''
-    newThemeFrom.value = ''
     showNewTheme.value = false
     addTheme(theme)
   } catch (e: unknown) {
@@ -250,10 +250,10 @@ const themeFromOptions = computed(() => [
         <button
           ref="newThemeButton"
           class="btn-primary flex items-center gap-1.5"
-          @click="toggleNewTheme"
+          @click="openNewTheme"
         >
           <div class="i-carbon-add text-base"></div>
-          {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
+          {{ t('pages.themesPage.newTheme') }}
         </button>
       </div>
     </template>
@@ -372,6 +372,7 @@ const themeFromOptions = computed(() => [
     :title="t('pages.themesPage.createModal.title')"
     width="400px"
     :dismissible="!creatingTheme"
+    initial-focus="input"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
