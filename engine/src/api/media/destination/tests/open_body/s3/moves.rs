@@ -588,6 +588,8 @@ async fn a_storage_move_names_the_http_status_s3_answered_with() {
     ] {
         let status = if fault == "unreadable" { 500 } else { 403 };
         let (source, destination) = if fault == "forbidden" {
+            // The refusal of the round before would stop this move too.
+            moves.bucket.lock().unwrap().denied = None;
             assert_eq!(moves.archive().await.1["migrated"], 1);
             ("archive", "local")
         } else {
