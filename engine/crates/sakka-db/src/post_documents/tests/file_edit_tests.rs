@@ -649,3 +649,115 @@ async fn a_requested_edit_of_a_withdrawn_post_is_refused_with_its_live_text_too(
     }
     cleanup(p).await;
 }
+
+/// The text is kept as a draft. Its file still says that the post is public, so
+/// the post stays withdrawn, and reading the file again records nothing.
+#[tokio::test]
+async fn an_outside_edit_of_a_withdrawn_post_is_recorded_as_a_draft() {
+    for edited_while_queued in [false, true] {
+        let (p, a) = fixture().await;
+        let first = published(&p, &a).await;
+        let old = live(&p, &first.post_id).await;
+        let request = uuid::Uuid::new_v4().to_string();
+        let operation = crate::publications::posts::enqueue_unpublish(
+            &p,
+            a.grant(),
+            &first.post_id,
+            1,
+            &request,
+        )
+        .await
+        .unwrap();
+        let fail = || crate::publications::terminal(&p, &operation.id, "failed", "test");
+        if !edited_while_queued {
+            fail().await.unwrap();
+        }
+        let edit = changed(&old, "Edited outside");
+        let outcome = record_file_edit(&p, &old.location, &edit, None)
+            .await
+            .unwrap();
+        assert!(
+            matches!(outcome, FileEditOutcome::Recorded { version: 2, .. }),
+            "{outcome:?}"
+        );
+        if edited_while_queued {
+            fail().await.unwrap();
+        }
+        let outcome = record_file_edit(&p, &old.location, &edit, None)
+            .await
+            .unwrap();
+        assert_eq!(outcome, FileEditOutcome::Unchanged);
+
+        let version: (String, bool) = sqlx::query_as(
+            "SELECT raw_post,draft FROM post_document_versions ORDER BY version DESC LIMIT 1",
+        )
+        .fetch_one(&p)
+        .await
+        .unwrap();
+        assert!(version.0.contains("Edited outside"));
+        assert!(version.1);
+        let rows: Vec<bool> = sqlx::query_scalar("SELECT draft FROM posts")
+            .fetch_all(&p)
+            .await
+            .unwrap();
+        assert_eq!(rows, [true]);
+        let withdrawn = crate::post_documents::withdrawn_files(&p).await.unwrap();
+        assert_eq!(withdrawn.len(), 1);
+        assert!(withdrawn[0].is_recorded(&edit));
+        assert!(!withdrawn[0].is_recorded(&changed(&old, "Of somebody else")));
+        cleanup(p).await;
+    }
+}
+
+/// The restored post has its unpublished form, which leaves out the time that
+/// the text in the file still names.
+#[tokio::test]
+async fn the_file_of_a_restored_post_that_was_off_the_site_is_not_an_outside_edit() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let post = &first.post_id;
+    let old = live(&p, post).await;
+    let edit = old
+        .envelope
+        .raw()
+        .replacen("---", "---\npublish_at = \"2020-01-01T00:00:00Z\"", 1);
+    let outcome = record_file_edit(&p, &old.location, &edit, None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, FileEditOutcome::Recorded { version: 2, .. }),
+        "{outcome:?}"
+    );
+    let request = || uuid::Uuid::new_v4().to_string();
+    let withdrawal =
+        crate::publications::posts::enqueue_unpublish(&p, a.grant(), post, 2, &request())
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &withdrawal.id, "failed", "test")
+        .await
+        .unwrap();
+    let head = get_document(&p, &a.reader(), post).await.unwrap();
+    let revision = &head.draft_revision;
+    let removal =
+        crate::publications::posts::enqueue_post_removal(&p, a.grant(), post, revision, &request())
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &removal.id, "failed", "test")
+        .await
+        .unwrap();
+    let (_, operation) = restore_revision(&p, a.grant(), post, revision, revision)
+        .await
+        .unwrap();
+    assert!(operation.is_none(), "{operation:?}");
+
+    let outcome = record_file_edit(&p, &old.location, &edit, None)
+        .await
+        .unwrap();
+    assert_eq!(outcome, FileEditOutcome::Unchanged);
+    let rows: Vec<bool> = sqlx::query_scalar("SELECT draft FROM posts")
+        .fetch_all(&p)
+        .await
+        .unwrap();
+    assert_eq!(rows, [true]);
+    cleanup(p).await;
+}

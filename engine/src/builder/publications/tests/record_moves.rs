@@ -405,3 +405,190 @@ async fn a_private_version_replaces_public_text_that_was_never_exported() {
     );
     sakka_db::test_support::cleanup(pool).await;
 }
+
+/// Only a publication brings the post back, and it replaces the edited file.
+#[tokio::test]
+async fn an_outside_edit_does_not_bring_a_withdrawn_post_back() {
+    for makes_private in [false, true] {
+        for edited_while_queued in [false, true] {
+            let case = format!("private: {makes_private}, queued: {edited_while_queued}");
+            let (tmp, pool, actor, first) = file_edits::fixture().await;
+            file_edits::publish(tmp.path(), &pool, &actor, &first).await;
+            let file = file_edits::path(tmp.path());
+            let edited = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("Body A", "Edited outside");
+            let operation = withdraw(&pool, &actor, &first.post_id, makes_private).await;
+            if edited_while_queued {
+                std::fs::write(&file, &edited).unwrap();
+                crate::builder::publications::file_edits::record_changed_files(&pool, tmp.path())
+                    .await
+                    .unwrap();
+            }
+            sakka_db::publications::terminal(&pool, &operation, "failed", "test")
+                .await
+                .unwrap();
+            std::fs::write(&file, &edited).unwrap();
+            for _ in 0..3 {
+                file_edits::build(tmp.path(), &pool).await;
+                assert!(indexed(&pool).await.1, "{case}");
+                assert_ne!(
+                    file_edits::page(tmp.path(), "entry").await.0,
+                    StatusCode::OK,
+                    "{case}"
+                );
+            }
+            let kept: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM post_document_versions WHERE origin='file' AND draft=TRUE AND raw_post LIKE '%Edited outside%'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(kept, 1, "{case}");
+
+            // The build has removed the file; it is saved on the server again.
+            for body in ["Edited outside", "Edited again"] {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, edited.replace("Edited outside", body)).unwrap();
+                for _ in 0..2 {
+                    file_edits::build(tmp.path(), &pool).await;
+                    assert!(indexed(&pool).await.1, "{case}: {body}");
+                    assert_ne!(
+                        file_edits::page(tmp.path(), "entry").await.0,
+                        StatusCode::OK,
+                        "{case}: {body}"
+                    );
+                }
+            }
+
+            let head = save_private(&pool, &actor, &first.post_id).await;
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            file_edits::publish(tmp.path(), &pool, &actor, &head).await;
+            file_edits::build(tmp.path(), &pool).await;
+            assert_eq!(
+                indexed(&pool).await,
+                ("articles".into(), false, "private".into()),
+                "{case}"
+            );
+            sakka_db::test_support::cleanup(pool).await;
+        }
+    }
+}
+
+/// Only a publication that somebody asks for makes it public.
+#[tokio::test]
+async fn the_file_of_a_restored_post_that_was_off_the_site_does_not_bring_it_back() {
+    let (tmp, pool, actor, first) = file_edits::fixture().await;
+    let head = withdrawn(tmp.path(), &pool, &actor, &first, false).await;
+    let file = file_edits::path(tmp.path());
+    let raw = std::fs::read_to_string(&file).unwrap();
+    let revision = &head.draft_revision;
+    sakka_db::publications::posts::enqueue_post_removal(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    file_edits::build(tmp.path(), &pool).await;
+    assert!(!file.exists());
+    let (_, operation) =
+        post_documents::restore_revision(&pool, actor.grant(), &first.post_id, revision, revision)
+            .await
+            .unwrap();
+    assert!(operation.is_none(), "{operation:?}");
+
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, raw).unwrap();
+    for _ in 0..2 {
+        file_edits::build(tmp.path(), &pool).await;
+        assert!(!file.exists());
+        assert!(indexed(&pool).await.1);
+        assert_ne!(
+            file_edits::page(tmp.path(), "entry").await.0,
+            StatusCode::OK
+        );
+    }
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+/// The person publishes at once, before a build has removed the edited file.
+#[tokio::test]
+async fn a_private_version_replaces_an_outside_edit_of_a_withdrawn_post() {
+    let (tmp, pool, actor, first) = file_edits::fixture().await;
+    withdrawn(tmp.path(), &pool, &actor, &first, false).await;
+    let file = file_edits::path(tmp.path());
+    let edited = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("Body A", "Edited outside");
+    std::fs::write(&file, &edited).unwrap();
+    let head = save_private(&pool, &actor, &first.post_id).await;
+    file_edits::publish(tmp.path(), &pool, &actor, &head).await;
+    file_edits::build(tmp.path(), &pool).await;
+    assert_eq!(
+        indexed(&pool).await,
+        ("articles".into(), false, "private".into())
+    );
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("Edited outside")
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+/// The move removes the file with the public text, so the next build finds no
+/// file and records the live copy as a draft. It writes no file, also for a post
+/// that was made private, until somebody publishes the post.
+#[tokio::test]
+async fn the_build_after_a_withdrawn_post_moved_keeps_it_hidden_without_a_file() {
+    for makes_private in [false, true] {
+        let (tmp, pool, actor, first) = file_edits::fixture().await;
+        let head = withdrawn(tmp.path(), &pool, &actor, &first, makes_private).await;
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+        send(
+            &pool,
+            &state,
+            actor.user_id,
+            &format!("/post-documents/{}/location", first.post_id),
+            serde_json::json!({
+                "expectedRevision": head.draft_revision,
+                "category": "articles",
+                "slug": "moved",
+            }),
+        )
+        .await;
+        state.build_queue.idle().await;
+        file_edits::build(tmp.path(), &pool).await;
+
+        let file = |slug: &str| tmp.path().join(format!("content/news/articles/{slug}.typ"));
+        for slug in ["entry", "moved"] {
+            assert!(!file(slug).exists(), "private: {makes_private} {slug}");
+            let (served, _) = file_edits::page(tmp.path(), slug).await;
+            assert_ne!(served, StatusCode::OK, "private: {makes_private} {slug}");
+        }
+        let hidden: Vec<(String, bool)> = sqlx::query_as("SELECT slug,draft FROM posts")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(hidden, [("moved".into(), true)], "private: {makes_private}");
+
+        let head = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+            .await
+            .unwrap();
+        file_edits::publish(tmp.path(), &pool, &actor, &head).await;
+        assert!(!file("entry").exists(), "private: {makes_private}");
+        let raw = std::fs::read_to_string(file("moved")).unwrap();
+        let (published, _) = parse_frontmatter(&raw).unwrap();
+        let (served, _) = file_edits::page(tmp.path(), "moved").await;
+        assert_eq!(
+            sakka_db::publications::posts::publicly_readable(&published),
+            !makes_private
+        );
+        assert_eq!(served == StatusCode::OK, !makes_private);
+        drop(state);
+        sakka_db::test_support::cleanup(pool).await;
+    }
+}

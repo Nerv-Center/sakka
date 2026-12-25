@@ -1,5 +1,10 @@
 //! Turns outside file edits and removals into the recorded post's live copy.
 //! It never edits a draft that has unpublished changes and performs no file I/O.
+//!
+//! A post that was taken off the site stays off it, whatever its file says: an
+//! outside edit is recorded as a draft, and only a publication makes the post
+//! public again. This holds from the withdrawal on, also when its build fails
+//! and when the file is removed and written again.
 use crate::post_documents::first_save::unsupported_source_reason;
 use crate::post_documents::storage::{
     self, HEAD_COLUMNS, Head, Tx, allocate_revision_in, insert_revision_at, publish_hash,
@@ -253,6 +258,16 @@ pub async fn record_file_edit_in(
     {
         return Ok(FileEditOutcome::Ignored(error.to_string()));
     }
+    let is_withdrawn = is_withdrawn_in(tx, post).await?;
+    // The file keeps its own text until a build removes or replaces it.
+    if is_withdrawn && is_drafted_as(raw, &live_source) {
+        return Ok(FileEditOutcome::Unchanged);
+    }
+    let envelope = if is_withdrawn {
+        as_draft(raw.to_owned())?
+    } else {
+        envelope
+    };
     let was_public = currently_public(tx, post).await?;
     let draft_hash = match &head.draft_publish_hash {
         Some(hash) => hash.clone(),
@@ -268,7 +283,7 @@ pub async fn record_file_edit_in(
         NewVersion {
             post,
             revision: rev,
-            raw,
+            raw: input.envelope.raw(),
             origin: VersionOrigin::File,
             draft: input.envelope.metadata().draft,
             note: None,
@@ -440,16 +455,13 @@ async fn store_source_in(
     Ok(())
 }
 
+/// Index the live copy `input`. The retirement of a withdrawn post stays: only a
+/// finished publication ends it, so that no text in the file does.
 async fn index_in(tx: &mut Tx<'_>, input: &PublishedPostInput) -> Result<(), DocumentError> {
     crate::posts::index_published_in(tx, input)
         .await
         .map_err(|e| match e.downcast_ref::<sqlx::Error>() {
             Some(sqlx::Error::Protocol(reason)) => DocumentError::Invalid(reason.clone()),
             _ => DocumentError::Storage(e),
-        })?;
-    sqlx::query(sq("DELETE FROM post_public_retirements WHERE post_id=$1"))
-        .bind(&input.post_id)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+        })
 }
