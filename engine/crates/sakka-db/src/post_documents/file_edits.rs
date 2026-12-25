@@ -148,11 +148,20 @@ pub async fn record_file_edit_in(
         return Ok(FileEditOutcome::NoRecord);
     };
     let post = &head.post_id;
-    let (live_raw, source_hash, live_hash): (String, String, String) = sqlx::query_as(sq(
+    if source == FileEditSource::Request {
+        if publishing_in(tx, post).await? {
+            return Err(DocumentError::PublishingInProgress);
+        }
+        // The build that was to replace the live copy failed.
+        if is_withdrawn_in(tx, post).await? {
+            return Err(DocumentError::Withdrawn);
+        }
+    }
+    let (live_raw, live_source, live_hash): (String, String, String) = sqlx::query_as(sq(
         "SELECT v.raw_post,v.source_hash,v.publish_hash FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
     )).bind(post).fetch_one(&mut **tx).await?;
     let hash = storage::hash(raw.as_bytes());
-    if hash == source_hash {
+    if hash == live_source {
         return Ok(FileEditOutcome::Unchanged);
     }
     let pending: Vec<String> = sqlx::query_scalar(sq(
@@ -168,15 +177,6 @@ pub async fn record_file_edit_in(
             serde_json::from_value(value).map_err(|e| DocumentError::Storage(e.into()))?;
         if hash == storage::hash(input.envelope.raw().as_bytes()) {
             return Ok(FileEditOutcome::Unchanged);
-        }
-    }
-    if source == FileEditSource::Request {
-        if publishing_in(tx, post).await? {
-            return Err(DocumentError::PublishingInProgress);
-        }
-        // The build that was to replace the live copy failed.
-        if is_withdrawn_in(tx, post).await? {
-            return Err(DocumentError::Withdrawn);
         }
     }
     if source == FileEditSource::Watcher
@@ -256,12 +256,17 @@ pub async fn record_file_edit_in(
     })
 }
 
-async fn is_withdrawn_in(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+/// Whether the post was taken off the site and no build has replaced its live
+/// copy yet.
+pub async fn is_withdrawn_in(
+    conn: &mut crate::content_references::Connection,
+    post: &str,
+) -> Result<bool, DocumentError> {
     let rows: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM post_public_retirements WHERE post_id=$1",
     ))
     .bind(post)
-    .fetch_one(&mut **tx)
+    .fetch_one(conn)
     .await?;
     Ok(rows != 0)
 }

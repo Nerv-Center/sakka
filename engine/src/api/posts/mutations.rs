@@ -379,6 +379,9 @@ pub async fn update(
             .join(format!("{}.typ", slug));
 
         if !path.exists() {
+            if let Some(document) = &record {
+                managed::refuse_off_site(&state, &document.post_id).await?;
+            }
             return Err(ApiError::not_found(format!(
                 "Post not found: {}/{}/{}",
                 space, category, slug

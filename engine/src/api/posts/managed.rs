@@ -123,6 +123,23 @@ pub(crate) async fn record_request_edit_in(
     }
 }
 
+/// Refuse an edit of a record whose file is gone because the post was taken off
+/// the site, as an edit of one whose file is still there is refused.
+pub(super) async fn refuse_off_site(state: &AppState, post: &str) -> Result<(), ApiError> {
+    use sakka_db::post_documents::{DocumentError, is_withdrawn_in, publishing_in};
+    let mut conn = state.pool.acquire().await?;
+    let refused = |error| refuse_write(&state.build_queue, error);
+    if !is_withdrawn_in(&mut conn, post).await.map_err(refused)? {
+        return Ok(());
+    }
+    let is_pending = publishing_in(&mut conn, post).await.map_err(refused)?;
+    Err(refused(if is_pending {
+        DocumentError::PublishingInProgress
+    } else {
+        DocumentError::Withdrawn
+    }))
+}
+
 /// [`record_write_error`] for a write that is refused. A publication that it is
 /// refused for may wait without a build, and the refused write requests none.
 pub(super) fn refuse_write(

@@ -386,3 +386,78 @@ async fn text_is_saved_after_the_first_publication_failed() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(json(response).await["draft"], false);
 }
+
+/// Takes the public post `head` off the site, by making it private or a draft.
+/// The build that does the rest still waits.
+async fn take_off_site(
+    state: &AppState,
+    owner: i64,
+    head: &PostDocumentState,
+    makes_private: bool,
+) -> sakka_db::publications::Operation {
+    if makes_private {
+        let mut next = head.document.clone();
+        next.metadata.visibility = "private".into();
+        let head = save(state, owner, head, next).await;
+        return queue(state, owner, &head).await;
+    }
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_unpublish(
+        &state.pool,
+        actor.grant(),
+        &head.post_id,
+        head.live_version.unwrap(),
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap()
+}
+
+/// Its live copy and file still hold these values, but readers do not get them.
+#[tokio::test]
+async fn an_edit_back_to_the_values_of_the_live_copy_is_refused() {
+    let open_in_editor = "Open this post in the editor to publish or schedule it.";
+    let live = serde_json::json!({"title": "Entry", "visibility": "public", "draft": false});
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+    let builds = hold_builds(&state);
+    let mut next = first.document.clone();
+    next.metadata.title = "Newer".into();
+    let head = save(&state, owner, &first, next).await;
+    queue(&state, owner, &head).await;
+    let title = serde_json::json!({"title": "Entry"});
+    for edit in [&title, &live] {
+        assert_publishing(quick_edit(&state, &token, edit.clone()).await, edit).await;
+    }
+    drop(builds);
+
+    for makes_private in [false, true] {
+        for has_file in [true, false] {
+            let tmp = TempDir::new().unwrap();
+            let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+            let _builds = hold_builds(&state);
+            let first = document(&state, owner, &first.post_id).await;
+            let operation = take_off_site(&state, owner, &first, makes_private).await;
+            if !has_file {
+                std::fs::remove_file(tmp.path().join("content/news/general/entry.typ")).unwrap();
+            }
+            let leaving = listed(&state, &first.post_id).await;
+            let edits = [
+                serde_json::json!({"visibility": "public"}),
+                serde_json::json!({"draft": false}),
+                live.clone(),
+            ];
+            for edit in &edits {
+                assert_publishing(quick_edit(&state, &token, edit.clone()).await, edit).await;
+            }
+            fail_build(&state, &operation.id).await;
+            for edit in &edits {
+                let case = format!("private: {makes_private}, file: {has_file}, {edit}");
+                let response = quick_edit(&state, &token, edit.clone()).await;
+                assert_eq!(response.status(), StatusCode::CONFLICT, "{case}");
+                assert_eq!(json(response).await["error"], open_in_editor, "{case}");
+                assert_eq!(listed(&state, &first.post_id).await, leaving, "{case}");
+            }
+        }
+    }
+}

@@ -554,7 +554,8 @@ async fn a_file_matching_a_queued_capture_is_unchanged() {
 }
 
 /// The queued version replaces the edit, or a build that fails leaves it public
-/// after the post was withdrawn.
+/// after the post was withdrawn. The text that is live now, or that is queued, is
+/// no exception: its sender would be told that readers get it.
 #[tokio::test]
 async fn a_requested_edit_waits_until_a_publication_is_over() {
     let (p, a) = fixture().await;
@@ -579,14 +580,16 @@ async fn a_requested_edit_waits_until_a_publication_is_over() {
     let edit = changed(&old, "Edited");
     for (raw, source, expected) in [
         (edit.as_str(), FileEditSource::Request, None),
+        (old.envelope.raw(), FileEditSource::Request, None),
+        (queued.envelope.raw(), FileEditSource::Request, None),
         (
             old.envelope.raw(),
-            FileEditSource::Request,
+            FileEditSource::Watcher,
             Some(FileEditOutcome::Unchanged),
         ),
         (
             queued.envelope.raw(),
-            FileEditSource::Request,
+            FileEditSource::Watcher,
             Some(FileEditOutcome::Unchanged),
         ),
         (
@@ -608,6 +611,41 @@ async fn a_requested_edit_waits_until_a_publication_is_over() {
                 "got {outcome:?}"
             ),
         }
+    }
+    cleanup(p).await;
+}
+
+/// Its live copy still has the public text, which nobody may bring back this way.
+#[tokio::test]
+async fn a_requested_edit_of_a_withdrawn_post_is_refused_with_its_live_text_too() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let old = live(&p, &first.post_id).await;
+    let request = uuid::Uuid::new_v4().to_string();
+    let operation =
+        crate::publications::posts::enqueue_unpublish(&p, a.grant(), &first.post_id, 1, &request)
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &operation.id, "failed", "test")
+        .await
+        .unwrap();
+    let edit = changed(&old, "Edited");
+    for raw in [old.envelope.raw(), edit.as_str()] {
+        let mut tx = crate::begin_write(&p).await.unwrap();
+        let now = sakka_content::dates::now_seconds();
+        let outcome = record_file_edit_in(
+            &mut tx,
+            &old.location,
+            raw,
+            None,
+            now,
+            FileEditSource::Request,
+        )
+        .await;
+        assert!(
+            matches!(outcome, Err(DocumentError::Withdrawn)),
+            "got {outcome:?}"
+        );
     }
     cleanup(p).await;
 }

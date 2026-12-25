@@ -484,6 +484,17 @@ async fn git_restore_of_a_recorded_post_publishes_the_old_text() {
 /// The version that waits for its build would replace what was restored.
 #[tokio::test]
 async fn git_restore_of_a_post_that_is_being_published_writes_no_file() {
+    restore_while_a_newer_version_waits(false).await;
+}
+
+/// The answer would say that readers get that text, and the build then publishes
+/// the newer version.
+#[tokio::test]
+async fn git_restore_to_the_live_text_is_refused_while_a_newer_version_waits() {
+    restore_while_a_newer_version_waits(true).await;
+}
+
+async fn restore_while_a_newer_version_waits(to_live_text: bool) {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -522,9 +533,12 @@ async fn git_restore_of_a_post_that_is_being_published_writes_no_file() {
         .await
         .unwrap();
     let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
-    // The live copy has another text than the version that is restored.
-    let edited = raw.replace("title = \"original\"", "title = \"On disk\"");
-    assert_ne!(edited, raw);
+    let edited = if to_live_text {
+        raw.clone()
+    } else {
+        raw.replace("title = \"original\"", "title = \"On disk\"")
+    };
+    assert_eq!(edited == raw, to_live_text);
     sakka_db::post_documents::record_file_edit(&state.pool, &location, &edited, None)
         .await
         .unwrap();
