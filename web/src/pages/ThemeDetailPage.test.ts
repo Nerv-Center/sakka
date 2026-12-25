@@ -90,8 +90,8 @@ describe('theme page identity', () => {
     vi.mocked(getThemeOverrides).mockResolvedValueOnce({
       base: { 'color.paper': '#fafafa', 'color.ink': '#222222', 'color.accent': '#2563eb', 'color.rule': '#e5e5e5' }, base_dark: {},
       scopes: [
-        { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.paper': '#ffeedd', 'color.accent': '#c2410c' } },
-        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': '#000000' } },
+        { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.paper': '#ffeedd', 'color.accent': '#c2410c' }, overridesDark: {} },
+        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': '#000000' }, overridesDark: {} },
       ],
     } as never)
     const wrapper = await render()
@@ -190,6 +190,49 @@ describe('theme page Reset', () => {
   })
 })
 
+describe('theme page dark mode changes', () => {
+  async function renderScopes(baseDark: Record<string, string>, scopes: unknown[]) {
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce({ base: { 'color.accent': '#2563eb' }, baseDark, scopes } as never)
+    return await render()
+  }
+
+  it('counts a space\'s dark only change and clears it on Reset', async () => {
+    const wrapper = await renderScopes({ 'color.accent': '#60a5fa' }, [
+      { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: {}, overridesDark: { 'color.accent': '#ff8800' } },
+    ])
+    expect(wrapper.get('.row .count').text()).toBe('1')
+    await wrapper.get('.row button.ghost').trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.row .count').text()).toBe('0')
+    expect(wrapper.find('.row button.ghost').exists()).toBe(false)
+  })
+
+  it('marks a dark only change and draws it against the dark value the row inherits', async () => {
+    const wrapper = await renderScopes({ 'color.accent': '#60a5fa', 'color.ink': '#eeeeee' }, [
+      { scope: 'default', name: 'Site-wide', kind: 'site', overrides: {}, overridesDark: { 'color.accent': '#111111' } },
+      { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: {}, overridesDark: { 'color.accent': '#222222', 'color.ink': '#333333' } },
+    ])
+    const rows = wrapper.findAll('.row')
+    const chips = (i: number) => rows[i]!.findAll('.dev').map(d => [
+      d.get('.tk').text(), ...d.findAll('.sw').map(el => (el.element as HTMLElement).style.background),
+    ])
+    expect(chips(0)).toEqual([['Accent (dark)', '#60a5fa', '#111111']])
+    expect(chips(1)).toEqual([['Accent (dark)', '#111111', '#222222'], ['Ink (dark)', '#eeeeee', '#333333']])
+  })
+
+  it('lists a setting changed in both modes once, with its light value', async () => {
+    const wrapper = await renderScopes({ 'color.accent': '#60a5fa' }, [
+      { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.accent': '#c2410c' }, overridesDark: { 'color.accent': '#111111' } },
+    ])
+    const chip = wrapper.get('.row .dev')
+    expect(wrapper.findAll('.row .dev')).toHaveLength(1)
+    expect(chip.get('.tk').text()).toBe('Accent')
+    expect(chip.findAll('.sw').map(el => (el.element as HTMLElement).style.background)).toEqual(['#2563eb', '#c2410c'])
+    expect(wrapper.get('.row .count').text()).toBe('1')
+  })
+})
+
 /** Buttons whose name (text, title or aria-label) mentions "default". */
 function defaultButtons(wrapper: VueWrapper) {
   return wrapper.findAll('button').filter(b =>
@@ -217,8 +260,8 @@ describe('theme page applied-to rows', () => {
     vi.mocked(getThemeOverrides).mockResolvedValueOnce({
       base: { 'color.paper': '#fff' }, base_dark: {},
       scopes: [
-        { scope: 'default', name: 'Site default', kind: 'site', overrides: { 'color.paper': '#eee', 'type.font-body': 'Georgia', 'type.line-height': '1.6' } },
-        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: {} },
+        { scope: 'default', name: 'Site default', kind: 'site', overrides: { 'color.paper': '#eee', 'type.font-body': 'Georgia', 'type.line-height': '1.6' }, overridesDark: {} },
+        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: {}, overridesDark: {} },
       ],
     } as never)
     vi.mocked(getThemeManifest).mockResolvedValueOnce({

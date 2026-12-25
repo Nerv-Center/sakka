@@ -2636,6 +2636,7 @@
       "baseForEvery": "All pages",
       "noGlobalOverrides": "No overrides for all pages",
       "inheritsDefaults": "Inherits the theme defaults",
+      "darkOnly": "{name} (dark)",
       "edit": "Edit",
       "openEditor": "Open editor",
       "resetDialog": {

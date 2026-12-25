@@ -122,6 +122,10 @@ const siteValues = computed<Record<string, string>>(() => ({
   ...data.value?.base,
   ...data.value?.scopes.find(s => s.scope === 'default')?.overrides,
 }))
+const siteDarkValues = computed<Record<string, string>>(() => ({
+  ...data.value?.baseDark,
+  ...data.value?.scopes.find(s => s.scope === 'default')?.overridesDark,
+}))
 const palette = computed<string[]>(() => {
   const base = siteValues.value
   const order = ['color.paper', 'color.ink', 'color.accent', 'color.rule', 'color.panel']
@@ -141,18 +145,30 @@ const preview = computed(() => ({
 function baseline(scope: string): Record<string, string> {
   return scope === 'default' ? data.value?.base ?? {} : siteValues.value
 }
+function darkBaseline(scope: string): Record<string, string> {
+  return scope === 'default' ? data.value?.baseDark ?? {} : siteDarkValues.value
+}
 function tokenLabel(path: string): string {
   const label = manifest.value?.editable?.[path]?.label
   if (label) return label
   const name = (path.includes('.') ? path.split('.').slice(1).join('.') : path).replace(/-/g, ' ')
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
-interface Deviation { path: string; from: string; to: string; color: boolean }
+interface Deviation { path: string; label: string; from: string; to: string; color: boolean }
+function deviation(path: string, to: string, bl: Record<string, string>, label: string): Deviation {
+  return { path, label, from: bl[path] ?? '', to, color: isColor(path, to) }
+}
+/** One entry per changed setting; a setting changed in light is shown with its light value. */
 function deviations(s: ThemeScopeOverrides): Deviation[] {
-  const bl = baseline(s.scope)
-  return Object.entries(s.overrides)
-    .map(([path, to]) => ({ path, from: bl[path] ?? '', to, color: isColor(path, to) }))
-    .sort((a, b) => a.path.localeCompare(b.path))
+  const light = baseline(s.scope)
+  const dark = darkBaseline(s.scope)
+  return [
+    ...Object.entries(s.overrides)
+      .map(([path, to]) => deviation(path, to, light, tokenLabel(path))),
+    ...Object.entries(s.overridesDark)
+      .filter(([path]) => !(path in s.overrides))
+      .map(([path, to]) => deviation(path, to, dark, t('pages.themeDetailPage.darkOnly', { name: tokenLabel(path) }))),
+  ].sort((a, b) => a.path.localeCompare(b.path))
 }
 const iconFor: Record<string, string> = {
   site: 'i-carbon-earth',
@@ -306,7 +322,7 @@ async function doExport() {
           <div class="devs">
             <template v-if="deviations(s).length">
               <span v-for="d in deviations(s)" :key="d.path" class="dev">
-                <span class="tk">{{ tokenLabel(d.path) }}</span>
+                <span class="tk">{{ d.label }}</span>
                 <template v-if="d.color">
                   <span class="sw" :style="{ background: d.from }"></span><span class="ar">→</span><span class="sw" :style="{ background: d.to }"></span>
                 </template>
