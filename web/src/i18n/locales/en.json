@@ -2643,7 +2643,7 @@
       "openEditor": "Open editor",
       "resetDialog": {
         "title": "Reset “{name}”?",
-        "lost": "Its saved colors, fonts and other theme values are deleted.",
+        "lost": "Its saved colors, fonts and sizes are deleted.",
         "permanent": "This cannot be undone.",
         "failed": "Could not reset. Try again."
       }

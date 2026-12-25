@@ -181,7 +181,7 @@ describe('theme page Reset', () => {
     const wrapper = await openReset()
     const modal = wrapper.getComponent(BaseModal)
     expect(modal.get('h2').text()).toBe('Reset “Anime”?')
-    expect(modal.findAll('p').map(p => p.text())).toEqual(['Its saved colors, fonts and other theme values are deleted.', 'This cannot be undone.'])
+    expect(modal.findAll('p').map(p => p.text())).toEqual(['Its saved colors, fonts and sizes are deleted.', 'This cannot be undone.'])
     expect(putThemeTokens).not.toHaveBeenCalled()
     expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Reset')
     vi.mocked(getThemeOverrides).mockReturnValueOnce(new Promise(() => {}))
