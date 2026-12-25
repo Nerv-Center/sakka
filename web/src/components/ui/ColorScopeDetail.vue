@@ -43,6 +43,7 @@ defineEmits<{
             v-if="!readOnly"
             type="text"
             :value="color.value"
+            :aria-label="color.label"
             class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             @change="$emit('change', color.name, ($event.target as HTMLInputElement).value)"
           />
