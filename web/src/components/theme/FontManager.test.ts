@@ -53,14 +53,27 @@ describe('FontManager delete', () => {
     const w = await openDelete()
     const modal = w.getComponent(ConfirmModal)
     expect(modal.get('h2').text()).toBe('Delete the font file “inter.woff2”?')
-    expect(modal.text()).toContain('It is removed from the theme “my-theme”.')
+    expect(modal.findAll('p').map(p => p.text())).toEqual(['It is removed from the theme “my-theme”.', 'This cannot be undone.'])
     expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Delete')
     expect(deleteThemeFont).not.toHaveBeenCalled()
     await press(w)
     expect(deleteThemeFont).toHaveBeenCalledExactlyOnceWith('my-theme', 'inter.woff2')
     expect(triggerBuild).toHaveBeenCalledOnce()
-    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.emitted('refresh')).toHaveLength(2)
     expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+  })
+
+  // A build takes seconds to a minute; the preview needs the second refresh.
+  it('refreshes once the file is deleted and again when the build ends', async () => {
+    let finish!: () => void
+    vi.mocked(triggerBuild).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }) as never)
+    const w = await openDelete()
+    await press(w)
+    expect(triggerBuild).toHaveBeenCalledOnce()
+    expect(w.emitted('refresh')).toHaveLength(1)
+    finish()
+    await flushPromises()
+    expect(w.emitted('refresh')).toHaveLength(2)
   })
 
   it('stays open with the error when the file is not deleted', async () => {
@@ -77,7 +90,7 @@ describe('FontManager delete', () => {
     const w = await openDelete()
     await press(w)
     expect(w.findComponent(ConfirmModal).exists()).toBe(false)
-    expect(w.text()).toContain('Build failed')
-    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.get('[role="alert"]').text()).toBe('Build failed')
+    expect(w.emitted('refresh')).toHaveLength(2)
   })
 })

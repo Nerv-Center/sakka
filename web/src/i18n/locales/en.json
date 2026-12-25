@@ -2351,6 +2351,7 @@
       "deleteFile": "Delete {filename}",
       "deleteTitle": "Delete the font file “{filename}”?",
       "deleteLost": "It is removed from the theme “{theme}”.",
+      "permanent": "This cannot be undone.",
       "deleteFailed": "Could not delete the font file. Try again.",
       "buildFailed": "Build failed. Check the server logs.",
       "uploading": "Uploading…",

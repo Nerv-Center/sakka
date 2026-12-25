@@ -77,11 +77,13 @@ async function confirmDelete() {
   // The file is gone, so a failed build is reported in the panel instead.
   pendingDelete.value = null
   error.value = ''
+  emit('refresh')
   try {
     await triggerBuild()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, t('theme.fontManager.buildFailed'))
   } finally {
+    // The preview shows the built site.
     emit('refresh')
   }
 }
@@ -155,14 +157,14 @@ function formatSize(bytes: number): string {
     </div>
 
     <!-- Error -->
-    <div v-if="error" class="mt-2 text-xs text-admin-danger-text bg-admin-danger-soft px-2 py-1 rounded">
+    <div v-if="error" role="alert" class="mt-2 text-xs text-admin-danger-text bg-admin-danger-soft px-2 py-1 rounded">
       {{ error }}
     </div>
 
     <ConfirmModal
       v-if="pendingDelete"
       :title="t('theme.fontManager.deleteTitle', { filename: pendingDelete })"
-      :message="t('theme.fontManager.deleteLost', { theme: themeSlug })"
+      :details="[t('theme.fontManager.deleteLost', { theme: themeSlug }), t('theme.fontManager.permanent')]"
       :confirm-label="t('common.delete')"
       :loading="deleting"
       :dismissible="!deleting"
