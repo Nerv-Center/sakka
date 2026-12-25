@@ -40,6 +40,7 @@ const newThemeFrom = ref('')
 const creatingTheme = ref(false)
 const createError = ref('')
 const filterBar = ref<InstanceType<typeof FilterBar> | null>(null)
+const newThemeButton = ref<HTMLButtonElement | null>(null)
 const deletingTheme = ref<string | null>(null)
 const duplicatingTheme = ref<string | null>(null)
 const search = ref('')
@@ -62,13 +63,18 @@ const { loading } = usePageLoad(async () => {
 
 // Only the newest reload may change the page; an older one can answer later.
 let newestReload = 0
+let reloadError = ''
 async function reloadAssignments() {
   const run = ++newestReload
   try {
     const loaded = await getThemeAssignments()
-    if (run === newestReload) assignments.value = loaded
+    if (run !== newestReload) return
+    assignments.value = loaded
+    if (error.value === reloadError) error.value = ''
   } catch (e: unknown) {
-    if (run === newestReload) error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
+    if (run !== newestReload) return
+    reloadError = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
+    error.value = reloadError
   }
 }
 
@@ -179,8 +185,9 @@ function removeDeletedTheme(slug: string) {
   themeList.value = themeList.value.filter(x => x.slug !== slug)
 }
 
-function searchField(): HTMLElement | null {
-  return filterBar.value?.$el.querySelector('input') ?? null
+/** Where the focus goes when a theme's card is gone. Two themes have no search field. */
+function focusAfterDelete(): HTMLElement | null {
+  return filterBar.value?.$el.querySelector('input') ?? newThemeButton.value
 }
 
 function showDuplicate(theme: ThemeInfo) {
@@ -241,6 +248,7 @@ const themeFromOptions = computed(() => [
           {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
         </button>
         <button
+          ref="newThemeButton"
           class="btn-primary flex items-center gap-1.5"
           @click="toggleNewTheme"
         >
@@ -415,7 +423,7 @@ const themeFromOptions = computed(() => [
   <DeleteThemeDialog
     v-if="deletingTheme"
     :theme="deletingTheme"
-    :fallback-focus="searchField"
+    :fallback-focus="focusAfterDelete"
     @deleted="removeDeletedTheme(deletingTheme)"
     @close="deletingTheme = null"
   />

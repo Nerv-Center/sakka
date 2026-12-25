@@ -7,6 +7,7 @@ import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import { deferred } from '@/composables/visual-post/test-fixtures'
 import { createTheme, deleteTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
@@ -38,14 +39,6 @@ function card(wrapper: VueWrapper, slug: string) {
 async function openDialog(wrapper: VueWrapper, slug: string, title: string) {
   await card(wrapper, slug).get(`button[title="${title}"]`).trigger('click')
   return wrapper.getComponent(BaseModal)
-}
-
-/** A request whose answer the test gives. */
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: Error) => void
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
-  return { promise, resolve, reject }
 }
 
 describe('theme gallery header', () => {
@@ -153,6 +146,15 @@ describe('theme gallery after a changed assignment', () => {
     expect(wrapper.text()).toContain('server unreachable')
   })
 
+  it('drops the error of a failed reload once a reload succeeds', async () => {
+    const wrapper = await renderAssigned()
+    change(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    change(wrapper).resolve([])
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
+  })
+
   it('does not report the failure of an older reload', async () => {
     const wrapper = await renderAssigned()
     const older = change(wrapper)
@@ -227,6 +229,18 @@ describe('theme delete', () => {
     await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
     expect(document.activeElement === wrapper.getComponent(FilterBar).get('input').element).toBe(true)
+  })
+
+  it('moves the focus to New theme when too few themes are left for a search field', async () => {
+    vi.mocked(listThemes).mockResolvedValueOnce(['harbour', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] })) as never)
+    const wrapper = await render(document.body)
+    card(wrapper, 'terminal').get<HTMLButtonElement>('button[title="Delete"]').element.focus()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(FilterBar).exists()).toBe(false)
+    const button = wrapper.getComponent(PageHeader).get('button.btn-primary').element
+    expect(document.activeElement === button).toBe(true)
   })
 
   it('deletes nothing on Cancel', async () => {
