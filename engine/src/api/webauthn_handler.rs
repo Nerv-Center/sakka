@@ -459,10 +459,7 @@ async fn finish_verified_passkey_login(
     let session = match admission.session() {
         Ok(session) => session,
         Err(sakka_db::admission::Refusal::MfaRequired) => {
-            let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
-                .await
-                .unwrap_or(false);
-            if has_totp {
+            if sakka_db::totp::has_totp(&state.pool, user.id).await? {
                 let mfa_token = crate::api::auth::issue_mfa_challenge(
                     state,
                     user.id,

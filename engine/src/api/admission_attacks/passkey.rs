@@ -275,3 +275,25 @@ async fn passkey_sign_in_refuses_admin_without_mfa_outside_localhost() {
     }
     assert_eq!(h.sessions_of(id).await, 0);
 }
+
+/// A failed lookup says nothing about the account, so the reply must not tell
+/// its owner to set up two-factor authentication.
+#[tokio::test]
+async fn passkey_authenticator_lookup_failure_is_a_server_error() {
+    let h = Harness::new().await;
+    let id = passkey_user(&h, "pk-lookup", Role::Admin).await;
+    let body = signed_assertion(&h, WAN, id).await;
+    sqlx::query("ALTER TABLE user_totp RENAME TO user_totp_unavailable")
+        .execute(h.pool())
+        .await
+        .unwrap();
+    let reply = h.send(finish(WAN, body)).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.session_cookie, None);
+    assert_eq!(h.sessions_of(id).await, 0);
+}
