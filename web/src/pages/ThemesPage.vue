@@ -232,7 +232,7 @@ const themeFromOptions = computed(() => [
     </template>
   </PageHeader>
 
-  <div class="flex-1 overflow-y-auto p-8">
+  <div class="theme-gallery flex-1 overflow-y-auto p-8">
     <LoadingPlaceholder v-if="loading" :text="t('pages.themesPage.loading')" />
 
     <template v-else>
@@ -399,6 +399,8 @@ const themeFromOptions = computed(() => [
 </template>
 
 <style scoped>
+.theme-gallery { container: theme-gallery / inline-size; }
+
 /* ── Create modal form ────────────────────────────────────────── */
 .create-row {
   display: flex;
@@ -521,4 +523,12 @@ const themeFromOptions = computed(() => [
 }
 .action-btn:hover { background: var(--admin-bg); color: var(--admin-fg); }
 .action-danger:hover { background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); color: var(--admin-danger-text); }
+
+/* Narrow panes and phones: buttons are 44 px, and a footer too narrow for
+   both puts them below the text. */
+@container theme-gallery (max-width: 42rem) {
+  .theme-footer { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+  .theme-actions { margin-left: auto; }
+  .action-btn { width: 44px; height: 44px; }
+}
 </style>
