@@ -13,6 +13,7 @@ vi.mock('@/api/client', () => ({
 
 import BaseModal from '@/components/ui/BaseModal.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import { deferred } from '@/composables/visual-post/test-fixtures'
 import AssignThemeModal from './AssignThemeModal.vue'
 import { deleteThemeAssignment, listSpaces, setThemeAssignment } from '@/api/client'
 
@@ -20,14 +21,6 @@ enableAutoUnmount(afterEach)
 afterEach(() => vi.clearAllMocks())
 
 type Saved = Awaited<ReturnType<typeof setThemeAssignment>>
-/** A request whose answer the test gives. */
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: Error) => void
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
-  return { promise, resolve, reject }
-}
-
 async function render(handlers: { onChanged?: () => void; onClose?: () => void } = {}) {
   const wrapper = mount(AssignThemeModal, {
     props: { theme: 'harbour', ...handlers },
@@ -159,6 +152,19 @@ describe('AssignThemeModal changes while a save runs', () => {
     expect(deleteThemeAssignment).not.toHaveBeenCalled()
     expect(box(wrapper, 0).element.checked).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toContain('disk full')
+  })
+
+  it('keeps the error of one row when another row is saved', async () => {
+    vi.mocked(setThemeAssignment).mockRejectedValueOnce(new Error('disk full'))
+    const wrapper = await render()
+    await box(wrapper, 0).setValue(true)
+    await flushPromises()
+    await box(wrapper, 1).setValue(true)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('disk full')
+    await box(wrapper, 0).setValue(true)
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('saves different rows at the same time', async () => {

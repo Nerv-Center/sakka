@@ -54,6 +54,8 @@ function currentThemeFor(scope: string): string {
 // The newest choice of each row whose request runs. The box shows it, while the
 // row's colour and theme name show what is saved.
 const choices = reactive(new Map<string, boolean>())
+// The row whose save failed last; the error stays until that row is saved again.
+let failedScope = ''
 // Set while a close waits for the running saves.
 const closing = ref(false)
 
@@ -65,7 +67,7 @@ async function save(scope: string, event: Event) {
   if (running) return
   // The prop can change while the request runs.
   const theme = props.theme
-  error.value = ''
+  if (scope === failedScope) error.value = ''
   try {
     while (choices.get(scope) !== isAssigned(scope, theme)) {
       const assign = choices.get(scope)!
@@ -77,6 +79,7 @@ async function save(scope: string, event: Event) {
     }
   } catch (e: unknown) {
     closing.value = false
+    failedScope = scope
     error.value = toErrorMessage(e, 'Could not update assignment. Try again.')
   }
   choices.delete(scope)
