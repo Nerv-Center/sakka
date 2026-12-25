@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 
@@ -11,15 +11,26 @@ vi.mock('@/api/client', () => ({
   deleteThemeAssignment: vi.fn(),
 }))
 
+import BaseModal from '@/components/ui/BaseModal.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import AssignThemeModal from './AssignThemeModal.vue'
-import { deleteThemeAssignment, setThemeAssignment } from '@/api/client'
+import { deleteThemeAssignment, listSpaces, setThemeAssignment } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 afterEach(() => vi.clearAllMocks())
 
-async function render() {
+type Saved = Awaited<ReturnType<typeof setThemeAssignment>>
+/** A request whose answer the test gives. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+async function render(handlers: { onChanged?: () => void; onClose?: () => void } = {}) {
   const wrapper = mount(AssignThemeModal, {
-    props: { theme: 'harbour' },
+    props: { theme: 'harbour', ...handlers },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
       stubs: { teleport: true },
@@ -92,5 +103,148 @@ describe('AssignThemeModal', () => {
     expect(box.element.checked).toBe(false)
     expect(wrapper.text()).toContain('disk full')
     expect(wrapper.emitted('changed')).toBeUndefined()
+  })
+})
+
+const box = (wrapper: VueWrapper, row: number) => wrapper.findAll<HTMLInputElement>('input[type="checkbox"]')[row]!
+const current = (wrapper: VueWrapper, row: number) => wrapper.findAll('.assign-current')[row]!.text()
+
+describe('AssignThemeModal changes while a save runs', () => {
+  it('sends the last choice of a row once its request is done', async () => {
+    const first = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(first.promise)
+    const second = deferred<Saved>()
+    vi.mocked(deleteThemeAssignment).mockReturnValueOnce(second.promise)
+    const wrapper = await render()
+
+    await box(wrapper, 0).setValue(true)
+    await box(wrapper, 0).setValue(false)
+    expect(box(wrapper, 0).element.disabled).toBe(false)
+    expect(deleteThemeAssignment).not.toHaveBeenCalled()
+
+    first.resolve({ ok: true })
+    await flushPromises()
+    expect(deleteThemeAssignment).toHaveBeenCalledExactlyOnceWith('login')
+    // The box keeps showing the choice, not the value saved in between.
+    expect(box(wrapper, 0).element.checked).toBe(false)
+
+    second.resolve({ ok: true })
+    await flushPromises()
+    expect(box(wrapper, 0).element.checked).toBe(false)
+    expect(current(wrapper, 0)).toBe('editorial')
+    expect(setThemeAssignment).toHaveBeenCalledOnce()
+  })
+
+  it('sends nothing more when the last choice is what was just saved', async () => {
+    const first = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(first.promise)
+    const wrapper = await render()
+    for (const choice of [true, false, true]) await box(wrapper, 0).setValue(choice)
+    first.resolve({ ok: true })
+    await flushPromises()
+    expect(setThemeAssignment).toHaveBeenCalledOnce()
+    expect(deleteThemeAssignment).not.toHaveBeenCalled()
+    expect(box(wrapper, 0).element.checked).toBe(true)
+    expect(current(wrapper, 0)).toBe('harbour')
+  })
+
+  it('drops the waiting choice after a failure and shows what is saved', async () => {
+    const first = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(first.promise)
+    const wrapper = await render()
+    for (const choice of [true, false, true]) await box(wrapper, 0).setValue(choice)
+    first.reject(new Error('disk full'))
+    await flushPromises()
+    expect(setThemeAssignment).toHaveBeenCalledOnce()
+    expect(deleteThemeAssignment).not.toHaveBeenCalled()
+    expect(box(wrapper, 0).element.checked).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('disk full')
+  })
+
+  it('saves different rows at the same time', async () => {
+    vi.mocked(setThemeAssignment).mockReturnValue(new Promise(() => {}))
+    const wrapper = await render()
+    await box(wrapper, 0).setValue(true)
+    await box(wrapper, 1).setValue(true)
+    expect(vi.mocked(setThemeAssignment).mock.calls.map(([scope]) => scope)).toEqual(['login', 'invitation'])
+    vi.mocked(setThemeAssignment).mockReset()
+  })
+})
+
+describe('AssignThemeModal closing', () => {
+  const ways: [string, (wrapper: VueWrapper) => Promise<unknown>][] = [
+    ['Done', w => w.findAll('button').find(b => b.text() === 'Done')!.trigger('click')],
+    ['the close button', w => w.get('button[aria-label="Close"]').trigger('click')],
+    // BaseModal's own tests check that both end in its close event.
+    ['Escape or the backdrop', async w => { w.getComponent(BaseModal).vm.$emit('close') }],
+  ]
+
+  it.each(ways)('closes at once with %s when nothing is being saved', async (_, close) => {
+    const onClose = vi.fn()
+    const wrapper = await render({ onClose })
+    await close(wrapper)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it.each(ways)('waits for every running save with %s, then reports the change before it closes', async (_, close) => {
+    const login = deferred<Saved>()
+    const invitation = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(login.promise).mockReturnValueOnce(invitation.promise)
+    const events: string[] = []
+    const wrapper = await render({ onChanged: () => events.push('changed'), onClose: () => events.push('close') })
+    await box(wrapper, 0).setValue(true)
+    await box(wrapper, 1).setValue(true)
+    await close(wrapper)
+    expect(events).toEqual([])
+    login.resolve({ ok: true })
+    await flushPromises()
+    expect(events).toEqual(['changed'])
+    invitation.resolve({ ok: true })
+    await flushPromises()
+    expect(events).toEqual(['changed', 'changed', 'close'])
+  })
+
+  it('stays open with the error when one of the saves fails', async () => {
+    const login = deferred<Saved>()
+    const invitation = deferred<Saved>()
+    vi.mocked(setThemeAssignment).mockReturnValueOnce(login.promise).mockReturnValueOnce(invitation.promise)
+    const onClose = vi.fn()
+    const wrapper = await render({ onClose })
+    await box(wrapper, 0).setValue(true)
+    await box(wrapper, 1).setValue(true)
+    await ways[0]![1](wrapper)
+    login.reject(new Error('disk full'))
+    await flushPromises()
+    invitation.resolve({ ok: true })
+    await flushPromises()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('disk full')
+    await ways[0]![1](wrapper)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('AssignThemeModal loading', () => {
+  it('shows a placeholder instead of rows until the lists have loaded', async () => {
+    const spaces = deferred<Awaited<ReturnType<typeof listSpaces>>>()
+    vi.mocked(listSpaces).mockReturnValueOnce(spaces.promise)
+    const wrapper = await render()
+    expect(wrapper.findComponent(LoadingPlaceholder).exists()).toBe(true)
+    expect(wrapper.findAll('.assign-row')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('No spaces yet.')
+    spaces.resolve([])
+    await flushPromises()
+    expect(wrapper.findComponent(LoadingPlaceholder).exists()).toBe(false)
+    expect(wrapper.findAll('.assign-row')).toHaveLength(2)
+    expect(wrapper.text()).toContain('No spaces yet.')
+  })
+
+  it('shows only the error when loading fails', async () => {
+    vi.mocked(listSpaces).mockRejectedValueOnce(new Error('server unreachable'))
+    const wrapper = await render()
+    expect(wrapper.get('[role="alert"]').text()).toBe('server unreachable')
+    expect(wrapper.findComponent(LoadingPlaceholder).exists()).toBe(false)
+    expect(wrapper.findAll('.assign-row')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('No spaces yet.')
   })
 })
