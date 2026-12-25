@@ -9,14 +9,18 @@ import { useI18n } from 'vue-i18n'
 import { getThemeManifest } from '@/api/theme-manifest'
 import {
   getThemeOverrides, putThemeTokens,
-  deleteTheme, exportTheme, createTheme, waitForBuild, getSettings,
+  exportTheme, waitForBuild, getSettings,
   listComponents, getComponentConfig, updateComponentConfig,
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
+import type { ThemeInfo } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import DeleteThemeDialog from '@/components/theme/DeleteThemeDialog.vue'
+import DuplicateThemeDialog from '@/components/theme/DuplicateThemeDialog.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
@@ -32,6 +36,11 @@ const isDefault = ref(false)
 const error = ref('')
 const busy = ref('')
 const showAssign = ref(false)
+const showDuplicate = ref(false)
+const showDelete = ref(false)
+// The row whose saved values the open dialog asks to delete.
+const resetting = ref<ThemeScopeOverrides | null>(null)
+const resetError = ref('')
 
 // Chrome overrides for this theme: component name → keys overridden in the DB
 // (source === 'instance'), hiding the theme's own defaults.
@@ -155,36 +164,28 @@ const iconFor: Record<string, string> = {
 function edit(scope: string) {
   router.push(`/admin/themes/${slug.value}/edit?scope=${encodeURIComponent(scope)}`)
 }
-async function resetScope(s: ThemeScopeOverrides) {
-  if (!confirm(`Reset ${s.name}? Its overrides are cleared.`)) return
-  busy.value = s.scope
-  error.value = ''
+async function confirmReset() {
+  const s = resetting.value
+  if (!s) return
+  busy.value = 'reset'
+  resetError.value = ''
   try {
     // s.scope always has one of ThemeScope's shapes at runtime (it came from
     // the engine's own scope-selection set); the generated contract types it
     // as plain `string` because the `space.<slug>` suffix isn't a closed set.
     await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope as ThemeScope)
-    data.value = await getThemeOverrides(slug.value)
+    s.overrides = {}
+    s.overridesDark = {}
+    resetting.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not reset scope. Try again.')
+    resetError.value = toErrorMessage(e, t('pages.themeDetailPage.resetDialog.failed'))
   } finally {
     busy.value = ''
   }
 }
-async function duplicate() {
-  const name = prompt('Name for the duplicate:', `${slug.value}-copy`)
-  if (!name?.trim()) return
-  busy.value = 'duplicate'
+async function openDuplicate(theme: ThemeInfo) {
+  showDuplicate.value = false
   error.value = ''
-  let theme: Awaited<ReturnType<typeof createTheme>>
-  try {
-    theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
-    return
-  } finally {
-    busy.value = ''
-  }
   // The copy exists now, whatever happens to the rebuild that publishes its
   // stylesheet; open it, and report a failed build there.
   await router.push(`/admin/themes/${theme.slug}`)
@@ -201,18 +202,6 @@ async function doExport() {
     await exportTheme(slug.value)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not export theme. Try again.')
-  }
-}
-async function doDelete() {
-  if (!confirm(`Delete theme "${slug.value}"? This cannot be undone.`)) return
-  busy.value = 'delete'
-  error.value = ''
-  try {
-    await deleteTheme(slug.value)
-    router.push('/admin/themes')
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
-    busy.value = ''
   }
 }
 </script>
@@ -272,9 +261,9 @@ async function doDelete() {
         </div>
 
         <div class="ident-actions">
-          <button class="ibtn" :title="t('pages.themeDetailPage.actionDuplicate')" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
+          <button class="ibtn" :title="t('pages.themeDetailPage.actionDuplicate')" @click="showDuplicate = true"><div class="i-carbon-copy"></div></button>
           <button class="ibtn" :title="t('pages.themeDetailPage.actionExport')" @click="doExport"><div class="i-carbon-download"></div></button>
-          <button v-if="!isBuiltin" class="ibtn danger" :title="t('pages.themeDetailPage.actionDelete')" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
+          <button v-if="!isBuiltin" class="ibtn danger" :title="t('pages.themeDetailPage.actionDelete')" @click="showDelete = true"><div class="i-carbon-trash-can"></div></button>
         </div>
       </div>
 
@@ -330,7 +319,7 @@ async function doDelete() {
           </div>
           <div class="row-actions">
             <span class="count" :class="{ zero: !deviations(s).length }">{{ deviations(s).length }}</span>
-            <button v-if="deviations(s).length" class="ghost" :disabled="busy === s.scope" @click="resetScope(s)">{{ t('pages.themeDetailPage.reset') }}</button>
+            <button v-if="deviations(s).length" class="ghost" @click="resetting = s; resetError = ''">{{ t('pages.themeDetailPage.reset') }}</button>
             <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.edit') }}</button>
           </div>
         </div>
@@ -348,6 +337,22 @@ async function doDelete() {
       @close="showAssign = false"
       @changed="reload"
     />
+    <DuplicateThemeDialog v-if="showDuplicate" :theme="slug" @created="openDuplicate" @close="showDuplicate = false" />
+    <DeleteThemeDialog v-if="showDelete" :theme="slug" @deleted="router.push('/admin/themes')" @close="showDelete = false" />
+    <ConfirmModal
+      v-if="resetting"
+      :title="t('pages.themeDetailPage.resetDialog.title', { name: resetting.name })"
+      :details="[t('pages.themeDetailPage.resetDialog.lost'), t('pages.themeDetailPage.resetDialog.permanent')]"
+      :confirm-label="t('pages.themeDetailPage.reset')"
+      :loading="busy === 'reset'"
+      :dismissible="busy !== 'reset'"
+      @confirm="confirmReset"
+      @cancel="resetting = null"
+    >
+      <template #content>
+        <div v-if="resetError" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">{{ resetError }}</div>
+      </template>
+    </ConfirmModal>
   </div>
 </template>
 

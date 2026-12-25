@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -30,7 +30,8 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { getThemeManifest } from '@/api/theme-manifest'
-import { createTheme, getComponentConfig, getThemeOverrides, listComponents, waitForBuild } from '@/api/client'
+import { createTheme, deleteTheme, getComponentConfig, getThemeOverrides, listComponents, putThemeTokens, waitForBuild } from '@/api/client'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -41,16 +42,15 @@ async function render() {
   push.mockImplementation(async (path: string) => { route.value!.params.slug = path.split('/').pop()! })
   const wrapper = mount(ThemeDetailPage, { global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
-    stubs: { AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
+    stubs: { teleport: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
   } })
   await flushPromises()
   return wrapper
 }
 
 async function duplicate(wrapper: Awaited<ReturnType<typeof render>>) {
-  vi.stubGlobal('prompt', vi.fn(() => 'harbour-copy'))
-  onTestFinished(() => { vi.unstubAllGlobals() })
   await wrapper.get('button[title="Duplicate"]').trigger('click')
+  await wrapper.getComponent(BaseModal).get('form').trigger('submit')
   await flushPromises()
 }
 
@@ -123,7 +123,70 @@ describe('theme page Duplicate', () => {
     await duplicate(wrapper)
 
     expect(push).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Theme already exists')
+    expect(wrapper.getComponent(BaseModal).text()).toContain('Theme already exists')
+  })
+})
+
+describe('theme page Delete', () => {
+  it('asks first, then deletes the theme and opens the gallery', async () => {
+    const wrapper = await render()
+    await wrapper.get('button[title="Delete"]').trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.get('h2').text()).toBe('Delete the theme “harbour”?')
+    expect(deleteTheme).not.toHaveBeenCalled()
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(deleteTheme).toHaveBeenCalledExactlyOnceWith('harbour')
+    expect(push).toHaveBeenCalledWith('/admin/themes')
+  })
+
+  it('stays open with the error when the theme is not deleted', async () => {
+    vi.mocked(deleteTheme).mockRejectedValueOnce(new Error('disk full'))
+    const wrapper = await render()
+    await wrapper.get('button[title="Delete"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe('disk full')
+    expect(push).not.toHaveBeenCalled()
+  })
+})
+
+describe('theme page Reset', () => {
+  async function openReset() {
+    vi.mocked(putThemeTokens).mockClear()
+    vi.mocked(getThemeOverrides).mockResolvedValueOnce({
+      base: { 'color.paper': '#fafafa' }, base_dark: {},
+      scopes: [
+        { scope: 'default', name: 'Site-wide', kind: 'site', overrides: { 'color.paper': '#eeeeee' }, overridesDark: {} },
+        { scope: 'space.anime', name: 'Anime', kind: 'space', overrides: { 'color.paper': '#dddddd' }, overridesDark: { 'color.paper': '#111111' } },
+      ],
+    } as never)
+    const wrapper = await render()
+    await wrapper.findAll('.row')[1]!.get('button.ghost').trigger('click')
+    return wrapper
+  }
+
+  it('asks first, naming the space and what is lost, and clears its row after', async () => {
+    const wrapper = await openReset()
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.get('h2').text()).toBe('Reset “Anime”?')
+    expect(modal.findAll('p').map(p => p.text())).toEqual(['Its saved colors, fonts and other theme values are deleted.', 'This cannot be undone.'])
+    expect(putThemeTokens).not.toHaveBeenCalled()
+    expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Reset')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(putThemeTokens).toHaveBeenCalledExactlyOnceWith('harbour', { light: {}, dark: {} }, 'space.anime')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '0'])
+  })
+
+  it('stays open with the error when nothing is reset', async () => {
+    const wrapper = await openReset()
+    vi.mocked(putThemeTokens).mockRejectedValueOnce(new Error('disk full'))
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe('disk full')
+    expect(wrapper.findAll('.row .count').map(c => c.text())).toEqual(['1', '1'])
   })
 })
 

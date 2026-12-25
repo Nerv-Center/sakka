@@ -11,7 +11,7 @@ import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  listThemes, createTheme, deleteTheme, importTheme, exportTheme,
+  listThemes, createTheme, importTheme, exportTheme,
   getThemeAssignments, listAdminSpaces, waitForBuild, getSettings,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
@@ -23,6 +23,8 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import ThemeThumbnail from '@/components/theme/ThemeThumbnail.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import DeleteThemeDialog from '@/components/theme/DeleteThemeDialog.vue'
+import DuplicateThemeDialog from '@/components/theme/DuplicateThemeDialog.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
@@ -36,7 +38,8 @@ const showNewTheme = ref(false)
 const newThemeName = ref('')
 const newThemeFrom = ref('')
 const creatingTheme = ref(false)
-const deletingTheme = ref('')
+const deletingTheme = ref<string | null>(null)
+const duplicatingTheme = ref<string | null>(null)
 const search = ref('')
 const assigningTheme = ref<string | null>(null)
 const importing = ref(false)
@@ -156,33 +159,14 @@ async function handleCreateTheme() {
   }
 }
 
-async function handleDeleteTheme(slug: string) {
-  if (!confirm(`Delete theme "${slug}"? This cannot be undone.`)) return
-  deletingTheme.value = slug
-  error.value = ''
-  try {
-    await deleteTheme(slug)
-    themeList.value = themeList.value.filter(x => x.slug !== slug)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
-  } finally {
-    deletingTheme.value = ''
-  }
+function removeDeletedTheme(slug: string) {
+  deletingTheme.value = null
+  themeList.value = themeList.value.filter(x => x.slug !== slug)
 }
 
-async function handleDuplicateTheme(slug: string) {
-  const name = prompt('Name for the duplicate:', `${slug}-copy`)
-  if (!name?.trim()) return
-  creatingTheme.value = true
-  error.value = ''
-  try {
-    const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
-    addTheme(theme)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
-  } finally {
-    creatingTheme.value = false
-  }
+function showDuplicate(theme: ThemeInfo) {
+  duplicatingTheme.value = null
+  addTheme(theme)
 }
 
 async function handleImportFile(event: Event) {
@@ -324,7 +308,7 @@ const themeFromOptions = computed(() => [
               <button
                 class="action-btn"
                 :title="t('pages.themesPage.duplicate')"
-                @click="handleDuplicateTheme(thm.slug)"
+                @click="duplicatingTheme = thm.slug"
               >
                 <div class="i-carbon-copy text-xs"></div>
               </button>
@@ -338,9 +322,8 @@ const themeFromOptions = computed(() => [
               <button
                 v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
                 class="action-btn action-danger"
-                :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
-                :disabled="deletingTheme === thm.slug"
-                @click="handleDeleteTheme(thm.slug)"
+                :title="t('pages.themesPage.delete')"
+                @click="deletingTheme = thm.slug"
               >
                 <div class="i-carbon-trash-can text-xs"></div>
               </button>
@@ -398,6 +381,20 @@ const themeFromOptions = computed(() => [
     :theme="assigningTheme"
     @close="assigningTheme = null"
     @changed="reloadAssignments"
+  />
+
+  <DuplicateThemeDialog
+    v-if="duplicatingTheme"
+    :theme="duplicatingTheme"
+    @created="showDuplicate"
+    @close="duplicatingTheme = null"
+  />
+
+  <DeleteThemeDialog
+    v-if="deletingTheme"
+    :theme="deletingTheme"
+    @deleted="removeDeletedTheme(deletingTheme)"
+    @close="deletingTheme = null"
   />
 </template>
 

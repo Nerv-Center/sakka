@@ -6,7 +6,7 @@ import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
+import { createTheme, deleteTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -31,6 +31,12 @@ function card(wrapper: VueWrapper, slug: string) {
   const match = wrapper.findAll('.theme-card').find(c => c.get('.theme-name').text() === slug)
   expect(match, `${slug} card`).toBeDefined()
   return match!
+}
+
+/** Press a card's footer button and return the dialog it opens. */
+async function openDialog(wrapper: VueWrapper, slug: string, title: string) {
+  await card(wrapper, slug).get(`button[title="${title}"]`).trigger('click')
+  return wrapper.getComponent(BaseModal)
 }
 
 describe('theme gallery header', () => {
@@ -109,12 +115,74 @@ describe('theme duplicate', () => {
   // edits are stored on the server, not in the theme files.
   it('asks the server to copy the theme settings too', async () => {
     vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'terminal-copy', templates: [] })
-    vi.stubGlobal('prompt', vi.fn(() => 'terminal-copy'))
-    onTestFinished(() => { vi.unstubAllGlobals() })
     const wrapper = await render()
-    await card(wrapper, 'terminal').get('button[title="Duplicate"]').trigger('click')
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    expect(modal.get('h2').text()).toBe('Duplicate the theme “terminal”')
+    expect(modal.get('label').text()).toBe('Name')
+    expect(modal.get<HTMLInputElement>('input').element.value).toBe('terminal-copy')
+    await modal.get('input').setValue('  Night terminal ')
+    await modal.get('form').trigger('submit')
     await flushPromises()
-    expect(createTheme).toHaveBeenCalledWith({ name: 'terminal-copy', from: 'terminal', copy_settings: true })
+    expect(createTheme).toHaveBeenCalledWith({ name: 'Night terminal', from: 'terminal', copy_settings: true })
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('terminal-copy')
+  })
+
+  it('needs a name', async () => {
+    vi.mocked(createTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    await modal.get('input').setValue('   ')
+    expect(modal.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await modal.get('form').trigger('submit')
+    expect(createTheme).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the error when the copy is not created', async () => {
+    vi.mocked(createTheme).mockRejectedValueOnce(new Error("Theme 'codex' already exists"))
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    await modal.get('input').setValue('codex')
+    await modal.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).text()).toContain("Theme 'codex' already exists")
+    expect(modal.get<HTMLInputElement>('input').element.value).toBe('codex')
+  })
+})
+
+describe('theme delete', () => {
+  it('asks first, naming the theme and what is lost, and removes the card after', async () => {
+    vi.mocked(deleteTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    expect(modal.get('h2').text()).toBe('Delete the theme “terminal”?')
+    expect(modal.findAll('p').map(p => p.text())).toEqual(['Its files and saved changes are deleted.', 'This cannot be undone.'])
+    expect(deleteTheme).not.toHaveBeenCalled()
+    expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(deleteTheme).toHaveBeenCalledExactlyOnceWith('terminal')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).not.toContain('terminal')
+  })
+
+  it('deletes nothing on Cancel', async () => {
+    vi.mocked(deleteTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-cancel"]').trigger('click')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(deleteTheme).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the error when the theme is not deleted', async () => {
+    vi.mocked(deleteTheme).mockRejectedValueOnce(new Error("Theme 'terminal' is in use by the login page."))
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe("Theme 'terminal' is in use by the login page.")
+    expect(card(wrapper, 'terminal').exists()).toBe(true)
   })
 })
 

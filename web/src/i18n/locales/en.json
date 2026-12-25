@@ -2185,6 +2185,18 @@
       "noSpaces": "No spaces yet.",
       "done": "Done"
     },
+    "duplicateThemeDialog": {
+      "title": "Duplicate the theme “{theme}”",
+      "name": "Name",
+      "duplicate": "Duplicate",
+      "failed": "Could not duplicate theme. Try again."
+    },
+    "deleteThemeDialog": {
+      "title": "Delete the theme “{theme}”?",
+      "lost": "Its files and saved changes are deleted.",
+      "permanent": "This cannot be undone.",
+      "failed": "Could not delete theme. Try again."
+    },
     "backgroundPanel": {
       "backdropTitle": "Backdrop",
       "backdropImage": "Image",
@@ -2343,7 +2355,10 @@
       "addGrainLayer": "Grain layer"
     },
     "fontManager": {
-      "confirmDelete": "Delete font file \"{filename}\"?",
+      "deleteTitle": "Delete the font file “{filename}”?",
+      "deleteLost": "It is removed from the theme “{theme}”.",
+      "deleteFailed": "Could not delete the font file. Try again.",
+      "buildFailed": "Build failed. Check the server logs.",
       "uploading": "Uploading…",
       "dropOrBrowse": "Drop font files here or",
       "browse": "browse",
@@ -2595,7 +2610,6 @@
       "duplicate": "Duplicate",
       "export": "Export",
       "delete": "Delete",
-      "deleting": "Deleting...",
       "noMatch": "No themes matching \"{search}\".",
       "noThemesYet": "No themes yet.",
       "createModal": {
@@ -2630,7 +2644,13 @@
       "noGlobalOverrides": "No overrides for all pages",
       "inheritsDefaults": "Inherits the theme defaults",
       "edit": "Edit",
-      "openEditor": "Open editor"
+      "openEditor": "Open editor",
+      "resetDialog": {
+        "title": "Reset “{name}”?",
+        "lost": "Its saved colors, fonts and other theme values are deleted.",
+        "permanent": "This cannot be undone.",
+        "failed": "Could not reset. Try again."
+      }
     },
     "trashPage": {
       "title": "Trash",

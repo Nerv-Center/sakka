@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
@@ -18,7 +19,9 @@ const emit = defineEmits<{
 }>()
 
 const uploading = ref(false)
-const deleting = ref('')
+const pendingDelete = ref<string | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
 const error = ref('')
 const dragOver = ref(false)
 
@@ -53,18 +56,32 @@ function onDrop(e: DragEvent) {
   }
 }
 
-async function removeFont(filename: string) {
-  if (!confirm(t('theme.fontManager.confirmDelete', { filename }))) return
-  error.value = ''
-  deleting.value = filename
+function askDelete(filename: string) {
+  deleteError.value = ''
+  pendingDelete.value = filename
+}
+
+async function confirmDelete() {
+  if (!pendingDelete.value) return
+  deleteError.value = ''
+  deleting.value = true
   try {
-    await deleteThemeFont(props.themeSlug, filename)
-    await triggerBuild()
-    emit('refresh')
+    await deleteThemeFont(props.themeSlug, pendingDelete.value)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Delete failed')
+    deleteError.value = toErrorMessage(e, t('theme.fontManager.deleteFailed'))
+    return
   } finally {
-    deleting.value = ''
+    deleting.value = false
+  }
+  // The file is gone, so a failed build is reported in the panel instead.
+  pendingDelete.value = null
+  error.value = ''
+  try {
+    await triggerBuild()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, t('theme.fontManager.buildFailed'))
+  } finally {
+    emit('refresh')
   }
 }
 
@@ -96,8 +113,7 @@ function formatSize(bytes: number): string {
             <button
               v-if="!readOnly"
               class="text-admin-muted hover:text-admin-danger-text hover:bg-admin-danger-soft p-0.5 rounded opacity-0 group-hover:opacity-100 transition-all"
-              :disabled="deleting === file.filename"
-              @click="removeFont(file.filename)"
+              @click="askDelete(file.filename)"
             >
               <svg class="w-3 h-3" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.807a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5z" clip-rule="evenodd" />
@@ -139,5 +155,20 @@ function formatSize(bytes: number): string {
     <div v-if="error" class="mt-2 text-xs text-admin-danger-text bg-admin-danger-soft px-2 py-1 rounded">
       {{ error }}
     </div>
+
+    <ConfirmModal
+      v-if="pendingDelete"
+      :title="t('theme.fontManager.deleteTitle', { filename: pendingDelete })"
+      :message="t('theme.fontManager.deleteLost', { theme: themeSlug })"
+      :confirm-label="t('common.delete')"
+      :loading="deleting"
+      :dismissible="!deleting"
+      @confirm="confirmDelete"
+      @cancel="pendingDelete = null"
+    >
+      <template #content>
+        <div v-if="deleteError" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">{{ deleteError }}</div>
+      </template>
+    </ConfirmModal>
   </div>
 </template>

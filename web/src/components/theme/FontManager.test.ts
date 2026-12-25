@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 vi.mock('@/api/client', () => ({ uploadThemeFont: vi.fn(), deleteThemeFont: vi.fn(), triggerBuild: vi.fn() }))
+import { deleteThemeFont, triggerBuild } from '@/api/client'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import FontManager from './FontManager.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
@@ -17,5 +19,54 @@ describe('FontManager remove button', () => {
     const button = w.findAll('button').find(b => b.find('svg').exists())!
     expect(button.classes()).toEqual(expect.arrayContaining(['hover:bg-admin-danger-soft', 'hover:text-admin-danger-text']))
     expect(button.classes().filter(c => /red/.test(c))).toEqual([])
+  })
+})
+
+describe('FontManager delete', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  async function openDelete() {
+    const w = mount(FontManager, {
+      props: { families: [{ family: 'Inter', files: [{ filename: 'inter.woff2', format: 'woff2', weight: '400', style: 'normal', size: 4096 }] }], themeSlug: 'my-theme', readOnly: false },
+      global: { plugins: [i18n], stubs: { teleport: true } },
+    })
+    await w.findAll('button').find(b => b.find('svg').exists())!.trigger('click')
+    return w
+  }
+  const press = async (w: Awaited<ReturnType<typeof openDelete>>) => {
+    await w.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('asks first, naming the file and the theme, then deletes and rebuilds', async () => {
+    const w = await openDelete()
+    const modal = w.getComponent(ConfirmModal)
+    expect(modal.get('h2').text()).toBe('Delete the font file “inter.woff2”?')
+    expect(modal.text()).toContain('It is removed from the theme “my-theme”.')
+    expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Delete')
+    expect(deleteThemeFont).not.toHaveBeenCalled()
+    await press(w)
+    expect(deleteThemeFont).toHaveBeenCalledExactlyOnceWith('my-theme', 'inter.woff2')
+    expect(triggerBuild).toHaveBeenCalledOnce()
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+  })
+
+  it('stays open with the error when the file is not deleted', async () => {
+    vi.mocked(deleteThemeFont).mockRejectedValueOnce(new Error('disk full'))
+    const w = await openDelete()
+    await press(w)
+    expect(w.getComponent(ConfirmModal).get('[role="alert"]').text()).toBe('disk full')
+    expect(triggerBuild).not.toHaveBeenCalled()
+  })
+
+  // The file is gone by then; asking to delete it again could only fail.
+  it('closes and reports the build when only the build fails', async () => {
+    vi.mocked(triggerBuild).mockRejectedValueOnce(new Error('Build failed'))
+    const w = await openDelete()
+    await press(w)
+    expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+    expect(w.text()).toContain('Build failed')
+    expect(w.emitted('refresh')).toHaveLength(1)
   })
 })
