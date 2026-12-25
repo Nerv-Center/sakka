@@ -38,7 +38,7 @@ async function submit() {
       <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="error = ''" />
       <FormField :label="t('theme.duplicateThemeDialog.name')">
         <template #default="{ id }">
-          <input :id="id" v-model="name" type="text" class="input-base" :disabled="saving">
+          <input :id="id" v-model="name" type="text" class="input-base" :readonly="saving">
         </template>
       </FormField>
     </form>
