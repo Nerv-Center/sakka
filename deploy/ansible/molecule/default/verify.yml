@@ -7,6 +7,8 @@
     sakka_instance: default
     sakka_state_dir: "/var/lib/sakka/{{ sakka_instance }}"
     sakka_quadlet_dir: /etc/containers/systemd
+    sakka_network_subnet: 10.89.244.0/24
+    sakka_network_gateway: 10.89.244.1
 
   tasks:
     - name: Required packages are installed
@@ -25,6 +27,11 @@
         cmd: "grep -F 'base_url = \"https://{{ sakka_hostname }}\"' {{ sakka_state_dir }}/site/sakka.toml"
       changed_when: false
 
+    - name: sakka.toml trusts only the gateway of the container network
+      ansible.builtin.command:
+        cmd: "grep -Fx 'trusted_proxies = [\"{{ sakka_network_gateway }}\"]' {{ sakka_state_dir }}/site/sakka.toml"
+      changed_when: false
+
     - name: Quadlet unit file exists
       ansible.builtin.stat:
         path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
@@ -35,6 +42,23 @@
         that:
           - quadlet_stat.stat.exists
           - quadlet_stat.stat.mode == "0644"
+
+    - name: Generate the systemd units without installing them
+      ansible.builtin.command:
+        cmd: /usr/lib/systemd/system-generators/podman-system-generator --dryrun
+      register: quadlet_units
+      changed_when: false
+
+    - name: Assert the container runs on its own isolated network
+      ansible.builtin.assert:
+        that:
+          # Older Podman versions write `--name=value`.
+          - quadlet_units.stdout is search('--subnet[ =]' ~ (sakka_network_subnet | regex_escape))
+          - quadlet_units.stdout is search('--gateway[ =]' ~ (sakka_network_gateway | regex_escape))
+          - quadlet_units.stdout is search('--opt[ =]isolate=strict')
+          - quadlet_units.stdout is search('--network[ =]sakka ')
+          - "'Requires=sakka-network.service' in quadlet_units.stdout"
+        fail_msg: "{{ quadlet_units.stdout }}"
 
     - name: Caddyfile validates against caddy itself
       ansible.builtin.command:

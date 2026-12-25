@@ -1,0 +1,21 @@
+## Managed by Ansible. Quadlet generates sakka-network.service from this
+## file on `systemctl daemon-reload`. See podman-systemd.unit(5).
+
+[Unit]
+Description=Podman network for Sakka
+
+[Network]
+NetworkName=sakka
+
+# Requests from Caddy on the host reach the container from the gateway
+# address, and sakka.toml trusts that address to name the client. It is
+# fixed here so that both files agree.
+Subnet={{ sakka_network_subnet }}
+Gateway={{ sakka_network_gateway }}
+
+# Podman gives traffic from its other networks the gateway address too.
+# Strict isolation blocks that traffic, so only the host has this address.
+Options=isolate=strict
+
+# Resolve names with the host's servers, like Podman's default network.
+DisableDNS=true

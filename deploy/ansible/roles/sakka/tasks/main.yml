@@ -82,6 +82,17 @@
       separate cookie auth — this is the master key for automation.
       ───────────────────────────────────────────────────────────────────
 
+- name: Render sakka.network Quadlet
+  ansible.builtin.template:
+    src: sakka.network.j2
+    dest: "{{ sakka_quadlet_dir }}/sakka.network"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - sakka systemd reload
+    - sakka restart
+
 - name: Render sakka.container Quadlet
   ansible.builtin.template:
     src: sakka.container.j2
