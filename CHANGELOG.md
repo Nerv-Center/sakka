@@ -23,7 +23,9 @@
 
 - Private-content investigations require an exact item URL and a recorded reason. Access is read-only, expires within one hour, and is visible to the space's administrators after it ends.
 - Operator permissions are assigned locally with `sakka operator grant USERNAME`. Existing administrators are not automatically operators. Code, login-provider and storage configuration require operator permission.
-- Disabling an account signs the person out and revokes their personal API tokens. Re-enabling the account requires a fresh sign-in and new tokens for any integrations that used them. Only an operator may enable or disable another operator's account.
+- Disabling an account signs the person out and revokes their personal API tokens, submit keys and worker tokens. Posts the account scheduled are not published until someone schedules them again. Re-enabling the account requires a fresh sign-in and new tokens for any integrations that used them. Only an operator may enable or disable another operator's account.
+- The first start cancels a schedule when the same or newer text of that article was already published from the editor. Before this release such an article was published a second time at the scheduled time.
+- Reload every editor tab that was open during the upgrade.
 - Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.
 - Administrators signing in from outside localhost must sign in again with TOTP. Sessions created before this release record no second factor.
 
