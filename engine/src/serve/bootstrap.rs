@@ -145,6 +145,7 @@ pub fn run(
     watch: bool,
 ) -> Result<()> {
     let _serving_lease = crate::maintenance::serving(&project_dir)?;
+    crate::project_lock::permissions::restore(&project_dir)?;
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
     // Defaults to INFO when RUST_LOG is unset.
