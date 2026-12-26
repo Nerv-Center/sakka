@@ -63,7 +63,7 @@ it('an address change saves the text without scheduling it, and says so', async 
   expect(missed(wrapper)).toBe(true)
 })
 
-it('says it at once after an automatic save, until a save includes the text', async () => {
+it('says it after every automatic save, until a save includes the text', async () => {
   const { flights, schedule } = scheduledElsewhere()
   const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
   vi.useFakeTimers()
@@ -78,7 +78,7 @@ it('says it at once after an automatic save, until a save includes the text', as
   owner.editMetadata({ summary: 'More' })
   await waitForAutomaticSave()
   expect(flights).toHaveLength(3)
-  expect(missed(wrapper)).toBe(false)
+  expect(missed(wrapper)).toBe(true)
 })
 
 it('says it when the answer to Save draft arrives only on the automatic retry', async () => {
@@ -110,10 +110,10 @@ it('cancelling the schedule takes the notice away', async () => {
   expect(notice(wrapper)).toBe('Schedule cancelled')
 })
 
-it.each([['without', '1'], ['with', '2']] as const)('a restore whose answer has a schedule %s the restored text tells the page that the author has not seen it', async (_, savedRevision) => {
+it('a restore whose answer has a schedule of the restored text tells the page that the author has not seen it', async () => {
   vi.stubGlobal('confirm', vi.fn(() => true))
   const { schedule } = scheduledElsewhere()
-  const restored = { ...postFixture(documentFixture('Restored version'), '2'), schedule: { ...schedule, savedRevision } }
+  const restored = { ...postFixture(documentFixture('Restored version'), '2'), schedule: { ...schedule, savedRevision: '2' } }
   api.restorePostVersion.mockResolvedValueOnce(restored)
   const { wrapper } = await mountEditor(markRaw(postFixture()))
   await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
@@ -121,7 +121,7 @@ it.each([['without', '1'], ['with', '2']] as const)('a restore whose answer has 
   expect(wrapper.emitted('restored')).toEqual([[restored, true]])
 })
 
-it('the editor opened after such a restore says it, and saving includes the text', async () => {
+it('the editor opened after a restore that the schedule lacks says it, and saving includes the text', async () => {
   const { flights, schedule } = scheduledElsewhere()
   const restored = { ...postFixture(documentFixture('Restored version'), '2'), schedule: { ...schedule } }
   const { wrapper } = await mountEditor(markRaw(restored), undefined, [], { scheduleUnseen: true })
@@ -132,9 +132,20 @@ it('the editor opened after such a restore says it, and saving includes the text
   expect(missed(wrapper)).toBe(false)
 })
 
-it('opening a post with text saved after it was scheduled says nothing', async () => {
+it('opening a post with text saved after it was scheduled says it, and Save draft includes the text', async () => {
+  const saved = postFixture(documentFixture('Saved automatically'), '2'), { flights, schedule } = scheduledElsewhere(saved)
+  schedule.savedRevision = '1'
+  const { wrapper } = await mountEditor(markRaw({ ...saved, schedule: { ...schedule } }))
+  expect(missed(wrapper)).toBe(true)
+  await clickSave(wrapper)
+  expect(known(flights)).toEqual(['1'])
+  expect(schedule.savedRevision).toBe('2')
+  expect(missed(wrapper)).toBe(false)
+})
+
+it.each(['cancelled', 'admitted', 'blocked'] as const)('opening a post whose %s schedule has older text says nothing', async state => {
   const { schedule } = scheduledElsewhere()
-  const { wrapper } = await mountEditor(markRaw({ ...postFixture(documentFixture('Saved automatically'), '2'), schedule: { ...schedule } }))
+  const { wrapper } = await mountEditor(markRaw({ ...postFixture(documentFixture('Saved automatically'), '2'), schedule: { ...schedule, state } }))
   expect(missed(wrapper)).toBe(false)
 })
 

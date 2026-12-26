@@ -286,13 +286,19 @@ it('keeps every rule in random orders of events', async () => {
     if (!stopped && owner.dirty.value) faults.push('text is not saved and the page does not say so')
     if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
     const scheduled = remote.scheduled()
-    // Older than the text of the last Ctrl+S, unless that save was refused, or another tab scheduled later and newer text was typed.
+    // Older than the text of the last Ctrl+S, unless that save was refused, another tab changed the draft later, or it scheduled later and newer text was typed.
     const behind = !!last && scheduled !== undefined && remote.asked.lastIndexOf(scheduled) < remote.asked.lastIndexOf(last.text)
-      && last.refusals === remote.refusals && (last.text === text || last.puts === remote.puts)
+      && last.refusals === remote.refusals && last.edits === remote.edits && (last.text === text || last.puts === remote.puts)
     // A text typed later includes it, since every text here replaces the one before.
     const number = (value: string) => Number(value.split(' ').at(-1) || 0)
     if (!stopped && last && last.refusals === remote.refusals && !remote.stored.some(value => number(value) >= number(last.text))) faults.push(`the save of "${last.text}" never went out`)
     if (!stopped && behind && !missed(wrapper)) faults.push(`the schedule has "${scheduled}", the author saved "${last?.text}", and the page does not say so`)
+    const { draftRevision, schedule } = remote.post()
+    // What another tab did since the last answer, the page learns with the next one.
+    const { value: known } = owner.saved, current = known?.draftRevision === draftRevision && known.schedule?.version === schedule?.version
+    const outdated = schedule?.state === 'waiting' && schedule.savedRevision !== draftRevision
+    if (!stopped && !reopened && current && outdated && !missed(wrapper)) faults.push(`the schedule has "${scheduled}" instead of the saved draft, and the page does not say so`)
+    if (!reopened && current && !outdated && missed(wrapper)) faults.push('the page says that the schedule lacks changes, and it does not')
     if (remote.explicit.size > presses + remote.repeats) faults.push(`${remote.explicit.size} saves for ${presses} presses`)
     if (faults.length) broken.push(`run ${seed}: ${faults.join('; ')}\n  ${steps.join('\n  ')}`)
     vi.useRealTimers(); wrapper.unmount(); vi.unstubAllGlobals()

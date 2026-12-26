@@ -452,11 +452,11 @@ function restoreNotice(message: PageMessage) {
   feedback.value = message
   if (modal.value === 'versions') closeModal()
 }
-/** Has the page opened anew on `latest`. A schedule the author has not seen, or was told about just now, counts as unseen there. */
+/** Has the page opened anew on `latest`. */
 function reopen(current: VisualPostDocument, latest: PostDocumentState | undefined) {
   const version = latest?.schedule?.version
   explicit.value?.forget()
-  emit('restored', latest, version !== undefined && (current.missedSchedule.value || version !== current.knownSchedule()))
+  emit('restored', latest, version !== undefined && version !== current.knownSchedule())
 }
 async function restore(source: { publishedVersion: number } | { draftSlot: number }) {
   await settled()
@@ -755,7 +755,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="retryAction" @discard="discardRestored" />
-          <div v-if="owner.missedSchedule.value" class="editor-notice" role="status"><span>{{ t('save.scheduledWithoutChanges') }}</span></div>
+          <div v-if="owner.scheduleOutdated.value" class="editor-notice" role="status"><span>{{ t('save.scheduledWithoutChanges') }}</span></div>
           <div v-if="outsideChange" class="editor-notice" role="status">
             <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
           </div>

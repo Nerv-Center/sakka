@@ -87,7 +87,7 @@ describe('the schedule a save knows', () => {
     expect(attempts).toHaveLength(3)
     expect(attempts[0]!.mode).toEqual({ kind: 'explicit', editSession: 'test-session', expectedScheduleVersion: '1' })
     expect(attempts[1]).toEqual(attempts[0]); expect(attempts[2]).toEqual(attempts[0])
-    expect(again.missedSchedule.value).toBe(true)
+    expect(again.scheduleOutdated.value).toBe(true)
     await again.dispose()
   })
   it.each([
@@ -100,7 +100,7 @@ describe('the schedule a save knows', () => {
     const owner = await open(postFixture(), async flight => ({ ...postFixture(flight.requested.document, '2'), schedule: answered }))
     owner.editMetadata({ summary: 'Mine' })
     await owner.save({ category: 'journal', slug: 'a-story' }, kind)
-    expect(owner.missedSchedule.value).toBe(missed)
+    expect(owner.scheduleOutdated.value).toBe(missed)
     await owner.dispose()
   })
 })
