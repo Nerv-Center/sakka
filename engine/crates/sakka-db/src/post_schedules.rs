@@ -1,7 +1,9 @@
 //! Scheduled publication follows explicit saves and ignores automatic typing.
 //! Dispatch admits captured revisions without filesystem writes.
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
+use crate::post_documents::{
+    DocumentError, PostLocation, PostSchedule, PostScheduleState, revision, schedule_version,
+};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::refused_schedules::RefusedSchedules;
 use sakka_content::dates;
@@ -35,15 +37,6 @@ fn valid_id(id: &str) -> Result<(), DocumentError> {
         return Err(DocumentError::Invalid("Invalid schedule ID".into()));
     }
     Ok(())
-}
-fn version(value: &str) -> Result<i64, DocumentError> {
-    let number = value
-        .parse::<i64>()
-        .map_err(|_| DocumentError::Invalid("Invalid saved revision".into()))?;
-    if number <= 0 || number.to_string() != value {
-        return Err(DocumentError::Invalid("Invalid saved revision".into()));
-    }
-    Ok(number)
 }
 /// Fixed-width UTC strings sort chronologically without discarding fractional seconds.
 pub(crate) fn canonical_due_at(value: &str) -> Result<String, DocumentError> {
@@ -180,11 +173,11 @@ pub async fn schedule_post_audited(
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
     valid_id(&request.request_id)?;
-    let saved = version(&request.expected_revision)?;
+    let saved = revision(&request.expected_revision)?;
     let expected = request
         .expected_schedule_version
         .as_deref()
-        .map(version)
+        .map(schedule_version)
         .transpose()?;
     let due = canonical_due_at(&request.due_at)?;
     let mut tx = begin_write(pool).await?;
@@ -288,7 +281,7 @@ pub async fn cancel_schedule_audited(
     audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
-    let expected = version(expected)?;
+    let expected = schedule_version(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;

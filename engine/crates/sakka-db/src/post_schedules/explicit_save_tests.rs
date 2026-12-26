@@ -56,7 +56,7 @@ pub(super) async fn save(
     save_knowing(p, a, s, kind, text, None).await
 }
 /// A save by a writer who saw the schedule `version`.
-async fn save_knowing(
+pub(super) async fn save_knowing(
     p: &Pool,
     a: &TestWriter,
     s: &PostDocumentState,
@@ -314,7 +314,7 @@ async fn a_save_refuses_a_schedule_version_that_is_no_version_number() {
             let request = uuid::Uuid::new_v4().to_string();
             let refused = send(&p, &a, &s, &request, kind, "text", Some(version)).await;
             assert!(
-                matches!(&refused, Err(DocumentError::Invalid(m)) if m == "Invalid saved revision"),
+                matches!(&refused, Err(DocumentError::Invalid(m)) if m == "Invalid schedule version"),
                 "{version:?}: {refused:?}"
             );
         }
@@ -356,5 +356,18 @@ async fn a_restore_moves_only_the_schedule_the_writer_saw() {
     assert_eq!(unaware.schedule, Some(scheduled.clone()));
     let aware = restore(&unaware.draft_revision, Some(&scheduled.version)).await;
     assert_eq!(aware.schedule.unwrap().saved_revision, aware.draft_revision);
+    let revision = RestoreSource::Revision(s.draft_revision.clone());
+    let refused = documents::restore_version_audited(
+        &p,
+        a.grant(),
+        &s.post_id,
+        &aware.draft_revision,
+        revision,
+        Some(&scheduled.version),
+        None,
+        &[],
+    )
+    .await;
+    assert!(matches!(refused, Err(DocumentError::Invalid(_))));
     cleanup(p).await;
 }

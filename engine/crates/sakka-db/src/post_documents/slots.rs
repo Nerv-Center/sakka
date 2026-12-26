@@ -1,6 +1,6 @@
 //! At most five draft slots per post; automatic saves rewrite only their own
 //! session's working slot. Retention never touches published versions.
-use crate::post_documents::storage::{HeadScope, Tx, readable_head, revision, valid_id};
+use crate::post_documents::storage::{HeadScope, Tx, readable_head, schedule_version, valid_id};
 use crate::post_documents::{DocumentError, DocumentReader, SaveKind, SaveMode};
 use crate::{Pool, sq};
 
@@ -47,7 +47,10 @@ impl SaveMode {
     }
 
     fn known_schedule(&self) -> Result<Option<i64>, DocumentError> {
-        self.schedule_version.as_deref().map(revision).transpose()
+        self.schedule_version
+            .as_deref()
+            .map(schedule_version)
+            .transpose()
     }
 }
 

@@ -48,7 +48,7 @@ pub(crate) struct SaveRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RestoreRequest {
     pub expected_revision: String,
-    /// As for [`SaveRequest`].
+    /// As for [`SaveRequest`]. Not allowed with `revision`.
     #[serde(default)]
     pub expected_schedule_version: Option<String>,
     #[serde(default)]

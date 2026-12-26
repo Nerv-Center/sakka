@@ -6,7 +6,8 @@ use crate::post_documents::mutations::advance;
 use crate::post_documents::proofs::validate_bindings;
 use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in, waiting_schedule_in};
 use crate::post_documents::storage::{
-    Head, Tx, envelope_at, lock_writable_head, record_publish_hash_in, revision, state_at, valid_id,
+    self, Head, Tx, envelope_at, lock_writable_head, record_publish_hash_in, revision, state_at,
+    valid_id,
 };
 use crate::post_documents::{DocumentError, HeadScope, PostDocumentState, publishing_in};
 use crate::{Pool, begin_write, sq};
@@ -104,7 +105,7 @@ pub async fn restore_version(
 
 /// Make the text of `source` the draft again.
 /// `schedule_version` is the schedule the writer saw: only that one moves to the restored
-/// text, as for an explicit save.
+/// text, as for an explicit save. Restoring a revision moves none and refuses the field.
 /// Commits `audit`, by the checked actor, with the restore, on the post's
 /// address after it. `renaming` as for
 /// [`restore_revision_audited`](crate::post_documents::restore_revision_audited).
@@ -120,6 +121,11 @@ pub async fn restore_version_audited(
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     let (number, published) = match source {
         RestoreSource::Revision(id) => {
+            if schedule_version.is_some() {
+                return Err(DocumentError::Invalid(
+                    "expectedScheduleVersion is not allowed with revision".into(),
+                ));
+            }
             return crate::post_documents::restore_revision_audited(
                 pool, actor, post, expected, &id, audit, renaming,
             )
@@ -130,7 +136,9 @@ pub async fn restore_version_audited(
     };
     valid_id(post)?;
     let expected = revision(expected)?;
-    let schedule_version = schedule_version.map(revision).transpose()?;
+    let schedule_version = schedule_version
+        .map(storage::schedule_version)
+        .transpose()?;
     if number < 1 {
         return Err(DocumentError::Invalid(
             if published {
