@@ -68,9 +68,10 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
     try {
       const result = await run()
       page.answered(result)
-      if (result?.kind === 'saved') {
-        if (asked && wanted.value && asked.schedule === wanted.value.schedule && result.ack.localRevision >= wanted.value.revision) wanted.value = undefined
-      } else if ((result?.code === 'signed_out' || result?.code === 'conflict') && !owner.pendingSave.value) wanted.value ??= asked
+      // A text that was stored, and that the page knows to be replaced since, goes out again like a refused one.
+      const again = result?.kind === 'saved' ? owner.conflict.value : result?.code === 'signed_out' || result?.code === 'conflict'
+      if (again) { if (!owner.pendingSave.value) wanted.value ??= asked }
+      else if (result?.kind === 'saved' && asked && wanted.value && asked.schedule === wanted.value.schedule && result.ack.localRevision >= wanted.value.revision) wanted.value = undefined
       return result
     } finally { open.value-- }
   }

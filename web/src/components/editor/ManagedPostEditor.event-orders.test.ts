@@ -209,6 +209,8 @@ async function play(seed: number, print: boolean) {
   api.deletePostDocument.mockImplementation(remote.remove)
   vi.mocked(discardPostDraft).mockImplementation(remote.discard as never)
   auth.currentUser = async () => remote.signedIn ? people[7]! : null
+  /** The draft version that the page opened. */
+  const opened = Number(remote.post().draftRevision)
   const { wrapper, owner } = await mountEditor(markRaw(remote.post()))
   api.getPostDocument.mockImplementation(remote.read)
   api.movePostDocument.mockImplementation(remote.move)
@@ -296,25 +298,27 @@ async function play(seed: number, print: boolean) {
   for (let round = 0; round < 40 && !reopened(); round++) {
     remote.signIn(); window.dispatchEvent(new Event('focus')); await flushPromises()
     if (round === 5) remote.build(pick(['succeeded', 'failed']))
-    if (owner.pendingSave.value) await act.save(); else await act.keep()
+    // Only these saves without an answer wait for the author.
+    if (owner.pendingSave.value && (owner.conflict.value || owner.recoveredUntouched.value)) await act.save(); else await act.keep()
     for (let answered = 0; remote.held.length && answered < 20; answered++) await remote.held[0]!.answer('answered')
     await vi.advanceTimersByTimeAsync(5_000); await flushPromises()
     if (!remote.held.length && round > 20) break
   }
-  return { wrapper, owner, remote, steps, last: reopened() ? undefined : last, presses, text: text(), reopened: reopened() }
+  return { wrapper, owner, remote, steps, last: reopened() ? undefined : last, presses, text: text(), reopened: reopened(), opened }
 }
 
 const runs = only === undefined ? Array.from({ length: RUNS }, (_, index) => FIRST + index) : [only]
 it('keeps every rule in random orders of events', async () => {
   const broken: string[] = []
   for (const seed of runs) {
-    const { wrapper, owner, remote, steps, last, presses, text, reopened } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
+    const { wrapper, owner, remote, steps, last, presses, text, reopened, opened } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
     const faults = [...remote.faults]
     if (remote.held.length && !reopened) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
     const stopped = owner.conflict.value || !!owner.failure.value
     // The page says that a copy was restored, and sends it once the author has touched or kept it.
     if (!stopped && owner.dirty.value && !(owner.recovered.value && owner.recoveredUntouched.value)) faults.push('text is not saved and the page does not say so')
     if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
+    if (Number(owner.saved.value!.draftRevision) < opened && wrapper.find('.save-status').text() === 'Saved') faults.push('the page says Saved, and has seen a newer draft')
     if (owner.pendingSave.value) faults.push('a save without an answer is never settled')
     if (owner.recoveryOutcome.value.error || owner.failure.value?.detail?.startsWith('Recovery')) faults.push('the copy in this browser stops a save')
     const scheduled = remote.scheduled(), { draftRevision, schedule } = remote.post()

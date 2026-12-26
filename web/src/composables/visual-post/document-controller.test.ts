@@ -238,6 +238,21 @@ it('a revision conflict still blocks saving until it is resolved', async () => {
   expect(transport).toHaveBeenCalledTimes(1)
   await owner.dispose()
 })
+it('an answer older than the draft the page has read since does not settle the conflict', async () => {
+  let answered = false
+  const transport = async (flight: SaveFlight) => { if (!answered) { answered = true; throw new TypeError('Connection lost') } return postFixture(flight.requested.document, '2') }
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
+  owner.editMetadata({ summary: 'Mine' })
+  await owner.save({ category: 'journal', slug: 'a-story' })
+  owner.foundNewer(postFixture(documentFixture('Theirs'), '3'))
+  expect(owner.conflict.value).toBe(true)
+  expect(await owner.retry()).toMatchObject({ kind: 'saved' })
+  expect(owner.pendingSave.value).toBeUndefined()
+  expect(owner.conflict.value).toBe(true)
+  expect(owner.failure.value).toEqual({ code: 'conflict' })
+  expect(owner.dirty.value).toBe(true)
+  await owner.dispose()
+})
 it('reports a 401 save as the signed_out code', async () => {
   const transport = vi.fn(async () => { throw Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 }) })
   const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })

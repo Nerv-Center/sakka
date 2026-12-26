@@ -514,7 +514,7 @@ async function openReplaced(latest: PostDocumentState) {
   await settled()
   const current = owner.value
   if (!active || !current) return
-  if (current.dirty.value || current.pendingSave.value || composing()) { current.conflict.value = true; current.failure.value = { code: 'conflict' }; return }
+  if (current.dirty.value || current.pendingSave.value || composing()) { current.foundNewer(latest); return }
   reopen(current, latest)
 }
 async function resolveConflict() {

@@ -63,6 +63,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (scheduleOutdated.value) knownSchedule = state.schedule!.version
   }
   if (options.initial) compareSchedule(options.initial)
+  /** The newest draft version that the page has read or saved. */
+  let newest = options.initial?.draftRevision
   const recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
@@ -180,8 +182,10 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       if (result.kind === 'saved') {
         // The transport set it while the save ran, which the compiler does not follow.
         const answer = acknowledged as PostDocumentState | undefined
-        if (answer) { changes++; saved.value = answer; compareSchedule(answer) }
         snapshot.value = session.snapshot()
+        // A save sent again gets its first answer, and somebody else can have saved since.
+        if (answer && newest !== undefined && BigInt(answer.draftRevision) < BigInt(newest)) { conflict.value = true; failure.value = { code: 'conflict' }; return result }
+        if (answer) { changes++; newest = answer.draftRevision; saved.value = answer; compareSchedule(answer) }
         // Text of the restored copy that this save did not hold is still only here.
         conflict.value = false; recovered.value = recoveredUntouched.value && dirty.value
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
@@ -201,11 +205,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
-    changes++; recoveredUntouched.value = false
+    changes++; newest = latest.draftRevision; recoveredUntouched.value = false
     saved.value = latest; compareSchedule(latest); snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
     await flushRecovery()
     return true
   }
+  /** The page has read a draft that somebody else saved, and the author chooses between it and the text here. */
+  function foundNewer(latest: PostDocumentState) { newest = latest.draftRevision; conflict.value = true; failure.value = { code: 'conflict' } }
   const storageState = computed<'tab_only' | 'not_saved' | 'saved_here' | null>(() => recoveryOutcome.value.error !== undefined
     ? recoveryOutcome.value.fallback.saved ? 'tab_only' : 'not_saved'
     : recoveryCurrent.value && dirty.value ? 'saved_here' : null)
@@ -273,7 +279,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, scheduleOutdated, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, readStatus, setSchedule, saveEnded, knownSchedule: () => knownSchedule, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, foundNewer, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, readStatus, setSchedule, saveEnded, knownSchedule: () => knownSchedule, dispose,
     /** `schedule`: the version of the schedule an explicit save moves to its text, the one the writer has seen unless given. */
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit', schedule = knownSchedule) => execute(false, creation, kind, schedule), retry: () => execute(true) }
 }
