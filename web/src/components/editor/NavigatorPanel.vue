@@ -792,12 +792,13 @@ const TreeNode: Component = defineComponent({
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 8px 2px 8px;
+  padding: 2px 8px 2px 6px;
+  border-left: 2px solid transparent;
   line-height: 1.45;
 }
 .nav-tree :deep(.nav-tree-row.is-current) {
   background: var(--admin-accent-soft);
-  border-left: 2px solid var(--admin-accent);
+  border-left-color: var(--admin-accent);
 }
 .nav-tree :deep(.nav-tree-row:hover) { background: var(--admin-accent-soft); }
 .nav-tree :deep(.nav-tree-toggle) {

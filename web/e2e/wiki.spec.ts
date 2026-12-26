@@ -305,8 +305,9 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     const row = (slug: string) => page.locator(`[data-testid="nav-tree-node-${slug}"] > .nav-tree-row`)
     const left = async (slug: string) => (await row(slug).locator('.nav-tree-label').boundingBox())!.x
     expect(await left('child')).toBeGreaterThan(await left('parent'))
-    await expect(row('parent')).toHaveCSS('border-left-width', '2px')
-    await expect(row('child')).toHaveCSS('border-left-width', '0px')
+    const unmarked = 'rgba(0, 0, 0, 0)'
+    await expect(row('parent')).not.toHaveCSS('border-left-color', unmarked)
+    await expect(row('child')).toHaveCSS('border-left-color', unmarked)
   })
 
   // BLOCKED on an app bug in the live-autosave payload. Clearing the parent
