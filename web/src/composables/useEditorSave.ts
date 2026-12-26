@@ -94,9 +94,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   let unanswered: { asked: PostState, shown: string } | null = null
   /**
    * What the post was before a change after which an automatic save would give the text to more people, or null. While it is set,
-   * only a button saves: no automatic save, and no new address takes unsaved text along.
+   * only the button for that saves: no automatic save, and no other button takes unsaved text along.
    */
   let stateBeforeWait: PostState | null = null
+  /** How often a save found that the post had changed, and showed its new state. */
+  let changesShown = 0
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -167,6 +169,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     if (changed.publishAt && opts.publishAt.value && !opts.draft.value) changed.draft = true
     const state = { draft: post.draft, publishAt, visibility: post.visibility }
     takeState(state, key => !changed[key])
+    changesShown++
     opts.snapshotState(state)
     opts.blockedTime.value = post.schedule_blocked ? publishAt : null
     opts.limitedEditing.value = post.limited_editing === true
@@ -192,8 +195,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   /** Says that an automatic save did not run, in addition to an error that does not say so. */
   function showUnsaved(before: PostState) {
     const unsaved = i18n.global.t('editor.changesNotSaved')
-    if (!opts.error.value) showRefusal({ isAutomatic: true }, before, storedState())
-    else if (!opts.error.value.includes(unsaved)) autosaveError.value = unsaved
+    if (opts.error.value.includes(unsaved) || autosaveError.value.includes(unsaved)) return
+    if (opts.error.value) autosaveError.value = unsaved
+    else showRefusal({ isAutomatic: true }, before, storedState())
   }
 
   /**
@@ -372,18 +376,19 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   /**
    * Publishes a post that a publish time hides, or gives it another time. Text that is not saved yet is saved first;
    * when that fails, the post stays as it is. It also stays when a save that was still running finds that the post has
-   * changed: the button asked for what the form showed.
+   * changed, because the button asked for what the form showed, and while unsaved text waits for the button that saves it.
    */
   async function release(action: 'publish' | 'schedule', time?: string) {
     if ((!canSave.value && !pendingSave) || pendingRelease) return
     leaving = false
     releasing.value = true
     let target: RouteLocationRaw | undefined
-    const shown = storedState(), visibility = opts.visibility.value, waits = pendingSave !== null
+    const shown = storedState(), changesBefore = changesShown
     pendingRelease = (async () => {
       while (pendingSave) await pendingSave
       if (disposed) return
-      if (waits && (postChanged.value || opts.visibility.value !== visibility)) return showRefusal({ action }, shown, storedState())
+      if (changesShown !== changesBefore) return showRefusal({ action }, shown, storedState())
+      if (stateBeforeWait && opts.isDirty.value) return showRefusal({ action }, stateBeforeWait, storedState())
       const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
       if (opts.isDirty.value) {
         target = await run({ asked: { action, draft: false, publishAt: time ?? null, visibility: opts.visibility.value } })

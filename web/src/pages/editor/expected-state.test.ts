@@ -568,6 +568,45 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     expect([server.post.title, server.post.slug, onServer(), editor.errors.value]).toEqual([title, 'due', changed, [message]])
   })
 
+  it.each<[string, Partial<PostFull>]>([['made it a draft', { draft: true, publish_at: undefined }], ['set another time', { publish_at: other }]])('keeps the page as it is when somebody has %s before a press during the save', async (_, now) => {
+    for (const [act, message] of [[() => editor.requestPublish(), NOT_PUBLISHED], [schedule, NOT_SCHEDULED]] as const) {
+      const wrapper = await open(space, { publish_at: later })
+      const answer = await holdSave('One')
+      Object.assign(server.post, now)
+      const changed = onServer()
+      act()
+      await answer()
+      expect([server.post.title, onServer(), editor.errors.value]).toEqual(['One', changed, [message]])
+      wrapper.unmount()
+    }
+  })
+
+  it('does not send the text when a schedule dialog that was open during the refusal is confirmed', async () => {
+    await open(space, { publish_at: later })
+    editor.scheduleTime.value = '2099-05-05T10:00'
+    delete server.post.publish_at
+    await type('One', space)
+    expect([server.post.title, editor.errors.value]).toEqual(['Due', [CHANGED]])
+    const requests = updatePost.mock.calls.length
+    editor.confirmSchedule()
+    await flushPromises()
+    expect([updatePost.mock.calls.length, server.post.title, editor.errors.value]).toEqual([requests, 'Due', [`${NOT_SCHEDULED} ${UNSAVED}`]])
+    press()
+    await flushPromises()
+    schedule()
+    await flushPromises()
+    expect([server.post.title, onServer().publish_at !== null, editor.errors.value]).toEqual(['One', true, []])
+  })
+
+  it('keeps saying that the page has changed next to another error', async () => {
+    await open(space, { draft: true })
+    server.post.draft = false
+    await type('One', space)
+    editor.error.value = 'Could not upload the file.'
+    await type('Two', space)
+    expect(editor.errors.value).toEqual(['Could not upload the file.', CHANGED])
+  })
+
   it.each([['a new slug', () => editor.handleSlugRename('due-soon'), NOT_RENAMED], ['Schedule', schedule, NOT_SCHEDULED]])('says that text is not saved which was typed after %s was refused', async (_, act, message) => {
     await open(space, { publish_at: later })
     delete server.post.publish_at
@@ -592,7 +631,7 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     await type('One', space)
     delete server.post.publish_at
     await type('Two', space)
-    expect([server.post.title, editor.errors.value.at(-1)]).toEqual(['One', UNSAVED])
+    expect([server.post.title, editor.errors.value.at(-1)]).toEqual(['One', CHANGED])
   })
 })
 
