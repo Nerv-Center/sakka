@@ -83,6 +83,12 @@ mod api {
         fn revoked() {
             sakka::record("write after revocation");
         }
+        mod cancellation {
+            #[test]
+            fn dropped() {
+                sakka::record("write after cancellation");
+            }
+        }
     }
 }
 '''
@@ -152,14 +158,16 @@ class TestSplit(unittest.TestCase):
         result, binaries = self.run_part("--bin-tests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertCountEqual(binaries, ["binary", "binary isolated", "read access walk", "read access walk isolated",
-                                         "write after revocation", "media", "media s3"])
+                                         "write after revocation", "write after cancellation", "media", "media s3"])
         self.assertCountEqual(everything, others + binaries)
 
     def test_the_binary_test_groups_run_every_binary_test_once(self):
         # An isolated test inside a named group runs in the one-worker pass of
-        # the other group, not in its own group's parallel pass.
+        # the other group, not in its own group's parallel pass. The tests of a
+        # group inside another group's module run in the inner group alone.
         expected = {"read-access-walk": ["read access walk"],
                     "write-after-revocation": ["write after revocation"],
+                    "write-after-cancellation": ["write after cancellation"],
                     "other": ["binary", "binary isolated", "read access walk isolated", "media", "media s3"]}
         runs = []
         for group, tests in expected.items():
@@ -185,6 +193,7 @@ class TestSplit(unittest.TestCase):
         result, runs = self.run_part("--bin-tests", "other")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("write after revocation", runs)
+        self.assertIn("write after cancellation", runs)
 
     def test_a_test_target_outside_both_parts_stops_the_run(self):
         # An example with `test = true` runs in a plain `cargo test`, but neither part selects it.

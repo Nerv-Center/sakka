@@ -1,6 +1,7 @@
 # Sakka CI — the PostgreSQL backend tests: all of sakka-db, and the engine's
 # tests outside its binaries, against a PostgreSQL server. The binaries' unit
-# tests on PostgreSQL run only in `just check release` (ci/release-check.yml).
+# tests on PostgreSQL run in `just check release` (ci/release-check.yml) and,
+# when started by hand, on CircleCI (.circleci/config.yml).
 #
 # This workflow runs beside main.yml in the same pipeline, with its own
 # workspace, its own build and its own 60-minute limit on Codeberg. On a tag,
@@ -26,6 +27,7 @@ when:
         - 'scripts/**'
         - 'web/e2e/data/css-standard.json'
         - '.woodpecker/**'
+        - '.circleci/**'
         - 'ci/**'
       ignore_message: '[ALL]'
   - event: tag

@@ -1,10 +1,12 @@
-# Sakka release checks that run only in `just check release`.
+# Sakka release checks that `just check release` runs and Codeberg does not.
 #
 # Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
 # 229), and sakka-media's s3 clippy run and the tests of sakka without its
-# default features each need a build of their own.
+# default features each need a build of their own. CircleCI runs the binaries'
+# unit tests too: on SQLite for branches other than main, on PostgreSQL when
+# started by hand (.circleci/config.yml).
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of
@@ -43,7 +45,7 @@ steps:
 
   # The binaries' unit tests, mostly sakka's own, take most of the engine test
   # time. test-engine and test-engine-postgres build them and run every other
-  # test; these steps run them from the same target directory: the two modules
+  # test; these steps run them from the same target directory: the modules
   # named in BIN_TEST_GROUPS of scripts/_tests.py, and every other binary test
   # with the one-worker isolation pass.
 
@@ -69,6 +71,14 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - python3 scripts/_tests.py engine --bin-tests write-after-revocation
+    depends_on: [test-engine]
+
+  test-engine-write-after-cancellation:
+    image: rust:1.100.0-bookworm
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_tests.py engine --bin-tests write-after-cancellation
     depends_on: [test-engine]
 
   # sakka without its default features: no serve and no database backend.
@@ -106,6 +116,14 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
+    depends_on: [test-engine-postgres]
+
+  test-engine-postgres-write-after-cancellation:
+    image: rust:1.100.0-bookworm
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - python3 scripts/_tests.py postgres --bin-tests write-after-cancellation
     depends_on: [test-engine-postgres]
 
   # The editor's browser specs answer every server call from recorded data and

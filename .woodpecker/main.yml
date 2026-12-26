@@ -19,7 +19,9 @@
 #                       tests and clippy run with its s3 feature, and the browser
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. Every push of main needs a
-#                       passed local check of its tree.
+#                       passed local check of its tree. CircleCI runs the
+#                       binaries' unit tests on SQLite, with sakka-media's s3
+#                       tests, for other branches (.circleci/config.yml).
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check
 #                       its hits (scripts/_compile_cache.py).
@@ -81,6 +83,7 @@ variables:
           - 'scripts/**'
           - 'web/e2e/data/css-standard.json'
           - '.woodpecker/**'
+          - '.circleci/**'
           - 'ci/**'
         ignore_message: '[ALL]'
     - *compile_cache_runs

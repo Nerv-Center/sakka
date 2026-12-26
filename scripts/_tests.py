@@ -34,8 +34,8 @@ own target directory.
 The engine scope also runs sakka-media's tests with its s3 feature, which
 the workspace build leaves off: in a run without a part, and with
 --bin-tests other or all. Codeberg's test-engine step runs --no-bin-tests,
-so Codeberg never compiles that build; the local release check runs it
-with --bin-tests other.
+so Codeberg never compiles that build; the local release check and CircleCI
+run it with --bin-tests other.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -92,14 +92,17 @@ ENGINE_PROBE = ("-p", "sakka")
 PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
-# CI runs the binaries' unit tests in these groups, each in a step of its own
-# beside the others. A named group runs the tests whose names contain one of
-# its prefixes; OTHER_BIN_TESTS runs every test no named group selects, and
-# the one-worker pass for every isolated test, named groups included. Move a
-# module here when its tests make one group much longer than the rest.
+# The binaries' unit tests run in these groups: in the local release check each
+# in a step of its own, on CircleCI divided among a few machines. A named group
+# runs the tests whose names contain one of its prefixes, except those of a
+# group inside its module; OTHER_BIN_TESTS runs every test no named group
+# selects, and the one-worker pass for every isolated test, named groups
+# included. Move a module here when its tests make one group much longer than
+# the rest.
 BIN_TEST_GROUPS = {
     "read-access-walk": ("api::read_access_walk::",),
     "write-after-revocation": ("api::write_after_revocation::",),
+    "write-after-cancellation": ("api::write_after_revocation::cancellation::",),
 }
 ALL_BIN_TESTS = "all"
 OTHER_BIN_TESTS = "other"
@@ -157,8 +160,10 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         named = tuple(prefix for prefixes in BIN_TEST_GROUPS.values() for prefix in prefixes)
         return run_rust_tests(threads, selection, env, exclude=named)
     include = BIN_TEST_GROUPS[group]
+    inner = tuple(prefix for name, prefixes in BIN_TEST_GROUPS.items() if name != group
+                  for prefix in prefixes if prefix.startswith(include))
     result = subprocess.run(["cargo", "test", *selection, "--locked", "--", "--list", "--format", "terse",
-                             *include, *skip_arguments(ISOLATED_FILTERS)],
+                             *include, *skip_arguments((*ISOLATED_FILTERS, *inner))],
                             cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, text=True)
     if result.returncode != 0:
         return result.returncode
@@ -166,7 +171,7 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         print(f"No test of the binaries matches {' or '.join(include)}: the {group} group would run none.",
               "Update BIN_TEST_GROUPS in scripts/_tests.py.", file=sys.stderr)
         return 1
-    return run_rust_tests(threads, selection, env, include=include, isolated_pass=False)
+    return run_rust_tests(threads, selection, env, include=include, exclude=inner, isolated_pass=False)
 
 
 def test_executables(command: list[str]) -> set[str] | None:

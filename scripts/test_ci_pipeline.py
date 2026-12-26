@@ -113,14 +113,16 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_codeberg_runs_none_of_the_local_only_steps(self):
         # The heavy server suites and the browser tests ran past Codeberg's
-        # 60-minute limit with everything else (pipeline 229). They run only in
+        # 60-minute limit with everything else (pipeline 229). They run in
         # `just check release`, which reads them from the local-only file, as
         # do sakka-media's s3 clippy run and the tests of sakka without its
         # default features, which each need a build of their own.
         self.assertEqual({'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                          'test-engine-write-after-cancellation',
                           'test-engine-no-features',
                           'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
-                          'test-engine-postgres-write-after-revocation', 'test-editor-browser', 'test-browser',
+                          'test-engine-postgres-write-after-revocation',
+                          'test-engine-postgres-write-after-cancellation', 'test-editor-browser', 'test-browser',
                           'check-clippy-local'},
                          set(self.local_only))
         self.assertEqual(set(), set(self.local_only) & set(self.all_steps))
@@ -599,7 +601,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_checks_and_original_commands(self):
         generated = local_pipeline(self.workflows)
         self.assertEqual(list(CHECKS), list(generated['steps']))
-        self.assertEqual(25, len(CHECKS))
+        self.assertEqual(27, len(CHECKS))
         previous = None
         for name, step in generated['steps'].items():
             original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.all_steps[name]
@@ -695,7 +697,8 @@ class PipelineTests(unittest.TestCase):
         postgres_steps = sorted(name for name, arguments in runner_arguments(steps).items()
                                 if arguments.scope == 'postgres')
         self.assertEqual(['test-database-postgres', 'test-engine-postgres', 'test-engine-postgres-bins',
-                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'],
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-cancellation',
+                          'test-engine-postgres-write-after-revocation'],
                          postgres_steps)
         for name in postgres_steps:
             installs = [shlex.split(command) for command in steps[name]['commands'] if 'apt-get install' in command]
@@ -715,8 +718,10 @@ class PipelineTests(unittest.TestCase):
                     engine_steps.add(name)
         self.assertEqual(['build-amd64', 'check-clippy', 'check-clippy-local', 'test-engine', 'test-engine-bins',
                           'test-engine-no-features', 'test-engine-postgres', 'test-engine-postgres-bins',
-                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation',
-                          'test-engine-read-access-walk', 'test-engine-write-after-revocation'],
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-cancellation',
+                          'test-engine-postgres-write-after-revocation',
+                          'test-engine-read-access-walk', 'test-engine-write-after-cancellation',
+                          'test-engine-write-after-revocation'],
                          sorted(engine_steps))
         for name in sorted(engine_steps):
             installs = [shlex.split(command) for command in self.all_steps[name]['commands']
@@ -728,8 +733,9 @@ class PipelineTests(unittest.TestCase):
         cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',
                        'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                       'test-engine-write-after-cancellation',
                        'test-engine-no-features', 'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
-                       'test-engine-postgres-write-after-revocation',
+                       'test-engine-postgres-write-after-revocation', 'test-engine-postgres-write-after-cancellation',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         cargo_steps |= {'restore-compile-cache', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
         # The Rust image steps that run no Cargo command.

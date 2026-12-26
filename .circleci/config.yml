@@ -2,32 +2,61 @@
 #
 # Codeberg's pipeline (.woodpecker/) skips these tests because they took it
 # past its 60-minute limit; `just check release` runs them from
-# ci/release-check.yml. Here every group of BIN_TEST_GROUPS in
-# scripts/_tests.py runs on a machine of its own, for each branch pushed to
-# Codeberg. These jobs only test: they need no secret, and nothing is released
-# or published from here.
+# ci/release-check.yml, and every push of main needs that check to have passed.
+# Here the SQLite tests run for each other branch pushed to Codeberg. The
+# PostgreSQL tests take several times as long, so they run only when someone
+# starts a pipeline in CircleCI with the parameter postgres set to true. These
+# jobs only test: they need no secret, and nothing is released or published
+# from here.
+#
+# Every machine compiles sakka first, about 9 minutes, and CircleCI charges for
+# machine time. So the groups of BIN_TEST_GROUPS in scripts/_tests.py share a
+# machine as far as CircleCI's limit of an hour per job allows.
 version: 2.1
+
+parameters:
+  postgres:
+    type: boolean
+    default: false
 
 commands:
   # Ends the job as passed when the branch changes nothing the tests are built
-  # from. main always runs them, and so does a checkout that has no merge base.
+  # from. A checkout that has no merge base with main runs them.
   stop-without-rust-changes:
     steps:
       - run:
           name: Look for changes to the tests' inputs
           command: |
             base="$(git merge-base origin/main HEAD || true)"
-            if [ -z "$base" ] || [ "$CIRCLE_BRANCH" = main ]; then exit 0; fi
+            if [ -z "$base" ]; then exit 0; fi
             if git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo \
                 scripts web/e2e/data/css-standard.json .circleci; then
               echo "No change to the tests' inputs since $base"
               circleci-agent step halt
             fi
 
+  # Runs every group even when an earlier one failed.
+  test-groups:
+    parameters:
+      scope:
+        type: string
+      groups:
+        type: string
+    steps:
+      - run:
+          name: Test
+          command: |
+            failed=0
+            for group in << parameters.groups >>; do
+              python3 scripts/_tests.py << parameters.scope >> --bin-tests "$group" || failed=1
+            done
+            exit "$failed"
+          no_output_timeout: 30m
+
 jobs:
   test-engine-bins:
     parameters:
-      group:
+      groups:
         type: string
     docker:
       - image: rust:1.100.0-bookworm
@@ -40,14 +69,13 @@ jobs:
       - checkout
       - stop-without-rust-changes
       - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
-      - run:
-          name: Test
-          command: python3 scripts/_tests.py engine --bin-tests << parameters.group >>
-          no_output_timeout: 30m
+      - test-groups:
+          scope: engine
+          groups: << parameters.groups >>
 
   test-engine-postgres-bins:
     parameters:
-      group:
+      groups:
         type: string
     docker:
       - image: rust:1.100.0-bookworm
@@ -71,16 +99,26 @@ jobs:
       - stop-without-rust-changes
       - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - run: timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - run:
-          name: Test
-          command: python3 scripts/_tests.py postgres --bin-tests << parameters.group >>
-          no_output_timeout: 30m
+      - test-groups:
+          scope: postgres
+          groups: << parameters.groups >>
 
 workflows:
   binary-tests:
+    unless: << pipeline.parameters.postgres >>
     jobs:
-      - test-engine-bins: &every-group
+      - test-engine-bins:
           matrix:
             parameters:
-              group: [read-access-walk, write-after-revocation, other]
-      - test-engine-postgres-bins: *every-group
+              groups: [read-access-walk write-after-revocation write-after-cancellation other]
+          filters:
+            branches:
+              ignore: main
+
+  postgres-binary-tests:
+    when: << pipeline.parameters.postgres >>
+    jobs:
+      - test-engine-postgres-bins:
+          matrix:
+            parameters:
+              groups: [read-access-walk other, write-after-revocation, write-after-cancellation]
