@@ -54,7 +54,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
   /** The version of the schedule the writer has seen. An explicit save moves only that one to its text. */
-  let knownSchedule = options.scheduleUnseen ? undefined : options.initial?.schedule?.version
+  let knownSchedule: string | null = options.scheduleUnseen ? null : options.initial?.schedule?.version ?? null
   /** Whether a schedule the writer had not seen waits to publish the post without its latest text. */
   const missedSchedule = ref(false)
   watch(saved, state => {
@@ -160,16 +160,16 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       historyGroup: `metadata:${Object.keys(patch).sort().join(',')}` })
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
-  function saveMode(kind: SaveKind): SaveMode {
-    return { kind, editSession: options.editSession, ...(knownSchedule === undefined ? {} : { expectedScheduleVersion: knownSchedule }) }
+  function saveMode(kind: SaveKind, schedule: string | null): SaveMode {
+    return { kind, editSession: options.editSession, ...(schedule === null ? {} : { expectedScheduleVersion: schedule }) }
   }
-  async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
+  async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit', schedule = knownSchedule): Promise<SaveResult | undefined> {
     if (disposed || stopped || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
     busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
-        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, saveMode(kind))
+        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, saveMode(kind, schedule))
       if (disposed || stopped) return result
       if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) { wroteCopy = true; copiedAt.value = Date.now() }
       lastResult.value = result
@@ -267,5 +267,6 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, missedSchedule: readonly(missedSchedule), pendingSave,
     recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, setSchedule, saveEnded, knownSchedule: () => knownSchedule, dispose,
-    save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
+    /** `schedule`: the version of the schedule an explicit save moves to its text, the one the writer has seen unless given. */
+    save: (creation: SaveCreationContext, kind: SaveKind = 'explicit', schedule = knownSchedule) => execute(false, creation, kind, schedule), retry: () => execute(true) }
 }

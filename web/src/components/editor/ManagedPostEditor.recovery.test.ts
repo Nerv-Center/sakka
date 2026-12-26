@@ -44,7 +44,7 @@ it('shows restored changes with Discard them, which loads the last saved draft',
   await discard(wrapper)!.trigger('click')
   await flushPromises()
   expect(getPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post)
-  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Saved on the server'), '2')]])
+  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Saved on the server'), '2'), false]])
   expect(await storage.read(postKey)).toBeUndefined()
 })
 
@@ -56,7 +56,7 @@ it('Discard them on a post that was never saved starts an empty draft', async ()
   await discard(wrapper)!.trigger('click')
   await flushPromises()
   expect(getPostDocument).not.toHaveBeenCalled()
-  expect(wrapper.emitted('restored')).toEqual([[undefined]])
+  expect(wrapper.emitted('restored')).toEqual([[undefined, false]])
   expect(await storage.read(draftKey)).toBeUndefined()
 })
 

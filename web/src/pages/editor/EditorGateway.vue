@@ -113,10 +113,10 @@ function saved(state: PostDocumentState) {
 }
 /**
  * Opens the given saved draft in a new editor. Without one, a post never saved as a record opens again from the start.
- * `lacksText`: a waiting schedule publishes the post without that draft's text, which the new editor then says.
+ * `unseen`: the author has not seen the schedule of that draft, so the new editor says when it lacks the draft's text.
  */
-async function restored(state: PostDocumentState | undefined, lacksText = false) {
-  if (state) { initial.value = markRaw(state); scheduleUnseen.value = lacksText; editorKey.value++; return }
+async function restored(state: PostDocumentState | undefined, unseen = false) {
+  if (state) { initial.value = markRaw(state); scheduleUnseen.value = unseen; editorKey.value++; return }
   if (!route.params.slug) {
     // A new draft id, so the next editor reads no copy. The move is internal: no leave check, no second load.
     const query = { ...route.query, draft: crypto.randomUUID() }

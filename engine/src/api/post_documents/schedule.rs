@@ -26,7 +26,7 @@ fn error(queue: &Arc<BuildQueue>, e: DocumentError) -> AuthoringError {
         DocumentError::Conflict => AuthoringError::new(
             StatusCode::CONFLICT,
             "conflict",
-            "Schedule changed. Reload the schedule.",
+            "The schedule was changed in the meantime.",
         ),
         other => refuse_action(queue, other),
     }

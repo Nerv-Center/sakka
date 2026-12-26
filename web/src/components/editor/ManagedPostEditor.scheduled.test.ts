@@ -5,7 +5,7 @@ import { markRaw } from 'vue'
 import type { PostDocumentState, PostSchedule, SaveFlight } from '../../editor/visual/save-flight'
 import { HttpError } from '../../api/http-error'
 import { deferred, documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
-import { api, clickSave, editorStub, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { api, clickSave, editorStub, hoisted, mountEditor, notice, server, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -134,7 +134,7 @@ it('cancelling the schedule takes the notice away', async () => {
   expect(notice(wrapper)).toBe('Schedule cancelled')
 })
 
-it.each([['without', '1', true], ['with', '2', false]] as const)('a restore whose answer has a schedule %s the restored text tells the page', async (_, savedRevision, unseen) => {
+it.each([['without', '1'], ['with', '2']] as const)('a restore whose answer has a schedule %s the restored text tells the page that the author has not seen it', async (_, savedRevision) => {
   vi.stubGlobal('confirm', vi.fn(() => true))
   const { schedule } = scheduledElsewhere()
   const restored = { ...postFixture(documentFixture('Restored version'), '2'), schedule: { ...schedule, savedRevision } }
@@ -142,7 +142,7 @@ it.each([['without', '1', true], ['with', '2', false]] as const)('a restore whos
   const { wrapper } = await mountEditor(markRaw(postFixture()))
   await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
   wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', { publishedVersion: 4 }); await flushPromises()
-  expect(wrapper.emitted('restored')).toEqual([[restored, unseen]])
+  expect(wrapper.emitted('restored')).toEqual([[restored, true]])
 })
 
 it('the editor opened after such a restore says it, and saving includes the text', async () => {
@@ -208,13 +208,13 @@ it('a restore that keeps the local text shows its own message and the notice', a
 
 /** The page after an automatic save brought a schedule of older text. */
 async function missedOnScreen() {
-  const server = scheduledElsewhere()
+  const elsewhere = scheduledElsewhere()
   const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Unfinished' })
   await waitForAutomaticSave()
   expect(missed(wrapper)).toBe(true)
-  return { ...server, wrapper, owner }
+  return { ...elsewhere, wrapper, owner }
 }
 
 it('the notice goes when another tab cancelled the schedule', async () => {
@@ -244,30 +244,146 @@ it('the notice does not cover that the deletion is queued', async () => {
   expect(missed(wrapper)).toBe(true)
 })
 
-/** Ctrl+S pressed twice while an automatic save waits for its answer, which `answer` gives. */
-async function savePressedWhileSaving() {
-  const { flights } = scheduledElsewhere(), save = hoisted.transport, held = deferred<void>()
+/** Presses Ctrl+S, which reaches the page from the element the author types in. */
+async function press(wrapper: VueWrapper, options: KeyboardEventInit = {}) {
+  await wrapper.get('main').trigger('keydown', { key: 's', ctrlKey: true, ...options }); await flushPromises()
+}
+/** Holds back the answer to the next save until `answer`, which loses it when given `lost`. */
+function heldAnswer() {
+  const save = hoisted.transport, held = deferred<void>()
   hoisted.transport = async flight => { hoisted.transport = save; const state = await save(flight); await held.promise; return state }
-  const mounted = await mountEditor(markRaw(postFixture()))
+  return async (lost?: 'lost') => {
+    if (lost) held.reject(new TypeError('Failed to fetch')); else held.resolve()
+    await flushPromises()
+  }
+}
+/** An unfinished change whose automatic save waits for its answer, on a post that another tab scheduled or whose schedule is on screen. */
+async function savingAutomatically(onScreen = false) {
+  const elsewhere = scheduledElsewhere(), answer = heldAnswer()
+  const mounted = await mountEditor(markRaw({ ...postFixture(), schedule: onScreen ? { ...elsewhere.schedule } : null }))
   vi.useFakeTimers()
   mounted.owner.editMetadata({ summary: 'Unfinished' })
   await waitForAutomaticSave()
-  for (let press = 0; press < 2; press++) { await mounted.wrapper.get('main').trigger('keydown', { key: 's', ctrlKey: true }); await flushPromises() }
-  expect(flights).toHaveLength(1)
-  return { ...mounted, flights, answer: async () => { held.resolve(); await flushPromises() } }
+  expect(elsewhere.flights).toHaveLength(1)
+  return { ...elsewhere, ...mounted, answer }
 }
+const kinds = (flights: SaveFlight[]) => flights.map(flight => flight.mode?.kind)
 
-it('Ctrl+S during an automatic save saves once after it', async () => {
-  const { flights, answer } = await savePressedWhileSaving()
+it('Ctrl+S pressed twice during an automatic save saves once after it, and does not move the schedule its answer brings', async () => {
+  const { wrapper, flights, schedule, answer } = await savingAutomatically()
+  await press(wrapper); await press(wrapper)
+  expect(flights).toHaveLength(1)
   await answer()
-  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic', 'explicit'])
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  expect(known(flights)).toEqual([undefined, undefined])
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
+  await press(wrapper)
+  expect(schedule.savedRevision).toBe('2')
+  expect(missed(wrapper)).toBe(false)
 })
 
-it.each(['unmount', 'canLeave', 'canSignOut', 'stopForSignOut'] as const)('Ctrl+S during an automatic save sends nothing after %s', async step => {
-  vi.stubGlobal('confirm', vi.fn(() => true))
-  const { wrapper, flights, answer } = await savePressedWhileSaving()
+it('Ctrl+S pressed twice saves once', async () => {
+  const { flights, schedule } = scheduledElsewhere(), answer = heldAnswer()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper); await press(wrapper)
+  await answer()
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
+})
+
+it('Ctrl+S again after more typing saves that text too, and does not move the schedule the first answer brings', async () => {
+  const { flights, schedule } = scheduledElsewhere(), answer = heldAnswer()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper)
+  owner.editMetadata({ summary: 'More' })
+  await press(wrapper)
+  await answer()
+  expect(kinds(flights)).toEqual(['explicit', 'explicit'])
+  expect(known(flights)).toEqual([undefined, undefined])
+  expect(owner.dirty.value).toBe(false)
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
+})
+
+it('a press that the source editor has handled, or a held key, does not save again', async () => {
+  const { flights } = scheduledElsewhere()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Unfinished' })
+  const writing = wrapper.findComponent({ name: 'WritingEditor' })
+  // CodeMirror runs its own Ctrl+S, prevents the browser's and lets the event go on.
+  writing.element.addEventListener('keydown', (event: Event) => { event.preventDefault(); writing.vm.$emit('save') })
+  writing.element.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }))
+  await flushPromises()
+  await press(wrapper, { repeat: true })
+  expect(kinds(flights)).toEqual(['explicit'])
+})
+
+it.each(['unmount', 'stopForSignOut'] as const)('Ctrl+S during an automatic save sends nothing after %s', async step => {
+  const { wrapper, flights, answer } = await savingAutomatically()
+  await press(wrapper)
   if (step === 'unmount') wrapper.unmount()
-  else void (wrapper.vm as unknown as Record<typeof step, () => unknown>)[step]()
+  else (wrapper.vm as unknown as Record<typeof step, () => void>)[step]()
   await answer()
   expect(flights).toHaveLength(1)
+})
+
+it.each(['canLeave', 'canSignOut'] as const)('%s waits for the save that Ctrl+S asked for during an automatic save', async step => {
+  const { wrapper, flights, schedule, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  const allowed = (wrapper.vm as unknown as Record<typeof step, () => Promise<boolean>>)[step]()
+  await answer()
+  expect(await allowed).toBe(true)
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it.each(['by itself', 'with Ctrl+S'] as const)('an automatic save without an answer is sent again %s, then the save the author asked for', async way => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically(true)
+  if (way === 'by itself') await press(wrapper)
+  await answer('lost')
+  expect(owner.pendingSave.value?.mode?.kind).toBe('automatic')
+  if (way === 'by itself') { await vi.advanceTimersByTimeAsync(10_000); await flushPromises() }
+  else await press(wrapper)
+  expect(kinds(flights)).toEqual(['automatic', 'automatic', 'explicit'])
+  expect(known(flights).at(-1)).toBe('1')
+  expect(schedule.savedRevision).toBe('2')
+  expect(owner.pendingSave.value).toBeFalsy()
+})
+
+it('an automatic save without an answer is only sent again when the author asked for nothing', async () => {
+  const { flights, answer } = await savingAutomatically(true)
+  await answer('lost')
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(kinds(flights)).toEqual(['automatic', 'automatic'])
+})
+
+it('the schedule dialog replaces the schedule on screen when it opened, not one an automatic save brought since', async () => {
+  const { wrapper, latest, answer } = await savingAutomatically()
+  const sent: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)))
+    return new Response(JSON.stringify({ code: 'conflict', error: 'The schedule was changed in the meantime.' }), { status: 409 })
+  }))
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule'); await flushPromises()
+  await answer()
+  server.post = latest()
+  await wrapper.get('input[type="datetime-local"]').setValue('2099-01-01T10:00')
+  await wrapper.findAll('.modal-actions button').find(item => item.text() === 'Schedule')!.trigger('click'); await flushPromises()
+  expect(sent.map(body => body.expectedScheduleVersion)).toEqual([null])
+  expect(notice(wrapper)).toContain('The schedule was changed in the meantime.')
+})
+
+it('a newer draft that replaces the page brings a schedule the author has not seen', async () => {
+  const { schedule } = scheduledElsewhere()
+  const newer = { ...postFixture(documentFixture('Theirs'), '3'), schedule: { ...schedule, savedRevision: '2' } }
+  api.getPostDocument.mockResolvedValueOnce(newer)
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  await wrapper.findComponent({ name: 'PublishDialog' }).findAll('.modal-actions button').find(item => item.text() === 'Publish')!.trigger('click'); await flushPromises()
+  expect(wrapper.emitted('restored')).toEqual([[newer, true]])
 })

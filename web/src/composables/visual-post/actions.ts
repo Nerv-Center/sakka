@@ -130,24 +130,27 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : undefined
       if (typeof status === 'number' && [400, 403, 404, 409, 413, 422].includes(status)) { pending.value = undefined; if (flight.kind === 'delete') removing.value = false }
       const refusal = reason instanceof HttpError && reason.status === 409 ? reason.code : undefined
+      if (flight.kind === 'schedule' && status === 409) void refreshStatus(flight.postId)
       failure.value = refusal === 'live_changed' ? { code: 'live_changed' }
         : refusal === 'file_being_renamed' ? { code: owner.dirty.value ? 'server' : 'saved_server', detail: toErrorMessage(reason), retry: true }
         : { code: flight.kind === 'delete' ? 'delete_unconfirmed' : flight.kind === 'unpublish' ? 'unpublish_unconfirmed' : 'saved_server', detail: toErrorMessage(reason) }
     }
   }
-  async function begin(kind: 'publish' | 'schedule', dueAt?: string, options: PublishOptions = {}) {
+  /**
+   * `replaced`: the version of the schedule the author has seen, which a new time replaces. The server refuses when another one
+   * waits by then, which the save in `capture` can bring.
+   */
+  async function begin(kind: 'publish' | 'schedule', dueAt?: string, options: PublishOptions = {}, replaced = owner.saved.value?.schedule?.version ?? null) {
     if (busy.value || disposed || removing.value || removed.value) return
     if (pending.value) { failure.value = { code: 'request_pending' }; return }
     busy.value = true; failure.value = null; notice.value = null
     try {
-      // Read before the save in `capture`, which can bring a schedule the author has not seen; the server then refuses.
-      const scheduleVersion = owner.saved.value?.schedule?.version ?? null
       const captured = await capture()
       if (!captured || disposed) return
       const requestId = crypto.randomUUID()
       if (kind === 'schedule') {
         if (!dueAt || !Number.isFinite(Date.parse(dueAt))) { failure.value = { code: 'choose_time' }; return }
-        pending.value = { ...captured, requestId, kind, dueAt: new Date(dueAt).toISOString(), scheduleVersion }
+        pending.value = { ...captured, requestId, kind, dueAt: new Date(dueAt).toISOString(), scheduleVersion: replaced }
       } else pending.value = { ...captured, requestId, kind, options }
       await send()
     } finally { busy.value = false }
@@ -178,8 +181,11 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       const version = saved.schedule.version
       const schedule = await gate(() => (transport.cancel ?? cancelPostSchedule)(saved.postId, version))
       if (!disposed && owner.saved.value?.postId === saved.postId) { owner.setSchedule(schedule); notice.value = { action: 'schedule', state: 'cancelled' }; void refreshStatus(saved.postId) }
-    } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
-    finally { busy.value = false }
+    } catch (reason) {
+      if (disposed) return
+      if (reason instanceof HttpError && reason.status === 409) void refreshStatus(saved.postId)
+      failure.value = { code: 'server', detail: toErrorMessage(reason) }
+    } finally { busy.value = false }
   }
   /** Checks the status of a publication again once the author is signed in again; does nothing when no check is waiting. */
   function resumeStatus() {
@@ -187,6 +193,6 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     pausedStatus = undefined
     if (paused && !disposed) void paused()
   }
-  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string) => begin('schedule', dueAt), retry, cancelSchedule, resumeStatus,
+  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string, replaced?: string | null) => begin('schedule', dueAt, undefined, replaced), retry, cancelSchedule, resumeStatus,
     dispose() { disposed = true; stopStatus() } }
 }

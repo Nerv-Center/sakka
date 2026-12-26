@@ -91,7 +91,7 @@ it('Use the published version discards the draft, and Cancel changes nothing', a
   await click(wrapper, 'Show changes')
   comparisonDialog(wrapper).vm.$emit('discard'); await flushPromises()
   expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '1')
-  expect(wrapper.emitted('restored')).toEqual([[changedState(4, false)]])
+  expect(wrapper.emitted('restored')).toEqual([[changedState(4, false), false]])
 })
 
 /** Publishes from the Publish dialog with `note`; the publish is refused because the live copy changed. */

@@ -89,6 +89,23 @@ it('schedules in place of the schedule on screen, not one its own save brings', 
   expect(owner.missedSchedule.value).toBe(true)
   actions.dispose(); await owner.dispose()
 })
+it.each(['schedule', 'cancel'] as const)('reads the schedule again after a refused %s, so the next attempt names it', async action => {
+  const on = (version: string) => ({ version, savedRevision: '1', state: 'waiting' as const, dueAt: '2030-01-01T12:00:00Z', operationId: null })
+  let current = on('1')
+  const answer = async (version: string | null) => { if (version !== current.version) throw new HttpError('The schedule was changed in the meantime.', 409, 'conflict'); return current }
+  const schedule = vi.fn(async (_post: string, _revision: string, version: string | null) => answer(version)), cancel = vi.fn(async (_post: string, version: string) => answer(version))
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: { ...postFixture(), schedule: current }, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { gate: openGate, document: unchanged(owner), schedule, cancel },
+    { onSucceeded: async () => { owner.updateStatus({ ...postFixture(), schedule: current }) } })
+  const attempt = async () => { await (action === 'schedule' ? actions.schedule('2030-02-01T12:00:00Z') : actions.cancelSchedule()); await vi.waitFor(() => expect(actions.busy.value).toBe(false)) }
+  current = on('2')
+  await attempt()
+  expect(actions.failure.value).toMatchObject({ detail: 'The schedule was changed in the meantime.' })
+  expect(owner.saved.value?.schedule?.version).toBe('2')
+  await attempt()
+  expect(actions.failure.value).toBeNull()
+  actions.dispose(); await owner.dispose()
+})
 it('knows the schedule it set, so typing after it brings no notice and Save draft moves it', async () => {
   const own = { version: '1', savedRevision: '1', state: 'waiting' as const, dueAt: '2030-01-01T12:00:00Z', operationId: null }, flights: SaveFlight[] = []
   const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()),

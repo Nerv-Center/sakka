@@ -143,7 +143,7 @@ it.each([['Publish', publish], ['Schedule', schedule]] as const)('%s in an edito
   server.post = renamedDraft()
   await run(wrapper)
   expect(calls()).toHaveLength(0); expect(sent).toHaveLength(0)
-  expect(wrapper.emitted('restored')).toEqual([[renamedDraft()]])
+  expect(wrapper.emitted('restored')).toEqual([[renamedDraft(), false]])
 })
 
 it('Publish with unsaved text over a changed draft shows the conflict choice and keeps the text', async () => {
