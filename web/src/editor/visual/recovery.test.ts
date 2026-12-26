@@ -233,8 +233,11 @@ describe('whole-document recovery', () => {
     expect(await recovery.beginSave(postKey, flight, later)).toMatchObject({ saved: false })
     storage.failure = undefined
     expect((await recovery.readRecovery(postKey)).record).toEqual({ ...later, pendingSave: flight })
-    expect(await recovery.beginSave(postKey, flight, later)).toMatchObject({ saved: true })
-    expect([...storage.records.values()]).toEqual([{ ...later, pendingSave: flight }])
+    const typed = { ...later, snapshot: { revision: 9, document: document('Typed since') } }
+    expect(await recovery.saveRecovery(postKey, typed)).toMatchObject({ saved: true })
+    expect([...storage.records.values()]).toEqual([{ ...typed, pendingSave: flight }])
+    expect(await recovery.beginSave(postKey, flight, typed)).toMatchObject({ saved: true })
+    expect([...storage.records.values()]).toEqual([{ ...typed, pendingSave: flight }])
   })
 
   it('retains exact bytes in memory when atomic rekey fails', async () => {

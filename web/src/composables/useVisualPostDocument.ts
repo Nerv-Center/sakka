@@ -65,6 +65,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   if (options.initial) compareSchedule(options.initial)
   /** The newest draft version that the page has read or saved. */
   let newest = options.initial?.draftRevision
+  function seen(revision: string) { if (newest === undefined || BigInt(revision) > BigInt(newest)) newest = revision }
   const recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
@@ -184,8 +185,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         const answer = acknowledged as PostDocumentState | undefined
         snapshot.value = session.snapshot()
         // A save sent again gets its first answer, and somebody else can have saved since.
-        if (answer && newest !== undefined && BigInt(answer.draftRevision) < BigInt(newest)) { conflict.value = true; failure.value = { code: 'conflict' }; return result }
-        if (answer) { changes++; newest = answer.draftRevision; saved.value = answer; compareSchedule(answer) }
+        if (answer && newest !== undefined && BigInt(answer.draftRevision) < BigInt(newest)) {
+          conflict.value = true; failure.value = { code: 'conflict' }
+          // The save has removed the browser copy, and this text is not the draft.
+          await flushRecovery()
+          return result
+        }
+        if (answer) { changes++; seen(answer.draftRevision); saved.value = answer; compareSchedule(answer) }
         // Text of the restored copy that this save did not hold is still only here.
         conflict.value = false; recovered.value = recoveredUntouched.value && dirty.value
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
@@ -205,13 +211,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
-    changes++; newest = latest.draftRevision; recoveredUntouched.value = false
+    changes++; seen(latest.draftRevision); recoveredUntouched.value = false
     saved.value = latest; compareSchedule(latest); snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
     await flushRecovery()
     return true
   }
   /** The page has read a draft that somebody else saved, and the author chooses between it and the text here. */
-  function foundNewer(latest: PostDocumentState) { newest = latest.draftRevision; conflict.value = true; failure.value = { code: 'conflict' } }
+  function foundNewer(latest: PostDocumentState) { seen(latest.draftRevision); conflict.value = true; failure.value = { code: 'conflict' } }
   const storageState = computed<'tab_only' | 'not_saved' | 'saved_here' | null>(() => recoveryOutcome.value.error !== undefined
     ? recoveryOutcome.value.fallback.saved ? 'tab_only' : 'not_saved'
     : recoveryCurrent.value && dirty.value ? 'saved_here' : null)
@@ -255,6 +261,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   function updateStatus(state: PostDocumentState) {
     const current = saved.value
     if (disposed || !current || state.postId !== current.postId) return
+    seen(state.draftRevision)
     saved.value = { ...current, status: state.status, liveVersion: state.liveVersion, publishedRevision: state.publishedRevision, schedule: state.schedule, addressFollowsTitle: state.addressFollowsTitle }
     compareSchedule(state)
   }

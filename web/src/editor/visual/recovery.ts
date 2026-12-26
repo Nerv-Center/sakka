@@ -42,6 +42,8 @@ const outcome = (operation: RecoveryOutcome['operation'], saved: boolean, memory
 export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage()): RecoveryStore {
   let scope: RecoveryScope | null = null, epoch = 0, queue: Promise<unknown> = Promise.resolve()
   const memory = new Map<string, Entry>(), adoptions = new Map<string, Adoption>()
+  /** Requests that storage could not take when their save began. They have not gone out, and the next write brings them along. */
+  const unstored = new Map<string, SaveFlight>()
   function assertScope(key: RecoveryKey, token = epoch): number {
     if (!scope || !key || token !== epoch || key.userId !== scope.userId || key.space !== scope.space) throw new RecoveryError('scope')
     validateKey(key); return epoch
@@ -70,7 +72,9 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       assertScope(key, token)
       const currentName = encoded(key)
       try {
-        const actual = await storage.write(currentName, adoptedRecord(key, entry.record!), update)
+        const left = unstored.get(currentName), begins = update ?? (left && same(entry.record!.pendingSave, left) ? { kind: 'begin' as const, flight: left } : undefined)
+        const actual = await storage.write(currentName, adoptedRecord(key, entry.record!), begins)
+        if (begins?.kind === 'begin') unstored.delete(currentName)
         forKey(effectiveKey(key), actual)
         if (update?.kind === 'reject') {
           const latest = memory.get(currentName)
@@ -85,6 +89,7 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
           if (prior) memory.set(currentName, prior); else memory.delete(currentName)
           throw error
         }
+        if (update?.kind === 'begin') unstored.set(currentName, update.flight)
         if (update?.kind === 'reject') entry.record = mergeRecoveryRecord(prior?.record ?? undefined, input)
         entry.outcome = outcome('save', false, true, error)
       }

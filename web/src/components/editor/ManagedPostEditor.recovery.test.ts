@@ -78,10 +78,10 @@ async function openedOnNewerDraft(pending: boolean, transport: (flight: SaveFlig
   const flights: SaveFlight[] = []
   vi.stubGlobal('confirm', vi.fn(() => true))
   hoisted.transport = async flight => { flights.push(flight); return transport(flight) }
-  storedCopy('post', pending, later)
+  const storage = storedCopy('post', pending, later)
   const mounted = await mountEditor(markRaw(postFixture(documentFixture('On the server'), revision)))
   expect(mounted.owner.conflict.value).toBe(true)
-  return { flights, ...mounted }
+  return { flights, storage, ...mounted }
 }
 it.each([['Retry', retry], ['Ctrl+S', press]] as const)('%s sends a save without an answer again when the draft is newer, and learns that it was stored', async (_, act) => {
   const { flights, wrapper, owner } = await openedOnNewerDraft(true, flight => postFixture(flight.requested.document, '2'))
@@ -127,12 +127,13 @@ it.each([
   ['View changes', async (wrapper: VueWrapper) => { wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('viewChanges'); await flushPromises() }, 'automatic'],
   ['Ctrl+S', press, 'explicit'],
 ] as const)('%s learns that somebody else has replaced the text of a save without an answer', async (_, act, kind) => {
-  const { flights, wrapper, owner } = await openedOnNewerDraft(true, flight => postFixture(flight.requested.document, flight.expectedRevision === '1' ? '2' : '4'), undefined, '3')
+  const { flights, storage, wrapper, owner } = await openedOnNewerDraft(true, flight => postFixture(flight.requested.document, flight.expectedRevision === '1' ? '2' : '4'), undefined, '3')
   await act(wrapper)
   expect(flights).toHaveLength(1)
   expect(wrapper.find('.save-status').text()).toBe('Not saved')
   expect(notice(wrapper)).toContain('A newer saved version exists. Review it before saving.')
   expect(owner.saved.value?.document.body).toBe('On the server')
+  expect(await storage.read(postKey)).toMatchObject({ baseRevision: '2', snapshot: { document: { body: 'Unsent' } } })
   vi.mocked(getPostDocument).mockResolvedValueOnce(postFixture(documentFixture('On the server'), '3'))
   await keep(wrapper)
   expect(flights.slice(1).map(flight => [flight.mode?.kind, flight.expectedRevision, flight.requested.document.body])).toEqual([[kind, '3', 'Unsent']])
