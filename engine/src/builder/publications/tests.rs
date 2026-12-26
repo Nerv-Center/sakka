@@ -4,6 +4,7 @@ use sakka_db::publications::Operation;
 
 mod authorless;
 mod commits;
+mod failed_starts;
 mod file_edits;
 mod owned;
 mod posts;

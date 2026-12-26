@@ -18,6 +18,8 @@ pub(crate) const BUILD_ATTEMPTS: u32 = 3;
 struct Requests {
     next: u64,
     running: bool,
+    /// The last build could not open the output.
+    could_not_start: bool,
     waiters: Vec<(u64, oneshot::Sender<Completion>)>,
     jobs: Jobs,
 }
@@ -186,6 +188,16 @@ impl BuildQueue {
             .running
     }
 
+    /// Whether the last build ended before it read anything, because it could
+    /// not open the output. What it was requested for is still to be built,
+    /// and the queue does not try again by itself.
+    pub(crate) fn could_not_start(&self) -> bool {
+        self.requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .could_not_start
+    }
+
     /// How many builds have been requested since the queue was created,
     /// counting requests that a single build covers.
     #[cfg(test)]
@@ -288,6 +300,7 @@ impl BuildQueue {
                 false
             };
             let mut requests = self.requests.lock().expect("build queue requests poisoned");
+            requests.could_not_start = !began;
             let more = requests.complete(through, result);
             requests.running = more || queued;
             if !requests.running {

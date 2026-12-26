@@ -91,9 +91,10 @@ fn open_writable(path: &Path) -> Option<std::fs::File> {
     (!protected).then_some(file)
 }
 /// One background tick; private saves and empty ticks never request a build.
-/// Publications that wait get one unless one is running. Nothing else requests
-/// it after a build that could not start, and until then the site can be closed
-/// and due posts have to wait.
+/// While none runs, the tick repeats a build that could not start and requests
+/// one for publications that wait. Otherwise only the next write would, and
+/// until then the site can be closed and due posts have to wait. A build that
+/// failed after its start is not repeated: it would render and fail every time.
 /// A tick that fails part way requests one for what it committed before.
 pub(crate) async fn run_tick(
     project: &Path,
@@ -110,9 +111,14 @@ pub(crate) async fn run_tick(
         return Err(error);
     }
     // A build that runs ends publications as well, and the next tick follows it.
-    if due.needs_build() || (!queue.is_running() && db::publications::any_pending(pool).await?) {
-        queue.build().await?;
-    }
+    let is_wanted = due.needs_build()
+        || (!queue.is_running()
+            && (queue.could_not_start() || db::publications::any_pending(pool).await?));
+    let built = if is_wanted {
+        queue.build().await.map(drop)
+    } else {
+        Ok(())
+    };
     if due.commit_message().is_some() {
         let _sources = crate::mutation_store::recovery::read(project, pool)
             .await
@@ -121,7 +127,7 @@ pub(crate) async fn run_tick(
             })?;
         db::posts::sync_from_dir(pool, &project.join("content")).await?;
     }
-    Ok(())
+    built
 }
 async fn change_sources(
     project: &Path,

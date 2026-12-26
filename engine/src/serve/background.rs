@@ -54,7 +54,7 @@ pub(super) fn start(
                 )
                 .await
                 {
-                    tracing::error!("Scheduled publication failed: {error:#}");
+                    tracing::error!("Scheduled posts or a waiting build failed: {error:#}");
                 }
             }
         });
