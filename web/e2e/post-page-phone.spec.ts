@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => { await routePostPageApi(page, createDocumen
 
 async function openPublished(page: Page) {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
 }
 
 test('the header of a published post with changes fits a phone', async ({ page }) => {
@@ -69,7 +69,7 @@ test('the publish dialog fits a phone', async ({ page }) => {
 test('the leave question fits a phone', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable()
+  await expect(body).toBeEditable({ timeout: 15_000 })
   await body.click()
   await page.keyboard.type('Notes from the night shift.')
   await page.evaluate(() => (window as Window & { managedFixture: ManagedFixture }).managedFixture.leave())

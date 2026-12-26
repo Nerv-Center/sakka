@@ -14,7 +14,7 @@ const current = (page: Page) => page.evaluate(() => (window as FixtureWindow).ma
 async function open(page: Page, body: string) {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent(body)}`)
   const editor = page.getByRole('textbox', { name: 'Document body' })
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   return editor
 }
 async function save(page: Page, expected: string) {

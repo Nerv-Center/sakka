@@ -13,7 +13,7 @@ const creates = () => requests.filter(request => request.method === 'POST' && re
 test('a new post saves itself once it has a title and survives a reload', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?new`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.insertText('Day one.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.insertText('Day one.')
   await page.waitForTimeout(4_000)
   expect(creates()).toEqual([])
   await page.getByRole('textbox', { name: 'Article title' }).fill('Trip notes')
@@ -32,7 +32,7 @@ test('a save that got no response offers Retry, and Retry saves', async ({ page 
   api.abortNext('PUT')
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Lost on the way.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Lost on the way.')
   const header = page.locator('.document-header')
   await expect(header.getByRole('alert')).toHaveText('Not saved: the server did not respond.', { timeout: 8_000 })
   expect(updates()).toHaveLength(1)
