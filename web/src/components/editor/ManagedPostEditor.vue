@@ -217,23 +217,33 @@ async function save() {
   await sendWanted(current, true)
 }
 /** `again`: also sends a request that got no answer once more, which `wanted` otherwise waits for. */
-function sendWanted(current: VisualPostDocument, again = false) {
-  sending ??= sendEach(current, again).finally(() => { sending = undefined })
-  return sending
-}
+function sendWanted(current: VisualPostDocument, again = false) { return sending ??= sendEach(current, again) }
 async function sendEach(current: VisualPostDocument, again: boolean) {
-  let waited = false
-  if (again && !current.busy.value && current.pendingSave.value) { waited = true; await sendAgain(current) }
-  for (; wanted; waited = true) {
-    while (current.busy.value) { waited = true; await current.saveEnded(); await settled() }
-    // A publication or a discard that started during the wait has its own text.
-    if (!active || signingOut.value || signedOut.value || (waited && operationBlocked.value)) { wanted = undefined; return }
-    if (!wanted || current.pendingSave.value) return
-    const { revision, schedule } = wanted
-    wanted = undefined
-    // Text typed since is unfinished: it is saved, but the schedule keeps its text and the page says so.
-    await saveExplicitly(current, revision === current.session.snapshot().revision ? schedule : null)
-  }
+  try {
+    // First, so that `sending` is set before it ends below.
+    await settled()
+    let waited = false, acted = false
+    if (again && !current.busy.value && current.pendingSave.value) { waited = true; await sendAgain(current) }
+    for (; wanted; waited = true) {
+      while (current.busy.value || (waited && actions.value?.busy.value)) {
+        waited = true; acted ||= !current.busy.value
+        await (current.busy.value ? current.saveEnded() : actionEnded()); await settled()
+      }
+      // Sent by `signedIn` once the same author is back.
+      if (signedOut.value) return
+      // A publish or schedule has saved the text it started with. A discard or restore that started during the wait replaces it.
+      if (!active || signingOut.value || (acted && !current.dirty.value) || (waited && operationBlocked.value)) { wanted = undefined; return }
+      if (!wanted || current.pendingSave.value) return
+      const { revision, schedule } = wanted
+      wanted = undefined
+      // Text typed since is unfinished: it is saved, but the schedule keeps its text and the page says so.
+      await saveExplicitly(current, revision === current.session.snapshot().revision ? schedule : null)
+    }
+  } finally { sending = undefined }
+}
+/** Resolves once no publish, schedule or other action is running. */
+function actionEnded() {
+  return new Promise<void>(resolve => { const stop = watch(() => !!actions.value?.busy.value, busy => { if (!busy) { stop(); resolve() } }, { flush: 'sync' }) })
 }
 /** `schedule`: the version of the schedule that gets this text. */
 async function saveExplicitly(current: VisualPostDocument, schedule: string | null) {
@@ -250,17 +260,21 @@ async function sendAgain(current: VisualPostDocument) {
   answered(current, result, mode?.kind === 'explicit' ? { schedule: mode.expectedScheduleVersion ?? null } : undefined)
   return result
 }
-/** `explicit`: the schedule an explicit save named. A wanted save that asks for no more than that one is done, and so is one whose request was refused. */
+/**
+ * `explicit`: the schedule an explicit save named. A wanted save that asks for no more than that one is done, and so is one
+ * whose request was refused, except for a session that ended.
+ */
 function answered(current: VisualPostDocument, result: SaveResult | undefined, explicit?: { schedule: string | null }) {
   reportSaved(result)
   if (!wanted || !result) return
-  if (result.kind !== 'saved' ? !current.pendingSave.value : explicit?.schedule === wanted.schedule && result.ack.localRevision >= wanted.revision) wanted = undefined
+  if (result.kind !== 'saved' ? result.code !== 'signed_out' && !current.pendingSave.value : explicit?.schedule === wanted.schedule && result.ack.localRevision >= wanted.revision) wanted = undefined
 }
-/** Sends the request that got no answer once more, then the save the author asked for in the meantime. */
+/** Sends the request that got no answer once more, then the save the author asked for in the meantime. Returns the last answer. */
 async function retrySave(current: VisualPostDocument) {
   const result = await sendAgain(current)
-  if (result?.kind === 'saved') await sendWanted(current)
-  return result
+  if (result?.kind !== 'saved' || !wanted) return result
+  await sendWanted(current)
+  return current.lastResult.value
 }
 /** Tells the page about a confirmed save, so its address follows the saved post. */
 function reportSaved(result: SaveResult | undefined) {
@@ -309,6 +323,7 @@ async function signedIn() {
   preview.value?.invalidate()
   actions.value?.resumeStatus()
   if (current.pendingSave.value) await retrySave(current)
+  else if (wanted) await sendWanted(current)
   else if (current.dirty.value) await automatic.value?.flush()
 }
 watch(signedOutReason, (reason, before) => {

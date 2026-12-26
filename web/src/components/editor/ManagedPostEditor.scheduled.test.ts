@@ -3,10 +3,10 @@ import { expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { PostDocumentState, PostSchedule, SaveFlight } from '../../editor/visual/save-flight'
-import { HttpError } from '../../api/http-error'
+import { HttpError, SignedOutError } from '../../api/http-error'
 import { discardPostDraft } from '../../api/post-documents'
 import { deferred, documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
-import { api, clickSave, editorStub, hoisted, mountEditor, notice, server, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { api, clickSave, editorStub, hoisted, mountEditor, notice, server, signInAs, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -16,7 +16,7 @@ vi.mock('../../composables/visual-post/preview', async () => (await import('./Ma
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
 vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 
-const MISSED = 'This post is scheduled without your last changes. Save again to include them.'
+const MISSED = 'This post is scheduled without the latest changes. Save again to include them.'
 /** Whether the page says that the schedule publishes the post without its last changes. */
 const missed = (wrapper: VueWrapper) => wrapper.findAll('.editor-notice').some(line => line.text() === MISSED)
 
@@ -410,6 +410,68 @@ it.each(['by itself', 'with Ctrl+S'] as const)('an automatic save without an ans
   expect(known(flights).at(-1)).toBe('1')
   expect(schedule.savedRevision).toBe('2')
   expect(owner.pendingSave.value).toBeFalsy()
+})
+
+it('the save after such a retry is sent again by itself when it gets no answer either', async () => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  await answer('lost')
+  const save = hoisted.transport
+  hoisted.transport = async flight => {
+    if (flight.mode?.kind !== 'explicit') return save(flight)
+    hoisted.transport = save
+    throw new TypeError('Failed to fetch')
+  }
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(owner.pendingSave.value?.mode?.kind).toBe('explicit')
+  await vi.advanceTimersByTimeAsync(60_000); await flushPromises()
+  expect(owner.pendingSave.value).toBeFalsy()
+  expect(kinds(flights)).toEqual(['automatic', 'automatic', 'explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('Ctrl+S before the session ended is sent once the author has signed in again', async () => {
+  const { flights, schedule } = scheduledElsewhere(), save = hoisted.transport, held = deferred<void>()
+  hoisted.transport = async () => { hoisted.transport = save; await held.promise; throw new SignedOutError() }
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Unfinished' })
+  await waitForAutomaticSave()
+  await press(wrapper)
+  held.resolve(); await flushPromises()
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
+  signInAs('7')
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+  await waitForAutomaticSave()
+  expect(kinds(flights)).toContain('explicit')
+  expect(owner.dirty.value).toBe(false)
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('Ctrl+S during the save that Schedule makes first saves the text typed since, and says that it is not scheduled', async () => {
+  const { flights, schedule, latest } = scheduledElsewhere(), held = deferred<void>()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  const save = hoisted.transport
+  schedule.state = 'cancelled'
+  hoisted.transport = async flight => { hoisted.transport = save; const state = await save(flight); await held.promise; return state }
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    Object.assign(schedule, { version: '2', state: 'waiting', savedRevision: latest().draftRevision })
+    server.post = { ...latest(), schedule: { ...schedule } }
+    return new Response(JSON.stringify(schedule))
+  }))
+  owner.editMetadata({ summary: 'Scheduled' })
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule'); await flushPromises()
+  await wrapper.get('input[type="datetime-local"]').setValue('2099-01-01T10:00')
+  await wrapper.findAll('.modal-actions button').find(item => item.text() === 'Schedule')!.trigger('click'); await flushPromises()
+  owner.editMetadata({ summary: 'Typed since' })
+  await press(wrapper)
+  expect(flights).toHaveLength(1)
+  held.resolve(); await flushPromises(); await flushPromises()
+  expect(kinds(flights)).toEqual(['explicit', 'explicit'])
+  expect(flights[1]!.requested.document.metadata.summary).toBe('Typed since')
+  expect(schedule.savedRevision).toBe('2')
+  expect(missed(wrapper)).toBe(true)
 })
 
 it('text typed after Ctrl+S is not scheduled when an automatic save without an answer is sent again later', async () => {
