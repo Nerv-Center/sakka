@@ -148,6 +148,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   if (purges) purges.onmessage = () => {
     if (disposed || stopped) return
     wroteCopy = false; lastStored = undefined; copiedAt.value = null; recoveryCurrent.value = false
+    recovery.storageCleared()
     void flushRecovery()
   }
   const unsubscribe = session.subscribe(change => {

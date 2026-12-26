@@ -528,6 +528,22 @@ describe('the browser copy after a sign-out in another tab', () => {
     await owner.dispose()
   })
 
+  it('writes the copy again with the request of a save that got no answer', async () => {
+    const storage = memoryStorage(), sent = vi.fn(async (): Promise<never> => { throw new TypeError('Connection lost') })
+    const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog',
+      target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage), transport: sent })
+    owner.editMetadata({ title: 'Unsaved' }); await owner.save({ category: 'journal' })
+    const pendingSave = owner.pendingSave.value
+    expect(storage.records()).toMatchObject([{ pendingSave }])
+    storage.clear()
+    announcePurge()
+    await vi.waitFor(() => expect(storage.records()).toMatchObject([{ baseRevision: '1', pendingSave }]))
+    owner.editMetadata({ title: 'Typed since' }); await owner.flushRecovery()
+    expect(titles(storage)).toEqual(['Typed since'])
+    expect(owner.recoveryOutcome.value).toMatchObject({ saved: true })
+    await owner.dispose()
+  })
+
   it('writes nothing for a post with nothing unsaved, or after its copies were stopped for sign-out', async () => {
     const clean = memoryStorage(), unchanged = await open(clean)
     const stopping = memoryStorage(), stopped = await open(stopping)

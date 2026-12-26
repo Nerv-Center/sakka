@@ -293,6 +293,13 @@ async function play(seed: number, print: boolean) {
   // Some runs are short, so that what the page does with the text it opened is not covered up by what comes later.
   const length = next() < 0.3 ? 3 : STEPS
   for (let step = 0; step < length && !reopened(); step++) await act[pick(likely)]()
+  /** The text of the copy in this browser. */
+  const copied = async () => (await storage.read(postKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary
+  if (!reopened()) {
+    // The page writes the copy a moment after the last change, also while a save waits for its answer.
+    await vi.advanceTimersByTimeAsync(200); await flushPromises()
+    if (!reopened() && owner.dirty.value && await copied() !== text()) remote.faults.push('text that is not saved is not in the browser copy either')
+  }
   // Everything comes to rest: the author is back, every request gets its answer, and the timers run.
   log('-- to rest')
   for (let round = 0; round < 40 && !reopened(); round++) {
@@ -304,21 +311,19 @@ async function play(seed: number, print: boolean) {
     await vi.advanceTimersByTimeAsync(5_000); await flushPromises()
     if (!remote.held.length && round > 20) break
   }
-  const copy = await storage.read(postKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined
-  return { copied: copy?.snapshot.document.metadata.summary, wrapper, owner, remote, steps, last: reopened() ? undefined : last, presses, text: text(), reopened: reopened(), opened }
+  return { wrapper, owner, remote, steps, last: reopened() ? undefined : last, presses, text: text(), reopened: reopened(), opened }
 }
 
 const runs = only === undefined ? Array.from({ length: RUNS }, (_, index) => FIRST + index) : [only]
 it('keeps every rule in random orders of events', async () => {
   const broken: string[] = []
   for (const seed of runs) {
-    const { copied, wrapper, owner, remote, steps, last, presses, text, reopened, opened } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
+    const { wrapper, owner, remote, steps, last, presses, text, reopened, opened } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
     const faults = [...remote.faults]
     if (remote.held.length && !reopened) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
     const stopped = owner.conflict.value || !!owner.failure.value
     // The page says that a copy was restored, and sends it once the author has touched or kept it.
     if (!stopped && owner.dirty.value && !(owner.recovered.value && owner.recoveredUntouched.value)) faults.push('text is not saved and the page does not say so')
-    if (!reopened && owner.dirty.value && copied !== text) faults.push('text that is not saved is not in the browser copy either')
     if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
     if (Number(owner.saved.value!.draftRevision) < opened && wrapper.find('.save-status').text() === 'Saved') faults.push('the page says Saved, and has seen a newer draft')
     if (owner.pendingSave.value) faults.push('a save without an answer is never settled')

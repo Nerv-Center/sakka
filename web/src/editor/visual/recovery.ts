@@ -28,6 +28,8 @@ export interface RecoveryStore {
   rejectSave(key: RecoveryKey, flight: SaveFlight, record: RecoveryRecord): Promise<RecoveryOutcome>
   removeRecovery(key: RecoveryKey, revision: number): Promise<RecoveryOutcome>
   rekeyRecovery(from: RecoveryKey, to: RecoveryKey, record: RecoveryRecord): Promise<RecoveryOutcome>
+  /** Another tab has removed every copy from storage. The next write of a record puts its unresolved request there again. */
+  storageCleared(): void
   close(): Promise<void>
 }
 export class RecoveryError extends Error {
@@ -42,7 +44,7 @@ const outcome = (operation: RecoveryOutcome['operation'], saved: boolean, memory
 export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage()): RecoveryStore {
   let scope: RecoveryScope | null = null, epoch = 0, queue: Promise<unknown> = Promise.resolve()
   const memory = new Map<string, Entry>(), adoptions = new Map<string, Adoption>()
-  /** Requests that storage could not take when their save began. They have not gone out, and the next write brings them along. */
+  /** Requests that storage does not have, because their write failed or another tab removed them. The next write brings them along. */
   const unstored = new Map<string, SaveFlight>()
   function assertScope(key: RecoveryKey, token = epoch): number {
     if (!scope || !key || token !== epoch || key.userId !== scope.userId || key.space !== scope.space) throw new RecoveryError('scope')
@@ -192,6 +194,7 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       })
     },
     async rekeyRecovery(from, to, record) { const token = assertScope(from); validateRecoveryRecord(record); await api.readRecovery(from); assertScope(from, token); return move(from, to, record) },
+    storageCleared() { for (const [name, { record }] of memory) if (record?.pendingSave) unstored.set(name, record.pendingSave) },
     async close() { await queue; await storage.close?.(); scope = null; epoch++ },
   }
   return api
