@@ -10,8 +10,8 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
-    /// Posts whose time has passed since the last build that could show them.
-    released: usize,
+    /// A post that keeps its time became due after the last build read the posts.
+    released: bool,
     /// Managed posts made drafts because their author, or who scheduled them, lost access.
     withdrawn: usize,
 }
@@ -21,7 +21,7 @@ impl DuePosts {
         self.admitted > 0
             || self.legacy_changed > 0
             || self.legacy_blocked > 0
-            || self.released > 0
+            || self.released
             || self.withdrawn > 0
     }
     /// The commit for the rewritten source files; `None` when there are none.
@@ -47,16 +47,19 @@ async fn collect_due(
     built: Option<jiff::Timestamp>,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
-    // A wiki page, a note and a post saved in the editor keep their time.
-    due.released = db::post_schedules::released_since(pool, built, now).await?;
+    // A wiki page, a note and a post saved in the editor keep their time. The
+    // index names all of them, and the file posts below add the times that
+    // were changed in a file and are not indexed yet.
+    due.released = db::post_schedules::released_since(pool, built, now).await? > 0;
     due.admitted = {
         let publishing = renames.publishing().await;
         db::post_schedules::dispatch_due_posts_except(pool, now, publishing.names()).await?
     };
     due.withdrawn = withdraw_refused(project, pool, now).await?;
-    let legacy = legacy::publish_due(project, pool, now).await?;
+    let legacy = legacy::publish_due(project, pool, now, built).await?;
     due.legacy_changed = legacy.published;
     due.legacy_blocked = legacy.blocked;
+    due.released |= legacy.released;
     Ok(())
 }
 /// Make the refused managed posts that are due drafts. The next build writes
@@ -250,7 +253,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
-                released: 0,
+                released: false,
                 withdrawn: 0,
             }
         );
@@ -319,7 +322,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
-                released: 0,
+                released: false,
                 withdrawn: 0,
             }
         );

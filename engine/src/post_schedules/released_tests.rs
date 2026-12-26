@@ -78,7 +78,22 @@ async fn a_page_that_a_build_could_show_requests_none() {
     db::test_support::cleanup(site.pool).await;
 }
 
-/// A due post whose file cannot be read again fails the scan on every tick.
+/// Without the file watcher the index keeps the old time until the next start.
+#[tokio::test]
+async fn a_time_changed_in_the_file_requests_a_build() {
+    let site = Site::with_page("2020-01-01T00:00:00Z").await;
+    sqlx::query("UPDATE posts SET publish_at=NULL")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    site.tick("2026-01-01T00:00:00Z").await;
+    assert_eq!(site.queue.requested(), 1);
+    site.tick("2026-01-01T00:01:00Z").await;
+    assert_eq!(site.queue.requested(), 1);
+    db::test_support::cleanup(site.pool).await;
+}
+
+/// The other post's file cannot be replaced, so every tick fails there.
 #[tokio::test]
 async fn a_page_gets_its_build_although_another_due_post_fails() {
     let site = Site::with_page("2020-01-01T00:00:00Z").await;

@@ -39,6 +39,8 @@ mod tests {
         for (slug, publish_at, draft, access_lost_at) in [
             ("early", Some("2026-01-01T09:00:00Z"), false, None),
             ("late", Some("2026-01-01T12:00:00+02:00"), false, None),
+            // The end of the second in which the next build may start.
+            ("fraction", Some("2026-01-01T10:00:10.7Z"), false, None),
             ("future", Some("2026-01-01T11:00:00Z"), false, None),
             ("draft", Some("2026-01-01T10:00:00Z"), true, None),
             // Its author lost access at 09:30, before the time.
@@ -66,11 +68,13 @@ mod tests {
         }
         let now = "2026-01-01T10:00:30Z".parse().unwrap();
         for (built, expected) in [
-            (None, 2),
-            (Some("2026-01-01T08:59:59Z"), 2),
-            (Some("2026-01-01T09:00:00Z"), 1),
-            (Some("2026-01-01T09:59:59.9Z"), 1),
-            (Some("2026-01-01T10:00:00Z"), 0),
+            (None, 3),
+            (Some("2026-01-01T08:59:59Z"), 3),
+            (Some("2026-01-01T09:00:00Z"), 2),
+            (Some("2026-01-01T09:59:59.9Z"), 2),
+            (Some("2026-01-01T10:00:00Z"), 1),
+            (Some("2026-01-01T10:00:10.3Z"), 1),
+            (Some("2026-01-01T10:00:11Z"), 0),
         ] {
             let since = built.map(|built| built.parse().unwrap());
             let count = released_since(&pool, since, now).await.unwrap();

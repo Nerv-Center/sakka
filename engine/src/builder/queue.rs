@@ -202,7 +202,7 @@ impl BuildQueue {
 
     /// When the last build that could start did so, just before it read any
     /// content. It shows no post that was released later. A build that failed
-    /// counts too, because the next one would fail the same way, unless a
+    /// counts too, because the next one would mostly fail as well, unless a
     /// publication ended with it: the next build runs without that one. `None`
     /// until a build counts.
     pub(crate) fn last_started(&self) -> Option<jiff::Timestamp> {
