@@ -1,10 +1,20 @@
 //! Scheduled publication follows explicit saves and ignores automatic typing.
 //! Dispatch admits captured revisions without filesystem writes.
-use crate::grant_authority::{GrantActor, GrantError, WriteActor};
-use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
+use crate::grant_authority::{GrantActor, WriteActor};
+use crate::post_documents::{
+    DocumentError, PostLocation, PostSchedule, PostScheduleState, revision, schedule_version,
+};
 use crate::{Db, Pool, begin_write, sq};
+use sakka_content::content::refused_schedules::RefusedSchedules;
 use sakka_content::dates;
 use serde::{Deserialize, Serialize};
+mod refused;
+mod released;
+pub(crate) use refused::block_scheduled_in;
+pub use refused::{
+    forget_refusal_in, refused_managed_posts, set_scheduled_by_in, withdraw_refused_posts,
+};
+pub use released::released_since;
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,15 +37,6 @@ fn valid_id(id: &str) -> Result<(), DocumentError> {
         return Err(DocumentError::Invalid("Invalid schedule ID".into()));
     }
     Ok(())
-}
-fn version(value: &str) -> Result<i64, DocumentError> {
-    let number = value
-        .parse::<i64>()
-        .map_err(|_| DocumentError::Invalid("Invalid saved revision".into()))?;
-    if number <= 0 || number.to_string() != value {
-        return Err(DocumentError::Invalid("Invalid saved revision".into()));
-    }
-    Ok(number)
 }
 /// Fixed-width UTC strings sort chronologically without discarding fractional seconds.
 pub(crate) fn canonical_due_at(value: &str) -> Result<String, DocumentError> {
@@ -143,32 +144,40 @@ pub(crate) async fn normalize_legacy_due_times(pool: &Pool) -> Result<(), Docume
     tx.commit().await?;
     Ok(())
 }
-/// Capture a chosen retained revision without admitting publication work.
+/// [`schedule_post_audited`] without an audit row, for tests: it takes a time
+/// that has passed too.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn schedule_post(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     request: ScheduleRequest,
 ) -> Result<PostSchedule, DocumentError> {
-    schedule_post_audited(pool, actor, post, request, None).await
+    schedule_post_audited(pool, actor, post, request, None, || {
+        jiff::Timestamp::UNIX_EPOCH
+    })
+    .await
 }
 
-/// [`schedule_post`] that also commits `audit`, by the checked actor, with a
-/// new schedule, on the post's address. A replayed request writes no row.
+/// Capture a chosen retained revision without admitting publication work, for
+/// a time after `now`, which is read once the write lock is held. Commits `audit`, by the checked actor, with a new
+/// schedule, on the post's address. A replayed request writes no row, and gets
+/// its answer also when its time has passed since.
 pub async fn schedule_post_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
     post: &str,
     request: ScheduleRequest,
     audit: Option<crate::audit::PostEntry<'_>>,
+    now: impl FnOnce() -> jiff::Timestamp,
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
     valid_id(&request.request_id)?;
-    let saved = version(&request.expected_revision)?;
+    let saved = revision(&request.expected_revision)?;
     let expected = request
         .expected_schedule_version
         .as_deref()
-        .map(version)
+        .map(schedule_version)
         .transpose()?;
     let due = canonical_due_at(&request.due_at)?;
     let mut tx = begin_write(pool).await?;
@@ -189,6 +198,12 @@ pub async fn schedule_post_audited(
         let result = serde_json::from_str(&json).map_err(|e| DocumentError::Storage(e.into()))?;
         tx.commit().await?;
         return Ok(result);
+    }
+    // The next tick would publish the post, which only publishing it may do.
+    if due <= dates::utc_nanos(now()) {
+        return Err(DocumentError::Invalid(
+            "The publish time has passed.".into(),
+        ));
     }
     let exists: Option<i64> = sqlx::query_scalar(sq(
         "SELECT revision FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
@@ -211,20 +226,10 @@ pub async fn schedule_post_audited(
     if current.as_ref().map(|r| r.version) != expected {
         return Err(DocumentError::Conflict);
     }
-    if let Some(previous) = &current
-        && previous.state == "admitted"
-    {
-        let status: Option<String> =
-            sqlx::query_scalar(sq("SELECT status FROM publication_operations WHERE id=$1"))
-                .bind(previous.operation_id.as_deref())
-                .fetch_optional(&mut **tx)
-                .await?;
-        if status
-            .as_deref()
-            .is_some_and(|s| matches!(s, "queued" | "building"))
-        {
-            return Err(DocumentError::Conflict);
-        }
+    // The build of that publication would publish or withdraw the post before
+    // the time that is stored here.
+    if crate::post_documents::publishing_in(&mut tx, post).await? {
+        return Err(DocumentError::PublishingInProgress);
     }
     let next = current
         .map(|r| r.version.checked_add(1).ok_or(DocumentError::Limit))
@@ -276,7 +281,7 @@ pub async fn cancel_schedule_audited(
     audit: Option<crate::audit::PostEntry<'_>>,
 ) -> Result<PostSchedule, DocumentError> {
     valid_id(post)?;
-    let expected = version(expected)?;
+    let expected = schedule_version(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
@@ -316,8 +321,18 @@ pub async fn cancel_schedule_audited(
     tx.commit().await?;
     Ok(result)
 }
-/// Admit each due captured revision once. Blocked rows require explicit rescheduling.
+/// [`dispatch_due_posts_except`] for tests, with no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usize, DocumentError> {
+    dispatch_due_posts_except(pool, now, &[]).await
+}
+/// Admit each due captured revision once. Blocked rows require explicit rescheduling.
+/// A post that names a file in `renaming` keeps waiting for a later call.
+pub async fn dispatch_due_posts_except(
+    pool: &Pool,
+    now: jiff::Timestamp,
+    renaming: &[String],
+) -> Result<usize, DocumentError> {
     let deadline = dates::utc_nanos(now);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
@@ -348,6 +363,7 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
             &schedule.post_id,
             &schedule.saved_revision.to_string(),
             &schedule.request_id,
+            renaming,
         )
         .await;
         match &result {
@@ -362,7 +378,12 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
             Err(DocumentError::Missing) => {
                 sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND version=$2 AND state='waiting'")).bind(&schedule.post_id).bind(schedule.version).execute(&mut **tx).await?;
             }
-            Err(DocumentError::Conflict) => {}
+            Err(
+                DocumentError::Conflict
+                | DocumentError::PublishingInProgress
+                | DocumentError::QueueFull
+                | DocumentError::FileBeingRenamed,
+            ) => {}
             Err(error) if error.is_database_failure() => return Err(error),
             Err(error) => {
                 eprintln!(
@@ -377,33 +398,98 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
     tx.commit().await?;
     Ok(admitted)
 }
-/// Whether the legacy scheduler may publish the file post at `space`,
-/// `category`, `slug`, inside the caller's transaction. A post with no stored
-/// author comes from a file on disk and publishes; otherwise its author must
-/// still hold a write role in the blog space, as the managed path requires.
-pub async fn legacy_publication_allowed(
+/// Whether the scheduler publishes the file post at `space`, `category`, `slug`
+/// when its time has passed, by removing that time. It does so for a blog post
+/// and for a post with no stored author, which comes from a file on disk. A
+/// post an account wrote outside a blog keeps its time.
+pub async fn scheduler_publishes(
     tx: &mut Tx<'_>,
     space: &str,
     category: &str,
     slug: &str,
 ) -> anyhow::Result<bool> {
-    let author: Option<Option<i64>> = sqlx::query_scalar(sq(
-        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    let keeps_time: bool = sqlx::query_scalar(sq(
+        "SELECT EXISTS (SELECT 1 FROM posts p JOIN spaces s ON s.slug=p.space \
+         WHERE p.space=$1 AND p.category=$2 AND p.slug=$3 \
+         AND p.author_id IS NOT NULL AND s.space_type<>'blog')",
     ))
     .bind(space)
     .bind(category)
     .bind(slug)
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    let Some(author) = author.flatten() else {
-        return Ok(true);
-    };
-    let actor = WriteActor::stored_requester(author);
-    match crate::grant_authority::space_grant(tx, actor.user_id(), space).await {
-        Ok(grant) => Ok(grant.may_write_post(actor.user_id(), Some(actor.user_id()))),
-        Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => Ok(false),
-        Err(GrantError::Storage(error)) => Err(error),
-    }
+    Ok(!keeps_time)
+}
+/// Every indexed post whose publication time does not publish it, with that
+/// time, by the rule listings read from the database use.
+pub async fn refused_schedules<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("TRUE");
+    Ok(by_address(
+        sqlx::query_as(sq(&sql)).fetch_all(executor).await?,
+    ))
+}
+/// [`refused_schedules`] for the posts of one space.
+pub async fn refused_schedules_in_space(
+    pool: &Pool,
+    space: &str,
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("p.space=$1");
+    Ok(by_address(
+        sqlx::query_as(sq(&sql)).bind(space).fetch_all(pool).await?,
+    ))
+}
+/// [`refused_schedules`] for the post at `location`.
+pub async fn refused_schedule_at<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
+    location: &PostLocation,
+) -> anyhow::Result<RefusedSchedules> {
+    let sql = refused_schedules_sql("p.space=$1 AND p.category=$2 AND p.slug=$3");
+    Ok(by_address(
+        sqlx::query_as(sq(&sql))
+            .bind(&location.space)
+            .bind(&location.category)
+            .bind(&location.slug)
+            .fetch_all(executor)
+            .await?,
+    ))
+}
+fn refused_schedules_sql(posts: &str) -> String {
+    format!(
+        "SELECT p.space,p.category,p.slug,p.publish_at FROM posts p WHERE {posts} AND {}",
+        crate::reach::refused_schedule("p")
+    )
+}
+fn by_address(rows: Vec<(String, String, String, String)>) -> RefusedSchedules {
+    rows.into_iter()
+        .map(|(space, category, slug, publish_at)| {
+            let location = PostLocation {
+                space,
+                category,
+                slug,
+            };
+            (location, publish_at)
+        })
+        .collect()
+}
+/// Mark the indexed file post a draft because its publication time is refused.
+/// A draft names no account. The caller writes its file as a draft too.
+pub async fn block_file_post(
+    tx: &mut Tx<'_>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<()> {
+    sqlx::query(sq(
+        "UPDATE posts SET draft=TRUE,scheduled_by=NULL WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 /// Metadata-only route inventory for the legacy scheduler's pre-read exclusion.
 pub async fn managed_locations<'e>(
@@ -423,5 +509,11 @@ pub async fn managed_locations<'e>(
 mod explicit_save_tests;
 #[cfg(test)]
 mod legacy_tests;
+#[cfg(test)]
+mod passed_time_tests;
+#[cfg(test)]
+mod published_tests;
+#[cfg(test)]
+mod refused_tests;
 #[cfg(test)]
 mod tests;

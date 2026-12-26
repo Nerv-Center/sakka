@@ -592,8 +592,11 @@ pub fn run(
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+            upload_slots: Arc::default(),
+            upload_stop: tokio::sync::watch::Sender::new(false),
+            media_renames: Arc::default(),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
-            preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
+            preview_slots: Arc::default(),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             compiler: crate::compiler_process::supervisor::shared().clone(),
             svg_validator: crate::compiler_process::supervisor::svg_validator().clone(),
@@ -629,6 +632,7 @@ pub fn run(
             commit_queue,
             build_queue,
             baitai_events: tokio::sync::broadcast::channel(256).0,
+            media_sources: Default::default(),
         });
 
         // When a standalone hub is configured for the admin queue, relay its live
@@ -692,10 +696,13 @@ pub fn run(
         let robots_state = state.clone();
         let media_state = state.clone();
         let crawler_state = state.clone();
+        let cms_state = state.clone();
+        let policy_state = state.clone();
         // The firewall + general rate limit wrap the whole app (see
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
+        let upload_stop = state.upload_stop.clone();
         let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
@@ -704,10 +711,16 @@ pub fn run(
         // Serve media files directly from media/ directory
         let media_dir = project_dir.join("media");
         let _ = std::fs::create_dir_all(&media_dir);
+        if let Err(error) = api::media::remove_unfinished_uploads(&project_dir) {
+            tracing::warn!("could not remove unfinished uploads: {error:#}");
+        }
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
         let security_headers = Arc::new(security_header_map(&config.headers, &config.base_url)?);
+        let page_policy = policy::default_page_policy(&config.headers, &security_headers);
+        // Reports a storage that a configured policy leaves out.
+        media_sources::for_pages(&policy_state).await;
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
@@ -717,11 +730,11 @@ pub fn run(
         let application = Router::new()
             .nest("/api", api_routes)
             .merge(crawler_routes)
-            .route("/_kanri", axum::routing::get(serve_cms))
-            .route("/_kanri/", axum::routing::get(serve_cms))
-            .route("/_kanri/{*path}", axum::routing::get(serve_cms))
+            .route("/_kanri", axum::routing::get(serve_cms).with_state(cms_state.clone()))
+            .route("/_kanri/", axum::routing::get(serve_cms).with_state(cms_state.clone()))
+            .route("/_kanri/{*path}", axum::routing::get(serve_cms).with_state(cms_state.clone()))
             // Public invite landing page — served as SPA with URL rewrite
-            .route("/invite/{token}", axum::routing::get(serve_cms))
+            .route("/invite/{token}", axum::routing::get(serve_cms).with_state(cms_state))
             .merge(reader_routes(media_state));
         let app = cors::apply(application, fallback, &config.base_url, bind, port)
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
@@ -732,6 +745,10 @@ pub fn run(
                     res
                 }
             }))
+            .layer(axum::middleware::from_fn_with_state(
+                (policy_state, page_policy),
+                media_sources::page_policy,
+            ))
             .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware));
 
         // Wrap the whole app (public reader + /media + /api) with the IP firewall
@@ -784,7 +801,11 @@ pub fn run(
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        kiban::server::serve(listener,app,shutdown_signal()).await?;
+        let shutdown = async move {
+            shutdown_signal().await;
+            upload_stop.send_replace(true);
+        };
+        kiban::server::serve(listener,app,shutdown).await?;
 
         Ok(())
     })

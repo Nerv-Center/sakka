@@ -11,7 +11,7 @@ import { useRouter } from 'vue-router'
 import { listSpacePosts } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
-import { postStatus } from '@/utils/post-status'
+import { isDraft } from '@/utils/post-status'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
@@ -33,8 +33,8 @@ async function load() {
 onMounted(load)
 
 // A published post with a saved change is still published; the server's state says so where `draft` does not.
-const drafts = computed(() => posts.value.filter(p => postStatus(p) === 'draft'))
-const recent = computed(() => posts.value.filter(p => postStatus(p) !== 'draft').slice(0, 5))
+const drafts = computed(() => posts.value.filter(p => isDraft(p)))
+const recent = computed(() => posts.value.filter(p => !isDraft(p)).slice(0, 5))
 
 const showNewPost = ref(false)
 function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }

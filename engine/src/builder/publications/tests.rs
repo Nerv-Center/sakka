@@ -4,10 +4,13 @@ use sakka_db::publications::Operation;
 
 mod authorless;
 mod commits;
+mod failed_starts;
 mod file_edits;
 mod owned;
 mod posts;
 mod record_moves;
+mod refused_schedules;
+mod released;
 mod retry;
 mod unpublish;
 

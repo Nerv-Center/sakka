@@ -117,9 +117,10 @@ async fn reject_reserved(result: AuthorizedReserve) {
         .unwrap();
 }
 
-async fn retain_existing(pool: &Pool, row: &MediaRow, owner: i64) {
+/// Store `row` as an upload whose result is unknown, which may be retried.
+async fn leave_unknown(pool: &Pool, row: &MediaRow, owner: i64) {
     crate::media::upsert(pool, row).await.unwrap();
-    let mut claim = uploads::acquire(
+    let claim = uploads::acquire(
         pool,
         std::slice::from_ref(&row.filename),
         Some(owner),
@@ -130,11 +131,7 @@ async fn retain_existing(pool: &Pool, row: &MediaRow, owner: i64) {
     .await
     .unwrap()
     .unwrap();
-    let mut tx = claim.transaction().await.unwrap();
-    claim.retain_replica(&mut tx).await.unwrap();
-    claim.release(&mut tx, true).await.unwrap();
-    tx.commit().await.unwrap();
-    claim.committed();
+    claim.uncertain().await.unwrap();
 }
 
 #[tokio::test]
@@ -855,7 +852,7 @@ async fn retained_replacement_counts_the_size_difference() {
     let pool = crate::test_support::pool().await;
     let (user_a, hash_a) = writer(&pool, "retained-a").await;
     let old = media_row(Some(user_a), "retained-a-file", 800);
-    retain_existing(&pool, &old, user_a).await;
+    leave_unknown(&pool, &old, user_a).await;
 
     let replacement = media_row(Some(user_a), "retained-a-file", 900);
     let admitted = reserve_personal(
@@ -893,17 +890,16 @@ async fn retained_replacement_counts_the_size_difference() {
         },
     );
 
-    let (claim_user, _) = writer(&pool, "retained-claim-owner").await;
     let admin_user = crate::users::create(&pool, "retained-admin", "*", Role::Admin)
         .await
         .unwrap();
     let admin_hash = session_hash(&pool, admin_user, "retained-admin-session").await;
-    let previous = media_row(Some(claim_user), "retained-other-owner", 800);
-    retain_existing(&pool, &previous, claim_user).await;
+    let previous = media_row(Some(admin_user), "retained-admin-file", 800);
+    leave_unknown(&pool, &previous, admin_user).await;
 
-    // The retained writer is already over the allowance, but the instance
-    // admin is exempt from account allowances while still subject to the cap.
-    let replacement = media_row(Some(admin_user), "retained-other-owner", 900);
+    // The administrator is already over the allowance, which does not count
+    // for administrators. The limit of the site does.
+    let replacement = media_row(Some(admin_user), "retained-admin-file", 900);
     let admitted = reserve_personal(
         &pool,
         &replacement,
@@ -918,7 +914,7 @@ async fn retained_replacement_counts_the_size_difference() {
     assert!(matches!(&admitted, AuthorizedReserve::Reserved(..)));
     reject_reserved(admitted).await;
 
-    let too_large = media_row(Some(admin_user), "retained-other-owner", 1_100);
+    let too_large = media_row(Some(admin_user), "retained-admin-file", 1_100);
     assert_limit_refusal(
         reserve_personal(
             &pool,

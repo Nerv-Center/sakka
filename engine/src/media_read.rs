@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use sakka_content::content::space_visibility::SpaceVisibility;
 use sakka_content::render::library_media::LibraryFacts;
+#[cfg(feature = "serve")]
+use sakka_content::render::library_media::MediaAddresses;
 
 /// A media row as the read decision sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +201,21 @@ pub(crate) async fn resolve_async(
         .map_err(|error| ResolveError::Io(io::Error::other(error)))?
 }
 
+/// The path of `name`, a file in a `.variants` folder that the caller chose to
+/// serve. `None` unless the file is stored under exactly that name: a link to
+/// another file and a Windows alias are refused.
+#[cfg(feature = "serve")]
+pub(crate) async fn resolve_variant(root: PathBuf, name: String) -> Option<PathBuf> {
+    tokio::task::spawn_blocking(move || {
+        let root = root.canonicalize().ok()?;
+        let path = root.join(&name).canonicalize().ok()?;
+        let stored = path.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
+        (stored == name).then_some(path)
+    })
+    .await
+    .ok()?
+}
+
 /// The space part of the decision for `name`, a spelling on disk: the
 /// space whose role a reader needs, if any.
 pub(crate) fn space_requirement(
@@ -261,9 +278,9 @@ pub(crate) fn media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
 
 /// The decision for `name` by its remote row: readable only when the row
 /// that decides keeps its bytes on a backend other than this disk, whether
-/// or not `media/` also holds a copy. `/media` never serves such a file and
-/// the card build leaves it off, so only the cover check on save uses this
-/// decision.
+/// or not `media/` also holds a copy. The card build leaves such a file off,
+/// so only the cover check on save uses this decision. `/media` redirects to
+/// the file and decides by its two parts.
 #[cfg(feature = "serve")]
 pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRead {
     match (
@@ -281,7 +298,10 @@ pub(crate) fn remote_media_read(name: &str, facts: &impl MediaFacts) -> MediaRea
 /// [`row_requirement`] for a remote row: the first candidate with a row
 /// decides, and it must be on a remote backend.
 #[cfg(feature = "serve")]
-fn remote_row_requirement(name: &str, facts: &impl MediaFacts) -> Result<Option<String>, Refused> {
+pub(crate) fn remote_row_requirement(
+    name: &str,
+    facts: &impl MediaFacts,
+) -> Result<Option<String>, Refused> {
     row_requirement_at(name, facts, false, Err(Refused))
 }
 
@@ -299,8 +319,8 @@ pub(crate) struct LoadedRows {
 pub(crate) trait LoadMediaRows {
     fn load(&self, names: &[String], spaces: &[String]) -> anyhow::Result<LoadedRows>;
 
-    /// Library alt text and focal points by media filename. Builds without
-    /// a database have none.
+    /// Library alt text, focal points and storages by media filename. Builds
+    /// without a database have none.
     fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
         Ok(HashMap::new())
     }
@@ -313,6 +333,10 @@ pub(crate) struct DbMediaRows {
     pub handle: tokio::runtime::Handle,
     pub pool: sakka_db::Pool,
     pub local_backends: HashSet<String>,
+    /// Whether [`LoadMediaRows::library`] loads files with neither alt text
+    /// nor a focal point: a site with a remote storage corrects their
+    /// addresses.
+    pub every_file: bool,
 }
 
 #[cfg(feature = "serve")]
@@ -344,7 +368,12 @@ impl LoadMediaRows for DbMediaRows {
     }
 
     fn library(&self) -> anyhow::Result<HashMap<String, LibraryFacts>> {
-        self.handle.block_on(library_facts(&self.pool))
+        let files = if self.every_file {
+            LibraryFiles::Every
+        } else {
+            LibraryFiles::Described
+        };
+        self.handle.block_on(library_facts(&self.pool, files))
     }
 }
 
@@ -357,14 +386,39 @@ impl LoadMediaRows for NoMediaRows {
     }
 }
 
-/// Load the library values that an anonymous rendered page may use.
+/// The files [`library_facts`] loads.
+#[cfg(feature = "serve")]
+pub(crate) enum LibraryFiles<'a> {
+    /// Files with alt text or a focal point.
+    Described,
+    Every,
+    Named(&'a [String]),
+}
+
+/// Load what an anonymous rendered page may use of the library.
 #[cfg(feature = "serve")]
 pub(crate) async fn library_facts(
     pool: &sakka_db::Pool,
+    files: LibraryFiles<'_>,
 ) -> anyhow::Result<HashMap<String, LibraryFacts>> {
-    let rendered = sakka_db::media::metadata::for_render(pool).await?;
-    let filenames: Vec<String> = rendered.keys().cloned().collect();
-    let blocked = sakka_db::media::uploads::read_blocked_many(pool, &filenames).await?;
+    use sakka_db::media::{metadata, uploads};
+
+    let (rendered, blocked) = match files {
+        LibraryFiles::Described => {
+            let rendered = metadata::for_render(pool).await?;
+            let names: Vec<String> = rendered.keys().cloned().collect();
+            let blocked = uploads::read_blocked_many(pool, &names).await?;
+            (rendered, blocked)
+        }
+        LibraryFiles::Named(names) => (
+            metadata::for_render_many(pool, names).await?,
+            uploads::read_blocked_many(pool, names).await?,
+        ),
+        LibraryFiles::Every => (
+            metadata::for_render_all(pool).await?,
+            uploads::blocked_names(pool).await?,
+        ),
+    };
     let spaces: Vec<String> = rendered
         .keys()
         .filter_map(|filename| sakka_media::scoped_prefix(filename))
@@ -377,7 +431,7 @@ pub(crate) async fn library_facts(
     Ok(rendered
         .into_iter()
         .map(|(filename, facts)| {
-            let alt_allowed = !facts.is_private
+            let public = !facts.is_private
                 && !blocked.contains(&filename)
                 && sakka_media::scoped_prefix(&filename).is_none_or(|slug| {
                     visibility
@@ -387,38 +441,66 @@ pub(crate) async fn library_facts(
             (
                 filename,
                 LibraryFacts {
-                    alt_text: if alt_allowed { facts.alt_text } else { None },
+                    alt_text: if public { facts.alt_text } else { None },
                     focal: facts.focal.map(|focal| (focal.x, focal.y)),
+                    storage: Some(facts.backend),
+                    public,
                 },
             )
         })
         .collect())
 }
 
+/// The media address prefixes of the site at `project_dir`.
+#[cfg(feature = "serve")]
+pub(crate) async fn media_addresses(project_dir: &Path) -> anyhow::Result<MediaAddresses> {
+    let config = crate::site_config::load(project_dir).await?;
+    Ok(MediaAddresses::new(&config.base_url, &config.media))
+}
+
+/// How many file names of one preview are looked up.
+#[cfg(feature = "serve")]
+pub(crate) const MAX_PREVIEW_FILES: usize = 5000;
+
 /// Complete rendered HTML for request paths with current library media values.
 /// The site build applies the same pass with a map loaded once per build in
-/// `builder::render::apply_library_media`.
+/// `builder::render::apply_library_media`. An error means the page may still
+/// hold the public address of a private file, so nothing of it is returned.
+/// `permit` is the preview slot to keep until the rewrite ends, even if the
+/// request is cancelled.
 #[cfg(feature = "serve")]
 pub(crate) async fn finish_rendered_html(
     pool: &sakka_db::Pool,
-    project_dir: &Path,
-    html: &str,
-) -> String {
-    let facts = match library_facts(pool).await {
-        Ok(facts) => facts,
-        Err(error) => {
-            tracing::warn!(%error, "preview library media lookup failed");
-            HashMap::new()
-        }
+    addresses: MediaAddresses,
+    html: String,
+    permit: Option<std::sync::Arc<crate::serve::PreviewPermit>>,
+) -> Result<String, crate::api::ApiError> {
+    use sakka_content::render::library_media::{apply_to_html, media_names};
+
+    let (html, addresses, facts) = if addresses.has_remote() {
+        let held = permit.clone();
+        let (html, addresses, names) = crate::blocking::run(move || {
+            let _permit = held;
+            let names = media_names(&html, &addresses, MAX_PREVIEW_FILES);
+            (html, addresses, names)
+        })
+        .await;
+        let names = names.ok_or_else(|| {
+            crate::api::ApiError::payload_too_large(format!(
+                "Too many media files in this preview. The limit is {MAX_PREVIEW_FILES}."
+            ))
+        })?;
+        let facts = library_facts(pool, LibraryFiles::Named(&names)).await?;
+        (html, addresses, facts)
+    } else {
+        let facts = library_facts(pool, LibraryFiles::Described).await?;
+        (html, addresses, facts)
     };
-    let prefixes = match crate::site_config::load(project_dir).await {
-        Ok(config) => media_prefixes(&config.media),
-        Err(error) => {
-            tracing::warn!(%error, "preview media configuration lookup failed");
-            vec!["/media".to_string()]
-        }
-    };
-    sakka_content::render::library_media::apply_to_html(html, &prefixes, &facts)
+    Ok(crate::blocking::run(move || {
+        let _permit = permit;
+        apply_to_html(&html, &addresses, &facts)
+    })
+    .await)
 }
 
 /// Read focal points for local space-cover values.
@@ -457,21 +539,6 @@ pub(crate) async fn library_focals(
             ))
         })
         .collect())
-}
-
-/// Return every configured media URL prefix, longest first.
-pub(crate) fn media_prefixes(media: &sakka_content::config::MediaConfig) -> Vec<String> {
-    let mut prefixes = HashSet::from(["/media".to_owned()]);
-    prefixes.extend(
-        media
-            .resolved_backends()
-            .into_values()
-            .map(|backend| backend.base_url().trim_end_matches('/').to_owned())
-            .filter(|prefix| !prefix.is_empty()),
-    );
-    let mut prefixes: Vec<_> = prefixes.into_iter().collect();
-    prefixes.sort_by_key(|prefix| std::cmp::Reverse(prefix.len()));
-    prefixes
 }
 
 #[cfg(feature = "serve")]

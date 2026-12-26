@@ -6,10 +6,10 @@ use crate::{
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
 };
-fn now() -> jiff::Timestamp {
+pub(super) fn now() -> jiff::Timestamp {
     "2026-10-27T12:00:00Z".parse().unwrap()
 }
-fn req(due: &str) -> ScheduleRequest {
+pub(super) fn req(due: &str) -> ScheduleRequest {
     ScheduleRequest {
         expected_revision: "1".into(),
         expected_schedule_version: None,
@@ -46,6 +46,7 @@ async fn seed(
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "articles".into(),
@@ -98,7 +99,7 @@ async fn seed_legacy_schedule_document(
     tx.commit().await.unwrap();
     (actor, post_id)
 }
-async fn fixture() -> (
+pub(super) async fn fixture() -> (
     Pool,
     crate::test_support::TestWriter,
     post_documents::PostDocumentState,
@@ -139,6 +140,7 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
         post_documents::SaveMode {
             kind: post_documents::SaveKind::Automatic,
             edit_session: Some("later".into()),
+            schedule_version: None,
         },
         None,
     )
@@ -606,6 +608,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "articles".into(),
@@ -816,6 +819,121 @@ async fn dispatch_admits_after_requester_session_is_gone() {
         .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     assert_eq!(operations(&p).await, 1);
+    cleanup(p).await;
+}
+async fn disable(p: &Pool, user: i64, disabled: bool) {
+    use crate::users::{AccessUpdate, set_disabled_authorized};
+    assert_eq!(
+        set_disabled_authorized(p, user, disabled, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+}
+async fn schedule_state(p: &Pool, post: &str) -> String {
+    sqlx::query_scalar(crate::sq(
+        "SELECT state FROM post_document_schedules WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(p)
+    .await
+    .unwrap()
+}
+#[tokio::test]
+async fn a_schedule_due_while_its_author_is_disabled_needs_rescheduling() {
+    let (p, a, s) = fixture().await;
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    disable(&p, a.user_id, true).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+
+    disable(&p, a.user_id, false).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(operations(&p).await, 0);
+
+    let writer = crate::test_support::writer(&p, a.user_id).await;
+    let mut again = req("2026-10-27T12:00:00Z");
+    again.expected_schedule_version = Some("1".into());
+    schedule_post(&p, writer.grant(), &s.post_id, again)
+        .await
+        .unwrap();
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
+    cleanup(p).await;
+}
+/// A site administrator may schedule a post it does not own.
+#[tokio::test]
+async fn a_schedule_by_a_disabled_admin_is_blocked_on_another_authors_post() {
+    let (p, _, s) = fixture().await;
+    let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::permissions::set(&p, admin, "news", "author")
+        .await
+        .unwrap();
+    crate::users::create(&p, "other-admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    let writer = crate::test_support::writer(&p, admin).await;
+    schedule_post(&p, writer.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    disable(&p, admin, true).await;
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+    cleanup(p).await;
+}
+#[tokio::test]
+async fn a_schedule_stays_blocked_after_its_author_gets_access_back() {
+    for role_lost in [false, true] {
+        let (p, a, s) = fixture().await;
+        schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+            .await
+            .unwrap();
+        if role_lost {
+            crate::permissions::delete(&p, a.user_id, "news")
+                .await
+                .unwrap();
+        } else {
+            disable(&p, a.user_id, true).await;
+        }
+        assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+        if role_lost {
+            crate::permissions::set(&p, a.user_id, "news", "author")
+                .await
+                .unwrap();
+        } else {
+            disable(&p, a.user_id, false).await;
+        }
+        assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
+        assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+        cleanup(p).await;
+    }
+}
+#[tokio::test]
+async fn deleting_an_account_blocks_its_schedules() {
+    let (p, a, s) = fixture().await;
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    crate::users::delete(&p, a.user_id).await.unwrap();
+    assert_eq!(schedule_state(&p, &s.post_id).await, "blocked");
+    cleanup(p).await;
+}
+#[tokio::test]
+async fn losing_a_role_in_another_space_blocks_no_schedule() {
+    let (p, a, s) = fixture().await;
+    crate::permissions::set(&p, a.user_id, "other", "author")
+        .await
+        .unwrap();
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    crate::permissions::delete(&p, a.user_id, "other")
+        .await
+        .unwrap();
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     cleanup(p).await;
 }
 #[test]

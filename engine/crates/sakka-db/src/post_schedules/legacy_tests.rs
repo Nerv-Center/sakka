@@ -1,70 +1,48 @@
-//! Legacy file posts publish on schedule only while their stored author may
-//! still write them.
+//! Which file posts the scheduler publishes by removing their time.
 
 use super::*;
-use crate::test_support::pool;
-
-async fn blog(pool: &Pool) {
-    sqlx::query(
-        "INSERT INTO spaces (slug, name, space_type, visibility) VALUES ('desk', 'Desk', 'blog', 'public')",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-async fn post(pool: &Pool, slug: &str, author: Option<i64>) {
-    sqlx::query(sq(
-        "INSERT INTO posts (space, category, slug, title, date, file_mtime, author_id)
-         VALUES ('desk', 'general', $1, $1, '2026-10-27', 0, $2)",
-    ))
-    .bind(slug)
-    .bind(author)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-async fn allowed(pool: &Pool, slug: &str) -> bool {
-    let mut tx = crate::content_references::begin_write(pool).await.unwrap();
-    let allowed = legacy_publication_allowed(&mut tx, "desk", "general", slug)
-        .await
-        .unwrap();
-    tx.rollback().await.unwrap();
-    allowed
-}
+use crate::test_support::{cleanup, pool};
 
 #[tokio::test]
-async fn a_post_without_a_stored_author_publishes() {
+async fn an_authored_post_outside_a_blog_keeps_its_time() {
     let pool = pool().await;
-    blog(&pool).await;
-    post(&pool, "unowned", None).await;
-    assert!(allowed(&pool, "unowned").await);
-    assert!(allowed(&pool, "not-indexed").await);
-}
-
-#[tokio::test]
-async fn a_post_publishes_only_while_its_author_may_write_it() {
-    let pool = pool().await;
-    blog(&pool).await;
-    let author = crate::users::create(&pool, "desk-author", "test", crate::users::Role::User)
+    let author = crate::users::create(&pool, "author", "test", crate::users::Role::User)
         .await
         .unwrap();
-    post(&pool, "owned", Some(author)).await;
-    assert!(!allowed(&pool, "owned").await, "no grant yet");
-
-    crate::permissions::set(&pool, author, "desk", "author")
+    for kind in ["blog", "wiki"] {
+        sqlx::query(sq(
+            "INSERT INTO spaces(slug,name,space_type) VALUES($1,$1,$1)",
+        ))
+        .bind(kind)
+        .execute(&pool)
         .await
         .unwrap();
-    assert!(allowed(&pool, "owned").await);
-
-    crate::permissions::set(&pool, author, "desk", "reader")
-        .await
-        .unwrap();
-    assert!(!allowed(&pool, "owned").await, "a reader may not publish");
-
-    crate::permissions::delete(&pool, author, "desk")
-        .await
-        .unwrap();
-    assert!(!allowed(&pool, "owned").await, "grant removed");
+        for (slug, author) in [("owned", Some(author)), ("unowned", None)] {
+            sqlx::query(sq(
+                "INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id) \
+                 VALUES($1,'general',$2,$2,'2026-10-27',0,$3)",
+            ))
+            .bind(kind)
+            .bind(slug)
+            .bind(author)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    for (space, slug, expected) in [
+        ("blog", "owned", true),
+        ("blog", "unowned", true),
+        ("wiki", "owned", false),
+        ("wiki", "unowned", true),
+        ("wiki", "not-indexed", true),
+    ] {
+        let publishes = scheduler_publishes(&mut tx, space, "general", slug)
+            .await
+            .unwrap();
+        assert_eq!(publishes, expected, "{space}/{slug}");
+    }
+    drop(tx);
+    cleanup(pool).await;
 }

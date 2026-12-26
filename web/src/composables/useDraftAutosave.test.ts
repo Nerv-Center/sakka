@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ref } from 'vue'
 import { useDraftAutosave } from './useDraftAutosave'
+import type { StoredState } from './useEditorState'
+import { applyEditorForm, readEditorForm } from '@/editor/editor-form'
 
 function makeFields(overrides: Record<string, unknown> = {}) {
   return {
@@ -16,6 +18,11 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     selectedSpace: ref(''),
     selectedCategory: ref(''),
     isNew: ref(true),
+    stored: ref<StoredState | null>(null),
+    unconfirmed: ref<StoredState[]>([]),
+    limitedEditing: ref(false),
+    isPublic: () => false,
+    savesItself: () => false,
     editorView: ref(null),
     ...overrides,
   }
@@ -57,6 +64,26 @@ describe('useDraftAutosave', () => {
     fields.byline.value = 'Current author'
     autosave.loadDraft()
     expect(fields.byline.value).toBe('Current author')
+  })
+
+  it.each(['opened', 'restored'])('takes only what may be changed from a copy that is %s for a post changed in part', (way) => {
+    const fields = makeFields({ slug: ref('due'), selectedSpace: ref('home'), selectedCategory: ref('general'), isNew: ref(false), draft: ref(false), stored: ref({ draft: false, publishAt: null, visibility: 'public' }) })
+    const autosave = useDraftAutosave(fields, { accountId: 'tester' })
+    const stored = readEditorForm(fields)
+    const copy = {
+      title: 'Edited', body: 'Edited text', tags: ['new'], summary: 'New', byline: 'Aya', draft: true, date: '2026-01-02', publishAt: '2100-01-01T09:00:00Z',
+      visibility: 'private', sticky: true, parentCategory: 'general', parentSlug: 'up', license: 'Own terms', cover: '/a.png',
+      customSlug: 'other', slugEditing: true, slugManuallyEdited: true, versionNote: 'Why',
+    }
+    applyEditorForm(fields, copy)
+    autosave.persistDraft()
+    applyEditorForm(fields, stored)
+    fields.limitedEditing.value = true
+    if (way === 'restored') autosave.setServerHash('Another', 'text')
+    autosave.loadDraft()
+    if (way === 'restored') autosave.restoreDraft()
+    const { title, body, draft, publishAt, versionNote } = copy
+    expect(readEditorForm(fields)).toEqual({ ...stored, title, body, draft, publishAt, versionNote })
   })
 
   // ── draftKey ──────────────────────────────────────────────────────
@@ -319,7 +346,7 @@ describe('useDraftAutosave', () => {
       expect(fields.body.value).toBe('Edited Body')
       expect(fields.tags.value).toEqual(['changed'])
       expect(fields.summary.value).toBe('Edited summary')
-      expect(fields.draft.value).toBe(false)
+      expect(fields.draft.value).toBe(true)
     })
 
     it('sets pendingDraft when serverHash does not match (no field update)', () => {
@@ -365,6 +392,42 @@ describe('useDraftAutosave', () => {
 
       expect(() => autosave.loadDraft()).not.toThrow()
       expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBe('{not valid json!!!')
+    })
+  })
+
+  describe('dropOwnCopy', () => {
+    const page = () => makeFields({ slug: ref('due'), selectedSpace: ref('home'), selectedCategory: ref('general'), isNew: ref(false) })
+
+    it('removes the copy that this page wrote or took', () => {
+      const first = useDraftAutosave(page(), { accountId: 'tester' })
+      first.persistDraft()
+      first.dropOwnCopy()
+      expect(localStorage).toHaveLength(0)
+      const fields = page()
+      fields.title.value = 'Edited'
+      useDraftAutosave(fields, { accountId: 'tester' }).persistDraft()
+      const second = useDraftAutosave(page(), { accountId: 'tester' })
+      second.setServerHash('Another', 'text')
+      second.loadDraft()
+      second.restoreDraft()
+      second.dropOwnCopy()
+      expect(localStorage).toHaveLength(0)
+    })
+
+    it('keeps a copy that is still offered or that another tab wrote', () => {
+      const fields = page()
+      const other = useDraftAutosave(fields, { accountId: 'tester' })
+      const mine = useDraftAutosave(page(), { accountId: 'tester' })
+      mine.persistDraft()
+      fields.title.value = 'Edited'
+      other.persistDraft()
+      mine.dropOwnCopy()
+      expect(localStorage).toHaveLength(1)
+      const offered = useDraftAutosave(page(), { accountId: 'tester' })
+      offered.setServerHash('Another', 'text')
+      offered.loadDraft()
+      offered.dropOwnCopy()
+      expect(localStorage).toHaveLength(1)
     })
   })
 
@@ -603,7 +666,7 @@ describe('useDraftAutosave', () => {
       expect(fields.body.value).toBe('Pending Body')
       expect(fields.tags.value).toEqual(['pending'])
       expect(fields.summary.value).toBe('Pending Summary')
-      expect(fields.draft.value).toBe(false)
+      expect(fields.draft.value).toBe(true)
       expect(autosave.pendingDraft.value).toBeNull()
     })
 

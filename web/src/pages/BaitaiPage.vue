@@ -291,7 +291,7 @@ function statusVariant(status: string): string {
   switch (status) {
     case 'pending': return 'gray'
     case 'processing': return 'scheduled'
-    case 'done': return 'published'
+    case 'done': return 'success'
     case 'failed': return 'block'
     case 'canceled': return 'gray'
     default: return 'gray'
@@ -405,7 +405,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                     <button class="encoding-file font-mono text-xs text-admin-fg text-left break-all" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
                     <p class="mt-1 text-xs text-admin-muted">{{ kindLabel(job.kind) }}<span v-if="job.space">, {{ job.space }}</span></p>
                   </td>
-                  <td class="px-4 py-3"><Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge></td>
+                  <td class="px-4 py-3"><Badge :variant="statusVariant(job.status)" size="xs">{{ statusFilterLabel(job.status as StatusFilter) }}</Badge></td>
                   <td class="px-4 py-3"><EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" /></td>
                   <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap">{{ dateTime(job.created_at) }}</td>
                   <td class="px-4 py-3">
@@ -417,7 +417,7 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                   <div class="flex flex-col gap-3 min-w-0">
                     <div class="flex items-start justify-between gap-3">
                       <button class="encoding-file font-mono text-sm text-admin-fg text-left break-all min-w-0" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
-                      <Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge>
+                      <Badge :variant="statusVariant(job.status)" size="xs">{{ statusFilterLabel(job.status as StatusFilter) }}</Badge>
                     </div>
                     <div class="flex justify-between gap-3 text-xs text-admin-muted"><span>{{ kindLabel(job.kind) }}</span><span>{{ dateTime(job.created_at) }}</span></div>
                     <EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" />

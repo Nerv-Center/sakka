@@ -85,13 +85,23 @@ variables:
         ignore_message: '[ALL]'
     - *compile_cache_runs
 
-  # Every step that runs Cargo fetches the kiban crates from Codeberg by git
-  # and the rest from crates.io. Cargo's default of three retries gives up
-  # after about 13 s of server errors; twenty wait about three minutes in all.
+  # Retry the initial workspace fetch and independent tool downloads.
   - &cargo_network
     CARGO_NET_RETRY: "20"
 
 steps:
+  # Required even for web-only pushes. Both WASM builds need locked sources.
+  fetch-cargo:
+    image: rust:1.100.0-bookworm
+    when:
+      - event: [push, tag]
+      - *compile_cache_runs
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_cargo_snapshot.py prepare
+    depends_on: []
+
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
   # The frontend build, the web tests and the browser tests read both modules:
   # target/editor-syntax (the parser) and target/post-file (the post file
@@ -113,8 +123,9 @@ steps:
       # pinned in scripts/prebuilt.json, or built from source when their
       # recipe changed.
       - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/bin/wasm-bindgen
+      - python3 scripts/_cargo_snapshot.py restore
       - SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py parser
-    depends_on: []
+    depends_on: [fetch-cargo]
 
   build-post-file:
     image: rust:1.100.0-bookworm
@@ -130,8 +141,9 @@ steps:
       # publish-prebuilt uploads only target/tools/bin, where
       # build-editor-syntax installs the same wasm-bindgen build.
       - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/post-file/wasm-bindgen
+      - python3 scripts/_cargo_snapshot.py restore
       - SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file
-    depends_on: []
+    depends_on: [fetch-cargo]
 
   # ── Compile cache (Rust-side changes) ──────────────────────────────────
   # Unpacks the pinned sccache snapshots of the third-party crates that
@@ -192,7 +204,7 @@ steps:
     commands:
       # The image installs the minimal rustup profile, which has no rustfmt.
       - rustup component add rustfmt
-      - cargo fmt --all --check
+      - CARGO_NET_OFFLINE=true cargo fmt --all --check
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # Lints every feature set CI builds with scripts/_clippy.py, among them
@@ -212,6 +224,7 @@ steps:
       # The image installs the minimal rustup profile, which has no clippy.
       - rustup component add clippy
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 pkg-config libssl-dev nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env clippy)"
       - python3 scripts/_clippy.py --runs hosted
       - python3 scripts/_compile_cache.py stats clippy
@@ -222,7 +235,6 @@ steps:
     when: *rust_changes
     environment: *cargo_network
     commands:
-      - cargo fetch --locked
       # A cargo-vet build from source audits its lockfile with cargo-audit.
       - export PATH="$PWD/target/tools/bin:$PATH"
       - python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny
@@ -230,6 +242,7 @@ steps:
       - python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet
       # One fetch of the advisory database, retried, for all three audits.
       - ADVISORY_DB=$(sh scripts/fetch-advisory-db.sh)
+      - python3 scripts/_cargo_snapshot.py restore
       - sh scripts/cargo-vet/audit.sh --db "$ADVISORY_DB" --no-fetch
       - cargo deny --offline check
       - cargo audit --db "$ADVISORY_DB" --no-fetch
@@ -242,6 +255,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env dev)"
       - python3 -W error -m unittest discover -s scripts -p 'test_ci_*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_repair_image.py'
@@ -313,6 +327,7 @@ steps:
       CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq python3 pkg-config libssl-dev nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env release-amd64)"
       - cargo build --release --locked -p sakka --features s3,analytics,monitor
       - python3 scripts/_compile_cache.py stats release-amd64
@@ -335,6 +350,7 @@ steps:
     commands:
       - export PATH="$PWD/target/tools/bin:$PATH"
       - python3 scripts/_prebuilt.py install cargo-cyclonedx target/tools/bin/cargo-cyclonedx
+      - python3 scripts/_cargo_snapshot.py restore
       - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
       - mkdir -p dist
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
@@ -377,6 +393,7 @@ steps:
       - rustup target add aarch64-unknown-linux-gnu
       - export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env release-arm64)"
       - cargo build --release --locked -p sakka --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
       - python3 scripts/_compile_cache.py stats release-arm64
@@ -399,7 +416,7 @@ steps:
       - event: tag
     commands:
       - apk add --no-cache python3
-      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-database-postgres
+      - python3 scripts/_ci_workflow.py postgres fetch-postgres-cargo test-engine-postgres test-database-postgres
     depends_on: [test-engine]
 
   sign:
@@ -527,7 +544,7 @@ steps:
       TIME_BUDGET_MINUTES: "40"
     commands:
       - sh scripts/check-ci-time.sh
-    depends_on: [build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},
+    depends_on: [fetch-cargo, build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},
                  {name: check-clippy, optional: true}, {name: audit-deps, optional: true},
                  {name: test-engine, optional: true}, {name: restore-compile-cache, optional: true}]
 

@@ -213,3 +213,32 @@ async fn startup_warns_once_per_ownerless_live_submit_key() {
         )]
     );
 }
+
+#[tokio::test]
+async fn a_submit_key_for_a_disabled_account_is_refused_with_the_reason() {
+    let pool = sakka_db::test_support::pool().await;
+    let ana = account(&pool, "ana").await;
+    account(&pool, "bo").await;
+    let id = owned_key(&pool, "h1", ana, &["news"]).await;
+    let before = listing(&pool).await;
+    sqlx::query("UPDATE users SET disabled = TRUE WHERE username = 'bo'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let create = BaitaiKeyAction::Create {
+        role: "submit".into(),
+        label: "ci".into(),
+        owner: Some("bo".into()),
+        scope: scope(&[], true, false),
+    };
+    for action in [create, set_scope(id, "bo", scope(&[], true, false))] {
+        assert_eq!(
+            apply_baitai_key(&pool, action)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "the owner's account is disabled; enable the account or choose another owner"
+        );
+    }
+    assert_eq!(listing(&pool).await, before);
+}

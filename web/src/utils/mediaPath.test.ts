@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
-import { mediaFilename } from './mediaPath'
+import { mediaAddress, mediaFilename, storedMediaName } from './mediaPath'
 
 describe('mediaFilename', () => {
   // ── Regression test for b328f41 ──────────────────────────────────
@@ -56,4 +56,14 @@ describe('mediaFilename', () => {
       expect(once).toBe(twice)
     }))
   })
+})
+
+describe('stored media values', () => {
+  it('round-trips a file name', () => {
+    expect(mediaAddress('vault/a.png')).toBe('/media/vault/a.png')
+    expect(storedMediaName(mediaAddress('vault/a.png'))).toBe('vault/a.png')
+  })
+
+  it.each([['a.png', 'a.png'], ['media/a.png', 'a.png'], ['/logo.svg', null], ['https://cdn.example/a.png', null], ['', null]])(
+    'names the file of %s', (value, name) => { expect(storedMediaName(value)).toBe(name) })
 })

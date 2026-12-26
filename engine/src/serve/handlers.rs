@@ -78,7 +78,15 @@ pub(super) async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// When the browser sends `Accept: image/jxl`, serve the JPEG XL variant if
 /// it exists.  Fall back to WebP if `Accept: image/webp`, then to the original.
 /// Non-image files are served directly.  All image responses include
-/// `Vary: Accept` so caches store each variant separately.
+/// `Vary: Accept` so caches store each variant separately. A `Range` header
+/// gets that part of the file, which players ask for to seek in a video.
+///
+/// A file on a remote storage passes the same checks and is answered with a
+/// redirect to that storage: a signed address for a private file or a storage
+/// without a public address, the public address for any other.
+///
+/// Of the files in `.variants` folders only a video's thumbnail and finished
+/// encodes have an address here. The video decides who may read them.
 ///
 /// Cache-Control invariant: private files that pass the auth gate receive
 /// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
@@ -90,19 +98,26 @@ pub(super) async fn serve_media(
     axum::extract::Path(path): axum::extract::Path<String>,
     req: Request,
 ) -> impl IntoResponse {
-    use tokio::fs;
-
     let media_dir = state.project_dir.join("media");
 
-    let crate::media_read::ResolvedMedia {
-        name: path,
-        path: file_path,
-    } = match crate::media_read::resolve_async(media_dir.clone(), path).await {
-        Ok(resolved) => resolved,
-        Err(crate::media_read::ResolveError::InvalidName) => {
-            return StatusCode::BAD_REQUEST.into_response();
+    let made_from_video = crate::serve::video_files::VideoFile::parse(&path);
+    let (path, file_path) = if let Some(file) = &made_from_video {
+        let stored = crate::media_read::resolve_variant(media_dir.clone(), file.name.clone()).await;
+        (file.original.clone(), stored)
+    } else {
+        match crate::media_read::resolve_async(media_dir.clone(), path.clone()).await {
+            Ok(resolved) => (resolved.name, Some(resolved.path)),
+            Err(crate::media_read::ResolveError::InvalidName) => {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            // A file on a remote storage has no copy here.
+            Err(crate::media_read::ResolveError::NotFound)
+                if crate::media_read::validate_name(&path).is_ok() =>
+            {
+                (path, None)
+            }
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
         }
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
 
     // Privacy gate: resolve variant paths back to their canonical original,
@@ -158,7 +173,15 @@ pub(super) async fn serve_media(
         tracing::error!(%error, "could not verify media privacy");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    match crate::media_read::row_requirement(&path, &facts) {
+    let remote = facts
+        .selected_row()
+        .filter(|row| !state.local_media_backends.contains(&row.backend));
+    let requirement = if remote.is_some() {
+        crate::media_read::remote_row_requirement(&path, &facts)
+    } else {
+        crate::media_read::row_requirement(&path, &facts)
+    };
+    match requirement {
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
         Ok(Some(candidate)) => {
             let Some(row) = facts.media_row(&candidate) else {
@@ -188,6 +211,22 @@ pub(super) async fn serve_media(
         Ok(None) => {}
     }
 
+    if let Some(file) = &made_from_video {
+        if facts.media_row(&path).is_none() {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // After the versions were read, so a video that changes from here on
+        // is refused below.
+        match file.is_current(&state.pool).await {
+            Ok(true) => {}
+            Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+            Err(error) => {
+                tracing::error!(%error, "could not look up the encodes of a video");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+    }
+
     // Deterministic request-local boundary for mutation/read regression tests.
     #[cfg(test)]
     if let Some((reached, release)) = req
@@ -197,6 +236,25 @@ pub(super) async fn serve_media(
         reached.notify_one();
         release.notified().await;
     }
+
+    if let Some(row) = remote {
+        // The row of another file, which `path` may be a variant of, says
+        // nothing about an object called `path`.
+        if row.filename != path {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let name = made_from_video
+            .as_ref()
+            .map_or(&row.filename, |file| &file.name);
+        let redirect = storage_redirect(&state, &row.backend, name, is_private_response).await;
+        if !media_read_unchanged(&state.pool, &versions).await {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return redirect.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
+    }
+    let Some(file_path) = file_path else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
 
     // Parse Accept header for content negotiation
     let accept = req
@@ -208,66 +266,146 @@ pub(super) async fn serve_media(
     // Content negotiation: serve the best format the browser accepts.
     // Priority: AVIF > WebP > JXL > original (AVIF has best compression
     // with broadest modern browser support; JXL has none).
-    if baitai_media::is_image_convertible(&path) {
+    let is_convertible = baitai_media::is_image_convertible(&path);
+    let mut found = None;
+    if is_convertible {
         let variants = media::variants::image_variant_paths(&path);
-
-        let candidates: &[(&str, &str, &str)] = &[
-            ("image/avif", &variants.avif, "image/avif"),
-            ("image/webp", &variants.webp, "image/webp"),
-            ("image/jxl", &variants.jxl, "image/jxl"),
-        ];
-
-        for (accept_mime, variant_path, content_type) in candidates {
-            if accept.contains(accept_mime) {
-                let full_path = media_dir.join(variant_path);
-                if let Ok(data) = fs::read(&full_path).await {
-                    if !media_read_unchanged(&state.pool, &versions).await {
-                        return StatusCode::NOT_FOUND.into_response();
-                    }
-                    let mut res = data.into_response();
-                    res.headers_mut()
-                        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-                    res.headers_mut()
-                        .insert(header::VARY, HeaderValue::from_static("Accept"));
-                    if is_private_response {
-                        res.headers_mut().insert(
-                            header::CACHE_CONTROL,
-                            HeaderValue::from_static("private, no-store"),
-                        );
-                    }
-                    return res;
-                }
+        for (content_type, variant_path) in [
+            ("image/avif", &variants.avif),
+            ("image/webp", &variants.webp),
+            ("image/jxl", &variants.jxl),
+        ] {
+            if accept.contains(content_type)
+                && let Some(response) =
+                    stored_file(&media_dir.join(variant_path), req.method(), req.headers()).await
+            {
+                found = Some((response, HeaderValue::from_static(content_type)));
+                break;
             }
         }
     }
-
-    // Serve original file
-    match fs::read(&file_path).await {
-        Ok(data) => {
-            if !media_read_unchanged(&state.pool, &versions).await {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            let content_type = mime_guess::from_path(&file_path)
-                .first_or_octet_stream()
-                .to_string();
-            let ct = HeaderValue::from_str(&content_type)
-                .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-            let mut res = (StatusCode::OK, data).into_response();
-            res.headers_mut().insert(header::CONTENT_TYPE, ct);
-            if baitai_media::is_image_convertible(&path) {
-                res.headers_mut()
-                    .insert(header::VARY, HeaderValue::from_static("Accept"));
-            }
-            if is_private_response {
-                res.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("private, no-store"),
-                );
-            }
-            res
-        }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    if found.is_none() {
+        let content_type = mime_guess::from_path(&file_path)
+            .first_or_octet_stream()
+            .to_string();
+        let content_type = HeaderValue::from_str(&content_type)
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+        found = stored_file(&file_path, req.method(), req.headers())
+            .await
+            .map(|response| (response, content_type));
     }
+    let Some((mut response, content_type)) = found else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // After the file was opened: a stored file is replaced, never written
+    // over, so what is sent stays the version that was checked.
+    if !media_read_unchanged(&state.pool, &versions).await {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, content_type);
+    if is_convertible {
+        headers.insert(header::VARY, HeaderValue::from_static("Accept"));
+    }
+    if is_private_response {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    response
+}
+
+/// The file at `path`, or the part of it that a `Range` header asks for.
+/// `None` when there is no such file.
+///
+/// The answer names no time and no tag of the file, and conditions in the
+/// request are not looked at. A moved file keeps its time, so a browser could
+/// be told that its copy of the file that had this address before is current.
+async fn stored_file(
+    path: &std::path::Path,
+    method: &axum::http::Method,
+    headers: &axum::http::HeaderMap,
+) -> Option<axum::response::Response> {
+    use tower::ServiceExt;
+    use tower_http::services::ServeFile;
+
+    if !tokio::fs::metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+    let mut request = Request::new(axum::body::Body::empty());
+    *request.method_mut() = method.clone();
+    // The whole file answers a request for several parts, and one for a part
+    // of a copy with a tag or time that this never gave out.
+    if let Some(range) = headers.get(header::RANGE)
+        && !headers.contains_key(header::IF_RANGE)
+        && range
+            .to_str()
+            .is_ok_and(|range| range.starts_with("bytes=") && !range.contains(','))
+    {
+        request.headers_mut().insert(header::RANGE, range.clone());
+    }
+    let mut response = ServeFile::new(path).oneshot(request).await.ok()?;
+    if !matches!(
+        response.status(),
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::RANGE_NOT_SATISFIABLE
+    ) {
+        return None;
+    }
+    response.headers_mut().remove(header::LAST_MODIFIED);
+    response.headers_mut().remove(header::ETAG);
+    Some(response.into_response())
+}
+
+/// The redirect to the file `name` on the storage `backend`, for a reader who
+/// may see it. `None` when the storage has no running client or gives no address.
+async fn storage_redirect(
+    state: &AppState,
+    backend: &str,
+    name: &str,
+    is_private: bool,
+) -> Option<axum::response::Response> {
+    let storage = state.backend(backend)?;
+    let public = if is_private {
+        None
+    } else {
+        let config = match crate::site_config::load(&state.project_dir).await {
+            Ok(config) => config,
+            Err(error) => {
+                tracing::error!(%error, "could not read the media storage address");
+                return None;
+            }
+        };
+        // `/media`, the base of a storage without a public address, is no
+        // URL.
+        url::Url::parse(&config.media.backend_base_url(backend)).ok()
+    };
+    let signed = public.is_none();
+    let address = match public {
+        Some(mut url) => {
+            url.path_segments_mut()
+                .ok()?
+                .pop_if_empty()
+                .extend(name.split('/'));
+            url.into()
+        }
+        None => {
+            storage
+                .presigned_url(name, api::media::PRESIGNED_URL_EXPIRY_SECS)
+                .await?
+        }
+    };
+    let mut response = StatusCode::FOUND.into_response();
+    response
+        .headers_mut()
+        .insert(header::LOCATION, HeaderValue::from_str(&address).ok()?);
+    if signed {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    Some(response)
 }
 
 async fn media_read_unchanged(
@@ -358,7 +496,10 @@ pub(super) async fn tarpit_response(path: &str) -> axum::response::Response {
         .into_response()
 }
 
-pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
+pub(super) async fn serve_cms(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    uri: Uri,
+) -> impl IntoResponse {
     let raw = uri
         .path()
         .strip_prefix("/_kanri")
@@ -403,7 +544,12 @@ pub(super) async fn serve_cms(uri: Uri) -> impl IntoResponse {
             }
         }
     };
-    crate::serve::policy::apply_cms_headers(&mut response);
+    let storages = if crate::serve::policy::is_html(&response) {
+        media_sources::for_pages(&state).await
+    } else {
+        String::new()
+    };
+    crate::serve::policy::apply_cms_headers(&mut response, &storages);
     crate::serve::policy::apply_parser_worker_headers(path, &mut response);
     response
 }

@@ -151,6 +151,7 @@ async fn media_reference_rewrite_skips_managed_sources_and_physical_aliases() {
             mode: sakka_db::post_documents::SaveMode {
                 kind: sakka_db::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "general".into(),

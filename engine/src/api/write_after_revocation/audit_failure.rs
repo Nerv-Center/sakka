@@ -63,7 +63,7 @@ const LOUD_BY_DESIGN: &[(&str, &str, &str)] = &[
     (
         "POST",
         "/admin/media/migrate",
-        "each file is copied before its metadata and audit transaction; the claim stays for recovery",
+        "each file is copied before its metadata and audit transaction; the copy stays, with a record of it",
     ),
 ];
 
@@ -183,6 +183,9 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("POST", "/media", &["media.upload"]),
     ("DELETE", "/media/{*filename}", &["media.delete"]),
     ("PATCH", "/settings/instance", &["settings.update"]),
+    ("PATCH", "/media/config", &["storage.default"]),
+    ("PUT", "/media/config", &["storage.save"]),
+    ("DELETE", "/media/config", &["storage.remove"]),
     (
         "PUT",
         "/settings/instance/secrets/{key}",

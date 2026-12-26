@@ -28,6 +28,8 @@ export interface RecoveryStore {
   rejectSave(key: RecoveryKey, flight: SaveFlight, record: RecoveryRecord): Promise<RecoveryOutcome>
   removeRecovery(key: RecoveryKey, revision: number): Promise<RecoveryOutcome>
   rekeyRecovery(from: RecoveryKey, to: RecoveryKey, record: RecoveryRecord): Promise<RecoveryOutcome>
+  /** Another tab has removed every copy from storage. The next write of a record puts its unresolved request there again. */
+  storageCleared(): void
   close(): Promise<void>
 }
 export class RecoveryError extends Error {
@@ -42,6 +44,8 @@ const outcome = (operation: RecoveryOutcome['operation'], saved: boolean, memory
 export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage()): RecoveryStore {
   let scope: RecoveryScope | null = null, epoch = 0, queue: Promise<unknown> = Promise.resolve()
   const memory = new Map<string, Entry>(), adoptions = new Map<string, Adoption>()
+  /** Requests that storage does not have, because their write failed or another tab removed them. The next write brings them along. */
+  const unstored = new Map<string, SaveFlight>()
   function assertScope(key: RecoveryKey, token = epoch): number {
     if (!scope || !key || token !== epoch || key.userId !== scope.userId || key.space !== scope.space) throw new RecoveryError('scope')
     validateKey(key); return epoch
@@ -50,11 +54,12 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
   function effectiveKey(key: RecoveryKey): RecoveryKey { return adoptions.get(rawName(key))?.key ?? key }
   function encoded(key: RecoveryKey): string { return rawName(effectiveKey(key)) }
   function serial<T>(run: () => Promise<T>): Promise<T> { const result = queue.then(run); queue = result.catch(() => {}); return result }
+  /** A record made before the save it holds was confirmed gets what that save brought. One on a later base stays as it is. */
   function adoptedRecord(key: RecoveryKey, record: RecoveryRecord): RecoveryRecord {
     const adoption = adoptions.get(rawName(key))
     if (!adoption) return record
     const next = structuredClone(record)
-    if (!adoption.flight || (next.pendingSave ? !same(next.pendingSave, adoption.flight)
+    if (!adoption.flight || next.baseRevision !== adoption.flight.expectedRevision || (next.pendingSave ? !same(next.pendingSave, adoption.flight)
       : !same(next.snapshot.document.frontmatter, adoption.flight.requested.document.frontmatter))) return next
     delete next.pendingSave; next.baseRevision = adoption.record.baseRevision
     next.snapshot.document.frontmatter = structuredClone(adoption.record.snapshot.document.frontmatter)
@@ -69,7 +74,9 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       assertScope(key, token)
       const currentName = encoded(key)
       try {
-        const actual = await storage.write(currentName, adoptedRecord(key, entry.record!), update)
+        const left = unstored.get(currentName), begins = update ?? (left && same(entry.record!.pendingSave, left) ? { kind: 'begin' as const, flight: left } : undefined)
+        const actual = await storage.write(currentName, adoptedRecord(key, entry.record!), begins)
+        if (begins?.kind === 'begin') unstored.delete(currentName)
         forKey(effectiveKey(key), actual)
         if (update?.kind === 'reject') {
           const latest = memory.get(currentName)
@@ -84,6 +91,7 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
           if (prior) memory.set(currentName, prior); else memory.delete(currentName)
           throw error
         }
+        if (update?.kind === 'begin') unstored.set(currentName, update.flight)
         if (update?.kind === 'reject') entry.record = mergeRecoveryRecord(prior?.record ?? undefined, input)
         entry.outcome = outcome('save', false, true, error)
       }
@@ -156,7 +164,11 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       if (value !== undefined) { validateRecoveryRecord(value); forKey(effectiveKey(key), value) }
       const newer = memory.get(name)
       if (newer) {
-        if (newer.record && value !== undefined) newer.record = mergeRecoveryRecord(value, newer.record)
+        if (newer.record && value !== undefined) {
+          // A request that storage has not taken yet, because its write failed or has not run.
+          const flight = (value as RecoveryRecord).pendingSave ? undefined : newer.record.pendingSave
+          newer.record = mergeRecoveryRecord(value, newer.record, flight && { kind: 'begin', flight })
+        }
         return { record: newer.record ? structuredClone(newer.record) : undefined, outcome: structuredCloneOutcome(newer.outcome) }
       }
       if (value === undefined) return { record: undefined, outcome: outcome('read', true, false) }
@@ -182,6 +194,7 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       })
     },
     async rekeyRecovery(from, to, record) { const token = assertScope(from); validateRecoveryRecord(record); await api.readRecovery(from); assertScope(from, token); return move(from, to, record) },
+    storageCleared() { for (const [name, { record }] of memory) if (record?.pendingSave) unstored.set(name, record.pendingSave) },
     async close() { await queue; await storage.close?.(); scope = null; epoch++ },
   }
   return api
@@ -275,11 +288,14 @@ export function validateSaveFlight(value: unknown): asserts value is SaveFlight 
     if ((value.target as SourceTarget).kind !== 'draft' || !validCreation(value.creation)) throw new RecoveryError('invalid_record')
     boundedJsonBytes(value.creation, 4096)
   }
-  if ('mode' in value && !validMode(value.mode)) throw new RecoveryError('invalid_record')
+  if ('mode' in value && !validMode(value.mode, value.target as SourceTarget)) throw new RecoveryError('invalid_record')
   validateSnapshot(value.requested)
 }
-function validMode(value: unknown): boolean {
-  return exact(value, ['kind', 'editSession']) && (value.kind === 'automatic' || value.kind === 'explicit')
+/** Only a save of a stored post can name a schedule; the request that creates a post refuses the field. */
+function validMode(value: unknown, target: SourceTarget): boolean {
+  const scheduled = !!value && typeof value === 'object' && 'expectedScheduleVersion' in value
+  return exact(value, scheduled ? ['kind', 'editSession', 'expectedScheduleVersion'] : ['kind', 'editSession'])
+    && (!scheduled || (target.kind === 'post' && validSavedRevision(value.expectedScheduleVersion))) && (value.kind === 'automatic' || value.kind === 'explicit')
     && typeof value.editSession === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value.editSession)
 }
 /** A first save names its category and, unless the server derives it from the title, its slug. */

@@ -136,6 +136,20 @@ async function makeDefault(backend: BackendConfigResponse) {
   }
 }
 
+const pendingDefault = ref<BackendConfigResponse | null>(null)
+
+function askMakeDefault(backend: BackendConfigResponse) {
+  if (backendBusy.value || !canMakeDefault(backend)) return
+  if (backend.type === 's3') pendingDefault.value = backend
+  else void makeDefault(backend)
+}
+
+function confirmMakeDefault() {
+  const backend = pendingDefault.value
+  pendingDefault.value = null
+  if (backend) void makeDefault(backend)
+}
+
 // New backend form
 const showNewForm = ref(false)
 const newName = ref('')
@@ -212,6 +226,11 @@ async function saveBackend(name: string) {
 
 const removeBackendAction = useConfirmAction<string>()
 
+function storageTypeLabel(name: string): string {
+  const s3 = config.value?.backends.some(b => b.name === name && b.type === 's3')
+  return t(s3 ? 'settings.mediaSettings.backends.s3Label' : 'settings.mediaSettings.backends.localLabel')
+}
+
 function askRemoveBackend(name: string) {
   if (backendBusy.value || name === config.value?.selected_upload_backend) return
   removeBackendAction.request(name)
@@ -271,8 +290,14 @@ const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) 
 // A backend added since startup has no running backend to move files to or
 // from until the server restarts.
 const migrateBackendOptions = computed(() =>
-  (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name, notLoaded: !b.loaded }))
+  (config.value?.backends ?? []).map(b => ({
+    name: b.type === 's3' ? t('settings.mediaSettings.migration.s3Name', { name: b.name }) : b.name,
+    slug: b.name,
+    notLoaded: !b.loaded,
+  }))
 )
+const migratesToS3 = computed(() =>
+  config.value?.backends.some(b => b.name === migrateDest.value && b.type === 's3') ?? false)
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -423,7 +448,7 @@ async function runMigration() {
               v-if="canMakeDefault(b)"
               class="btn-secondary text-xs sm:mr-auto"
               :disabled="backendBusy"
-              @click="makeDefault(b)"
+              @click="askMakeDefault(b)"
             >
               {{ t('settings.mediaSettings.backends.makeDefault') }}
             </button>
@@ -559,6 +584,10 @@ async function runMigration() {
             </div>
           </div>
 
+          <p v-if="migratesToS3" class="m-0 text-xs text-admin-warning-text" role="status">
+            {{ t('settings.mediaSettings.migration.s3Warning') }}
+          </p>
+
           <div class="flex items-center justify-between">
             <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
             <ToggleSwitch v-model="migrateDeleteSource" :aria-label="t('settings.mediaSettings.migration.deleteSourceLabel')" />
@@ -596,7 +625,7 @@ async function runMigration() {
             <p :class="migrateResult.failed.length ? 'text-admin-warning-text' : 'text-admin-success-text'">
               {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}<template v-if="migrateResult.failed.length">, {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}</template>
             </p>
-            <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
+            <ul v-if="migrateResult.failed.length" class="mt-2 mb-0 space-y-1 list-none p-0">
               <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-admin-warning-text">
                 <span class="font-mono">{{ f.filename }}</span> — {{ f.error }}
               </li>
@@ -607,9 +636,25 @@ async function runMigration() {
     </div>
 
     <ConfirmModal
+      v-if="pendingDefault"
+      :title="t('settings.mediaSettings.backends.defaultConfirmTitle')"
+      :subject="{ name: pendingDefault.name, label: t('settings.mediaSettings.backends.s3Label') }"
+      :details="[
+        t('settings.mediaSettings.backends.defaultPublic'),
+        t(config.private_upload_default_with_s3
+          ? 'settings.mediaSettings.backends.defaultPrivateKept'
+          : 'settings.mediaSettings.backends.defaultPrivateBlocked'),
+      ]"
+      :confirm-label="t('settings.mediaSettings.backends.makeDefault')"
+      variant="primary"
+      @confirm="confirmMakeDefault"
+      @cancel="pendingDefault = null"
+    />
+
+    <ConfirmModal
       v-if="removeBackendAction.pending.value"
       :title="t('settings.mediaSettings.backends.removeConfirmTitle')"
-      :message="t('settings.mediaSettings.backends.removeConfirm', { name: removeBackendAction.pending.value })"
+      :subject="{ name: removeBackendAction.pending.value, label: storageTypeLabel(removeBackendAction.pending.value) }"
       :confirm-label="t('settings.mediaSettings.backends.remove')"
       :loading="removeBackendAction.loading.value"
       variant="danger"

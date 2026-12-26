@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Each colour draws an admin fill with the text colour the palette tests measure on it: the accent tint for spaces
-// and categories, the status tints for included and excluded tags, and the Draft, Scheduled and Published badge
-// colours for status. The remove button takes the pill's text colour.
+// and categories, the status tints for included and excluded tags, and the warning and Scheduled badge colours
+// for status, grey for Draft and Published. The remove button takes the pill's text colour.
 withDefaults(defineProps<{
-  color?: 'gray' | 'accent' | 'included' | 'excluded' | 'draft' | 'scheduled' | 'published'
+  color?: 'gray' | 'accent' | 'included' | 'excluded' | 'warning' | 'scheduled'
 }>(), {
   color: 'gray',
 })
@@ -19,9 +19,9 @@ defineEmits<{
     :class="{
       'bg-admin-accent-soft text-admin-fg ring-admin-border': color === 'gray',
       'bg-admin-accent-soft text-admin-accent-text ring-admin-border': color === 'accent',
-      'bg-admin-success-soft text-admin-success-text ring-admin-success-border': color === 'included' || color === 'published',
+      'bg-admin-success-soft text-admin-success-text ring-admin-success-border': color === 'included',
       'bg-admin-danger-soft text-admin-danger-text ring-admin-danger-border': color === 'excluded',
-      'bg-admin-warning-soft text-admin-warning-text ring-admin-warning-border': color === 'draft',
+      'bg-admin-warning-soft text-admin-warning-text ring-admin-warning-border': color === 'warning',
       'filter-pill--scheduled ring-admin-border': color === 'scheduled',
     }"
   >

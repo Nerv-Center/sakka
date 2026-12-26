@@ -5,9 +5,17 @@
   "properties": {
     "html": {
       "type": "string"
+    },
+    "media_bases": {
+      "description": "The address prefixes media files can have in `html`.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
-    "html"
+    "html",
+    "media_bases"
   ]
 }

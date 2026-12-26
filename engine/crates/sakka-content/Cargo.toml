@@ -34,7 +34,7 @@ roxmltree    = "0.21.1"
 fontdb       = "0.23"
 image        = { workspace = true, features = ["png", "jpeg", "webp"] }
 regex        = { workspace = true }
-ammonia      = "~4.1.9"
+ammonia      = "~4.1.11"
 schemars     = { workspace = true }
 # Makes slugs from titles and names, as the engine does.
 slug         = "0.1"

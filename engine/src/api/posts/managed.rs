@@ -1,6 +1,8 @@
 //! Frozen public sources and migration-aware legacy mutation admission.
 use super::*;
+use crate::api::post_documents::errors::{PUBLISHING, request_awaited_build};
 use sakka_content::content::published_inputs::{PostLocation, PublishedInputOverlay};
+use sakka_db::post_documents::PostState;
 pub(super) async fn overlay(
     state: &AppState,
     space: &str,
@@ -51,16 +53,22 @@ pub(super) async fn require_legacy_write(
         ));
     }
     let mut conn = state.pool.acquire().await?;
-    let Some((live_version, file_removed)) =
+    let Some((live_draft, file_removed)) =
         sakka_db::posts::read_move_file_state_in(&mut conn, &document.location).await?
     else {
         return Err(ApiError::conflict(
             "Managed post requires the document editor",
         ));
     };
-    let live = live_version.is_some()
-        && !file_removed
-        && document.status.state != sakka_db::post_documents::PostState::Draft;
+    let live = !file_removed
+        && live_draft.is_some_and(|draft| match document.status.state {
+            // The live copy of a post that was taken off the site is no draft
+            // until a build has replaced it, and only the document editor can
+            // go on with the post. The tick makes the live copy of a blocked
+            // post a draft once the time has passed.
+            PostState::Draft | PostState::ScheduleBlocked => !draft,
+            PostState::Published | PostState::Scheduled | PostState::InvalidPublishAt => true,
+        });
     Ok(LegacyTarget::Record {
         document: Box::new(document),
         live,
@@ -89,6 +97,7 @@ pub(super) async fn require_free_address(
 
 /// Record the live copy in the caller's transaction or refuse before any file is written.
 pub(crate) async fn record_request_edit_in(
+    state: &AppState,
     tx: &mut sakka_db::Transaction<'_>,
     location: &sakka_db::post_documents::PostLocation,
     raw: &str,
@@ -103,7 +112,7 @@ pub(crate) async fn record_request_edit_in(
         sakka_db::post_documents::FileEditSource::Request,
     )
     .await
-    .map_err(record_write_error)?
+    .map_err(|error| refuse_write(&state.build_queue, error))?
     {
         sakka_db::post_documents::FileEditOutcome::Recorded { .. }
         | sakka_db::post_documents::FileEditOutcome::Unchanged => Ok(()),
@@ -117,6 +126,33 @@ pub(crate) async fn record_request_edit_in(
     }
 }
 
+/// Refuse an edit of a record whose file is gone because the post was taken off
+/// the site, as an edit of one whose file is still there is refused.
+pub(super) async fn refuse_off_site(state: &AppState, post: &str) -> Result<(), ApiError> {
+    use sakka_db::post_documents::{DocumentError, is_withdrawn_in, publishing_in};
+    let mut conn = state.pool.acquire().await?;
+    let refused = |error| refuse_write(&state.build_queue, error);
+    if !is_withdrawn_in(&mut conn, post).await.map_err(refused)? {
+        return Ok(());
+    }
+    let is_pending = publishing_in(&mut conn, post).await.map_err(refused)?;
+    Err(refused(if is_pending {
+        DocumentError::PublishingInProgress
+    } else {
+        DocumentError::Withdrawn
+    }))
+}
+
+/// [`record_write_error`] for a write that is refused, see
+/// [`request_awaited_build`].
+pub(super) fn refuse_write(
+    queue: &std::sync::Arc<crate::builder::BuildQueue>,
+    error: sakka_db::post_documents::DocumentError,
+) -> ApiError {
+    request_awaited_build(queue, &error);
+    record_write_error(error)
+}
+
 pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError) -> ApiError {
     use sakka_db::post_documents::DocumentError;
     match error {
@@ -125,7 +161,10 @@ pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError)
         }
         DocumentError::Denied => ApiError::forbidden("Post author access required"),
         DocumentError::Missing => ApiError::not_found("Post not found"),
-        DocumentError::Conflict => ApiError::conflict("Post changed. Reload and try again."),
+        DocumentError::Conflict | DocumentError::PublicationChanged => {
+            ApiError::conflict("Post changed. Reload and try again.")
+        }
+        DocumentError::PublishingInProgress => ApiError::conflict(PUBLISHING),
         DocumentError::Storage(error) => {
             tracing::error!(%error, "post record write failed");
             ApiError::service_unavailable("Document storage failed. Try again.")

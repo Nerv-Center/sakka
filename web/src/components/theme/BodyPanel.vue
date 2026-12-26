@@ -210,7 +210,7 @@ function reset() {
           >
             <div class="bp-card-option-row">
               <span class="bp-card-name">{{ card.name }}</span>
-              <Badge v-if="suggestedCard?.id === card.id" variant="amber" size="xs" dot class="shrink-0">{{ t('theme.bodyPanel.paired') }}</Badge>
+              <Badge v-if="suggestedCard?.id === card.id" variant="amber" size="xs" class="shrink-0">{{ t('theme.bodyPanel.paired') }}</Badge>
             </div>
             <span class="bp-card-base">{{ card.base }}</span>
           </button>

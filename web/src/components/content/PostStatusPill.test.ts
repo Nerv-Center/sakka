@@ -39,6 +39,17 @@ it('shows an invalid publish time as a warning badge with the stored value in it
   expect(wrapper.find('.status-pill').exists()).toBe(false)
 })
 
+it.each([
+  { scheduledFor: '2026-12-26T09:00:00Z', text: 'Schedule blocked: ' + formatDateTime('2026-12-26T09:00:00Z', 'en') },
+  { scheduledFor: '2026-12-26T09:00:00.000000000Z', text: 'Schedule blocked: ' + formatDateTime('2026-12-26T09:00:00Z', 'en') },
+  { scheduledFor: 'soon', text: 'Schedule blocked' },
+  { scheduledFor: null, text: 'Schedule blocked' },
+])('shows a blocked schedule for $scheduledFor as "$text" instead of Draft', ({ scheduledFor, text }) => {
+  const wrapper = mountPill(status({ state: 'scheduleBlocked', live: null, scheduledFor }), true)
+  const badges = wrapper.findAllComponents(Badge)
+  expect(badges.map(badge => [badge.props('variant'), badge.text(), badge.attributes('title')])).toEqual([['warning', text, undefined]])
+})
+
 it('shows one Published pill when the draft matches', async () => {
   const wrapper = mountPill(status(), true)
   expect(wrapper.get('.status-pill').text()).toBe('Published')
@@ -52,6 +63,7 @@ it('adds the Changes not published segment while the draft differs', async () =>
   const wrapper = mountPill(status({ draftDiffers: true }), true)
   expect(wrapper.get('.status-pill').text()).toBe('Published Changes not published')
   expect(wrapper.get('.status-pill .changes').text()).toBe('Changes not published')
+  expect(badges(wrapper)).toEqual([['published', 'Published'], ['warning', 'Changes not published']])
   const trigger = wrapper.get('button')
   expect(trigger.attributes('aria-haspopup')).toBe('dialog')
   expect(trigger.attributes('title')).toBe('Publication status')
@@ -90,7 +102,7 @@ it('shows Published and Changes not published as two badges unless interactive',
   const wrapper = mountPill(status({ draftDiffers: true }))
   expect(wrapper.find('button').exists()).toBe(false)
   expect(wrapper.find('.status-pill').exists()).toBe(false)
-  expect(badges(wrapper)).toEqual([['published', 'Published'], ['draft', 'Changes not published']])
+  expect(badges(wrapper)).toEqual([['published', 'Published'], ['warning', 'Changes not published']])
 })
 
 it('shows only the Published badge unless interactive when the draft matches', () => {

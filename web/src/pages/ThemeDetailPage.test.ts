@@ -13,9 +13,9 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
 }))
 
+vi.mock('@/api/theme-manifest', () => ({ getThemeManifest: vi.fn(async () => null) }))
 vi.mock('@/api/client', () => ({
   getThemeOverrides: vi.fn(async () => ({ base: {}, base_dark: {}, scopes: [] })),
-  getThemeManifest: vi.fn(async () => null),
   getThemeAssignments: vi.fn(async () => [['default', 'vanilla-base']]),
   listComponents: vi.fn(async () => []),
   getComponentConfig: vi.fn(),
@@ -29,7 +29,8 @@ vi.mock('@/api/client', () => ({
   getSettings: vi.fn(async () => ({ config: { homepage_theme: 'vanilla-base', default_theme: 'harbour' } })),
 }))
 
-import { createTheme, getComponentConfig, getThemeManifest, getThemeOverrides, listComponents, waitForBuild } from '@/api/client'
+import { getThemeManifest } from '@/api/theme-manifest'
+import { createTheme, getComponentConfig, getThemeOverrides, listComponents, waitForBuild } from '@/api/client'
 import ThemeDetailPage from './ThemeDetailPage.vue'
 
 enableAutoUnmount(afterEach)

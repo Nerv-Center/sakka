@@ -24,6 +24,7 @@ export const PostState = /* @__PURE__ */ (() => (Type.Union(
     Type.Literal("draft"),
     Type.Literal("scheduled"),
     Type.Literal("invalidPublishAt"),
+    Type.Literal("scheduleBlocked"),
   ],
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "PostState" }
 )))();

@@ -12,6 +12,11 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
 
+mod open_body;
+mod page_addresses;
+mod private_space;
+mod space_storage;
+
 const SITE: &str = "title = 'Storage test'\nbase_url = 'http://localhost:8080'\n";
 const BOTH_BACKENDS: &str = "
 [media.backends.local]
@@ -268,15 +273,18 @@ async fn implicit_multipart_destination_survives_a_default_switch_between_files(
     .await
     .expect("first file must be published before the next file is sent");
 
-    assert!(matches!(
-        super::lease::DestinationLease::exclusive(project.path(), "local").await,
-        Err(error) if error.status() == StatusCode::CONFLICT
-    ));
-    assert!(
-        super::lease::DestinationLease::exclusive(project.path(), "archive")
+    // The choice stays without a lock on the storage. The first file still
+    // holds one for a moment after its row appears.
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        while super::lease::DestinationLease::exclusive(project.path(), "local")
             .await
-            .is_ok()
-    );
+            .is_err()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the storage must be free between two files");
 
     save_config(
         project.path(),

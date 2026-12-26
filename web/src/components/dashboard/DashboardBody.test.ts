@@ -24,9 +24,9 @@ function post(slug: string, fields: Partial<PostEntry> = {}): PostEntry {
   } as PostEntry
 }
 
-function render(posts: PostEntry[]) {
+function render(posts: PostEntry[], blockedCount: number | null = 0) {
   return mount(DashboardBody, {
-    props: { posts, spaces: [], stats: null, loading: false },
+    props: { posts, blockedCount, spaces: [], stats: null, loading: false },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
   })
 }
@@ -52,11 +52,17 @@ describe('DashboardBody post counts', () => {
     })
   })
 
+  it('shows the numbers of published posts and drafts in the normal text colour', () => {
+    const cards = render([post('draft', { draft: true }), post('published')]).findAllComponents({ name: 'StatCard' })
+    for (const label of ['Published', 'Drafts']) {
+      expect(cards.find(card => card.props('label') === label)!.get('.text-2xl').classes(), label).toContain('text-admin-fg')
+    }
+  })
+
   it('labels a scheduled post in the recent list as Scheduled', () => {
     const w = render([post('scheduled', { publish_at: '2099-01-01T00:00:00Z' })])
     const badge = w.getComponent(Badge)
     expect(badge.props('variant')).toBe('scheduled')
-    expect(badge.props('dot')).toBe(true)
     expect(badge.text()).toBe('Scheduled')
   })
 
@@ -89,6 +95,31 @@ describe('DashboardBody with an invalid publish time', () => {
   })
 })
 
+describe('DashboardBody with a blocked schedule', () => {
+  const blocked = (slug: string) => post(slug, { draft: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })
+  const cards = (w: ReturnType<typeof render>) => w.findAllComponents(StatCard).map(card => [card.props('label'), card.props('value')])
+  it('shows the count of the server in its own card, only above zero', () => {
+    expect(cards(render([post('live')])).map(([label]) => label)).not.toContain('Schedule blocked')
+    const w = render([blocked('a'), post('live')], 12)
+    expect(cards(w)).toEqual([
+      ['Total posts', 2], ['Published', 1], ['Scheduled', 0], ['Drafts', 0], ['Schedule blocked', 12], ['Spaces', 0],
+    ])
+    expect(w.get('.grid').classes()).toContain('lg:grid-cols-6')
+  })
+  it('shows no card while the count is not known', () => {
+    const w = render([blocked('a')], null)
+    expect(w.findAllComponents(StatCard).map(card => card.props('label'))).not.toContain('Schedule blocked')
+    expect(w.get('.grid').classes()).toContain('lg:grid-cols-5')
+  })
+  it('gives each of the two optional cards a column', () => {
+    expect(render([post('bad', { publish_at: 'soon' })], 1).get('.grid').classes()).toContain('lg:grid-cols-7')
+  })
+  it('labels the post in the recent list, with no title', () => {
+    const badge = render([blocked('a')], 1).getComponent(Badge)
+    expect([badge.props('variant'), badge.text(), badge.attributes('title')]).toEqual(['warning', 'Schedule blocked', undefined])
+  })
+})
+
 describe('DashboardBody with a post state it does not know', () => {
   const unknown = () => post('archived', { status: { state: 'archived' } as unknown as PostEntry['status'] })
   it('counts the post in the total only', () => {
@@ -105,7 +136,7 @@ describe('DashboardBody with a post state it does not know', () => {
 describe('DashboardBody layout', () => {
   function renderWithStorage(showStorage: boolean) {
     return mount(DashboardBody, {
-      props: { posts: [post('a')], spaces: [], stats: {} as never, loading: false, showStorage },
+      props: { posts: [post('a')], blockedCount: 0, spaces: [], stats: {} as never, loading: false, showStorage },
       global: {
         plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
         stubs: { StorageWidget: true },

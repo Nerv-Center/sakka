@@ -107,7 +107,7 @@ describe('BodyPanel preset application', () => {
 })
 
 describe('BodyPanel Paired label', () => {
-  // The label is the amber Badge with its dot, which carries dark and high contrast colours.
+  // The label is the amber Badge, which carries dark and high contrast colours.
   it('draws the suggested card style label as the amber Badge', async () => {
     const w = mount(BodyPanel, {
       props: { contentBg: 'var(--bg)', contentRadius: '8px', authMode: true, cardStyle: 'glass-default', bgEffect: 'topographic' },
@@ -117,6 +117,5 @@ describe('BodyPanel Paired label', () => {
     const label = w.findAll('[class*="badge--"]').find(el => el.text() === 'Paired')
     expect(label).toBeDefined()
     expect(label!.classes()).toContain('badge--amber')
-    expect(label!.find('.badge-dot').exists()).toBe(true)
   })
 })

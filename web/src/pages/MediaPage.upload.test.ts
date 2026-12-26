@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,8 +6,10 @@ import en from '@/i18n/locales/en.json'
 import { listSpaces } from '@/api/client'
 import { getMediaConfig, getUploadUsage, listAdminMedia, uploadMedia } from '@/api/media'
 import { HttpError } from '@/api/http-error'
+import { filesForTwoRequests, refuseSecondUpload } from '@/api/media-upload.test-support'
 import type { AdminMediaEntry, UploadUsage } from '@/api/types'
 import MediaPage from './MediaPage.vue'
+import type { SpaceInfo } from '@/api/types'
 
 vi.mock('@/api/client', () => ({
   listSpaces: vi.fn().mockResolvedValue([]),
@@ -24,16 +26,18 @@ const GB = 1024 ** 3
 const REFUSED = 'Could not upload holiday-video.mp4: your upload limit is reached, 1.9 GB of 2.0 GB used. This file is 120.0 MB.'
 const local = { name: 'local', type: 'local', path_style: false, loaded: true, upload_available: true, has_access_key: false, has_secret_key: false }
 const archive = { ...local, name: 'archive' }
-const initialConfig = { backends: [local], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', restart_required: [], s3_available: false }
+const initialConfig = { backends: [local], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local', private_upload_default: 'local', private_upload_default_with_s3: 'local', restart_required: [], s3_available: false }
 const existingFile: AdminMediaEntry = {
   filename: 'existing.png', content_type: 'image/png', size: 1024, sha256: 'existing', uploaded_at: 1,
   url: '/media/existing.png', backend: 'local', backend_kind: 'local', is_private: false,
 }
 
+afterEach(() => vi.unstubAllGlobals())
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(uploadMedia).mockReset()
-  vi.mocked(getMediaConfig).mockResolvedValue(initialConfig)
+  vi.mocked(getMediaConfig).mockReset().mockResolvedValue(initialConfig)
   vi.mocked(listAdminMedia).mockResolvedValue([])
   vi.mocked(listSpaces).mockResolvedValue([])
   vi.mocked(getUploadUsage).mockResolvedValue(usage(1.2 * GB))
@@ -239,6 +243,57 @@ describe('MediaPage upload backend', () => {
     expect(uploadMedia).toHaveBeenCalledWith(expect.anything(), undefined, undefined, 'archive')
   })
 
+  it('follows the default of the chosen space until a storage is picked', async () => {
+    const cold = { ...local, name: 'cold', type: 's3' }
+    vi.mocked(getMediaConfig).mockResolvedValue({
+      ...initialConfig, backends: [cold, local], upload_default: 'cold', selected_upload_backend: 'cold',
+    })
+    vi.mocked(uploadMedia).mockResolvedValue([])
+    vi.mocked(listSpaces).mockResolvedValue([
+      { slug: 'news', name: 'News', space_type: 'blog', category_count: 0, visibility: 'public' },
+      { slug: 'vault', name: 'Vault', space_type: 'blog', category_count: 0, visibility: 'private' },
+    ])
+    const wrapper = await render()
+    await openPanel(wrapper)
+    const selects = () => panel(wrapper)!.findAll('select')
+    const warning = 'These files can be opened by anyone on the internet with the link.'
+    const defaultValue = () => selects()[1]!.findAll('option').find(o => o.text().startsWith('Default'))!.element.value
+
+    const options = { vault: ['Default (local)', 'cold (S3)'], news: ['Default (cold (S3))', 'local'] }
+    for (const [space, storage] of [['vault', 'local'], ['news', 'cold']] as const) {
+      await selects()[0]!.setValue(space)
+      expect(defaultValue()).toBe(storage)
+      expect(selects()[1]!.findAll('option').map(o => o.text())).toEqual(options[space])
+      expect(panel(wrapper)!.text()).not.toContain(warning)
+      await dropFile(wrapper)
+      expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), space, undefined, storage)
+    }
+
+    await selects()[0]!.setValue('vault')
+    await selects()[1]!.setValue('cold')
+    expect(panel(wrapper)!.text()).toContain(warning)
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', 'cold', undefined)
+  })
+
+  it('requires a storage choice when a private space has no default', async () => {
+    const cold = { ...local, name: 'cold', type: 's3' }
+    vi.mocked(getMediaConfig).mockResolvedValue({
+      ...initialConfig, backends: [cold], upload_default: 'cold', selected_upload_backend: 'cold', private_upload_default: null, private_upload_default_with_s3: null,
+    })
+    vi.mocked(listSpaces).mockResolvedValue([
+      { slug: 'vault', name: 'Vault', space_type: 'blog', category_count: 0, visibility: 'private' },
+    ])
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await panel(wrapper)!.get('select').setValue('vault')
+    await dropFile(wrapper)
+    expect(uploadMedia).not.toHaveBeenCalled()
+    await panel(wrapper)!.findAll('select')[1]!.setValue('cold')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenCalledWith(expect.anything(), 'vault', 'cold', undefined)
+  })
+
   it('requires an explicit selection when only one destination is usable and the default is missing', async () => {
     vi.mocked(getMediaConfig).mockResolvedValue({ ...initialConfig, backends: [archive], upload_default: null })
     const wrapper = await render()
@@ -287,6 +342,21 @@ describe('MediaPage upload backend', () => {
     await chooseFile(wrapper)
     expect(uploadMedia).toHaveBeenCalledTimes(2)
     expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), undefined, undefined, 'archive')
+  })
+
+  it('lists the files stored before a later request was refused for a changed default', async () => {
+    const { uploadMedia: send } = await vi.importActual<typeof import('@/api/media')>('@/api/media')
+    vi.mocked(uploadMedia).mockImplementationOnce(send)
+    refuseSecondUpload([{ name: 'first.png', url: '/media/first.png', size: 1 }], 'The upload default changed.', 409)
+    const both = { ...initialConfig, backends: [local, archive] }
+    vi.mocked(getMediaConfig).mockResolvedValueOnce(both).mockResolvedValueOnce({ ...both, upload_default: 'archive' })
+    const wrapper = await render()
+    vi.mocked(listAdminMedia).mockResolvedValue([{ ...existingFile, filename: 'first.png', url: '/media/first.png' }])
+    await wrapper.trigger('drop', { dataTransfer: { files: filesForTwoRequests() } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('At least 1 of 3 files uploaded. The upload default changed.')
+    expect(wrapper.text()).toContain('first.png')
+    expect(panel(wrapper)!.text()).toContain('Default storage changed. Check the backend and choose your files again.')
   })
 
   it('keeps a still-available explicit destination and the original error after a conflict', async () => {
@@ -356,5 +426,126 @@ describe('MediaPage upload backend', () => {
       expect(panel(wrapper)!.get('select').element.value).toBe('')
       expect(panel(wrapper)!.findAll('button').find(button => button.text() === 'Choose files')!.attributes('disabled')).toBeDefined()
     }
+  })
+})
+
+describe('MediaPage storage choice', () => {
+  const cold = { ...local, name: 'cold', type: 's3' }
+  const space = (slug: string, name: string, visibility: 'public' | 'private') =>
+    ({ slug, name, space_type: 'blog', category_count: 0, visibility })
+
+  beforeEach(() => {
+    vi.mocked(getMediaConfig).mockResolvedValue({ ...initialConfig, backends: [cold, local] })
+    vi.mocked(listSpaces).mockResolvedValue([space('news', 'News', 'public'), space('vault', 'Vault', 'private')])
+    vi.mocked(listAdminMedia).mockResolvedValue(
+      ['news/a.png', 'vault/b.png'].map(filename => ({ ...existingFile, filename })))
+    vi.mocked(uploadMedia).mockResolvedValue([])
+  })
+
+  const openTab = (wrapper: VueWrapper, name: string) =>
+    wrapper.findAll('button').find(b => b.text().startsWith(name))!.trigger('click')
+  const selects = (wrapper: VueWrapper) => panel(wrapper)!.findAll('select')
+  async function pickS3(wrapper: VueWrapper, target: string) {
+    await selects(wrapper)[0]!.setValue(target)
+    await selects(wrapper)[1]!.setValue('cold')
+  }
+
+  it('does not use the S3 storage of a public upload for files dropped on a private space', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await chooseFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', 'cold', undefined)
+    expect(panel(wrapper)).toBeUndefined()
+
+    await openTab(wrapper, 'Vault')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenCalledTimes(2)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', undefined, 'local')
+  })
+
+  it('clears the choice when the space changes in the open panel', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await selects(wrapper)[0]!.setValue('vault')
+    expect(selects(wrapper)[1]!.element.value).toBe('local')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', undefined, 'local')
+  })
+
+  it('clears the choice after files dropped on the open panel are stored', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await pickS3(wrapper, 'news')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', 'cold', undefined)
+    expect(selects(wrapper)[1]!.element.value).toBe('local')
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', undefined, 'local')
+  })
+
+  it.each(['Cancel', 'Upload'])('clears the choice when %s closes the panel', async button => {
+    const wrapper = await render()
+    await openTab(wrapper, 'News')
+    await openPanel(wrapper)
+    await selects(wrapper)[1]!.setValue('cold')
+    await wrapper.findAll('button').find(b => b.text() === button)!.trigger('click')
+    expect(panel(wrapper)).toBeUndefined()
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', undefined, 'local')
+  })
+})
+
+describe('MediaPage upload to a space with its own storage', () => {
+  const cold = { ...local, name: 'cold', type: 's3' }
+  const news: SpaceInfo = { slug: 'news', name: 'News', space_type: 'blog', category_count: 0, visibility: 'public', backend_name: 'archive' }
+  const vault: SpaceInfo = { slug: 'vault', name: 'Vault', space_type: 'blog', category_count: 0, visibility: 'private', backend_name: 'cold' }
+  const warning = 'These files can be opened by anyone on the internet with the link.'
+
+  beforeEach(() => {
+    vi.mocked(getMediaConfig).mockResolvedValue({ ...initialConfig, backends: [local, archive, cold] })
+    vi.mocked(uploadMedia).mockResolvedValue([])
+  })
+
+  async function panelFor(space: string) {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    await panel(wrapper)!.findAll('select')[0]!.setValue(space)
+    return wrapper
+  }
+  const storage = (wrapper: VueWrapper) => panel(wrapper)!.findAll('select')[1]!
+
+  it('shows the storage of the space, not the instance default', async () => {
+    vi.mocked(listSpaces).mockResolvedValue([news, vault])
+    const wrapper = await panelFor('news')
+    expect(storage(wrapper).element.value).toBe('archive')
+    expect(storage(wrapper).findAll('option').map(o => o.text())).toEqual(['Default (archive)', 'local', 'cold (S3)'])
+    expect(panel(wrapper)!.text()).not.toContain(warning)
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'news', undefined, 'archive')
+
+    await panel(wrapper)!.findAll('select')[0]!.setValue('vault')
+    expect(storage(wrapper).element.value).toBe('cold')
+    expect(panel(wrapper)!.text()).toContain(warning)
+    await dropFile(wrapper)
+    expect(uploadMedia).toHaveBeenLastCalledWith(expect.anything(), 'vault', undefined, 'cold')
+  })
+
+  it('asks for a storage when the storage of the space is not available', async () => {
+    vi.mocked(listSpaces).mockResolvedValue([{ ...news, backend_name: 'gone' }])
+    const wrapper = await panelFor('news')
+    expect(panel(wrapper)!.text()).toContain("The storage 'gone' of this space is not available. Choose another one on the space's page.")
+    await dropFile(wrapper)
+    expect(uploadMedia).not.toHaveBeenCalled()
+  })
+
+  it('reads the storage of the space again after a conflict', async () => {
+    vi.mocked(listSpaces).mockResolvedValueOnce([news]).mockResolvedValue([{ ...news, backend_name: 'local' }])
+    vi.mocked(uploadMedia).mockRejectedValueOnce(new HttpError('The upload default changed.', 409))
+    const wrapper = await panelFor('news')
+    await dropFile(wrapper)
+    expect(storage(wrapper).element.value).toBe('local')
+    expect(panel(wrapper)!.text()).toContain('Default storage changed.')
   })
 })

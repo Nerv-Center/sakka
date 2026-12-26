@@ -9,7 +9,12 @@ import MediaBrowser from './editor/MediaBrowser.vue'
 import { fileExtension } from '@/utils/mediaTypes'
 import type { LibraryDetails } from '@/composables/useLibraryAlt'
 
-const props = defineProps<{ extensions?: string[]; title?: string }>()
+const props = defineProps<{
+  extensions?: string[]
+  title?: string
+  /** Space an upload is stored in. Without one, the file is shared. */
+  uploadSpace?: string
+}>()
 
 const emit = defineEmits<{
   /** The chosen file, with the library's alt text and caption at that moment, or `null` when they could not be read */
@@ -52,6 +57,7 @@ function onMediaChanged() {
         :media-items="matchingFiles"
         :loading="loading"
         :title="title"
+        :upload-space="uploadSpace"
         @select="select"
         @media-changed="onMediaChanged"
       />

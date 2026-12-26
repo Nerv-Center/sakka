@@ -1,13 +1,18 @@
 //! Turns outside file edits and removals into the recorded post's live copy.
 //! It never edits a draft that has unpublished changes and performs no file I/O.
+//!
+//! A post that was taken off the site stays off it, whatever its file says: an
+//! outside edit is recorded as a draft, and only a publication makes the post
+//! public again. This holds from the withdrawal on, also when its build fails
+//! and when the file is removed and written again.
 use crate::post_documents::first_save::unsupported_source_reason;
 use crate::post_documents::storage::{
     self, HEAD_COLUMNS, Head, Tx, allocate_revision_in, insert_revision_at, publish_hash,
 };
 use crate::post_documents::{
-    DocumentError, NewVersion, PostLocation, VersionOrigin, slots, versions,
+    DocumentError, NewVersion, PostLocation, VersionOrigin, slots, source_hash, versions,
 };
-use crate::publications::posts::{currently_public, publicly_readable};
+use crate::publications::posts::{currently_public, publicly_readable, unpublished_form};
 use crate::{Pool, begin_write, sq};
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
@@ -69,6 +74,56 @@ pub async fn removed_file_ids(pool: &Pool) -> Result<BTreeSet<String>, DocumentE
     .await?
     .into_iter()
     .collect())
+}
+
+/// The file of a post that was taken off the site, as far as the site knows it:
+/// the current address of the post and its live copy's source hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithdrawnFile {
+    pub location: PostLocation,
+    pub source_hash: String,
+}
+
+impl WithdrawnFile {
+    /// Whether the site has the text `raw` of the file: it is the live copy, or
+    /// the outside edit that the live copy was recorded from.
+    pub fn is_recorded(&self, raw: &str) -> bool {
+        source_hash(raw) == self.source_hash || is_drafted_as(raw, &self.source_hash)
+    }
+}
+
+/// Whether the live copy with the hash `live` is what an outside edit of a
+/// withdrawn post, or an unpublish, makes of the text `raw`.
+pub(crate) fn is_drafted_as(raw: &str, live: &str) -> bool {
+    let Ok(text) = SourceEnvelope::parse(raw.to_owned()) else {
+        return false;
+    };
+    [as_draft(raw.to_owned()), unpublished_form(&text)]
+        .iter()
+        .flatten()
+        .any(|draft| source_hash(draft.raw()) == live)
+}
+
+/// The files of posts that were taken off the site and whose live copy no build
+/// has replaced. The exports of earlier builds can name another address or an
+/// older text. A deleted post is included until its removal is over.
+pub async fn withdrawn_files(pool: &Pool) -> Result<Vec<WithdrawnFile>, DocumentError> {
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT COALESCE(s.space,h.space),COALESCE(s.category,h.category),COALESCE(s.slug,h.slug),COALESCE(v.source_hash,b.source_hash) FROM post_public_retirements t JOIN post_document_heads h ON h.post_id=t.post_id LEFT JOIN post_published_sources s ON s.post_id=h.post_id LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version LEFT JOIN post_document_revisions b ON b.post_id=h.post_id AND b.revision=h.legacy_baseline_revision WHERE COALESCE(v.source_hash,b.source_hash) IS NOT NULL AND (h.deleted_at IS NULL OR EXISTS(SELECT 1 FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=h.post_id AND o.status IN ('queued','building')))",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(space, category, slug, source_hash)| WithdrawnFile {
+            location: PostLocation {
+                space,
+                category,
+                slug,
+            },
+            source_hash,
+        })
+        .collect())
 }
 
 async fn find_head(
@@ -136,11 +191,20 @@ pub async fn record_file_edit_in(
         return Ok(FileEditOutcome::NoRecord);
     };
     let post = &head.post_id;
-    let (live_raw, source_hash, live_hash): (String, String, String) = sqlx::query_as(sq(
+    if source == FileEditSource::Request {
+        if publishing_in(tx, post).await? {
+            return Err(DocumentError::PublishingInProgress);
+        }
+        // The build that was to replace the live copy failed.
+        if is_withdrawn_in(tx, post).await? {
+            return Err(DocumentError::Withdrawn);
+        }
+    }
+    let (live_raw, live_source, live_hash): (String, String, String) = sqlx::query_as(sq(
         "SELECT v.raw_post,v.source_hash,v.publish_hash FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
     )).bind(post).fetch_one(&mut **tx).await?;
     let hash = storage::hash(raw.as_bytes());
-    if hash == source_hash {
+    if hash == live_source {
         return Ok(FileEditOutcome::Unchanged);
     }
     let pending: Vec<String> = sqlx::query_scalar(sq(
@@ -194,6 +258,16 @@ pub async fn record_file_edit_in(
     {
         return Ok(FileEditOutcome::Ignored(error.to_string()));
     }
+    let is_withdrawn = is_withdrawn_in(tx, post).await?;
+    // The file keeps its own text until a build removes or replaces it.
+    if is_withdrawn && is_drafted_as(raw, &live_source) {
+        return Ok(FileEditOutcome::Unchanged);
+    }
+    let envelope = if is_withdrawn {
+        as_draft(raw.to_owned())?
+    } else {
+        envelope
+    };
     let was_public = currently_public(tx, post).await?;
     let draft_hash = match &head.draft_publish_hash {
         Some(hash) => hash.clone(),
@@ -209,7 +283,7 @@ pub async fn record_file_edit_in(
         NewVersion {
             post,
             revision: rev,
-            raw,
+            raw: input.envelope.raw(),
             origin: VersionOrigin::File,
             draft: input.envelope.metadata().draft,
             note: None,
@@ -235,10 +309,29 @@ pub async fn record_file_edit_in(
     })
 }
 
-pub(crate) async fn publishing_in(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+/// Whether the post was taken off the site and no build has replaced its live
+/// copy yet.
+pub async fn is_withdrawn_in(
+    conn: &mut crate::content_references::Connection,
+    post: &str,
+) -> Result<bool, DocumentError> {
+    let rows: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM post_public_retirements WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(conn)
+    .await?;
+    Ok(rows != 0)
+}
+
+/// Whether a publication of the post is queued or being built.
+pub async fn publishing_in(
+    conn: &mut crate::content_references::Connection,
+    post: &str,
+) -> Result<bool, DocumentError> {
     let pending: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')",
-    )).bind(post).fetch_one(&mut **tx).await?;
+    )).bind(post).fetch_one(conn).await?;
     Ok(pending != 0)
 }
 
@@ -257,18 +350,69 @@ pub(crate) async fn record_file_removal_in(
     if publishing_in(tx, post).await? {
         return Ok(FileEditOutcome::Unchanged);
     }
-    let raw: String = sqlx::query_scalar(sq(
+    let removed = as_draft(live_text_in(tx, post).await?)?;
+    let version = withdraw_in(tx, post, location, removed, true, now).await?;
+    Ok(FileEditOutcome::Removed { version })
+}
+
+/// Make the live copy of the post at `location` a draft, because its
+/// publication time does not publish it. The time stays in the text, so the
+/// post keeps the record of its refusal. The working draft stays as it is.
+/// Returns `false` and changes nothing while the post has a publication in
+/// progress, or while no build has exported its live copy: the next export
+/// would take its file for an outside edit.
+pub(crate) async fn withdraw_refused_in(
+    tx: &mut Tx<'_>,
+    location: &PostLocation,
+    now: i64,
+) -> Result<bool, DocumentError> {
+    let Some(head) = find_head(tx, location).await? else {
+        return Ok(false);
+    };
+    let post = &head.post_id;
+    if publishing_in(tx, post).await? {
+        return Ok(false);
+    }
+    let raw = live_text_in(tx, post).await?;
+    if !crate::post_exports::contains_source_in(tx, post, &raw)
+        .await
+        .map_err(DocumentError::Storage)?
+    {
+        return Ok(false);
+    }
+    withdraw_in(tx, post, location, as_draft(raw)?, false, now).await?;
+    Ok(true)
+}
+
+/// The live text `raw` with `draft = true`.
+fn as_draft(raw: String) -> Result<SourceEnvelope, DocumentError> {
+    let live = SourceEnvelope::parse(raw)?;
+    let mut draft = live.draft();
+    draft.metadata.draft = true;
+    Ok(live.apply(&draft)?)
+}
+
+async fn live_text_in(tx: &mut Tx<'_>, post: &str) -> Result<String, DocumentError> {
+    Ok(sqlx::query_scalar(sq(
         "SELECT v.raw_post FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
-    )).bind(post).fetch_one(&mut **tx).await?;
-    let envelope = SourceEnvelope::parse(raw)?;
-    let mut d = envelope.draft();
-    d.metadata.draft = true;
-    let removed = envelope.apply(&d)?;
+    )).bind(post).fetch_one(&mut **tx).await?)
+}
+
+/// Record the draft `envelope` as the live copy, by no account.
+async fn withdraw_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    location: &PostLocation,
+    envelope: SourceEnvelope,
+    file_removed: bool,
+    now: i64,
+) -> Result<i64, DocumentError> {
     let was_public = currently_public(tx, post).await?;
     let rev = allocate_revision_in(tx, post).await?;
-    insert_revision_at(tx, post, location, rev, &removed, 0, now).await?;
-    let input = PublishedPostInput::new(post.clone(), rev.to_string(), location.clone(), removed)?;
-    store_source_in(tx, &input, rev, true).await?;
+    insert_revision_at(tx, post, location, rev, &envelope, 0, now).await?;
+    let input =
+        PublishedPostInput::new(post.to_owned(), rev.to_string(), location.clone(), envelope)?;
+    store_source_in(tx, &input, rev, file_removed).await?;
     let version = versions::record_version_in(
         tx,
         NewVersion {
@@ -280,7 +424,7 @@ pub(crate) async fn record_file_removal_in(
             note: None,
             by: None,
             now,
-            moves_base: false,
+            moves_base: !file_removed,
         },
     )
     .await?;
@@ -288,7 +432,7 @@ pub(crate) async fn record_file_removal_in(
     if was_public {
         crate::build_revision::mark_privacy_change_in(tx).await?;
     }
-    Ok(FileEditOutcome::Removed { version })
+    Ok(version)
 }
 
 async fn store_source_in(
@@ -311,16 +455,13 @@ async fn store_source_in(
     Ok(())
 }
 
+/// Index the live copy `input`. The retirement of a withdrawn post stays: only a
+/// finished publication ends it, so that no text in the file does.
 async fn index_in(tx: &mut Tx<'_>, input: &PublishedPostInput) -> Result<(), DocumentError> {
     crate::posts::index_published_in(tx, input)
         .await
         .map_err(|e| match e.downcast_ref::<sqlx::Error>() {
             Some(sqlx::Error::Protocol(reason)) => DocumentError::Invalid(reason.clone()),
             _ => DocumentError::Storage(e),
-        })?;
-    sqlx::query(sq("DELETE FROM post_public_retirements WHERE post_id=$1"))
-        .bind(&input.post_id)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+        })
 }

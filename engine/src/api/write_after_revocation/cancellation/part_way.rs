@@ -214,6 +214,37 @@ async fn settled_changes(
     }
 }
 
+// Count and replay the request with the same connections ready. Otherwise
+// SQLx can spend most of the sampled polls opening a PostgreSQL connection.
+async fn before_request(world: &World) -> Snapshot {
+    let before = Snapshot::admitted(world).await;
+    #[cfg(feature = "postgres")]
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        tokio::join!(
+            warm_pool(&world.state.pool),
+            warm_pool(&world.state.firewall_pool)
+        );
+    })
+    .await
+    .expect("application pools did not become idle before the cancellation run");
+    before
+}
+
+#[cfg(feature = "postgres")]
+async fn warm_pool(pool: &sakka_db::Pool) {
+    let capacity = pool.options().get_max_connections() as usize;
+    // Keep every checkout until the pool is full so none can be reused.
+    let mut connections = Vec::with_capacity(capacity);
+    for _ in 0..capacity {
+        connections.push(pool.acquire().await.expect("open a fixture connection"));
+    }
+    drop(connections);
+    // SQLx returns dropped connections to the idle queue asynchronously.
+    while pool.num_idle() < capacity {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
 /// The control run, counting its `Pending`s: the verdict (COMPLETED when it
 /// answered 2xx and settled with no journal), the line, P, and C rendered
 /// by [`comparable`].
@@ -229,7 +260,7 @@ async fn control_run(
         Credential::Session,
         (fixture.request)(&world),
     );
-    let before = Snapshot::admitted(&world).await;
+    let before = before_request(&world).await;
     let (status, body, pending) =
         match tokio::spawn(CountPending::new(request_future(&world, request))).await {
             Ok(((status, body), pending)) => (Some(status), body, pending),
@@ -284,7 +315,7 @@ async fn drop_run(
         Credential::Session,
         (fixture.request)(&world),
     );
-    let before = Snapshot::admitted(&world).await;
+    let before = before_request(&world).await;
     let ended = tokio::spawn(DropAfterPending::new(request_future(&world, request), n)).await;
     let mut line = DropLine {
         n: format!("n={n}"),
@@ -412,6 +443,42 @@ shards! {
     a_request_dropped_at_any_await_leaves_the_before_or_after_state_5 => 5,
     a_request_dropped_at_any_await_leaves_the_before_or_after_state_6 => 6,
     a_request_dropped_at_any_await_leaves_the_before_or_after_state_7 => 7,
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn both_application_pools_are_ready_before_counting_or_replaying() {
+    use crate::api::write_after_revocation::restore::{Worlds, wait_for_builds};
+
+    let mut worlds = Worlds::new();
+    let world = World::build().await;
+    wait_for_builds(&world).await;
+    let id = worlds.capture(world).await;
+    for _ in 0..2 {
+        let world = worlds.restore(id).await;
+        let _before = before_request(&world).await;
+        for pool in [&world.state.pool, &world.state.firewall_pool] {
+            assert_eq!(
+                pool.num_idle(),
+                pool.options().get_max_connections() as usize
+            );
+        }
+    }
+    worlds.release().await;
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn a_cold_pool_still_grows_after_a_cancelled_checkout() {
+    let pool = sakka_db::test_support::empty_pool().await;
+    let first = pool.acquire().await.unwrap();
+    // Hold the only idle connection so the next checkout has to open one.
+    assert_eq!(pool.size(), 1);
+    let ended = DropAfterPending::new(pool.acquire(), 1).await;
+    assert!(matches!(ended, Ended::Dropped));
+    let second = pool.acquire().await.unwrap();
+    drop((first, second));
+    sakka_db::test_support::cleanup(pool).await;
 }
 
 #[test]

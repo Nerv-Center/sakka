@@ -32,6 +32,32 @@ export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
         }),
       ])
     ),
+    private_change: Type.Optional(
+      Type.Union(
+        [
+          Type.Object({
+            leaves_s3: Type.Boolean({
+              description:
+                "A new upload to the space that names no storage goes to S3 now.",
+            }),
+            private_uploads_refused: Type.Boolean({
+              description:
+                "Once the space is private such an upload would be refused, because no\nlocal storage is available.",
+            }),
+            s3_files: Type.Number({
+              description:
+                "The number of files of the space that are stored on S3.",
+              format: "int64",
+            }),
+          }),
+          Type.Null(),
+        ],
+        {
+          description:
+            "In the answer to a read of a space's settings only: what making the\nspace private would change about where its files are stored.",
+        }
+      )
+    ),
     restart_required: Type.Array(Type.String(), {
       description:
         "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",
@@ -52,6 +78,30 @@ export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description:
       "A PATCH response, and the `GET /api/settings/instance` response: the\nfreshly re-read scope (never an echo of the request body — a patch can be\npartial, coerced, or cross-field-adjusted, so the caller must see what's\nactually now stored) plus `restart_required` and `build_id`.",
+    $defs: {
+      PrivateChange: {
+        type: "object",
+        properties: {
+          leaves_s3: {
+            description:
+              "A new upload to the space that names no storage goes to S3 now.",
+            type: "boolean",
+          },
+          private_uploads_refused: {
+            description:
+              "Once the space is private such an upload would be refused, because no\nlocal storage is available.",
+            type: "boolean",
+          },
+          s3_files: {
+            description:
+              "The number of files of the space that are stored on S3.",
+            type: "integer",
+            format: "int64",
+          },
+        },
+        required: ["leaves_s3", "private_uploads_refused", "s3_files"],
+      },
+    },
     $id: "PatchResponse",
   }
 )))();

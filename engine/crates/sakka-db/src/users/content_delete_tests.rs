@@ -186,7 +186,7 @@ async fn authorless_post_loads_through_post_reads() {
     .unwrap();
     assert!(managed.iter().any(|post| matches!(
         post,
-        crate::post_documents::ManagementPost::Legacy(row)
+        crate::post_documents::ManagementPost::Legacy { row, .. }
             if row.slug == "orphan" && row.author_id.is_none()
     )));
 }

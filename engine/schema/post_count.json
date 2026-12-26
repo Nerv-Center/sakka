@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostCount",
+  "description": "How many posts a filtered list holds on all its pages.",
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "count"
+  ]
+}

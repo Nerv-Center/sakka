@@ -12,6 +12,9 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod being_published;
+mod queued_during_rename;
+
 async fn fixture() -> (TempDir, Arc<AppState>, i64, String) {
     let (tmp, state, owner, session) = operator().await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;

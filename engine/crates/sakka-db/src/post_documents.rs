@@ -8,29 +8,40 @@ pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
 mod draft_actions;
 pub use draft_actions::{
-    RestoreSource, discard_draft, discard_draft_audited, restore_version, restore_version_audited,
+    RestoreSource, discard_draft, discard_draft_audited, restore_version_audited,
 };
 mod file_edits;
 mod first_save;
-pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
-    FileEditOutcome, FileEditSource, LiveFile, live_files, record_file_edit, record_file_edit_in,
-    record_file_removal, removed_file_ids,
+    FileEditOutcome, FileEditSource, LiveFile, WithdrawnFile, is_withdrawn_in, live_files,
+    publishing_in, record_file_edit, record_file_edit_in, record_file_removal, removed_file_ids,
+    withdrawn_files,
 };
+pub(crate) use file_edits::{is_drafted_as, withdraw_refused_in};
 pub use first_save::{
     CreateFromFileRequest, create_from_file, create_from_file_audited, source_hash,
     unsupported_source_reason,
 };
 mod management;
 mod media_use;
-pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
+#[cfg(any(test, feature = "test-support"))]
+pub use draft_actions::restore_version;
+pub use management::{
+    ManagedPostSummary, ManagementPost, count_blocked_posts, list_blocked_posts,
+    list_management_posts,
+};
+pub(crate) use media_use::refuse_during_rename_in;
 pub use media_use::{
-    DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, rewrite_draft_media,
+    DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, names_being_published,
+    rewrite_draft_media,
 };
 mod mutations;
+#[cfg(any(test, feature = "test-support"))]
+pub use mutations::restore_revision;
 mod proofs;
 mod queries;
 mod retained;
+mod schedule_blocked;
 mod upgrade;
 pub use queries::revision_metadata_newest;
 pub use queries::{
@@ -49,9 +60,10 @@ mod storage;
 pub(crate) mod versions;
 pub use contracts::*;
 pub use mutations::{
-    create_document, create_document_audited, restore_revision, restore_revision_audited,
-    save_document, tombstone_document,
+    create_document, create_document_audited, restore_revision_audited, save_document,
+    tombstone_document,
 };
+pub use schedule_blocked::{blocked_for_administrator, told_when_blocked};
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
 pub use status::{LiveInfo, Person, PostState, PostStatus, file_status};
@@ -64,7 +76,7 @@ use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
 pub(crate) use storage::{
     HeadScope, allocate_revision_in, allocate_revision_on, insert_revision_at, lock_visible_head,
-    publish_form, publish_hash,
+    publish_form, publish_hash, revision, schedule_version,
 };
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
@@ -249,4 +261,4 @@ pub(crate) async fn insert_baseline_fixture(
 }
 
 mod save_receipts;
-pub use save_receipts::{save_document_once, save_document_once_audited};
+pub use save_receipts::{PublicationState, save_document_once, save_document_once_audited};

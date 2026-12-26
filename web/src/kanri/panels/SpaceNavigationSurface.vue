@@ -8,6 +8,7 @@ import { isForbidden } from '@/api/http-error'
 import { useDraftPublication } from '@/composables/useDraftPublication'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import { toErrorMessage } from '@/utils/error'
+import { createNewestRequest } from '@/utils/newest-request'
 import NavigationLinkEditor from '@/components/navigation/NavigationLinkEditor.vue'
 import DestinationPicker from '@/components/navigation/DestinationPicker.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -56,25 +57,26 @@ async function loadCatalog() {
   catch (e) { catalogError.value = toErrorMessage(e, t('catalogFailed')) }
 }
 const previewUrl = ref(''), previewError = ref(''), previewLoading = ref(false)
-let previewSequence = 0, timer: ReturnType<typeof setTimeout> | undefined, alive = true
+let timer: ReturnType<typeof setTimeout> | undefined
+const newestPreview = createNewestRequest({
+  send: () => request(previewSpaceNavigation(props.scope.slug, JSON.parse(JSON.stringify(draft.value)))),
+  succeeded: result => { previewUrl.value = `/api/preview/html/${encodeURIComponent(result.token)}` },
+  failed: e => { previewError.value = toErrorMessage(e, t('previewFailed')) },
+  ended: () => { previewLoading.value = false },
+})
 async function preview() {
   if (!draft.value || !props.canCustomize) return
-  const sequence = ++previewSequence
   previewLoading.value = true; previewError.value = ''
-  try {
-    const result = await request(previewSpaceNavigation(props.scope.slug, JSON.parse(JSON.stringify(draft.value))))
-    if (alive && sequence === previewSequence) previewUrl.value = `/api/preview/html/${encodeURIComponent(result.token)}`
-  } catch (e) { if (alive && sequence === previewSequence) previewError.value = toErrorMessage(e, t('previewFailed')) }
-  finally { if (alive && sequence === previewSequence) previewLoading.value = false }
+  await newestPreview.request(undefined)
 }
-watch(draft, () => { previewSequence++; previewUrl.value = ''; clearTimeout(timer); timer = setTimeout(() => { void preview() }, 450) }, { deep: true, flush: 'sync' })
+watch(draft, () => { newestPreview.outdate(); previewUrl.value = ''; clearTimeout(timer); timer = setTimeout(() => { void preview() }, 450) }, { deep: true, flush: 'sync' })
 async function load() { await Promise.all([editor.load(), loadCatalog()]) }
 watch(() => props.canCustomize, allowed => { if (allowed && !draft.value) void load() })
 function canLeave() { if (!dirty.value && (!busy.value || publicationAccepted.value)) return true; error.value = t(busy.value ? 'waitForSave' : 'saveBeforeLeaving'); return false }
 function beforeUnload(event: BeforeUnloadEvent) { if (dirty.value || (busy.value && !publicationAccepted.value)) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(canLeave); onBeforeRouteUpdate(canLeave)
 onMounted(() => { window.addEventListener('beforeunload', beforeUnload); if (props.canCustomize && props.scope.space_type === 'blog') void load() })
-onUnmounted(() => { alive = false; previewSequence++; clearTimeout(timer); editor.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
+onUnmounted(() => { newestPreview.dispose(); clearTimeout(timer); editor.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
 </script>
 
 <template>

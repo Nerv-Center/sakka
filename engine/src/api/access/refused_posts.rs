@@ -1,0 +1,45 @@
+//! Which posts of a space their publication time does not publish.
+//!
+//! Lists made from post sources know a post's publication time but not whether
+//! its author, or who scheduled it, lost access before it. [`RefusedPosts`] reads the space's refused
+//! posts in one query, by the rule the site build and `sakka_db::reach` use, so
+//! such a post stays out of those lists from its publication time on, before
+//! the scheduler has made it a draft.
+
+use sakka_content::content::refused_schedules::RefusedSchedules;
+use sakka_db::post_documents::PostLocation;
+
+use crate::api::ApiError;
+
+/// The posts of one space whose publication time is refused.
+#[derive(Default)]
+pub(crate) struct RefusedPosts {
+    space: String,
+    posts: RefusedSchedules,
+}
+
+impl RefusedPosts {
+    pub(crate) async fn in_space(
+        pool: &sakka_db::Pool,
+        space: &str,
+    ) -> Result<RefusedPosts, ApiError> {
+        Ok(RefusedPosts {
+            space: space.to_owned(),
+            posts: sakka_db::post_schedules::refused_schedules_in_space(pool, space).await?,
+        })
+    }
+
+    /// Whether `publish_at`, the publication time in the source of
+    /// `category/slug`, keeps the post from being public.
+    pub(crate) fn hold_back(&self, category: &str, slug: &str, publish_at: Option<&str>) -> bool {
+        sakka_content::content::publish_at::hidden_by_publish_at(publish_at)
+            || self.posts.refuses(
+                &PostLocation {
+                    space: self.space.clone(),
+                    category: category.to_owned(),
+                    slug: slug.to_owned(),
+                },
+                publish_at,
+            )
+    }
+}

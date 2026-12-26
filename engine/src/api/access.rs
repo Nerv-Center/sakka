@@ -25,13 +25,16 @@ use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
+mod refused_posts;
 mod space_scope;
 mod visible_post;
 pub(crate) mod visible_spaces;
 
+pub(crate) use refused_posts::RefusedPosts;
 pub(crate) use space_scope::{Need, SpaceScope};
 pub(crate) use visible_post::{
-    PostFacts, VisiblePost, access_to, post_hidden, require_post_in_view, require_post_visible,
+    EditorPost, PostAccess, PostFacts, Purpose, VisiblePost, access_to, post_hidden,
+    require_post_in_view, require_post_visible, tells_of_block,
 };
 
 // ---------------------------------------------------------------------------

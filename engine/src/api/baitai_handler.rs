@@ -325,6 +325,19 @@ async fn put_variant(
     Path((id, format)): Path<(i64, String)>,
     request: Request<axum::body::Body>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    super::rest_of_body::read_on(&state, request, |request| {
+        store_variant(state.clone(), tid, id, format, request)
+    })
+    .await
+}
+
+async fn store_variant(
+    state: Arc<AppState>,
+    tid: i64,
+    id: i64,
+    format: String,
+    request: Request<axum::body::Body>,
+) -> Result<Json<serde_json::Value>, ApiError> {
     let claim = claimed_job(&state, id, tid, request_claim_token(request.headers())?).await?;
     let capability = super::media_cap_handler::job_capability(claim.job(), Some(&format))?;
     let stored = capability.media_path.clone();

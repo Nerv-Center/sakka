@@ -233,7 +233,7 @@ async fn permanent_delete_waits_for_queued_work() {
     let removal = remove(&p, &a, &first.post_id).await;
     let result = post_documents::purge_retained_document(&p, a.grant(), &first.post_id, "1").await;
     assert!(
-        matches!(result, Err(DocumentError::Invalid(ref reason)) if reason == "Publication work must finish before purge"),
+        matches!(result, Err(DocumentError::PublishingInProgress)),
         "{result:?}"
     );
     assert!(deleted(&p, &first.post_id).await.is_some());
@@ -418,5 +418,94 @@ async fn deleting_a_post_where_an_earlier_deleted_post_left_its_reference_succee
     let active = reference(&p, &second.location).await;
     assert_eq!(active.key, second_key);
     assert_eq!(active.state, ReferenceState::Active as i64);
+    cleanup(p).await;
+}
+
+/// Its live version still says that it is public when the build of the
+/// withdrawal failed, and nobody asked for that version again.
+#[tokio::test]
+async fn restoring_a_post_that_was_off_the_site_before_its_deletion_publishes_nothing() {
+    for makes_private in [false, true] {
+        for removal_fails in [false, true] {
+            let case = format!("private: {makes_private}, removal fails: {removal_fails}");
+            let (p, a, first) = published().await;
+            let request = uuid::Uuid::new_v4().to_string();
+            let mut revision = "1".to_owned();
+            let withdrawal = if makes_private {
+                let mut private = first.document.clone();
+                private.metadata.visibility = "private".into();
+                let saved = post_documents::save_document(
+                    &p,
+                    a.grant(),
+                    &first.post_id,
+                    "1",
+                    private,
+                    None,
+                )
+                .await
+                .unwrap();
+                revision = saved.draft_revision;
+                enqueue_post(&p, a.grant(), &first.post_id, &revision, &request).await
+            } else {
+                enqueue_unpublish(&p, a.grant(), &first.post_id, 1, &request).await
+            }
+            .unwrap();
+            crate::publications::terminal(&p, &withdrawal.id, "failed", "test")
+                .await
+                .unwrap();
+            let removal = enqueue_post_removal(
+                &p,
+                a.grant(),
+                &first.post_id,
+                &revision,
+                &uuid::Uuid::new_v4().to_string(),
+            )
+            .await
+            .unwrap();
+            if removal_fails {
+                crate::publications::terminal(&p, &removal.id, "failed", "test")
+                    .await
+                    .unwrap();
+            } else {
+                finish_removal(&p, &removal).await;
+            }
+
+            let (restored, operation) =
+                post_documents::restore_revision(&p, a.grant(), &first.post_id, &revision, "1")
+                    .await
+                    .unwrap();
+            assert!(operation.is_none(), "{case}: {operation:?}");
+            assert_eq!(
+                restored.status.state,
+                post_documents::PostState::Draft,
+                "{case}"
+            );
+            let rows: Vec<bool> = sqlx::query_scalar("SELECT draft FROM posts")
+                .fetch_all(&p)
+                .await
+                .unwrap();
+            assert_eq!(rows, [true], "{case}");
+            let sources = list_published_inputs(&p, None).await.unwrap();
+            assert!(sources.posts.is_empty(), "{case}");
+            cleanup(p).await;
+        }
+    }
+}
+
+/// The first removal took the post off the site, not a person who withdrew it.
+#[tokio::test]
+async fn restoring_a_public_post_that_was_deleted_twice_publishes_it_again() {
+    let (p, a, first) = published().await;
+    let failed = remove(&p, &a, &first.post_id).await;
+    crate::publications::terminal(&p, &failed.id, "failed", "test")
+        .await
+        .unwrap();
+    let removal = remove(&p, &a, &first.post_id).await;
+    assert_ne!(removal.id, failed.id);
+    finish_removal(&p, &removal).await;
+    let (_, operation) = post_documents::restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+        .await
+        .unwrap();
+    assert_eq!(operation.map(|op| op.status).as_deref(), Some("queued"));
     cleanup(p).await;
 }

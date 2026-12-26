@@ -136,7 +136,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'check-clippy', 'audit-deps', 'test-engine',
+        for check in ('fetch-cargo', 'build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'check-clippy', 'audit-deps', 'test-engine',
                       'test-web', 'build-amd64', 'build-arm64', 'build-sbom', 'build-tinymist', 'wait-for-postgres-tests'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
@@ -162,7 +162,8 @@ class ReleaseOrderTests(unittest.TestCase):
         # The wait comes in the stage after the checks and builds: in an earlier
         # stage it would hold back every later step until the PostgreSQL
         # workflow had ended.
-        self.assertEqual([{'build-editor-syntax', 'build-post-file', 'restore-compile-cache'}, {'build-web'},
+        self.assertEqual([{'fetch-cargo', 'restore-compile-cache'}, {'build-editor-syntax', 'build-post-file'},
+                          {'build-web'},
                           {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'wait-for-postgres-tests'}, {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'},
@@ -173,7 +174,7 @@ class ReleaseOrderTests(unittest.TestCase):
         # Each step builds in its own target directory: two builds in one
         # directory wait for each other's lock.
         tests = {'test-engine-postgres', 'test-database-postgres'}
-        restores = {'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
+        restores = {'fetch-postgres-cargo', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
         self.assertEqual([restores, tests, {'check-ci-time'}], stages(self.postgres, 'push'))
         self.assertEqual([restores, tests], stages(self.postgres, 'tag'))
         self.assertEqual([restores, tests, {'upload-compile-cache-postgres'}], stages(self.postgres, 'manual'))
@@ -272,7 +273,7 @@ class ReleaseOrderTests(unittest.TestCase):
                               and command not in checks])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax', 'build-post-file', 'restore-compile-cache'},
+        self.assertEqual([{'fetch-cargo', 'restore-compile-cache'}, {'build-editor-syntax', 'build-post-file'},
                           {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'},
                           {'check-ci-time'}],
                          stages(self.config, 'push'))
@@ -384,7 +385,8 @@ class ReleaseOrderTests(unittest.TestCase):
         # In one Cargo target directory each step waits for the other's build
         # lock, and two installs of wasm-bindgen write the same file and record.
         parser, post_file = self.steps['build-editor-syntax'], self.steps['build-post-file']
-        self.assertEqual(([], []), (dependencies(parser), dependencies(post_file)))
+        self.assertEqual([('fetch-cargo', False)], dependencies(parser))
+        self.assertEqual(dependencies(parser), dependencies(post_file))
         self.assertIn('SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py parser', parser['commands'])
         self.assertIn('SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file',
                       post_file['commands'])
@@ -392,6 +394,34 @@ class ReleaseOrderTests(unittest.TestCase):
         directory = post_file['environment']['CARGO_TARGET_DIR'].rstrip('/')
         # Not the default directory, and not a directory either module's assets are written to.
         self.assertNotIn(directory, {'target', 'target/editor-syntax', 'target/post-file'})
+
+    def test_workspace_jobs_restore_once_after_independent_tool_installation(self):
+        prepare = 'python3 scripts/_cargo_snapshot.py prepare'
+        restore = 'python3 scripts/_cargo_snapshot.py restore'
+        starts = ('cargo build ', 'cargo cyclonedx ', 'cargo deny ', 'python3 scripts/_clippy.py ',
+                  'python3 scripts/_tests.py ', 'SAKKA_WASM_BINDGEN=', 'sh scripts/cargo-vet/audit.sh ')
+        consumers = {'build-editor-syntax', 'build-post-file', 'check-clippy', 'check-clippy-local',
+                     'audit-deps', 'test-engine', 'test-engine-postgres', 'test-database-postgres',
+                     'build-amd64', 'build-arm64', 'build-sbom'}
+        consumers.update(name for name in self.local_only if name.startswith('test-engine'))
+        all_steps = {**self.all_steps, **self.local_only}
+        for name, step in all_steps.items():
+            commands = step.get('commands', [])
+            with self.subTest(step=name):
+                producer = name in ('fetch-cargo', 'fetch-postgres-cargo')
+                self.assertEqual(int(producer), commands.count(prepare))
+                self.assertFalse(any('cargo fetch' in cmd for cmd in commands))
+                self.assertEqual(int(name in consumers), commands.count(restore))
+                if name in consumers:
+                    ready = commands.index(restore)
+                    self.assertLess(ready, min(i for i, cmd in enumerate(commands) if cmd.startswith(starts)))
+                    self.assertFalse(any('_prebuilt.py install' in cmd for cmd in commands[ready:]))
+                    # Inspect the declared dependencies before the local runner
+                    # maps PostgreSQL's producer to the main workflow's fetch.
+                    postgres = name in self.postgres['steps'] or name.startswith('test-engine-postgres-')
+                    source = 'fetch-postgres-cargo' if postgres else 'fetch-cargo'
+                    self.assertIn(source, required_steps(all_steps, name))
+        self.assertIn('CARGO_NET_OFFLINE=true cargo fmt --all --check', self.steps['check-format']['commands'])
 
     def test_the_editor_browser_specs_run_on_built_dependencies(self):
         # The step uses build-web's node_modules and runs no install of its own.
@@ -599,7 +629,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_checks_and_original_commands(self):
         generated = local_pipeline(self.workflows)
         self.assertEqual(list(CHECKS), list(generated['steps']))
-        self.assertEqual(25, len(CHECKS))
+        self.assertEqual(26, len(CHECKS))
         previous = None
         for name, step in generated['steps'].items():
             original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.all_steps[name]
@@ -608,6 +638,55 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual([previous] if previous else [], step['depends_on'])
             self.assertNotIn('when', step)
             previous = name
+
+    def test_steps_that_share_a_command_list_get_only_their_own_marker(self):
+        workflows = deepcopy(self.workflows)
+        steps = workflows['main']['steps']
+        shared = steps['check-format']['commands'] = steps['test-web']['commands'] = ['true']
+        generated = local_pipeline(workflows)['steps']
+        for name, other in (('check-format', 'test-web'), ('test-web', 'check-format')):
+            with self.subTest(step=name):
+                commands = generated[name]['commands']
+                self.assertEqual(2, len(commands))
+                self.assertIn(f'/{name}.ok', commands[-1])
+                self.assertNotIn(f'/{other}.ok', '\n'.join(commands))
+        self.assertEqual(['true'], shared)
+
+    def test_local_replay_prepares_once(self):
+        generated = local_pipeline(self.workflows)['steps']
+        self.assertEqual('fetch-cargo', CHECKS[0])
+        self.assertNotIn('fetch-postgres-cargo', generated)
+        self.assertIn('fetch-cargo', required_steps(generated, 'test-engine-postgres-bins'))
+        self.assertIn('fetch-cargo.ok', generated['fetch-cargo']['commands'][-1])
+        self.assertEqual(1, sum(step['commands'].count('python3 scripts/_cargo_snapshot.py prepare')
+                                for step in generated.values()))
+
+    def test_local_replay_validates_both_fetches_before_combining_them(self):
+        for workflow, name in (('main', 'fetch-cargo'), ('postgres', 'fetch-postgres-cargo')):
+            for change in (None, {'commands': ['true']}, {'failure': 'ignore'}, {'image': 'other'},
+                           {'environment': {'TOKEN': {'from_secret': 'test'}}}, {'depends_on': ['test-web']}):
+                workflows = deepcopy(self.workflows)
+                steps = workflows[workflow]['steps']
+                if change is None:
+                    del steps[name]
+                else:
+                    steps[name].update(change)
+                with self.subTest(workflow=workflow, change=change), self.assertRaises(ValueError):
+                    local_pipeline(workflows)
+        for change in ({'image': 'other'}, {'environment': {}},
+                       {'commands': ['exit 0', 'python3 scripts/_cargo_snapshot.py prepare']},
+                       {'commands': ['python3 scripts/_cargo_snapshot.py prepare']}):
+            workflows = deepcopy(self.workflows)
+            workflows['main']['steps']['fetch-cargo'].update(change)
+            workflows['postgres']['steps']['fetch-postgres-cargo'].update(change)
+            with self.subTest(both=change), self.assertRaises(ValueError):
+                local_pipeline(workflows)
+        for optional in (False, True):
+            workflows = deepcopy(self.workflows)
+            step = workflows['postgres']['steps']['test-engine-postgres']
+            step['depends_on'] = [{'name': 'fetch-postgres-cargo', 'optional': True}] if optional else []
+            with self.subTest(optional=optional), self.assertRaises(ValueError):
+                local_pipeline(workflows)
 
     def test_assembly_keeps_builder_arguments_but_never_pushes_or_uses_secrets(self):
         step = assembly_step(self.config['steps']['publish-image'])
@@ -725,7 +804,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.workflows)['steps']
-        cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',
+        cargo_steps = {'fetch-cargo', 'fetch-postgres-cargo', 'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',
                        'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
                        'test-engine-no-features', 'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
@@ -765,9 +844,12 @@ class PipelineTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     verify_results(out)
             report.write_text(json.dumps({'stats': {'expected': 10, 'unexpected': 0, 'flaky': 0, 'skipped': 0}}))
-            (out / 'test-engine.ok').unlink()
-            with self.assertRaises(RuntimeError):
-                verify_results(out)
+            for name in ('fetch-cargo', 'test-engine'):
+                marker = out / (name + '.ok')
+                marker.unlink()
+                with self.assertRaisesRegex(RuntimeError, name):
+                    verify_results(out)
+                marker.write_text('complete\n')
 
 
 if __name__ == '__main__':

@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type ThemeManifest = Static<typeof ThemeManifest>;
-export const ThemeManifest = /* @__PURE__ */ (() => (Type.Object(
+export const ThemeManifest = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     background: Type.Optional(Type.Unknown()),
     card: Type.Optional(
@@ -2210,4 +2210,5 @@ export const ThemeManifest = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "ThemeManifest",
   }
-)))();
+))
+})();

@@ -11,6 +11,8 @@ const props = defineProps<{
   /** Position (top/left in px relative to the preview container) */
   top: number
   left: number
+  /** The page takes no input. The popover is not inside it, so it needs its own mark. */
+  inert?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +48,7 @@ const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof wind
 <template>
   <Teleport to="body">
   <div
+    :inert="inert || undefined"
     class="fixed z-[9999] bg-admin-surface border border-admin-border rounded-xl shadow-xl overflow-hidden"
     style="width: 280px; max-height: 80vh; overflow-y: auto"
     :style="{ top: clampedTop + 'px', left: clampedLeft + 'px' }"

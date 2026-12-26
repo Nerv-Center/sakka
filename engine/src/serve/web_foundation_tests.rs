@@ -323,6 +323,108 @@ async fn shared_outer_runtime_headers_cover_a_sakka_firewall_rejection() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
 }
+
+#[tokio::test]
+async fn a_request_that_is_no_upload_still_ends_after_30_seconds() {
+    let (state, _, _, _tmp) = fixture().await;
+    let app = crate::api::apply_global_limits(
+        axum::Router::new().fallback(|| async { std::future::pending::<StatusCode>().await }),
+        state,
+    );
+    tokio::time::pause();
+    for (method, path) in [
+        (Method::GET, "/reader"),
+        (Method::GET, "/api/media"),
+        (Method::HEAD, "/api/media"),
+        (Method::PUT, "/api/media"),
+        (Method::POST, "/media"),
+        (Method::POST, "/api/media/"),
+        (Method::POST, "/api/media/x"),
+        (Method::POST, "/api//media"),
+        (Method::POST, "/api/medi%61"),
+        (Method::POST, "/api/Media"),
+        (Method::POST, "/api/api/media"),
+    ] {
+        let request = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .extension(crate::api::local_peer())
+            .body(Body::empty())
+            .unwrap();
+        let started = tokio::time::Instant::now();
+        let response = crate::hang_guard::ending(app.clone().oneshot(request))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::GATEWAY_TIMEOUT,
+            "{method} {path}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(31),
+            "{method} {path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn work_on_stored_files_is_answered_late_except_during_a_shutdown() {
+    use sakka_db::test_support::HANG_LIMIT;
+    use std::time::Duration;
+    let (state, _, _, _tmp) = fixture().await;
+    let reached = Arc::new(tokio::sync::Semaphore::new(0));
+    let handler = {
+        let reached = reached.clone();
+        move || {
+            let reached = reached.clone();
+            async move {
+                reached.add_permits(1);
+                std::future::pending::<StatusCode>().await
+            }
+        }
+    };
+    let app = crate::api::apply_global_limits(axum::Router::new().fallback(handler), state.clone());
+    let mut requests = Vec::new();
+    for (method, path) in [
+        (Method::DELETE, "/api/media/news/clip.mov"),
+        (Method::POST, "/api/admin/media/bulk-delete"),
+        (Method::POST, "/api/admin/media/bulk-move"),
+        (Method::POST, "/api/admin/media/move"),
+        (Method::POST, "/api/admin/media/migrate"),
+        (Method::POST, "/api/admin/media/download-zip"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .extension(crate::api::local_peer())
+            .body(Body::empty())
+            .unwrap();
+        requests.push((path, tokio::spawn(app.clone().oneshot(request))));
+    }
+    let all = reached.acquire_many(requests.len() as u32);
+    drop(
+        tokio::time::timeout(HANG_LIMIT, all)
+            .await
+            .unwrap()
+            .unwrap(),
+    );
+    tokio::time::pause();
+    tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+    for (path, request) in &requests {
+        assert!(!request.is_finished(), "{path}");
+    }
+
+    let stopping = tokio::time::Instant::now();
+    state.upload_stop.send_replace(true);
+    for (path, request) in requests {
+        let response = crate::hang_guard::ending(request).await.unwrap().unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
+    let waited = stopping.elapsed();
+    assert!(waited >= Duration::from_secs(30), "{waited:?}");
+    assert!(waited < Duration::from_secs(31), "{waited:?}");
+}
+
 #[tokio::test]
 async fn shared_route_manifest_preserves_sakkas_head_and_unknown_method_boundary() {
     let (state, token, _, _tmp) = fixture().await;

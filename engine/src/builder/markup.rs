@@ -165,7 +165,9 @@ pub(super) fn attr_span(attrs: &str, name: &str) -> Option<(usize, usize, String
 
 /// Rewrite content `<video src="{media_base}/{file}">` elements into `<source>`
 /// children preferring AV1, then the normalized H.264 MP4, for videos baitai has
-/// already encoded. `manifest` maps a media filename to whether an AV1 variant
+/// already encoded. The original comes last: a browser takes the next source
+/// when one is refused, and encodes are refused once the video changes, while
+/// the page is only written again by the next build. `manifest` maps a media filename to whether an AV1 variant
 /// exists; a normalized MP4 always exists for any entry (a *done* video job
 /// guarantees every listed variant was produced and uploaded). Videos with no
 /// completed job — and external/absolute URLs — are left untouched, so they keep
@@ -175,6 +177,7 @@ pub(super) fn rewrite_video_variants(
     media_base: &str,
     manifest: &std::collections::HashMap<String, bool>,
 ) -> String {
+    use sakka_content::render::library_media::decode_attribute;
     use sakka_content::video_paths::video_variant_path;
     let prefix = format!("{}/", media_base.trim_end_matches('/'));
     let mut out = String::with_capacity(html.len());
@@ -198,12 +201,15 @@ pub(super) fn rewrite_video_variants(
         let elem_end = gt + 1 + close_rel + "</video>".len();
         let original = &tag_region[..elem_end];
 
-        let replacement = match attr_span(attrs, "src") {
-            Some((s, e, src))
-                if src.starts_with(&prefix) && manifest.contains_key(&src[prefix.len()..]) =>
-            {
-                let file = &src[prefix.len()..];
-                let av1 = manifest[file];
+        // The manifest has the plain name. `file` stays as the page writes it,
+        // so the new addresses are escaped the same way.
+        let encoded = attr_span(attrs, "src").and_then(|(s, e, src)| {
+            let file = src.strip_prefix(&prefix)?.to_owned();
+            let av1 = *manifest.get(decode_attribute(&file).as_ref())?;
+            Some((s, e, src, file, av1))
+        });
+        let replacement = match encoded {
+            Some((s, e, src, file, av1)) => {
                 // Drop the src attribute (and one leading space) from the tag.
                 let lead = if s > 0 && attrs.as_bytes()[s - 1] == b' ' {
                     s - 1
@@ -215,22 +221,39 @@ pub(super) fn rewrite_video_variants(
                 if av1 {
                     sources.push_str(&format!(
                         "<source src=\"{prefix}{}\" type='video/mp4; codecs=\"av01.0.08M.08\"'>",
-                        video_variant_path(file, "av1"),
+                        video_variant_path(&file, "av1"),
                     ));
                 }
                 sources.push_str(&format!(
                     "<source src=\"{prefix}{}\" type=\"video/mp4\">",
-                    video_variant_path(file, "mp4"),
+                    video_variant_path(&file, "mp4"),
                 ));
+                let media_type = original_video_type(&file)
+                    .map(|media_type| format!(" type=\"{media_type}\""))
+                    .unwrap_or_default();
+                sources.push_str(&format!("<source src=\"{src}\"{media_type}>"));
                 format!("<video{kept}>{sources}</video>")
             }
-            _ => original.to_string(),
+            None => original.to_string(),
         };
         out.push_str(&replacement);
         rest = &tag_region[elem_end..];
     }
     out.push_str(rest);
     out
+}
+
+/// The media type of an uploaded video, where uploads check that the file is
+/// what its name says. A browser skips a source whose type it does not name as
+/// playable, and `video/quicktime` is one although most such files play, so any
+/// other name gets no type and the browser reads the file itself.
+fn original_video_type(file: &str) -> Option<&'static str> {
+    let (_, extension) = file.rsplit_once('.')?;
+    match extension.to_ascii_lowercase().as_str() {
+        "mp4" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        _ => None,
+    }
 }
 
 /// Rewrite space-card cover videos (`card.html` emits `<video src="/media/…">`)

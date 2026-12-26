@@ -88,10 +88,9 @@ pub(crate) async fn render_owned(
         return Err(ApiError::too_many_requests());
     }
     let permit = state
-        .preview_semaphore
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::service_unavailable("Preview server busy; try again"))?;
+        .preview_slots
+        .try_acquire(user.id)
+        .ok_or_else(|| ApiError::service_unavailable("Preview server busy; try again"))?;
     let mut config = crate::site_config::load(&state.project_dir).await?;
     let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
     config.apply_overrides(&overrides);
@@ -125,9 +124,10 @@ pub(crate) async fn render_owned(
         snippets.clone(),
         allow_js,
         true,
+        Some(Arc::clone(&permit)),
     )
     .await?;
-    let mut preloaded = context::preload(&state).await?;
+    let mut preloaded = context::load_context(&state, Some(Arc::clone(&permit))).await?;
     // Private owner previews can contain its public articles, but never make
     // that space discoverable to another owner's collections.
     if let Some(slug) = owner.space()
@@ -171,11 +171,12 @@ pub(crate) async fn render_owned(
     }
     let project_dir = state.project_dir.clone();
     let capture = sources.clone();
+    let render_permit = Arc::clone(&permit);
     let (html, script_sources, theme) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Vec<String>, String)> {
             // Hold the shared CPU permit in the blocking closure until rendering
             // ends, even if the requesting browser disconnects.
-            let _permit = permit;
+            let _permit = render_permit;
             let _sources = capture;
             let themes_dir = project_dir.join("themes");
             let mut graph = sakka_content::content::graph::ContentGraph::load(
@@ -327,6 +328,7 @@ pub(crate) async fn render_owned(
         &theme,
         &user,
         sources,
+        permit,
     )
     .await?;
     Ok(Json(StorePreviewResponse { token }))

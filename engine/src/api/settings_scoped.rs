@@ -35,10 +35,13 @@ use super::settings_manifest::{
 use super::write_authority::WriteAuthority;
 use crate::serve::{AppState, CrawlerCache};
 
+mod admin_write;
 mod instance_apply;
+mod private_change;
 mod reputation;
 mod space_apply;
 
+pub(crate) use admin_write::{begin_current_admin_write, begin_home_portal_publication};
 use space_apply::{apply_space_fields, check_space_theme};
 
 #[cfg(test)]
@@ -71,6 +74,10 @@ pub struct ScopeSettings {
     /// configured" without ever seeing the secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secrets_set: Option<HashMap<String, bool>>,
+    /// In the answer to a read of a space's settings only: what making the
+    /// space private would change about where its files are stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_change: Option<private_change::PrivateChange>,
 }
 
 /// Assemble the current settings for one scope.
@@ -159,6 +166,7 @@ fn instance_scope(
     ScopeSettings {
         values,
         secrets_set: Some(secrets_set),
+        private_change: None,
     }
 }
 
@@ -255,6 +263,7 @@ async fn read_space(state: &AppState, slug: &str) -> Result<ScopeSettings, ApiEr
     Ok(ScopeSettings {
         values,
         secrets_set: None,
+        private_change: None,
     })
 }
 
@@ -299,6 +308,7 @@ async fn read_user(state: &AppState, user_id: i64) -> Result<ScopeSettings, ApiE
     Ok(ScopeSettings {
         values,
         secrets_set: None,
+        private_change: None,
     })
 }
 
@@ -468,44 +478,6 @@ pub async fn get_instance_settings(
 /// When the patch touches a `SettingFlag::RebuildRequired` key, also
 /// requests a background rebuild, so the public pages show the new value,
 /// and names it in `build_id` for a page that shows the build result.
-pub(crate) async fn begin_current_admin_write(
-    state: &AppState,
-    auth_user: &AuthUser,
-    headers: &HeaderMap,
-    require_operator: bool,
-) -> Result<sakka_db::settings::admin_write::AdminWrite, ApiError> {
-    use sakka_db::grant_authority::GrantActor;
-    use sakka_db::settings::admin_write::BeginAdminWrite;
-
-    let hash = if auth_user.id == 0 {
-        None
-    } else {
-        Some(
-            super::presented_credential_hash(headers, state.is_https)
-                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
-        )
-    };
-    let actor = match hash.as_deref() {
-        Some(presenting_hash) => GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash,
-        },
-        None => GrantActor::GlobalToken,
-    };
-    match sakka_db::settings::admin_write::begin(&state.pool, actor, require_operator).await? {
-        BeginAdminWrite::Granted(writer) => Ok(writer),
-        BeginAdminWrite::CredentialRevoked => Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )),
-        BeginAdminWrite::AuthorityRevoked => Err(ApiError::forbidden(if require_operator {
-            "Operator permission required"
-        } else {
-            "Administrator permission required"
-        })),
-    }
-}
-
 pub async fn patch_instance_settings(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -713,9 +685,9 @@ pub async fn get_space_settings(
     Extension(_auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
-    Ok(Json(
-        read_scope(&state, ScopeRef::Space(&space), false).await?,
-    ))
+    let mut settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
+    settings.private_change = Some(private_change::read(&state, &space).await?);
+    Ok(Json(settings))
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
@@ -851,6 +823,7 @@ async fn apply_space_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let local = crate::api::media::destination::local_storages(&state.project_dir).await;
     let before = crate::builder::change_counters(&state.pool).await;
     let mut writer =
         match sakka_db::spaces::authorized_write::begin_authorized_write(&state.pool, actor, slug)
@@ -895,6 +868,7 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
+    writer.leave_remote_storage_when_made_private(&mut row, local)?;
     // A space made private closes the publication gate in this save; only a
     // build opens it again. The save runs in a task the request does not
     // own, so a dropped request cannot come between its commit and the

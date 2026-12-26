@@ -2,19 +2,30 @@
 
 ## Upgrade notes
 
+1. Check the worker requirements below. In hub mode, let running jobs finish before upgrading. Any jobs still running at upgrade time will need a retry from the admin queue.
+2. Stop every Sakka instance and any other process that writes to the site, database or media. Keep the previous binary or container image. Back up the entire site directory, including `sakka.toml`, any `.secrets.toml`, the SQLite database if used, content, custom themes and local media. Back up external media and any PostgreSQL database configured by `DATABASE_URL` separately.
+3. Start the new version. Check the home page, navigation, a private draft and an existing media URL. Try uploading an image and building the site.
+
+**Rollback** returns the site to the time of the backup. Changes made since then will be missing. The previous binary cannot open the migrated database. Stop all instances and other writers again. Keep the upgraded data separately and restore the matching pre-upgrade site and media into empty locations. For PostgreSQL, restore into an empty database. Point the previous version at the restored site, database and media, then start it and repeat the checks.
+
 - The site home is edited as a Portal document, with a draft and Publish, like a space Portal. Its sections are converted from the old home settings on first start.
 - Custom `home.html` theme overrides are no longer used. The engine renders the home's page title, body class, canonical link, `og:` tags and the `article.page` wrapper around its sections, with no page heading; a theme's `section_page.html` and `page.html` no longer change them. The home still sits inside the theme's `base.html`; a theme whose `base.html` has no `title`, `body_class`, `head` or `content` block keeps rendering its home through its own `section_page.html`.
 - The home's markup changed: `.home` and its `div.section-wrap` children are now `article.page > .page-content > #home-portal.section-page` with one `section.page-section` per section (it keeps the `section-wrap` class), text blocks use `page-prose` instead of `home-text`, and hero anchor ids changed. Update custom CSS that targets the old structure.
 - Values the conversion cannot keep, such as a `sticky_height` that is not a valid size, are dropped, and the server log lists each one as a warning on that first start.
-- An older binary does not start on a database this release has migrated. To downgrade, restore the database backup taken before the upgrade.
 - Image uploads now need the isolated worker process, so a host without it answers 503 to image uploads, as it already does to SVG uploads. Site builds now fail there too, including builds where every post is cached, because the site card is always drawn in the worker. The worker needs Linux 6.12 or newer, so hosts on an older kernel are affected, including Debian 12, Ubuntu 22.04, Ubuntu 24.04 with its standard kernel and RHEL 9.
 - Submit keys created before this release now reach only what their owner can read: the lowest-id site admin, or only public and unlisted spaces when the install has no site admin. A script that sends jobs for a private space is refused until the key's owner has a role in that space. Deleting a key's owner revokes the key. List keys with `sakka baitai-key list`; change a key's owner or scope with `sakka baitai-key set-scope`.
 - Creating a submit key needs `--owner` and one of `--space`, `--all-spaces` or `--instance-media`; a key reaches only media its owner can read.
-- In hub mode, let running hub jobs finish before upgrading: jobs still running on the hub at upgrade are refused and need a retry from the admin queue.
+- Resubmit queued encoding jobs created before source-bound worker capabilities were introduced. Use Retry in the admin queue for failed jobs whose originals are unchanged.
+- Existing sites keep their upload destination. An operator can select **Make default** on a loaded destination to redirect new uploads immediately. Existing files and space URLs stay unchanged. Restart Sakka after adding or editing a storage definition.
+- Uploads in a space now go to the storage chosen on the space's page. Check that choice for private spaces. Making a space private in its settings removes a storage chosen for it, unless that is a local storage.
+- Before removing a destination, make sure another working destination is the upload default. Move the files and reassign every space that uses the old destination. If the default is unavailable, choose another default or select a working destination for the upload. After an upload conflict, check the destination and file list before retrying.
 - Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
 
 - Private-content investigations require an exact item URL and a recorded reason. Access is read-only, expires within one hour, and is visible to the space's administrators after it ends.
 - Operator permissions are assigned locally with `sakka operator grant USERNAME`. Existing administrators are not automatically operators. Code, login-provider and storage configuration require operator permission.
+- Disabling an account signs the person out and revokes their personal API tokens, submit keys and worker tokens. Posts the account scheduled are not published until someone schedules them again. Re-enabling the account requires a fresh sign-in and new tokens for any integrations that used them. Only an operator may enable or disable another operator's account.
+- The first start cancels a schedule when the same or newer text of that article was already published from the editor. Before this release such an article was published a second time at the scheduled time.
+- Reload every editor tab that was open during the upgrade.
 - Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.
 - Administrators signing in from outside localhost must sign in again with TOTP. Sessions created before this release record no second factor.
 - Requests that a reverse proxy passes on with a forwarding header, such as `X-Forwarded-For`, no longer count as local. With a proxy on the same server, the firewall and the internet sign-in policy now apply to its visitors.

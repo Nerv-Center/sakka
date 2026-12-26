@@ -16,21 +16,24 @@ pub async fn space_state_in(
     )
 }
 
-/// Post visibility, draft state and scheduled publication at an exact address.
+/// Post visibility, draft state and scheduled publication at an exact address,
+/// and whether that time does not publish it because its author, or who set it, lost access before it.
 pub async fn post_state_in(
     conn: &mut Connection,
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<Option<(String, bool, Option<String>)>> {
-    Ok(sqlx::query_as(sq(
-        "SELECT visibility,draft,publish_at FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
-    ))
-    .bind(space)
-    .bind(category)
-    .bind(slug)
-    .fetch_optional(conn)
-    .await?)
+) -> Result<Option<(String, bool, Option<String>, bool)>> {
+    let sql = format!(
+        "SELECT p.visibility,p.draft,p.publish_at,{} FROM posts p WHERE p.space=$1 AND p.category=$2 AND p.slug=$3",
+        crate::reach::refused_schedule("p")
+    );
+    Ok(sqlx::query_as(sq(&sql))
+        .bind(space)
+        .bind(category)
+        .bind(slug)
+        .fetch_optional(conn)
+        .await?)
 }
 
 /// Original metadata from the same serialized snapshot as its grant identity.

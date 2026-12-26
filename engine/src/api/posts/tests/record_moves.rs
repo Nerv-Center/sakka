@@ -17,6 +17,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod withdrawn;
+
 async fn create_record(state: &AppState, owner: i64, slug: &str) -> PostDocumentState {
     let actor = sakka_db::test_support::writer(&state.pool, owner).await;
     post_documents::create_document(

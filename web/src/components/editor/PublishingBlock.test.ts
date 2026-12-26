@@ -11,7 +11,7 @@ vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ t: (key: string)
 
 describe('publication time', () => {
   beforeEach(() => {
-    state.value = { date: ref('2026-10-09T07:00:53+09:00'), byline: ref('ZUN'), versionNote: ref(''), isEditing: ref(true), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref('published') }
+    state.value = { date: ref('2026-10-09T07:00:53+09:00'), byline: ref('ZUN'), versionNote: ref(''), isEditing: ref(true), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref('published'), scheduleBlocked: ref(false) }
   })
   it('displays imported seconds without rewriting the stored timestamp', () => {
     const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
@@ -29,6 +29,15 @@ describe('publication time', () => {
     expect((state.value.publishAt as { value: unknown }).value).toBeNull()
     wrapper.unmount()
   })
+  it('keeps the parts of a schedule time while its year is typed', async () => {
+    const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
+    const field = wrapper.get<HTMLInputElement>('input[type="datetime-local"]')
+    for (const year of ['0002', '0020', '0202', '2028']) {
+      await field.setValue(`${year}-01-01T09:30`)
+      expect(field.element.value).toBe(`${year}-01-01T09:30`)
+    }
+    wrapper.unmount()
+  })
   it('keeps an incomplete date in the form instead of silently retaining the old timestamp', async () => {
     const wrapper = mount(PublishingBlock, { props: { zone: 'panel' } })
     await wrapper.get('input[type="date"]').setValue('')
@@ -41,20 +50,20 @@ describe('publication time', () => {
 describe('status badge', () => {
   const badgeFor = (status: string, zone: 'header' | 'panel') => {
     // The panel's date field needs a date; the header shows none without one.
-    state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status) }
+    state.value = { date: ref(zone === 'panel' ? '2026-10-09T07:00:53+09:00' : null), byline: ref(''), versionNote: ref(''), isEditing: ref(false), publishAt: ref(null), visibility: ref('public'), sticky: ref(false), postStatus: ref(status), scheduleBlocked: ref(false) }
     const wrapper = mount(PublishingBlock, { props: { zone } })
     const badge = wrapper.getComponent(Badge)
-    return { wrapper, variant: badge.props('variant'), dot: badge.props('dot'), text: badge.text() }
+    return { wrapper, variant: badge.props('variant'), text: badge.text() }
   }
   it.each([
     ['scheduled', 'scheduled', 'editor.publishingBlock.statusScheduled'],
     ['draft', 'draft', 'editor.publishingBlock.statusDraft'],
     ['published', 'published', 'editor.publishingBlock.statusPublished'],
     ['somethingNew', 'draft', 'editor.publishingBlock.statusDraft'],
-  ])('draws %s as the %s badge with a dot', (status, variant, text) => {
+  ])('draws %s as the %s badge', (status, variant, text) => {
     for (const zone of ['header', 'panel'] as const) {
       const result = badgeFor(status, zone)
-      expect([result.variant, result.dot, result.text]).toEqual([variant, true, text])
+      expect([result.variant, result.text]).toEqual([variant, text])
       result.wrapper.unmount()
     }
   })

@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type PostDocumentState = Static<typeof PostDocumentState>;
-export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
+export const PostDocumentState = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     addressFollowsTitle: Type.Boolean(),
     document: Type.Object(
@@ -261,6 +261,7 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           Type.Literal("draft"),
           Type.Literal("scheduled"),
           Type.Literal("invalidPublishAt"),
+          Type.Literal("scheduleBlocked"),
         ]),
       },
       { additionalProperties: false }
@@ -625,7 +626,13 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       },
       PostState: {
         type: "string",
-        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+        enum: [
+          "published",
+          "draft",
+          "scheduled",
+          "invalidPublishAt",
+          "scheduleBlocked",
+        ],
       },
       PostStatus: {
         type: "object",
@@ -669,7 +676,13 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           scheduledFor: { type: ["string", "null"] },
           state: {
             type: "string",
-            enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+            enum: [
+              "published",
+              "draft",
+              "scheduled",
+              "invalidPublishAt",
+              "scheduleBlocked",
+            ],
           },
         },
         additionalProperties: false,
@@ -785,4 +798,5 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "PostDocumentState",
   }
-)))();
+))
+})();

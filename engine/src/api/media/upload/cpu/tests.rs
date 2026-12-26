@@ -94,9 +94,8 @@ async fn busy_upload_rejects_before_polling_the_file_payload() {
 
     let project = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::pool().await;
-    let mut state = crate::serve::test_app_state(project.path(), pool).await;
-    state.upload_semaphore = Arc::new(Semaphore::new(0));
-    let state = Arc::new(state);
+    let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
+    let _busy = take_upload_slots(&state);
     let app = Router::new()
         .route("/upload", post(crate::api::media::upload))
         .layer(Extension(crate::api::auth::AuthUser {
@@ -139,6 +138,33 @@ async fn busy_upload_rejects_before_polling_the_file_payload() {
     );
 }
 
+/// Every upload slot the global token's account can still take.
+fn take_upload_slots(state: &crate::serve::AppState) -> Vec<impl Sized + use<>> {
+    std::iter::from_fn(|| state.upload_slots.try_acquire(0)).collect()
+}
+
+/// Polls `request` until the server has received a file of it completely.
+/// Asks the file itself for its size. On Windows a folder listing shows an
+/// open file's old size.
+async fn until_received(project: &std::path::Path, request: impl Future) {
+    let received = || {
+        std::fs::read_dir(project.join(".sakka-receiving"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|file| std::fs::metadata(file.path()).is_ok_and(|metadata| metadata.len() > 0))
+    };
+    let poll = async {
+        while !received() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = request => panic!("the upload must wait while CPU work is busy"),
+        done = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, poll) => done.unwrap(),
+    }
+}
+
 async fn multipart_batch() -> (
     tempfile::TempDir,
     Arc<crate::serve::AppState>,
@@ -153,7 +179,6 @@ async fn multipart_batch() -> (
     )
     .unwrap();
     let mut state = crate::serve::test_app_state(project.path(), pool).await;
-    state.upload_semaphore = Arc::new(Semaphore::new(1));
     state.conversion_semaphore = Arc::new(Semaphore::new(1));
     let state = Arc::new(state);
     let app = axum::Router::new()
@@ -176,9 +201,8 @@ async fn multipart_batch() -> (
 
 #[tokio::test]
 async fn admitted_batch_waits_for_cpu_capacity_and_reaches_eof() {
-    use std::{future::Future, task::Poll};
     use tower::ServiceExt;
-    let (_project, state, app, request) = multipart_batch().await;
+    let (project, state, app, request) = multipart_batch().await;
     let cpu_busy = state
         .conversion_semaphore
         .clone()
@@ -186,13 +210,8 @@ async fn admitted_batch_waits_for_cpu_capacity_and_reaches_eof() {
         .await
         .unwrap();
     let mut response = Box::pin(app.oneshot(request));
-    assert!(
-        std::future::poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx)))
-            .await
-            .is_pending(),
-        "admitted batch must backpressure while CPU work is busy"
-    );
-    assert_eq!(state.upload_semaphore.available_permits(), 0);
+    until_received(project.path(), &mut response).await;
+    assert_eq!(take_upload_slots(&state).len(), 3);
     drop(cpu_busy);
     let response = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, response)
         .await
@@ -207,15 +226,14 @@ async fn admitted_batch_waits_for_cpu_capacity_and_reaches_eof() {
                 .is_some()
         );
     }
-    assert_eq!(state.upload_semaphore.available_permits(), 1);
+    assert_eq!(take_upload_slots(&state).len(), 4);
     assert_eq!(state.conversion_semaphore.available_permits(), 1);
 }
 
 #[tokio::test]
 async fn cancelled_parser_releases_request_admission_while_waiting_for_cpu() {
-    use std::{future::Future, task::Poll};
     use tower::ServiceExt;
-    let (_project, state, app, request) = multipart_batch().await;
+    let (project, state, app, request) = multipart_batch().await;
     let cpu_busy = state
         .conversion_semaphore
         .clone()
@@ -223,14 +241,10 @@ async fn cancelled_parser_releases_request_admission_while_waiting_for_cpu() {
         .await
         .unwrap();
     let mut response = Box::pin(app.oneshot(request));
-    assert!(
-        std::future::poll_fn(|cx| Poll::Ready(response.as_mut().poll(cx)))
-            .await
-            .is_pending()
-    );
-    assert_eq!(state.upload_semaphore.available_permits(), 0);
+    until_received(project.path(), &mut response).await;
+    assert_eq!(take_upload_slots(&state).len(), 3);
     drop(response);
-    assert_eq!(state.upload_semaphore.available_permits(), 1);
+    assert_eq!(take_upload_slots(&state).len(), 4);
     assert!(
         sakka_db::media::find(&state.pool, "one.pdf")
             .await

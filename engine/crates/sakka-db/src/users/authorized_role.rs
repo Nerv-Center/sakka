@@ -89,32 +89,17 @@ async fn apply_role_update(
     .bind(id)
     .execute(&mut **tx)
     .await?;
-    revoke_credentials(tx, id, ApiTokensToRevoke::All).await?;
+    revoke_credentials(tx, id).await?;
     Ok(true)
 }
 
-pub(super) enum ApiTokensToRevoke {
-    All,
-    Personal,
-}
-
-/// Revoke sessions and the requested API token scopes for the locked user.
-pub(super) async fn revoke_credentials(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    id: i64,
-    api_tokens: ApiTokensToRevoke,
-) -> Result<()> {
+/// Revoke the locked user's sessions and its API tokens of every scope.
+pub(super) async fn revoke_credentials(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Result<()> {
     sqlx::query(sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    let token_sql = match api_tokens {
-        ApiTokensToRevoke::All => "DELETE FROM api_tokens WHERE user_id = $1",
-        ApiTokensToRevoke::Personal => {
-            "DELETE FROM api_tokens WHERE user_id = $1 AND scope = 'user'"
-        }
-    };
-    sqlx::query(sq(token_sql))
+    sqlx::query(sq("DELETE FROM api_tokens WHERE user_id = $1"))
         .bind(id)
         .execute(&mut **tx)
         .await?;

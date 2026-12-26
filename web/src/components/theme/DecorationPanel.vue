@@ -12,6 +12,7 @@ import {
   BG_POSITIONS, BLEND_MODES,
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -167,12 +168,12 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
           @click="selectLayer(layer.id)"
         >
           <span class="deco-drag" :title="t('theme.decorationPanel.dragToReorder')">&#9776;</span>
-          <img
+          <MediaImage
             v-if="layer.placement !== 'grain'"
             class="deco-thumb"
             :src="layer.url"
             alt=""
-          >
+          />
           <div v-else class="deco-thumb deco-thumb-grain" :title="t('theme.decorationPanel.filmGrain')">
             <span style="font-size:16px;opacity:0.6;">&#9619;</span>
           </div>

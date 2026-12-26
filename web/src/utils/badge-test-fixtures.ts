@@ -2,8 +2,7 @@
 //
 // Badge.vue and the Posts table's tag chips mix their fill colour into the surface colour,
 // `color-mix(in srgb, <fill> <percent>, var(--admin-surface))` (badge-fills.test.ts checks this), so the fill is
-// opaque and the row or page under the badge does not change it. PostStatusSegments.vue mixes into transparent inside
-// a pill drawn on the surface. The settings danger tab mixes into transparent over the page or a surface. Badges and
+// opaque and the row or page under the badge does not change it. The settings danger tab mixes into transparent over the page or a surface. Badges and
 // chips with no fill of their own colour sit on the accent tint. Keep these lists in step with those components;
 // e2e/badge-contrast.spec.ts measures the colours the components draw.
 import { contrastRatio, mixHex } from './admin-palette'
@@ -31,8 +30,8 @@ export const STATUS_TINTS: readonly { colour: string; text: AdminTokenName; fill
 ]
 
 export const BADGE_FILLS: readonly BadgeFill[] = [
-  { badge: 'published', text: 'admin-success-text', fill: 'admin-success', percents: [14, 15], over: SURFACE },
-  { badge: 'draft', text: 'admin-warning-text', fill: 'admin-warning', percents: [14], over: SURFACE },
+  { badge: 'success', text: 'admin-success-text', fill: 'admin-success', percents: [14, 15], over: SURFACE },
+  { badge: 'draft', text: 'admin-fg', fill: 'admin-fg', percents: [10], over: SURFACE },
   { badge: 'warning', text: 'admin-warning-text', fill: 'admin-warning', percents: [15], over: SURFACE },
   { badge: 'scheduled', text: 'admin-accent-text', fill: 'admin-accent', percents: [16], over: SURFACE },
   { badge: 'allow', text: 'admin-success-text', fill: 'admin-success', percents: [15], over: SURFACE },
@@ -49,13 +48,13 @@ export const BADGE_FILLS: readonly BadgeFill[] = [
 /** Text drawn on the accent tint: grey badges and chips, accent labels, and success text in hovered rows. Danger text
  *  measures 3.9:1 on the dark tint, so danger hovers use the danger fill instead. */
 export const TINT_TEXT: readonly { badge: string; text: AdminTokenName }[] = [
-  { badge: 'grey badge', text: 'admin-muted' },
+  { badge: 'grey badge or Published', text: 'admin-muted' },
   { badge: 'accent label', text: 'admin-accent-text' },
   { badge: 'success text', text: 'admin-success-text' },
 ]
 
-/** Status text drawn straight on the page or the surface. */
-export const PLAIN_TEXT: readonly AdminTokenName[] = ['admin-success-text', 'admin-warning-text', 'admin-danger-text', 'admin-accent-text']
+/** Status text drawn straight on the page or the surface; Published is muted. */
+export const PLAIN_TEXT: readonly AdminTokenName[] = ['admin-muted', 'admin-success-text', 'admin-warning-text', 'admin-danger-text', 'admin-accent-text']
 
 /** Every badge, chip and status text pair in `palette` under `required`, as readable lines; empty when all pass. */
 export function badgeContrastFailures(palette: AdminPalette, required: number): string[] {

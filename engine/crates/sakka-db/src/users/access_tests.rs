@@ -64,10 +64,6 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
         .await
         .unwrap();
     let other_hash = session(&pool, other_admin, "other-admin-session").await;
-    let machine_hash = sakka_auth::sha256_hex("writer-machine-token");
-    test_support::create_api_token(&pool, author, "machine", &machine_hash, "baitai", None)
-        .await
-        .unwrap();
     super::content_delete_tests::seed_authored_post(&pool, "retained", author).await;
     set_display_name(&pool, author, Some("Writer's Name"))
         .await
@@ -160,12 +156,6 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
             .is_none()
     );
     assert!(
-        test_support::api_token_by_hash(&pool, &machine_hash)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    assert!(
         credential_active(&pool, other_admin, &other_hash)
             .await
             .unwrap()
@@ -235,6 +225,114 @@ async fn account_access_revokes_credentials_and_retains_authorship() {
             (admin, "user.disable".into()),
             (admin, "user.enable".into())
         ]
+    );
+}
+
+async fn worker_token(pool: &Pool, owner: i64, raw: &str) -> String {
+    let hash = sakka_auth::sha256_hex(raw);
+    test_support::create_api_token(pool, owner, raw, &hash, "baitai", None)
+        .await
+        .unwrap();
+    hash
+}
+
+async fn submit_key(pool: &Pool, owner: i64, hash: &str) {
+    crate::baitai_api_keys::create_submit(
+        pool,
+        hash,
+        hash,
+        crate::baitai_api_keys::SubmitScope {
+            owner_user_id: owner,
+            spaces: &[],
+            space_scope: crate::baitai_api_keys::SpaceScope::OwnerReadable,
+            instance_media: true,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Whether the worker token and the submit key authenticate.
+async fn machine_access(pool: &Pool, worker: &str, submit: &str) -> (bool, bool) {
+    (
+        crate::api_tokens::find_admin_baitai_by_hash(pool, worker)
+            .await
+            .unwrap()
+            .is_some(),
+        crate::baitai_api_keys::find_by_hash(pool, submit)
+            .await
+            .unwrap()
+            .is_some(),
+    )
+}
+
+#[tokio::test]
+async fn disabling_an_admin_revokes_its_worker_tokens_and_submit_keys_for_good() {
+    let pool = test_support::pool().await;
+    let other = account(&pool, "other", Role::Admin).await;
+    let target = account(&pool, "target", Role::Admin).await;
+    let other_worker = worker_token(&pool, other, "other-worker").await;
+    let target_worker = worker_token(&pool, target, "target-worker").await;
+    submit_key(&pool, other, "other-submit").await;
+    submit_key(&pool, target, "target-submit").await;
+    assert_eq!(
+        machine_access(&pool, &target_worker, "target-submit").await,
+        (true, true)
+    );
+
+    for disabled in [true, false] {
+        assert_eq!(
+            set_disabled_authorized(&pool, target, disabled, GrantActor::GlobalToken)
+                .await
+                .unwrap(),
+            AccessUpdate::Applied
+        );
+        assert_eq!(
+            machine_access(&pool, &target_worker, "target-submit").await,
+            (false, false),
+            "disabled: {disabled}"
+        );
+        assert_eq!(
+            machine_access(&pool, &other_worker, "other-submit").await,
+            (true, true),
+            "disabled: {disabled}"
+        );
+    }
+    assert!(
+        test_support::api_token_by_hash(&pool, &target_worker)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let revoked: Vec<(String, bool)> =
+        sqlx::query_as("SELECT key_hash, revoked FROM baitai_api_keys ORDER BY key_hash")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        revoked,
+        [
+            ("other-submit".to_string(), false),
+            ("target-submit".to_string(), true)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn worker_tokens_and_submit_keys_need_an_enabled_owner() {
+    let pool = test_support::pool().await;
+    let owner = account(&pool, "owner", Role::Admin).await;
+    let worker = worker_token(&pool, owner, "worker").await;
+    submit_key(&pool, owner, "submit").await;
+    assert_eq!(machine_access(&pool, &worker, "submit").await, (true, true));
+
+    sqlx::query("UPDATE users SET disabled = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        machine_access(&pool, &worker, "submit").await,
+        (false, false)
     );
 }
 
@@ -418,6 +516,7 @@ async fn account_access_rolls_back_if_logging_fails() {
     test_support::create_api_token(&pool, author, "personal", &personal_hash, "user", None)
         .await
         .unwrap();
+    submit_key(&pool, author, "writer-submit").await;
 
     sqlx::query("ALTER TABLE audit_log RENAME TO inaccessible_audit_log")
         .execute(&pool)
@@ -434,6 +533,12 @@ async fn account_access_rolls_back_if_logging_fails() {
         credential_active(&pool, author, &personal_hash)
             .await
             .unwrap()
+    );
+    assert!(
+        crate::baitai_api_keys::find_by_hash(&pool, "writer-submit")
+            .await
+            .unwrap()
+            .is_some()
     );
     sqlx::query("ALTER TABLE inaccessible_audit_log RENAME TO audit_log")
         .execute(&pool)

@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use crate::api::access::require_space_read;
+use crate::api::access::{RefusedPosts, require_space_read};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use axum::http::HeaderMap;
@@ -84,7 +84,8 @@ fn listed_frontmatter(
     None
 }
 
-fn count_posts(dir: &std::path::Path) -> usize {
+/// How many posts in `dir`, the directory of `category`, the reader lists.
+fn count_posts(dir: &std::path::Path, category: &str, refused: &RefusedPosts) -> usize {
     std::fs::read_dir(dir)
         .map(|entries| {
             entries
@@ -94,8 +95,10 @@ fn count_posts(dir: &std::path::Path) -> usize {
                     if path.extension().and_then(|ext| ext.to_str()) != Some("typ") {
                         return false;
                     }
-                    listed_frontmatter(&path)
-                        .is_some_and(|fm| super::posts::is_publicly_listed(&fm))
+                    let slug = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                    listed_frontmatter(&path).is_some_and(|fm| {
+                        super::posts::is_publicly_listed(&fm, refused, category, slug)
+                    })
                 })
                 .count()
         })
@@ -151,9 +154,13 @@ pub async fn list(
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
     let space_dir = state.project_dir.join("content").join(&space);
 
-    let dirs: Vec<_> = rows.iter().map(|row| space_dir.join(&row.slug)).collect();
+    let slugs: Vec<_> = rows.iter().map(|row| row.slug.clone()).collect();
+    let refused = RefusedPosts::in_space(&state.pool, &space).await?;
     let counts = tokio::task::spawn_blocking(move || {
-        dirs.iter().map(|dir| count_posts(dir)).collect::<Vec<_>>()
+        slugs
+            .iter()
+            .map(|slug| count_posts(&space_dir.join(slug), slug, &refused))
+            .collect::<Vec<_>>()
     })
     .await?;
     let categories = rows
@@ -336,12 +343,15 @@ pub async fn update(
             }
             sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug)
                 .await
-                .map_err(
-                    |error| match sakka_db::categories::rename_conflict_message(&error) {
+                .map_err(|error| {
+                    if sakka_db::categories::rename_waits_for_publication(&error) {
+                        state.build_queue.build_background();
+                    }
+                    match sakka_db::categories::rename_conflict_message(&error) {
                         Some(message) => ApiError::conflict(message),
                         None => ApiError::from(error),
-                    },
-                )?;
+                    }
+                })?;
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
@@ -384,11 +394,12 @@ pub async fn update(
             .join("content")
             .join(&space)
             .join(&final_slug);
+        let refused = RefusedPosts::in_space(&state.pool, &space).await?;
         let sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         let post_count = tokio::task::spawn_blocking(move || {
             let _sources = sources;
-            count_posts(&cat_dir)
+            count_posts(&cat_dir, &final_slug, &refused)
         })
         .await?;
 
@@ -518,10 +529,14 @@ mod tests {
         .unwrap();
     }
 
+    fn count(dir: &std::path::Path) -> usize {
+        count_posts(dir, "news", &RefusedPosts::default())
+    }
+
     #[test]
     fn count_posts_empty_dir() {
         let tmp = TempDir::new().unwrap();
-        assert_eq!(count_posts(tmp.path()), 0);
+        assert_eq!(count(tmp.path()), 0);
     }
 
     #[test]
@@ -529,7 +544,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         std::fs::write(tmp.path().join("readme.md"), "hi").unwrap();
         make_post(tmp.path(), "real-post");
-        assert_eq!(count_posts(tmp.path()), 1);
+        assert_eq!(count(tmp.path()), 1);
     }
 
     #[test]
@@ -538,13 +553,13 @@ mod tests {
         make_post(tmp.path(), "a");
         make_post(tmp.path(), "b");
         make_post(tmp.path(), "c");
-        assert_eq!(count_posts(tmp.path()), 3);
+        assert_eq!(count(tmp.path()), 3);
     }
 
     #[test]
     fn count_posts_nonexistent_dir() {
         let tmp = TempDir::new().unwrap();
-        assert_eq!(count_posts(&tmp.path().join("nope")), 0);
+        assert_eq!(count(&tmp.path().join("nope")), 0);
     }
 
     #[test]
@@ -556,7 +571,7 @@ mod tests {
             format!("---\ntitle = \"{title}\"\ndate = \"2024-01-01\"\n---\n= Body\n"),
         )
         .unwrap();
-        assert_eq!(count_posts(tmp.path()), 0);
+        assert_eq!(count(tmp.path()), 0);
     }
 
     #[test]

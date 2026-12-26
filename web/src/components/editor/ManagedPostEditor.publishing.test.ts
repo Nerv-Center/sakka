@@ -1,5 +1,5 @@
 /** ManagedPostEditor: publishing with a version note, unpublishing, and a live copy changed outside the editor. */
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { PostDocumentState } from '../../editor/visual/save-flight'
@@ -7,6 +7,7 @@ import { documentFixture, ids, postFixture } from '../../composables/visual-post
 import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocument, unpublishPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
 import { useLocale } from '../../composables/useLocale'
+import { localTimeValue } from '../../utils/publication-date'
 import { formatDateTime } from '../../utils/time-format'
 import { answers, api, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
@@ -37,14 +38,15 @@ async function publishWith(wrapper: VueWrapper, note: string) {
 it('publishing changes sends the note and the live version, then shows the refreshed status', async () => {
   hoisted.transport = vi.fn()
   const live = { ...publishedState({ draftDiffers: false, live: { version: 4, publishedAt: 200, publishedBy: null } }), liveVersion: 4 }
-  vi.mocked(getPostDocument).mockResolvedValueOnce(live)
+  vi.mocked(getPostDocument).mockResolvedValueOnce(publishedState()).mockResolvedValueOnce(live)
   const { wrapper, owner } = await mountEditor(markRaw(publishedState()))
   await openPublish(wrapper)
   expect(publishDialog(wrapper).props()).toMatchObject({ title: 'Publish changes', postTitle: 'Title' })
   expect(publishDialog(wrapper).props('audience')).toBeUndefined()
   await publishWith(wrapper, 'Fixed the night shift times')
   expect(publishPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post, '1', expect.any(String), { note: 'Fixed the night shift times', expectedLiveVersion: 3 })
-  expect(getPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post)
+  // Before the publish, and for the status after it.
+  expect(vi.mocked(getPostDocument).mock.calls).toEqual([[ids.post], [ids.post]])
   expect(publishDialog(wrapper).exists()).toBe(false)
   expect(wrapper.findComponent({ name: 'PostStatusPill' }).props('status')).toEqual(live.status)
   expect(owner.saved.value?.liveVersion).toBe(4)
@@ -151,7 +153,7 @@ it('a refused publish reloads the post, so Publish changes then shows the compar
   hoisted.transport = vi.fn()
   vi.mocked(publishPostDocument).mockRejectedValueOnce(liveChanged())
   vi.mocked(getLiveComparison).mockResolvedValue(comparison)
-  vi.mocked(getPostDocument).mockResolvedValueOnce({ ...publishedState({ liveChanged: true, live: { version: 4, publishedAt: 200, publishedBy: null } }), liveVersion: 4 })
+  vi.mocked(getPostDocument).mockResolvedValueOnce(publishedState()).mockResolvedValueOnce({ ...publishedState({ liveChanged: true, live: { version: 4, publishedAt: 200, publishedBy: null } }), liveVersion: 4 })
   const { wrapper } = await mountEditor(markRaw(publishedState()))
   await openPublish(wrapper)
   await publishWith(wrapper, '')
@@ -166,7 +168,7 @@ it('Publish my draft sends no live version when the comparison has no live copy'
   hoisted.transport = vi.fn()
   vi.mocked(publishPostDocument).mockRejectedValueOnce(liveChanged())
   vi.mocked(getLiveComparison).mockResolvedValue({ ...comparison, liveSource: null, liveVersion: null })
-  vi.mocked(getPostDocument).mockResolvedValueOnce(postFixture(documentFixture('Draft text')))
+  vi.mocked(getPostDocument).mockResolvedValueOnce(publishedState()).mockResolvedValueOnce(postFixture(documentFixture('Draft text')))
   const { wrapper } = await mountEditor(markRaw(publishedState()))
   await openPublish(wrapper)
   await publishWith(wrapper, 'Back online')
@@ -309,4 +311,71 @@ it('shows the scheduled time and a table source update time in the site locale',
     await flushPromises()
     expect(notice(wrapper)).toContain(formatDateTime(dueAt, 'de-DE'))
   } finally { useLocale().setLocale(null) }
+})
+
+describe('scheduling an article again', () => {
+  const dueAt = '2099-01-01T09:30:00Z', past = '2020-01-01T09:30:00Z'
+  const blockedAt = (time: string): PostDocumentState => ({ ...postFixture(),
+    schedule: { version: '4', savedRevision: '1', state: 'blocked', dueAt: time, operationId: null },
+    status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: time, invalidPublishAt: null, draftSavedAt: 100, live: null } })
+  async function openSchedule(state: PostDocumentState) {
+    const { wrapper } = await mountEditor(markRaw(state))
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+    await flushPromises()
+    return wrapper
+  }
+  const time = (wrapper: VueWrapper) => (wrapper.get('input[type="datetime-local"]').element as HTMLInputElement).value
+
+  it('shows the stored time of a blocked article, and Schedule confirms it', async () => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/schedule')) return new Response('[]', { status: 200 })
+      sent.push(JSON.parse(String(init?.body)))
+      return new Response(JSON.stringify({ version: '5', savedRevision: '1', state: 'waiting', dueAt, operationId: null }), { status: 200 })
+    }))
+    const wrapper = await openSchedule(blockedAt(dueAt))
+    expect(time(wrapper)).toBe(localTimeValue(dueAt))
+    await wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!.trigger('click')
+    await flushPromises()
+    expect(sent).toHaveLength(1)
+    expect(new Date(String(sent[0]!.dueAt))).toEqual(new Date(dueAt))
+    expect(sent[0]).toMatchObject({ expectedScheduleVersion: '4' })
+  })
+
+  it('shows the stored time of a published article with a blocked schedule', async () => {
+    const state = publishedState()
+    expect(time(await openSchedule({ ...state, schedule: blockedAt(dueAt).schedule }))).toBe(localTimeValue(dueAt))
+  })
+
+  it('leaves the field empty when the time of a blocked article has passed', async () => {
+    expect(time(await openSchedule(blockedAt(past)))).toBe('')
+  })
+
+  it('drops a retried request whose time the server says has passed, and keeps the post', async () => {
+    const sent: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/schedule')) return new Response('[]', { status: 200 })
+      sent.push(JSON.parse(String(init?.body)))
+      if (sent.length === 1) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ code: 'invalid', error: 'The publish time has passed.' }), { status: 400 })
+    }))
+    const wrapper = await openSchedule(blockedAt(dueAt))
+    const owner = (wrapper.vm as unknown as { owner: { document: unknown } }).owner
+    const written = JSON.stringify(owner.document)
+    const retry = () => wrapper.findAll('button').find(button => button.text() === 'Retry')
+    await wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!.trigger('click')
+    await flushPromises()
+    await retry()!.trigger('click')
+    await flushPromises()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toEqual(sent[0])
+    expect(retry()).toBeUndefined()
+    expect(notice(wrapper)).toBe('Article saved. The publish time has passed.')
+    expect(JSON.stringify(owner.document)).toBe(written)
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+    await flushPromises()
+    expect(time(wrapper)).toBe(localTimeValue(dueAt))
+  })
 })

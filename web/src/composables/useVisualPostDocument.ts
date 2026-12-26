@@ -2,12 +2,12 @@
  * Managed article ownership, durable recovery and captured saves. Views never own persistence state.
  * The browser keeps a copy of the article only while it differs from the server or a save is pending.
  */
-import { computed, readonly, ref, shallowRef } from 'vue'
+import { computed, readonly, ref, shallowRef, watch } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
 import { createRecoveryStore, RecoveryError, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
 import { RECOVERY_PURGE_CHANNEL } from '../editor/visual/recovery-purge'
-import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
+import { createSaveFlightHandler, scheduleLacksDraft, type PostDocumentState, type PostSchedule, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveMode, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
 import type { Gate } from './visual-post/session-gate'
@@ -17,9 +17,10 @@ import type { Gate } from './visual-post/session-gate'
  * `restoreCopyKey` runs before each browser copy is written. A post opened from a file puts back the salt its draft
  * id is derived from, which a sign-out in another tab removes; it answers false when the copy would not be found
  * again, and the copy then counts as kept in this tab only.
+ * `scheduleUnseen`: the writer has not seen the schedule of `initial`.
  */
 export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
-  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean }
+  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean; scheduleUnseen?: boolean }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
 export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
@@ -47,10 +48,25 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const snapshot = shallowRef(session.snapshot()), saved = shallowRef(options.initial)
   const target = shallowRef<SourceTarget>({ ...options.target }), busy = ref(false), failure = shallowRef<OwnerFailure | null>(null)
   const recovered = ref(!!reported), conflict = ref(!!reported && !!options.initial && reported.baseRevision !== options.initial.draftRevision)
-  /** A restored copy no one has edited yet: the page must not send it on its own. */
+  /** A restored copy no one has edited or chosen to keep yet: the page must not send it on its own. */
   const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
-  const lastResult = shallowRef<SaveResult>(), recoveryCurrent = ref(restored.outcome.saved)
+  /** The version of the schedule the writer has seen. An explicit save moves only that one to its text. */
+  let knownSchedule: string | null = options.scheduleUnseen ? null : options.initial?.schedule?.version ?? null
+  /** Raised with each state that a save or action of this tab brought. */
+  let changes = 0
+  /** Whether a schedule waits to publish the post with older text than the saved draft. The page says so, and the writer then knows that schedule. */
+  const scheduleOutdated = ref(false)
+  /** `state`: the one the schedule came with. A read can see the draft of a save whose answer is not here yet, which `saved` does not have. */
+  function compareSchedule(state: PostDocumentState) {
+    scheduleOutdated.value = scheduleLacksDraft(state)
+    if (scheduleOutdated.value) knownSchedule = state.schedule!.version
+  }
+  if (options.initial) compareSchedule(options.initial)
+  /** The newest draft version that the page has read or saved. */
+  let newest = options.initial?.draftRevision
+  function seen(revision: string) { if (newest === undefined || BigInt(revision) > BigInt(newest)) newest = revision }
+  const recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
   const discarded = ref(false)
@@ -132,6 +148,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   if (purges) purges.onmessage = () => {
     if (disposed || stopped) return
     wroteCopy = false; lastStored = undefined; copiedAt.value = null; recoveryCurrent.value = false
+    recovery.storageCleared()
     void flushRecovery()
   }
   const unsubscribe = session.subscribe(change => {
@@ -149,29 +166,41 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       historyGroup: `metadata:${Object.keys(patch).sort().join(',')}` })
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
-  async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
+  function saveMode(kind: SaveKind, schedule: string | null): SaveMode {
+    return { kind, editSession: options.editSession, ...(schedule === null ? {} : { expectedScheduleVersion: schedule }) }
+  }
+  async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit', schedule = knownSchedule): Promise<SaveResult | undefined> {
     if (disposed || stopped || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
     busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
-        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
+        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, saveMode(kind, schedule))
       if (disposed || stopped) return result
       if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) { wroteCopy = true; copiedAt.value = Date.now() }
-      lastResult.value = result
       if (result.recovery) { recoveryOutcome.value = result.recovery; recoveryCurrent.value = result.recovery.saved }
       pendingSave.value = handler.state().pending
       syncRequest()
       if (result.kind === 'saved') {
-        if (acknowledged) saved.value = acknowledged
+        // The transport set it while the save ran, which the compiler does not follow.
+        const answer = acknowledged as PostDocumentState | undefined
         snapshot.value = session.snapshot()
-        conflict.value = false; recovered.value = false
+        // A save sent again gets its first answer, and somebody else can have saved since.
+        if (answer && newest !== undefined && BigInt(answer.draftRevision) < BigInt(newest)) {
+          conflict.value = true; failure.value = { code: 'conflict' }
+          // The save has removed the browser copy, and this text is not the draft.
+          await flushRecovery()
+          return result
+        }
+        if (answer) { changes++; seen(answer.draftRevision); saved.value = answer; compareSchedule(answer) }
+        // Text of the restored copy that this save did not hold is still only here.
+        conflict.value = false; recovered.value = recoveredUntouched.value && dirty.value
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
         if (!dirty.value && !pendingSave.value) await removeStored(handler.state().key)
       } else {
         if (result.code === 'conflict') conflict.value = true
-        failure.value = result.saved === 'unknown' ? { code: 'unconfirmed' }
-          : result.code === 'conflict' || result.code === 'address_in_use' || result.code === 'signed_out' || result.code === 'unresolved' || result.code === 'recovery' ? { code: result.code }
+        failure.value = result.code === 'signed_out' ? { code: 'signed_out' } : result.saved === 'unknown' ? { code: 'unconfirmed' }
+          : result.code === 'conflict' || result.code === 'address_in_use' || result.code === 'unresolved' || result.code === 'recovery' ? { code: result.code }
           : result.error ? { code: 'server', detail: toErrorMessage(result.error) } : { code: 'transport' }
       }
       return result
@@ -183,10 +212,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
-    saved.value = latest; snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
+    changes++; seen(latest.draftRevision); recoveredUntouched.value = false
+    saved.value = latest; compareSchedule(latest); snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
     await flushRecovery()
     return true
   }
+  /** The page has read a draft that somebody else saved, and the author chooses between it and the text here. */
+  function foundNewer(latest: PostDocumentState) { seen(latest.draftRevision); conflict.value = true; failure.value = { code: 'conflict' } }
   const storageState = computed<'tab_only' | 'not_saved' | 'saved_here' | null>(() => recoveryOutcome.value.error !== undefined
     ? recoveryOutcome.value.fallback.saved ? 'tab_only' : 'not_saved'
     : recoveryCurrent.value && dirty.value ? 'saved_here' : null)
@@ -230,11 +262,32 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   function updateStatus(state: PostDocumentState) {
     const current = saved.value
     if (disposed || !current || state.postId !== current.postId) return
+    seen(state.draftRevision)
     saved.value = { ...current, status: state.status, liveVersion: state.liveVersion, publishedRevision: state.publishedRevision, schedule: state.schedule, addressFollowsTitle: state.addressFollowsTitle }
+    compareSchedule(state)
+  }
+  /** Takes the publication fields from `read`. A read that a save or action of this tab overtook can be the older state, so it is repeated. */
+  async function readStatus(read: () => Promise<PostDocumentState>) {
+    for (;;) {
+      const before = changes, state = await read()
+      if (before === changes || disposed) { updateStatus(state); return }
+    }
+  }
+  /** Takes the schedule an action of this tab set or cancelled, which the writer therefore knows. */
+  function setSchedule(schedule: PostSchedule) {
+    if (disposed || !saved.value) return
+    knownSchedule = schedule.version; changes++
+    saved.value = { ...saved.value, schedule }; compareSchedule(saved.value)
+  }
+  /** Resolves once no save of this document is running. */
+  function saveEnded() {
+    if (!busy.value) return Promise.resolve()
+    return new Promise<void>(resolve => { const stop = watch(busy, running => { if (!running) { stop(); resolve() } }, { flush: 'sync' }) })
   }
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
-  return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
-    save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
+  return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, scheduleOutdated, pendingSave,
+    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, foundNewer, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, readStatus, setSchedule, saveEnded, knownSchedule: () => knownSchedule, dispose,
+    /** `schedule`: the version of the schedule an explicit save moves to its text, the one the writer has seen unless given. */
+    save: (creation: SaveCreationContext, kind: SaveKind = 'explicit', schedule = knownSchedule) => execute(false, creation, kind, schedule), retry: () => execute(true) }
 }

@@ -93,7 +93,10 @@ async fn put_cap(
         return Err(ApiError::forbidden("capability does not permit writing"));
     }
     let bound = prove_capability(&state, &p, presented_claim(request.headers())).await?;
-    store_output(state, bound, p, request).await?;
+    super::rest_of_body::read_on(&state, request, |request| {
+        store_output(state.clone(), bound, p, request)
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -345,10 +348,6 @@ pub(crate) async fn store_output(
                 "media upload capacity is busy".into(),
             )
         })?;
-    let destination = {
-        let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        super::media::destination::lease_named(&state, &gate, &capability.backend).await?
-    };
     let body = axum::body::to_bytes(request.into_body(), MAX_CAP_BODY_BYTES)
         .await
         .map_err(|error| {
@@ -363,6 +362,10 @@ pub(crate) async fn store_output(
                 ApiError::bad_request("failed to read worker output")
             }
         })?;
+    let destination = {
+        let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        super::media::destination::lease_named(&state, &gate, &capability.backend).await?
+    };
     tokio::spawn(async move {
         let _permit = permit;
         let _destination = destination;
@@ -416,8 +419,10 @@ async fn write_bound(
     }
     .await;
     if let Err(error) = result {
-        upload.uncertain().await?;
         tracing::error!(%error, "worker output storage outcome is uncertain");
+        // The original is not in doubt, and the worker needs it to try again.
+        upload.record_versions().await?;
+        upload.finish().await?;
         return Err(ApiError::internal("worker output storage failed"));
     }
     upload.storage_confirmed();
@@ -447,6 +452,8 @@ mod tests {
     use tower::ServiceExt;
 
     mod canceled_job;
+    mod output_lock;
+    mod refused_output;
 
     fn now() -> u64 {
         std::time::SystemTime::now()

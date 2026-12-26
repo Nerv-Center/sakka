@@ -29,8 +29,24 @@ pub async fn begin(
     actor: GrantActor<'_>,
     require_operator: bool,
 ) -> Result<BeginAdminWrite> {
-    let account = actor.account_id();
+    let tx = crate::begin_write(pool).await?;
+    authorize(tx, actor, require_operator).await
+}
+
+/// [`begin`] for a write that queues a publication. The publication queue is
+/// locked before the user, as an account change locks them.
+pub async fn begin_publication(pool: &Pool, actor: GrantActor<'_>) -> Result<BeginAdminWrite> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    authorize(tx, actor, false).await
+}
+
+async fn authorize(
+    mut tx: crate::WriteTransaction,
+    actor: GrantActor<'_>,
+    require_operator: bool,
+) -> Result<BeginAdminWrite> {
+    let account = actor.account_id();
     let status = if require_operator {
         crate::grant_authority::current_operator(&mut tx, actor).await?
     } else {
@@ -252,7 +268,7 @@ impl AdminWrite {
     }
 
     /// Capture a home Portal publication while current administrator authority
-    /// is held. The queue lock follows the user lock, as for page publications.
+    /// is held, on a writer from [`begin_publication`].
     pub async fn enqueue_home_portal_publication(
         &mut self,
         expected: i64,

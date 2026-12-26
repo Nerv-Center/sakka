@@ -2,9 +2,11 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import { useEditorState } from '@/composables/useEditorState'
 
 const emit = defineEmits<{ delete: [] }>()
 const { t } = useI18n()
+const { limitedEditing } = useEditorState()
 const confirmOpen = ref(false)
 
 function doDelete() {
@@ -22,7 +24,7 @@ function doDelete() {
         <strong>{{ t('editor.settingsTab.danger.deleteTitle') }}</strong>
         <p>{{ t('editor.settingsTab.danger.deleteDesc') }}</p>
       </div>
-      <button class="btn-danger" @click="confirmOpen = true">{{ t('editor.settingsTab.danger.deleteBtn') }}</button>
+      <button class="btn-danger" :disabled="limitedEditing" @click="confirmOpen = true">{{ t('editor.settingsTab.danger.deleteBtn') }}</button>
     </div>
     <BaseModal v-if="confirmOpen" :title="t('editor.settingsTab.danger.confirmTitle')" @close="confirmOpen = false">
       <p>{{ t('editor.settingsTab.danger.confirmBody') }}</p>
@@ -66,5 +68,6 @@ function doDelete() {
   font-family: ui-sans-serif, system-ui, sans-serif;
   transition: background-color 0.12s, color 0.12s;
 }
-.btn-danger:hover { background: var(--admin-danger); color: var(--admin-surface); }
+.btn-danger:disabled { opacity: .5; cursor: default; }
+.btn-danger:hover:not(:disabled) { background: var(--admin-danger); color: var(--admin-surface); }
 </style>

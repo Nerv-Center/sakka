@@ -36,9 +36,9 @@ pub(crate) async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option
     Ok(row)
 }
 
-/// Find a valid baitai worker token only while its owner is an admin.
-/// The owner role is checked on every worker request, so demotion immediately
-/// removes access to queued private media without waiting for token expiry.
+/// Find a valid baitai worker token only while its owner is an enabled admin.
+/// The owner is checked on every worker request, so demoting or disabling it
+/// immediately removes access to queued private media without waiting for token expiry.
 pub async fn find_admin_baitai_by_hash(
     pool: &Pool,
     token_hash: &str,
@@ -50,7 +50,7 @@ pub async fn find_admin_baitai_by_hash(
          FROM api_tokens t
          JOIN users u ON u.id = t.user_id
          WHERE t.token_hash = $1 AND t.scope = 'baitai'
-           AND u.role = 'admin'
+           AND u.role = 'admin' AND u.disabled = FALSE
            AND (t.expires_at IS NULL OR t.expires_at > $2)",
     ))
     .bind(token_hash)

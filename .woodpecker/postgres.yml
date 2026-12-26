@@ -72,6 +72,16 @@ services:
 # directory each build would replace the other's artifacts,
 # target/debug/examples/compiler_probe among them.
 steps:
+  # This workflow has a separate workspace from main.
+  fetch-postgres-cargo:
+    image: rust:1.100.0-bookworm
+    environment:
+      CARGO_NET_RETRY: "20"
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_cargo_snapshot.py prepare
+    depends_on: []
+
   # Unpack the pinned compile cache snapshots of the two test steps' builds;
   # see restore-compile-cache in main.yml. This workflow has its own workspace,
   # so it restores its own. Each test step has its own restore step with the
@@ -131,20 +141,17 @@ steps:
   test-engine-postgres:
     image: rust:1.100.0-bookworm
     environment: &postgres_tests
-      # Every step that runs Cargo fetches the kiban crates from Codeberg by
-      # git and the rest from crates.io. Cargo's default of three retries
-      # gives up after about 13 s of server errors; twenty wait about three
-      # minutes in all.
       CARGO_NET_RETRY: "20"
       CARGO_TARGET_DIR: target/postgres
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env postgres)"
       - python3 scripts/_tests.py postgres --no-bin-tests
       - python3 scripts/_compile_cache.py stats postgres
-    depends_on: [restore-compile-cache-postgres]
+    depends_on: [fetch-postgres-cargo, restore-compile-cache-postgres]
 
   test-database-postgres:
     image: rust:1.100.0-bookworm
@@ -156,10 +163,11 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - python3 scripts/_cargo_snapshot.py restore
       - eval "$(python3 scripts/_compile_cache.py env postgres-database)"
       - python3 scripts/_tests.py postgres --database-tests
       - python3 scripts/_compile_cache.py stats postgres-database
-    depends_on: [restore-compile-cache-postgres-database]
+    depends_on: [fetch-postgres-cargo, restore-compile-cache-postgres-database]
 
   # COMPILE_CACHE=refresh: uploads this workflow's caches; see
   # upload-compile-cache in main.yml.
@@ -191,6 +199,6 @@ steps:
       TIME_BUDGET_MINUTES: "40"
     commands:
       - sh scripts/check-ci-time.sh
-    depends_on: [restore-compile-cache-postgres, test-engine-postgres,
+    depends_on: [fetch-postgres-cargo, restore-compile-cache-postgres, test-engine-postgres,
                  {name: restore-compile-cache-postgres-database, optional: true},
                  {name: test-database-postgres, optional: true}]

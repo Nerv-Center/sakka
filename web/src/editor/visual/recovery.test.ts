@@ -48,6 +48,17 @@ it('accepts a pending save with a mode', () => {
     expect(() => validateSaveFlight({ ...base, creation, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
   }
 })
+it('accepts a known schedule version only as a version number, on a save of a stored post', () => {
+  const base = { requestId: postId, target: { kind: 'post', postId }, requested: record().snapshot, expectedRevision: '4' }
+  const mode = (expectedScheduleVersion: unknown) => ({ kind: 'explicit', editSession: 'abc', expectedScheduleVersion })
+  expect(() => validateSaveFlight({ ...base, mode: mode('3') })).not.toThrow()
+  for (const version of ['', '-1', 'soon', 3, null, undefined]) {
+    expect(() => validateSaveFlight({ ...base, mode: mode(version) })).toThrow(expect.objectContaining({ code: 'invalid_record' }))
+  }
+  // The request that creates a post refuses the field.
+  expect(() => validateSaveFlight({ ...base, target: key.target, expectedRevision: null, creation: { category: 'journal' }, mode: mode('3') }))
+    .toThrow(expect.objectContaining({ code: 'invalid_record' }))
+})
 it('refuses an edit session with other characters', () => {
   const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
   for (const mode of [{ kind: 'explicit', editSession: 'a b' }, { kind: 'explicit', editSession: '' }, { kind: 'explicit', editSession: 'a'.repeat(65) },
@@ -202,6 +213,31 @@ describe('whole-document recovery', () => {
     await recovery.saveRecovery(key, { ...record(9), baseRevision: '12' })
     expect((await recovery.readRecovery(postKey)).record?.snapshot.revision).toBe(9)
     expect(storage.records.size).toBe(1)
+  })
+
+  it('keeps the base of a save made after a newer draft was taken over', async () => {
+    const { recovery } = setup(), base = (revision: number, baseRevision: string): RecoveryRecord => ({ ...record(revision), baseRevision })
+    const flight = (requestId: string, value: RecoveryRecord): SaveFlight => ({ requestId, target: postKey.target, requested: value.snapshot, expectedRevision: value.baseRevision })
+    const first = flight(draftId, base(7, '1')), second = flight(postId, base(8, '3'))
+    await recovery.beginSave(postKey, first, base(7, '1'))
+    await recovery.acknowledgeRecovery(postKey, first, base(7, '2'))
+    expect(await recovery.beginSave(postKey, second, base(8, '3'))).toMatchObject({ saved: true })
+    expect((await recovery.readRecovery(postKey)).record).toEqual({ ...base(8, '3'), pendingSave: second })
+  })
+
+  it('takes a save up again whose request could not be stored at first', async () => {
+    const { recovery, storage } = setup(), later = { ...record(8), baseRevision: '1' }
+    const flight: SaveFlight = { requestId: draftId, target: postKey.target, requested: later.snapshot, expectedRevision: '1' }
+    await recovery.saveRecovery(postKey, { ...record(7), baseRevision: '1' })
+    storage.failure = new Error('Transaction aborted')
+    expect(await recovery.beginSave(postKey, flight, later)).toMatchObject({ saved: false })
+    storage.failure = undefined
+    expect((await recovery.readRecovery(postKey)).record).toEqual({ ...later, pendingSave: flight })
+    const typed = { ...later, snapshot: { revision: 9, document: document('Typed since') } }
+    expect(await recovery.saveRecovery(postKey, typed)).toMatchObject({ saved: true })
+    expect([...storage.records.values()]).toEqual([{ ...typed, pendingSave: flight }])
+    expect(await recovery.beginSave(postKey, flight, typed)).toMatchObject({ saved: true })
+    expect([...storage.records.values()]).toEqual([{ ...typed, pendingSave: flight }])
   })
 
   it('retains exact bytes in memory when atomic rekey fails', async () => {

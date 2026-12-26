@@ -3,6 +3,8 @@
 use super::*;
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::destination::lease_named;
+use crate::api::media::upload::UploadAdmission;
+use axum::body::Bytes;
 use tokio::sync::Semaphore;
 
 async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, String) {
@@ -64,6 +66,15 @@ async fn admit(state: &AppState, row: &MediaRow) -> UploadAdmission {
     }
 }
 
+fn new_file(row: &MediaRow, admission: UploadAdmission) -> NewFile {
+    NewFile {
+        row: row.clone(),
+        data: Bytes::from_static(b"original"),
+        admission,
+        limits: Default::default(),
+    }
+}
+
 #[tokio::test]
 async fn cancelled_request_keeps_admission_and_destination_until_owned_storage_completes() {
     let temporary = tempfile::TempDir::new().unwrap();
@@ -77,12 +88,9 @@ async fn cancelled_request_keeps_admission_and_destination_until_owned_storage_c
     }
     let mut request = Box::pin(store_upload(
         state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        admission,
+        new_file(&row, admission),
         &user,
         Some(hash),
-        UploadLimits::default(),
     ));
     tokio::select! {
         biased;
@@ -136,16 +144,7 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
     let (state, user, row, hash) = fixture(temporary.path()).await;
     sakka_db::test_support::reject_write(&state.pool, "media", "INSERT").await;
     let admission = admit(&state, &row).await;
-    let result = store_upload(
-        state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        admission,
-        &user,
-        Some(hash),
-        UploadLimits::default(),
-    )
-    .await;
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
     assert!(result.is_err());
     assert!(!temporary.path().join("media/original.pdf").exists());
     assert!(
@@ -165,18 +164,9 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
     std::fs::create_dir_all(temporary.path().join("media/Vault")).unwrap();
     row.filename = "vault/new.pdf".into();
     let admission = admit(&state, &row).await;
-    let result = store_upload(
-        state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        admission,
-        &user,
-        Some(hash),
-        UploadLimits::default(),
-    )
-    .await;
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
     assert_eq!(
-        result.err().expect("parent alias must be rejected").0,
+        result.expect_err("parent alias must be rejected").0,
         axum::http::StatusCode::BAD_REQUEST
     );
     assert!(!temporary.path().join("media/Vault/new.pdf").exists());
@@ -201,20 +191,16 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
     for filename in ["newspace/first.pdf", "newspace/second.pdf"] {
         row.filename = filename.into();
         let admission = admit(&state, &row).await;
-        let (_, actual, _, admission, claim) = store_upload(
+        let entry = store_upload(
             state.clone(),
-            row.clone(),
-            Bytes::from_static(b"original"),
-            admission,
+            new_file(&row, admission),
             &user,
             Some(hash.clone()),
-            UploadLimits::default(),
         )
         .await
         .unwrap();
-        claim.finish().await.unwrap();
-        drop(admission);
-        assert_eq!(actual.filename, filename);
+        assert_eq!(entry.name, filename);
+        assert_eq!(state.conversion_semaphore.available_permits(), 1);
         assert_eq!(
             state.default_media_backend().get(filename).await.unwrap(),
             b"original"
@@ -443,6 +429,64 @@ async fn retrying_an_uncertain_upload_keeps_its_name() {
     assert_eq!(uploaded[0]["name"], "vault/photo.png");
     assert!(
         sakka_db::media::find(&state.pool, "vault/photo-2.png")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Storage outside the project folder, as S3 is.
+struct RemoteStorage(Arc<dyn sakka_media::MediaBackend>);
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for RemoteStorage {
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.0.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        self.0.upload_new(name, data, mime).await
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.0.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.0.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.0.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        self.0.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn a_space_turned_private_during_an_upload_keeps_the_file_off_remote_storage() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let (mut state, user, mut row, hash) = fixture(temporary.path()).await;
+    let shared = Arc::get_mut(&mut state).unwrap();
+    let local = shared.backend("local").unwrap().clone();
+    shared
+        .media_backends
+        .insert("local".into(), Arc::new(RemoteStorage(local)));
+    row.filename = "vault/late.pdf".into();
+    row.is_private = false;
+    let admission = admit(&state, &row).await;
+    sqlx::query("UPDATE spaces SET visibility = 'private' WHERE slug = 'vault'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
+    let refused = result.expect_err("the upload must be sent again");
+    assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
+    assert!(!temporary.path().join("media/vault/late.pdf").exists());
+    assert!(
+        sakka_db::media::find(&state.pool, &row.filename)
             .await
             .unwrap()
             .is_none()

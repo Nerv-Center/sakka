@@ -126,7 +126,7 @@ async fn publish(
         validate(&state, &user, &current.draft, &current.draft).await?;
         let id = crate::api::space_navigation::request_id(body.request_id)?;
         let mut writer =
-            crate::api::settings_scoped::begin_current_admin_write(&state, &user, &headers, false)
+            crate::api::settings_scoped::begin_home_portal_publication(&state, &user, &headers)
                 .await?;
         let operation = writer
             .enqueue_home_portal_publication(body.expected_revision, &id)
