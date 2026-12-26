@@ -182,7 +182,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         const answer = acknowledged as PostDocumentState | undefined
         if (answer) { changes++; saved.value = answer; compareSchedule(answer) }
         snapshot.value = session.snapshot()
-        conflict.value = false; recovered.value = false
+        // Text of the restored copy that this save did not hold is still only here.
+        conflict.value = false; recovered.value = recoveredUntouched.value && dirty.value
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
         if (!dirty.value && !pendingSave.value) await removeStored(handler.state().key)
       } else {

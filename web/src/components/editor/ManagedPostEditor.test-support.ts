@@ -126,13 +126,13 @@ export function signInAs(id: string | null) {
   window.dispatchEvent(new Event('focus'))
 }
 export const draftKey = JSON.stringify(['7', 'blog', 'draft', ids.draft]), postKey = JSON.stringify(['7', 'blog', 'post', ids.post])
-/** Browser storage holding a copy left by an earlier visit, optionally with a save that got no answer. */
-export function storedCopy(target: 'post' | 'draft', pending = false) {
+/** Browser storage holding a copy left by an earlier visit, optionally with a save that got no answer and the text typed after it. */
+export function storedCopy(target: 'post' | 'draft', pending = false, later?: string) {
   const storage = memoryStorage(), snapshot = { revision: 3, document: documentFixture('Unsent') }
   const baseRevision = target === 'post' ? '1' : null
   const flight: SaveFlight = { requestId: ids.request, target: target === 'post' ? { kind: 'post', postId: ids.post } : { kind: 'draft', draftSessionId: ids.draft },
     requested: snapshot, expectedRevision: baseRevision, mode: { kind: 'automatic', editSession: 'earlier-visit' }, ...(target === 'draft' ? { creation: { category: 'journal' } } : {}) }
-  void storage.write(target === 'post' ? postKey : draftKey, { version: 1, baseRevision, snapshot }, pending ? { kind: 'begin', flight } : undefined)
+  void storage.write(target === 'post' ? postKey : draftKey, { version: 1, baseRevision, snapshot: later === undefined ? snapshot : { revision: 4, document: documentFixture(later) } }, pending ? { kind: 'begin', flight } : undefined)
   hoisted.storage = () => storage
   return storage
 }

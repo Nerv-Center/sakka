@@ -193,8 +193,11 @@ async function play(seed: number, print: boolean) {
     const snapshot = { revision: 3, document: { ...document, metadata: { ...document.metadata, summary: `text ${++typed}` } } }
     const flight: SaveFlight = { requestId: ids.request, target: { kind: 'post', postId: ids.post }, requested: snapshot, expectedRevision: '1',
       mode: { kind, editSession: 'earlier-visit', ...(kind === 'explicit' && schedule ? { expectedScheduleVersion: schedule.version } : {}) } }
-    log(`opens a copy of "text 1", ${way === 'not sent' ? way : `${kind} save ${way}`}`)
-    void storage.write(postKey, { version: 1, baseRevision: '1', snapshot }, way === 'not sent' ? undefined : { kind: 'begin', flight })
+    // Text typed after that save.
+    const later = way !== 'not sent' && next() < 0.5
+      ? { revision: 4, document: { ...document, metadata: { ...document.metadata, summary: `text ${++typed}` } } } : snapshot
+    log(`opens a copy of "text ${typed}", ${way === 'not sent' ? way : `${kind} save of "text 1" ${way}`}`)
+    void storage.write(postKey, { version: 1, baseRevision: '1', snapshot: later }, way === 'not sent' ? undefined : { kind: 'begin', flight })
     if (way !== 'not sent') { remote.earlier(flight, way === 'stored'); if (kind === 'explicit') presses++ }
     hoisted.storage = () => storage
     if (next() < 0.3) remote.editElsewhere()
@@ -218,6 +221,7 @@ async function play(seed: number, print: boolean) {
     if (dialog.props('busy')) return
     log(`presses ${event}`); presses++; dialog.vm.$emit(event, ...values); await flushPromises()
   }
+  const offers = (name: string) => wrapper.findComponent({ name: 'ManagedEditorNotice' }).findAll('button').some(item => item.text() === name)
   const text = () => owner.session.snapshot().document.metadata.summary
   const page = wrapper.vm as unknown as { canLeave(): Promise<boolean>; canSignOut(): Promise<boolean> }
   /** The text the author asked to save last, and how often a schedule had been set by then. */
@@ -243,7 +247,7 @@ async function play(seed: number, print: boolean) {
     elsewhere: async () => remote.scheduleElsewhere(),
     edit: async () => remote.editElsewhere(),
     keep: async () => {
-      if (!owner.conflict.value) return
+      if (!offers('Keep my changes')) return
       log('keeps the changes'); remote.repeats++; wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises()
     },
     move: () => settings('apply', { location: { category: 'journal', slug: `address-${++moves}` }, metadata: {} }),
@@ -284,13 +288,15 @@ async function play(seed: number, print: boolean) {
     'publish', 'build', 'build', 'schedule', 'cancel', 'delete', 'discard', 'retry', 'edit', 'keep', 'move', 'compare', 'leave', 'signOut'] as const
   /** Whether the page has opened a newer draft anew, which ends this one. */
   const reopened = () => !!wrapper.emitted('restored')
-  for (let step = 0; step < STEPS && !reopened(); step++) await act[pick(likely)]()
+  // Some runs are short, so that what the page does with the text it opened is not covered up by what comes later.
+  const length = next() < 0.3 ? 3 : STEPS
+  for (let step = 0; step < length && !reopened(); step++) await act[pick(likely)]()
   // Everything comes to rest: the author is back, every request gets its answer, and the timers run.
   log('-- to rest')
   for (let round = 0; round < 40 && !reopened(); round++) {
     remote.signIn(); window.dispatchEvent(new Event('focus')); await flushPromises()
     if (round === 5) remote.build(pick(['succeeded', 'failed']))
-    await act.keep()
+    if (owner.pendingSave.value) await act.save(); else await act.keep()
     for (let answered = 0; remote.held.length && answered < 20; answered++) await remote.held[0]!.answer('answered')
     await vi.advanceTimersByTimeAsync(5_000); await flushPromises()
     if (!remote.held.length && round > 20) break
@@ -307,8 +313,10 @@ it('keeps every rule in random orders of events', async () => {
     if (remote.held.length && !reopened) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
     const stopped = owner.conflict.value || !!owner.failure.value
     // The page says that a copy was restored, and sends it once the author has touched or kept it.
-    if (!stopped && owner.dirty.value && !owner.recoveredUntouched.value) faults.push('text is not saved and the page does not say so')
+    if (!stopped && owner.dirty.value && !(owner.recovered.value && owner.recoveredUntouched.value)) faults.push('text is not saved and the page does not say so')
     if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
+    if (owner.pendingSave.value) faults.push('a save without an answer is never settled')
+    if (owner.recoveryOutcome.value.error || owner.failure.value?.detail?.startsWith('Recovery')) faults.push('the copy in this browser stops a save')
     const scheduled = remote.scheduled(), { draftRevision, schedule } = remote.post()
     // What another tab did since the last answer, the page learns with the next one.
     const { value: known } = owner.saved, current = known?.draftRevision === draftRevision && known.schedule?.version === schedule?.version

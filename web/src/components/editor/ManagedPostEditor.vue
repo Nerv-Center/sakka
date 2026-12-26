@@ -156,16 +156,18 @@ function noticeText(value: ActionNotice) {
 }
 const error = computed(() => (owner.value?.failure.value ? failureText(owner.value.failure.value) : '') || (actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : '')
   || (feedback.value ? say(feedback.value.key, feedback.value.detail) : ''))
-const headerState = computed(() => !owner.value ? 'none' : signedOutReason.value ?? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
+const headerState = computed(() => !owner.value ? 'none' : signedOutReason.value ?? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, conflict: owner.value.conflict.value, busy: owner.value.busy.value,
   pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }))
 /** Restored changes with no save pending can be discarded. A pending save shows Retry in the header instead, because it may have reached the server. */
 const restoredChanges = computed(() => !!owner.value?.recovered.value && !owner.value.pendingSave.value)
 /** Whether Retry in the notice publishes or schedules anew, because no request is waiting. */
 const offersAgain = computed(() => !actions.value?.pending.value && !!actions.value?.failure.value?.retry)
+/** Until a save without an answer is settled, the newer draft can be the one that it stored. Retry finds out. */
+const newerDraft = computed(() => !!owner.value?.conflict.value && !owner.value.pendingSave.value)
 const notice = computed(() => {
   const message = error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '')
   return { message: message || (restoredChanges.value ? t('notice.restored') : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''),
-    conflict: !!owner.value?.conflict.value, pending: !!actions.value?.pending.value || (offersAgain.value && !owner.value?.conflict.value),
+    conflict: newerDraft.value, pending: !!actions.value?.pending.value || (offersAgain.value && !owner.value?.conflict.value),
     retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value) || (offersAgain.value && publishHeld.value),
     discard: !message && restoredChanges.value, discardDisabled: blocked.value, recovery: owner.value?.recoveryOutcome.value }
 })
@@ -520,9 +522,6 @@ async function resolveConflict() {
   if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
   const postId = current.saved.value.postId
   try {
-    // The newer draft can be the one that a save without an answer stored.
-    if (current.pendingSave.value && free.value) await retrySave()
-    if (!active || !current.conflict.value) return
     const kept = await current.resolveConflict(await gate.run(() => getPostDocument(postId)))
     if (active && kept && current.dirty.value && !explicit.value?.unsent.value) await automatic.value?.flush()
   } catch (reason) { feedback.value = failed(reason) }
