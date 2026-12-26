@@ -157,7 +157,11 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
       if (value !== undefined) { validateRecoveryRecord(value); forKey(effectiveKey(key), value) }
       const newer = memory.get(name)
       if (newer) {
-        if (newer.record && value !== undefined) newer.record = mergeRecoveryRecord(value, newer.record)
+        if (newer.record && value !== undefined) {
+          // A request that storage has not taken yet, because its write failed or has not run.
+          const flight = (value as RecoveryRecord).pendingSave ? undefined : newer.record.pendingSave
+          newer.record = mergeRecoveryRecord(value, newer.record, flight && { kind: 'begin', flight })
+        }
         return { record: newer.record ? structuredClone(newer.record) : undefined, outcome: structuredCloneOutcome(newer.outcome) }
       }
       if (value === undefined) return { record: undefined, outcome: outcome('read', true, false) }

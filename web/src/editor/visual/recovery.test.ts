@@ -225,6 +225,18 @@ describe('whole-document recovery', () => {
     expect((await recovery.readRecovery(postKey)).record).toEqual({ ...base(8, '3'), pendingSave: second })
   })
 
+  it('takes a save up again whose request could not be stored at first', async () => {
+    const { recovery, storage } = setup(), later = { ...record(8), baseRevision: '1' }
+    const flight: SaveFlight = { requestId: draftId, target: postKey.target, requested: later.snapshot, expectedRevision: '1' }
+    await recovery.saveRecovery(postKey, { ...record(7), baseRevision: '1' })
+    storage.failure = new Error('Transaction aborted')
+    expect(await recovery.beginSave(postKey, flight, later)).toMatchObject({ saved: false })
+    storage.failure = undefined
+    expect((await recovery.readRecovery(postKey)).record).toEqual({ ...later, pendingSave: flight })
+    expect(await recovery.beginSave(postKey, flight, later)).toMatchObject({ saved: true })
+    expect([...storage.records.values()]).toEqual([{ ...later, pendingSave: flight }])
+  })
+
   it('retains exact bytes in memory when atomic rekey fails', async () => {
     const { recovery, storage } = setup()
     await recovery.saveRecovery(key, record())
