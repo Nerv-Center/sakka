@@ -18,7 +18,7 @@ pub(crate) const BUILD_ATTEMPTS: u32 = 3;
 struct Requests {
     next: u64,
     running: bool,
-    /// The last build could not open the output.
+    /// The last build failed before it rendered anything.
     could_not_start: bool,
     waiters: Vec<(u64, oneshot::Sender<Completion>)>,
     jobs: Jobs,
@@ -188,9 +188,9 @@ impl BuildQueue {
             .running
     }
 
-    /// Whether the last build ended before it read anything, because it could
-    /// not open the output. What it was requested for is still to be built,
-    /// and the queue does not try again by itself.
+    /// Whether the last build failed before it rendered anything, because it
+    /// could not open the output or read the database. What it was requested
+    /// for is still to be built, and the queue does not try again by itself.
     pub(crate) fn could_not_start(&self) -> bool {
         self.requests
             .lock()
@@ -241,7 +241,6 @@ impl BuildQueue {
                 // Waiting for another process must happen before the ticket snapshot
                 // and all source/DB reads. Requests received while waiting are covered.
                 let generation = pipeline::begin(self.output_dir.clone()).await;
-                let began = generation.is_ok();
                 let before = sakka_db::publications::next_queued_id(&self.pool)
                     .await
                     .ok()
@@ -249,11 +248,29 @@ impl BuildQueue {
                 let through = {
                     let mut requests = self.requests.lock().expect("build queue requests poisoned");
                     let through = requests.next;
+                    // Stays set when the worker panics before the build renders.
+                    requests.could_not_start = true;
                     requests.jobs.building(through);
                     through
                 };
                 let mut succeeded = Vec::new();
-                let result = match generation {
+                let prepared = match generation {
+                    Ok(generation) => publications::prepare(
+                        &self.project_dir,
+                        &generation,
+                        &self.pool,
+                        &mut succeeded,
+                    )
+                    .await
+                    .map(|()| generation),
+                    Err(error) => Err(error),
+                };
+                let began = prepared.is_ok();
+                self.requests
+                    .lock()
+                    .expect("build queue requests poisoned")
+                    .could_not_start = !began;
+                let result = match prepared {
                     Ok(generation) => {
                         publications::build(
                             self.project_dir.clone(),
@@ -300,7 +317,6 @@ impl BuildQueue {
                 false
             };
             let mut requests = self.requests.lock().expect("build queue requests poisoned");
-            requests.could_not_start = !began;
             let more = requests.complete(through, result);
             requests.running = more || queued;
             if !requests.running {

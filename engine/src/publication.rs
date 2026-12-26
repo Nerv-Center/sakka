@@ -315,12 +315,18 @@ impl Store {
             }
             copy_legacy(&entry.path(), &stage.join(entry.file_name()))?;
         }
-        fs::rename(stage, self.generation(&id))?;
-        self.write_manifest(&Manifest {
+        let copy = self.generation(&id);
+        fs::rename(stage, &copy)?;
+        let stored = self.write_manifest(&Manifest {
             version: 1,
             current: id,
             previous: None,
-        })
+        });
+        if stored.is_err() {
+            // Nothing refers to it, and the next build would make another one.
+            let _ = fs::remove_dir_all(copy);
+        }
+        stored
     }
 }
 

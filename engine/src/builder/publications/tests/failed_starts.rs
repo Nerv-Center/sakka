@@ -1,6 +1,6 @@
-//! The check of every minute repeats a build that could not open the output,
-//! also when no publication waits for it. A build that fails later is not
-//! repeated.
+//! The check of every minute repeats a build that failed before it rendered
+//! anything, also when no publication waits for it. A build that fails later is
+//! not repeated.
 
 use super::file_edits::fixture;
 use crate::builder::BuildQueue;
@@ -85,6 +85,11 @@ impl Site {
         self.tick().await.unwrap();
         assert_eq!(self.queue.requested(), before, "{case}");
     }
+
+    async fn end(self) {
+        self.queue.idle().await;
+        sakka_db::test_support::cleanup(self.pool).await;
+    }
 }
 
 #[tokio::test]
@@ -100,6 +105,28 @@ async fn a_closed_site_without_a_publication_opens_again() {
     site.tick().await.unwrap();
     assert!(site.is_open().await);
     site.assert_no_further_build("after the repair").await;
+    site.end().await;
+}
+
+/// The output can be opened, but the database fails before anything is rendered.
+#[tokio::test]
+async fn a_build_that_fails_on_the_database_first_is_repeated() {
+    let site = Site::new().await;
+    site.close().await;
+    sqlx::query("ALTER TABLE post_export_generations RENAME TO unavailable")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    assert!(site.queue.build().await.is_err());
+    assert!(site.tick().await.is_err(), "nothing tried again");
+    sqlx::query("ALTER TABLE unavailable RENAME TO post_export_generations")
+        .execute(&site.pool)
+        .await
+        .unwrap();
+    site.tick().await.unwrap();
+    assert!(site.is_open().await);
+    site.assert_no_further_build("after the repair").await;
+    site.end().await;
 }
 
 #[tokio::test]
@@ -138,6 +165,7 @@ async fn a_due_file_post_is_built_after_the_output_was_damaged() {
         .join("blogs/news/articles/due/index.html");
     assert!(page.exists());
     site.assert_no_further_build("after the repair").await;
+    site.end().await;
 }
 
 /// It would fail again every minute, after rendering for as long as it takes.
@@ -171,5 +199,6 @@ async fn a_build_that_fails_after_its_start_is_not_repeated() {
         site.queue.idle().await;
         site.assert_no_further_build(&format!("publication: {with_publication}"))
             .await;
+        site.end().await;
     }
 }

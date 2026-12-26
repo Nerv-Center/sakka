@@ -141,6 +141,20 @@ pub(super) async fn reconcile(
     Ok(())
 }
 
+/// What a build needs before it renders: the state of earlier publications and
+/// the files that changed since.
+pub(super) async fn prepare(
+    project: &std::path::Path,
+    generation: &BuildGeneration,
+    pool: &sakka_db::Pool,
+    succeeded: &mut Vec<publications::SucceededPost>,
+) -> Result<()> {
+    reconcile(pool, generation, project, succeeded).await?;
+    file_edits::record_changed_files(pool, project).await?;
+    Ok(())
+}
+
+/// Build the site and the next queued publication. [`prepare`] ran before.
 pub(super) async fn build(
     project: PathBuf,
     generation: BuildGeneration,
@@ -152,8 +166,6 @@ pub(super) async fn build(
     let writer = generation.keep_writer();
     let activation_probe = generation.activation_probe();
     let generation_id = generation.id().to_owned();
-    reconcile(&pool, &generation, &project, succeeded).await?;
-    file_edits::record_changed_files(&pool, &project).await?;
     let op = match publications::next_queued_id(&pool).await? {
         Some(id) => publications::get(&pool, &id).await?,
         None => None,
