@@ -336,7 +336,7 @@ test.describe('Drag-and-drop media', () => {
       )
 
       const cmContent = page.locator('.cm-content')
-      await expect(cmContent).toContainText(`#media("/media/${SPACE}/${filename}")`, { timeout: 10_000 })
+      await expect(cmContent).toContainText(`#media("${SPACE}/${filename}")`, { timeout: 10_000 })
     } finally {
       await deleteMedia(`${SPACE}/${filename}`)
       await deleteNote(slug)

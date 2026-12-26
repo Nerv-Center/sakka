@@ -41,7 +41,12 @@ test('a save that got no response offers Retry, and Retry saves', async ({ page 
   // Pressed before the automatic retry, which would come 10 s after the failure.
   await header.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(header.getByRole('status')).toHaveText('Saved')
-  expect(updates()).toHaveLength(2)
+  // The lost automatic save goes out again under the same id, then the save that Retry asked for.
+  type Sent = { kind: string; requestId: string }
+  const sent = updates().map(update => update.body as Sent)
+  expect(sent.map(body => body.kind)).toEqual(['automatic', 'automatic', 'explicit'])
+  expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
+  expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId)
   expect(savedBody(store)).toContain('Lost on the way.')
   await reloadStored(page, baseURL)
   expect(await bodyText(page)).toContain('Lost on the way.')
