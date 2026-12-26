@@ -770,36 +770,37 @@ const TreeNode: Component = defineComponent({
   padding: 0 0 8px 0;
   margin: 0;
 }
-.nav-tree-li {
+/* The rows are built with h(), so they do not get this component's scope. */
+.nav-tree :deep(.nav-tree-li) {
   padding: 0;
   cursor: grab;
 }
-.nav-tree-li.is-drag-source {
+.nav-tree :deep(.nav-tree-li.is-drag-source) {
   opacity: 0.4;
 }
-.nav-tree-li.is-drag-source,
-.nav-tree-li.is-drop-target {
+.nav-tree :deep(.nav-tree-li.is-drag-source),
+.nav-tree :deep(.nav-tree-li.is-drop-target) {
   cursor: grabbing;
 }
-.nav-tree-li.is-drop-target > .nav-tree-row {
+.nav-tree :deep(.nav-tree-li.is-drop-target > .nav-tree-row) {
   background: var(--admin-accent-soft);
   outline: 2px solid var(--admin-accent);
   outline-offset: -2px;
   border-radius: 4px;
 }
-.nav-tree-row {
+.nav-tree :deep(.nav-tree-row) {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 2px 8px 2px 8px;
   line-height: 1.45;
 }
-.nav-tree-row.is-current {
+.nav-tree :deep(.nav-tree-row.is-current) {
   background: var(--admin-accent-soft);
   border-left: 2px solid var(--admin-accent);
 }
-.nav-tree-row:hover { background: var(--admin-accent-soft); }
-.nav-tree-toggle {
+.nav-tree :deep(.nav-tree-row:hover) { background: var(--admin-accent-soft); }
+.nav-tree :deep(.nav-tree-toggle) {
   background: transparent;
   border: none;
   cursor: pointer;
@@ -811,8 +812,8 @@ const TreeNode: Component = defineComponent({
   text-align: center;
   flex-shrink: 0;
 }
-.nav-tree-toggle:hover { color: var(--admin-fg); }
-.nav-tree-label {
+.nav-tree :deep(.nav-tree-toggle:hover) { color: var(--admin-fg); }
+.nav-tree :deep(.nav-tree-label) {
   background: transparent;
   border: none;
   cursor: pointer;
@@ -826,17 +827,17 @@ const TreeNode: Component = defineComponent({
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nav-tree-label:hover { color: var(--admin-fg); }
-.nav-tree-row.is-current .nav-tree-label {
+.nav-tree :deep(.nav-tree-label:hover) { color: var(--admin-fg); }
+.nav-tree :deep(.nav-tree-row.is-current .nav-tree-label) {
   color: var(--admin-accent-text);
   font-weight: 500;
 }
-.nav-tree-leaf-dot {
+.nav-tree :deep(.nav-tree-leaf-dot) {
   display: inline-block;
   width: 14px;
   flex-shrink: 0;
 }
-.nav-tree-children {
+.nav-tree :deep(.nav-tree-children) {
   list-style: none;
   padding-left: 14px;
   margin: 0;

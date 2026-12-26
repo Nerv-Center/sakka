@@ -300,6 +300,13 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     // Parent + child nodes visible
     await expect(page.locator('[data-testid="nav-tree-node-parent"]')).toBeVisible()
     await expect(page.locator('[data-testid="nav-tree-node-child"]')).toBeVisible()
+
+    // The child is indented under its parent, and the open page is marked.
+    const row = (slug: string) => page.locator(`[data-testid="nav-tree-node-${slug}"] > .nav-tree-row`)
+    const left = async (slug: string) => (await row(slug).locator('.nav-tree-label').boundingBox())!.x
+    expect(await left('child')).toBeGreaterThan(await left('parent'))
+    await expect(row('parent')).toHaveCSS('border-left-width', '2px')
+    await expect(row('child')).toHaveCSS('border-left-width', '0px')
   })
 
   // BLOCKED on an app bug in the live-autosave payload. Clearing the parent
