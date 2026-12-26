@@ -234,4 +234,35 @@ describe('PostsPanel row state after a quick edit', () => {
     const row = await save()
     expect([row.draft, row.status.state]).toEqual([false, 'scheduleBlocked'])
   })
+
+  it('shows the visibility a post is published with once the edit took it offline', async () => {
+    const live = { ...post('edited', false), visibility: 'private', status: status('published') }
+    vi.mocked(listSpacePosts).mockResolvedValueOnce([live] as never)
+      .mockResolvedValue([{ ...live, draft: true, visibility: 'public', status: status('draft') }] as never)
+    vi.mocked(updatePost).mockResolvedValue({ ...post('edited', true), visibility: 'private' } as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const table = w.findComponent({ name: 'PostTable' })
+    await table.props('savePost')(live, { draft: true })
+    await flushPromises()
+    const row = table.props('posts')[0]
+    expect([row.draft, row.visibility, row.status.state]).toEqual([true, 'public', 'draft'])
+  })
+
+  it.each([
+    ['published while the lists still have it as a draft', { draft: false }, 'published', false],
+    ['a draft after an edit that did not publish it', { title: 'Edited' }, 'draft', true],
+  ])('shows a post as %s', async (_, data, state, differs) => {
+    // The stored text of a post can say that it is no draft before it was ever published.
+    const listed = { ...post('edited', false), status: { ...status('draft'), draftDiffers: true } }
+    vi.mocked(listSpacePosts).mockResolvedValue([listed] as never)
+    vi.mocked(updatePost).mockResolvedValue(post('edited', false) as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const table = w.findComponent({ name: 'PostTable' })
+    await table.props('savePost')(listed, data)
+    await flushPromises()
+    const row = table.props('posts')[0]
+    expect([row.status.state, row.status.draftDiffers]).toEqual([state, differs])
+  })
 })

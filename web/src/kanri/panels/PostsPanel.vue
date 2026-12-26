@@ -321,11 +321,14 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
     // Preserve the list's unit when merging the update response.
     if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated }
   }
-  await refreshStatus(key)
+  await refreshStatus(key, data.draft === false)
 }
 
-/** Shows the state of a saved post, which only the lists give. The save stands when they cannot be read. */
-async function refreshStatus(key: string) {
+/**
+ * Shows the state and the visibility of a saved post, which only the lists give. The save stands when they cannot be read.
+ * A post that was just published is a draft in the lists until the site is built.
+ */
+async function refreshStatus(key: string, isPublished: boolean) {
   const request = blockedRequest
   try {
     const [listed, blocked] = await Promise.all([
@@ -336,7 +339,9 @@ async function refreshStatus(key: string) {
     const fresh = [...listed, ...(blocked ?? [])].find(p => postKey(p) === key)
     const row = posts.value.find(p => postKey(p) === key)
     if (row && fresh) {
-      row.status = fresh.status
+      const isWaiting = isPublished && fresh.status?.state === 'draft'
+      row.status = isWaiting ? { ...fresh.status!, state: 'published', draftDiffers: false } : fresh.status
+      row.visibility = fresh.visibility
       row.limited_editing = fresh.limited_editing
     // The user could see the post only while it was blocked.
     } else if (row?.status?.state === 'scheduleBlocked') posts.value = posts.value.filter(p => postKey(p) !== key)
