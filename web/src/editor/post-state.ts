@@ -58,26 +58,27 @@ export function prepare(before: EditorForm, { action, newTime }: SaveRequest, bl
 
 type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredState }
 
-const VISIBILITIES = ['private', 'unlisted', 'public'], EVERYBODY = VISIBILITIES.indexOf('public')
+const VISIBILITIES = ['private', 'unlisted', 'public']
 
-/** Whether the post `now` is no draft, and is or will be readable by more people than with the visibility that was `known`. */
+/** Whether more people can read the post with the visibility it has `now` than with the one that was `known`, once it is published. */
 function isMoreVisible(now: PostState, known: PostState): boolean {
-  return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
+  return VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
 
-/** How far the post reaches once its time has come, as an index of `VISIBILITIES`. A draft reaches nobody, as a private post. */
-function laterReadership(state: PostState): number {
-  return state.draft || state.isBlocked ? 0 : VISIBILITIES.indexOf(state.visibility)
+/** The moment from which the visibility counts: always, from the publish time, or never. A time that cannot be read never comes. */
+function releasedFrom(state: PostState): number {
+  if (state.draft || state.isBlocked) return Infinity
+  const time = dueTime(state)
+  if (time === null) return -Infinity
+  return Number.isNaN(Date.parse(time)) ? Infinity : Date.parse(time)
 }
 
-/** How far the post reaches at this moment, in the same way. */
-function readership(state: PostState): number {
-  return dueTime(state) === null ? laterReadership(state) : 0
-}
-
-/** Whether more people can read the post `now`, or can once its time has come, than when it was `known`. */
+/**
+ * Whether the post reaches more people `now` than when it was `known`, or the same people earlier. A wider visibility counts
+ * for a draft and a blocked post too: the next press of "Publish now" would release them with it.
+ */
 function hasMoreReaders(now: PostState, known: PostState): boolean {
-  return readership(now) > readership(known) || laterReadership(now) > laterReadership(known)
+  return isMoreVisible(now, known) || (now.visibility !== 'private' && releasedFrom(now) < releasedFrom(known))
 }
 
 /** What the post is once the request is stored. A post that keeps its block has the one of `state`. */
@@ -86,9 +87,9 @@ function outcome({ sent, endsBlock }: Prepared, state: PostState): PostState {
 }
 
 /**
- * Whether the automatic save may go out as `next` after the post had changed from `known` to `now`. It may not give the text to
- * more people, at once or at the publish time, than `first`, the automatic save before that, would have, or than `asked`, which is what the last button asked for
- * when it got no answer.
+ * Whether the automatic save may go out as `next` after the post had changed from `known` to `now`. The text may not reach
+ * more people, or anybody earlier, than with `first`, the automatic save before that. `asked` is what the last button asked
+ * for when it got no answer, and allows as much.
  */
 export function mayRepeatAutomatically(first: Prepared, known: PostState, next: Prepared, now: PostState, asked: PostState | null): boolean {
   const result = outcome(next, now)
@@ -109,7 +110,7 @@ export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared
 }
 
 function isPublic(state: PostState): boolean {
-  return readership(state) === EVERYBODY
+  return state.visibility === 'public' && releasedFrom(state) === -Infinity
 }
 
 export type Refusal = 'publishedMeanwhile' | 'publishedNotScheduled' | 'publishedNotRenamed' |
