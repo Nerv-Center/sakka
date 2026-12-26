@@ -422,6 +422,9 @@ impl BuildGeneration {
         for name in ["generations", "staging", "leases", "trash"] {
             directory(&store.root.join(name))?;
         }
+        // Before anything that can fail: a start that fails is repeated, and
+        // each one can leave a partial copy here.
+        store.clean_owned("staging")?;
         let publication = lock_file(&store.root.join("publication.lock"))?;
         FileExt::lock_exclusive(&publication)?;
         store.manifest()?; // Corruption is an error, never an excuse to replace the current site.
@@ -429,7 +432,6 @@ impl BuildGeneration {
         store.retire(store.manifest()?.as_ref())?;
         store.clean_metadata()?;
         drop(publication);
-        store.clean_owned("staging")?;
         store.clean_owned("trash")?;
         let id = generation_id();
         let path = store.root.join("staging").join(&id);
