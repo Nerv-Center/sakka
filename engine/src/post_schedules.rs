@@ -372,30 +372,6 @@ mod tests {
         )
         .await
         .unwrap();
-        match waiting {
-            Waiting::OlderVersion => {
-                db::publications::posts::enqueue_post(
-                    &p,
-                    actor.grant(),
-                    &first.post_id,
-                    &first.draft_revision,
-                    &uuid::Uuid::new_v4().to_string(),
-                )
-                .await
-                .unwrap();
-            }
-            Waiting::FullQueue => {
-                for n in 0..64i64 {
-                    sqlx::query(db::sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'page',$3,0,'{}','queued',0,0)"))
-                        .bind(uuid::Uuid::new_v4().to_string())
-                        .bind(uuid::Uuid::new_v4().to_string())
-                        .bind(n)
-                        .execute(&p)
-                        .await
-                        .unwrap();
-                }
-            }
-        }
         let mut next = first.document.clone();
         next.body = "Newer".into();
         let saved = post_documents::save_document(
@@ -421,6 +397,30 @@ mod tests {
         )
         .await
         .unwrap();
+        match waiting {
+            Waiting::OlderVersion => {
+                db::publications::posts::enqueue_post(
+                    &p,
+                    actor.grant(),
+                    &first.post_id,
+                    &first.draft_revision,
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .await
+                .unwrap();
+            }
+            Waiting::FullQueue => {
+                for n in 0..64i64 {
+                    sqlx::query(db::sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'page',$3,0,'{}','queued',0,0)"))
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(n)
+                        .execute(&p)
+                        .await
+                        .unwrap();
+                }
+            }
+        }
         p
     }
     /// What keeps a due post from being queued.

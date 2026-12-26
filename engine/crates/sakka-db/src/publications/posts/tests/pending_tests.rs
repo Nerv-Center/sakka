@@ -7,6 +7,15 @@ fn request_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+fn schedule_request(revision: &str) -> ScheduleRequest {
+    ScheduleRequest {
+        expected_revision: revision.into(),
+        expected_schedule_version: None,
+        due_at: "2026-10-27T12:00:00Z".into(),
+        request_id: request_id(),
+    }
+}
+
 #[tokio::test]
 async fn a_newer_revision_and_a_removal_wait_until_a_publication_is_over() {
     let (p, a, first) = fixture().await;
@@ -51,22 +60,13 @@ async fn a_newer_revision_and_a_removal_wait_until_a_publication_is_over() {
 async fn a_schedule_that_is_due_while_another_revision_is_published_keeps_waiting() {
     let (p, a, first) = fixture().await;
     let saved = save_b(&p, &a, &first).await;
+    let request = schedule_request(&saved.draft_revision);
+    schedule_post(&p, a.grant(), &first.post_id, request)
+        .await
+        .unwrap();
     let op = enqueue_post(&p, a.grant(), &first.post_id, "1", &request_id())
         .await
         .unwrap();
-    schedule_post(
-        &p,
-        a.grant(),
-        &first.post_id,
-        ScheduleRequest {
-            expected_revision: saved.draft_revision.clone(),
-            expected_schedule_version: None,
-            due_at: "2026-10-27T12:00:00Z".into(),
-            request_id: request_id(),
-        },
-    )
-    .await
-    .unwrap();
     let now = "2026-10-28T12:00:00Z".parse().unwrap();
     assert_eq!(dispatch_due_posts(&p, now).await.unwrap(), 0);
     let schedule = || async {
@@ -83,5 +83,38 @@ async fn a_schedule_that_is_due_while_another_revision_is_published_keeps_waitin
         .unwrap();
     assert_eq!(dispatch_due_posts(&p, now).await.unwrap(), 1);
     assert_eq!(schedule().await, PostScheduleState::Admitted);
+    cleanup(p).await;
+}
+
+/// The post would become public before the time that was just stored for it.
+#[tokio::test]
+async fn a_post_gets_no_time_while_it_is_published() {
+    let (p, a, first) = fixture().await;
+    let op = enqueue_post(&p, a.grant(), &first.post_id, "1", &request_id())
+        .await
+        .unwrap();
+    for is_building in [false, true] {
+        if is_building {
+            crate::publications::start(&p, &op.id, "building")
+                .await
+                .unwrap();
+        }
+        let result = schedule_post(&p, a.grant(), &first.post_id, schedule_request("1")).await;
+        assert!(
+            matches!(result, Err(DocumentError::PublishingInProgress)),
+            "{result:?}"
+        );
+        let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_schedules")
+            .fetch_one(&p)
+            .await
+            .unwrap();
+        assert_eq!(stored, 0);
+    }
+    crate::publications::terminal(&p, &op.id, "failed", "test")
+        .await
+        .unwrap();
+    schedule_post(&p, a.grant(), &first.post_id, schedule_request("1"))
+        .await
+        .unwrap();
     cleanup(p).await;
 }

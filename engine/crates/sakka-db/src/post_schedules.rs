@@ -231,20 +231,10 @@ pub async fn schedule_post_audited(
     if current.as_ref().map(|r| r.version) != expected {
         return Err(DocumentError::Conflict);
     }
-    if let Some(previous) = &current
-        && previous.state == "admitted"
-    {
-        let status: Option<String> =
-            sqlx::query_scalar(sq("SELECT status FROM publication_operations WHERE id=$1"))
-                .bind(previous.operation_id.as_deref())
-                .fetch_optional(&mut **tx)
-                .await?;
-        if status
-            .as_deref()
-            .is_some_and(|s| matches!(s, "queued" | "building"))
-        {
-            return Err(DocumentError::PublishingInProgress);
-        }
+    // The build would make the post public, or remove it, before the time that
+    // is stored here.
+    if crate::post_documents::publishing_in(&mut tx, post).await? {
+        return Err(DocumentError::PublishingInProgress);
     }
     let next = current
         .map(|r| r.version.checked_add(1).ok_or(DocumentError::Limit))
