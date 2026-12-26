@@ -562,7 +562,6 @@ async fn expired_preview_releases_theme_files_without_another_request() {
     .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
-    tokio::time::pause();
     let directory = tempfile::tempdir().unwrap();
     let preview_path = directory.path().to_owned();
     let assets = Some(assets::ThemeAssets {
@@ -573,6 +572,9 @@ async fn expired_preview_releases_theme_files_without_another_request() {
     let token = store_preview_entry(&state, "<html></html>".into(), None, assets, None, None)
         .await
         .unwrap();
+    // Not before the database reads above: a paused clock jumps to the next
+    // time limit while the runtime waits for an answer.
+    tokio::time::pause();
     assert!(preview_path.exists());
     assert_eq!(state.preview_store.lock().await.len(), 1);
 

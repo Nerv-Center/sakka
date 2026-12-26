@@ -688,10 +688,11 @@ async fn withdrawn(
     (state, owner, token, head)
 }
 
-/// The visibility that the newest publication gives the post.
+/// The visibility of the publication after the one that [`withdrawn`] made,
+/// whether or not a build has already taken it.
 async fn queued_visibility(state: &AppState) -> String {
     let json: String = sqlx::query_scalar(
-        "SELECT snapshot_json FROM publication_operations WHERE status='queued'",
+        "SELECT snapshot_json FROM publication_operations ORDER BY created_at LIMIT 1 OFFSET 1",
     )
     .fetch_one(&state.pool)
     .await
