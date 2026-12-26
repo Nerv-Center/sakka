@@ -308,8 +308,7 @@ pub(crate) fn publishable(space: &str, category: &str, slug: &str) -> Result<(),
 
 /// Record `envelope` as the post's live version, as a finished publication
 /// does: a draft envelope records an unpublish, any other a publish. A publish
-/// ends a blocked schedule, and one that waits to publish `revision` or older
-/// text, which would publish the post a second time. One of newer text waits on.
+/// ends a blocked schedule.
 pub(crate) async fn record_live_version_in(
     tx: &mut Tx<'_>,
     post: &str,
@@ -321,10 +320,9 @@ pub(crate) async fn record_live_version_in(
     let draft = envelope.metadata().draft;
     if !draft {
         sqlx::query(sq(
-            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND (state='blocked' OR (state='waiting' AND saved_revision<=$2))",
+            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state='blocked'",
         ))
         .bind(post)
-        .bind(revision)
         .execute(&mut **tx)
         .await?;
     }
@@ -347,6 +345,26 @@ pub(crate) async fn record_live_version_in(
         },
     )
     .await
+}
+
+/// The version of the waiting schedule that publishing `revision` replaces, which
+/// would publish the post a second time: one of the same or older text. A renamed
+/// file gives the scheduled text a new number, which can be above the draft's.
+///
+/// Decided when the publication is requested: text saved while it is built moves
+/// the schedule, but nobody chose to publish that text.
+async fn replaced_schedule_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    revision: i64,
+) -> Result<Option<i64>, DocumentError> {
+    Ok(sqlx::query_scalar(sq(
+        "SELECT s.version FROM post_document_schedules s JOIN post_document_heads h ON h.post_id=s.post_id WHERE s.post_id=$1 AND s.state='waiting' AND (s.saved_revision<=$2 OR h.draft_revision=$2)",
+    ))
+    .bind(post)
+    .bind(revision)
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 async fn admit_in(
@@ -471,7 +489,11 @@ async fn admit_in(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug,note) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).bind(admission.note).execute(&mut **tx).await?;
+    let replaces = match admission.form {
+        CaptureForm::Publish => replaced_schedule_in(tx, post, expected).await?,
+        CaptureForm::AsIs => None,
+    };
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug,note,replaces_schedule) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).bind(admission.note).bind(replaces).execute(&mut **tx).await?;
     if currently_public(tx, post).await? && !publicly_readable(&input.envelope.frontmatter()?) {
         crate::posts::index_published_in(tx, &input)
             .await
@@ -694,8 +716,8 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         })
         .filter(|location| location != &input.location);
     sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
-    let (by, note): (i64, Option<String>) = sqlx::query_as(sq(
-        "SELECT requested_by,note FROM post_publication_claims WHERE operation_id=$1",
+    let (by, note, replaces): (i64, Option<String>, Option<i64>) = sqlx::query_as(sq(
+        "SELECT requested_by,note,replaces_schedule FROM post_publication_claims WHERE operation_id=$1",
     ))
     .bind(&op.id)
     .fetch_one(&mut **tx)
@@ -710,6 +732,16 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         note.as_deref(),
     )
     .await?;
+    // The upgrade that added the column filled it for unpublishes as well.
+    if let Some(version) = replaces.filter(|_| !draft) {
+        sqlx::query(sq(
+            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND version=$2 AND state='waiting'",
+        ))
+        .bind(&input.post_id)
+        .bind(version)
+        .execute(&mut **tx)
+        .await?;
+    }
     let changed = sqlx::query(sq(
         "UPDATE post_document_heads SET published_revision=$1,file_removed=FALSE WHERE post_id=$2",
     ))
