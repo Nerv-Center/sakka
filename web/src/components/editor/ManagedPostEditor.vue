@@ -172,7 +172,7 @@ const binding = computed(() => document.value?.tableSources.find(value => value.
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
 const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
-/** How long leaving waits for a save that is running. */
+/** How long leaving waits for saves. */
 const SAVE_BEFORE_LEAVING_MS = 3_000
 /** One edit session per mount: every save from this editor names it. */
 const editSession = crypto.randomUUID()
@@ -202,8 +202,10 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
     : !category.value ? { key: publishing ? 'save.categoryBeforePublishing' : 'save.categoryBeforeSaving' } : null
 }
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
-/** The save the author asked for last, until it goes out: the text and the schedule they had before them. */
-let wanted: { revision: number; schedule: string | null } | undefined
+/** A save the author asked for: the text and the schedule they had before them. */
+type WantedSave = { revision: number; schedule: string | null }
+/** The last of them, until it goes out. */
+let wanted: WantedSave | undefined
 let sending: Promise<void> | undefined
 /** Save draft, Ctrl+S and Retry. */
 async function save() {
@@ -225,14 +227,14 @@ async function sendEach(current: VisualPostDocument, again: boolean) {
     let waited = false, acted = false
     if (again && !current.busy.value && current.pendingSave.value) { waited = true; await sendAgain(current) }
     for (; wanted; waited = true) {
-      while (current.busy.value || (waited && actions.value?.busy.value)) {
+      while (current.busy.value || actions.value?.busy.value) {
         waited = true; acted ||= !current.busy.value
         await (current.busy.value ? current.saveEnded() : actionEnded()); await settled()
       }
       // Sent by `signedIn` once the same author is back.
       if (signedOut.value) return
-      // A publish or schedule has saved the text it started with. A discard or restore that started during the wait replaces it.
-      if (!active || signingOut.value || (acted && !current.dirty.value) || (waited && operationBlocked.value)) { wanted = undefined; return }
+      // Nothing to save after a publish or schedule of this text. A discard or restore that started during the wait replaces it.
+      if (!active || signingOut.value || (acted && !current.dirty.value && tookText()) || (waited && operationBlocked.value)) { wanted = undefined; return }
       if (!wanted || current.pendingSave.value) return
       const { revision, schedule } = wanted
       wanted = undefined
@@ -245,27 +247,34 @@ async function sendEach(current: VisualPostDocument, again: boolean) {
 function actionEnded() {
   return new Promise<void>(resolve => { const stop = watch(() => !!actions.value?.busy.value, busy => { if (!busy) { stop(); resolve() } }, { flush: 'sync' }) })
 }
+/** Whether the action that just ended published or scheduled the saved text. A failed one can leave an earlier notice. */
+function tookText() {
+  const done = actions.value?.failure.value ? null : actions.value?.notice.value
+  return done?.action === 'publish' || (done?.action === 'schedule' && done.state === 'scheduled')
+}
 /** `schedule`: the version of the schedule that gets this text. */
 async function saveExplicitly(current: VisualPostDocument, schedule: string | null) {
   const missing = missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
-  answered(current, await current.save(creation(), 'explicit', schedule), { schedule })
+  const { revision } = current.session.snapshot()
+  answered(current, await current.save(creation(), 'explicit', schedule), { revision, schedule })
 }
 /** Sends the request that got no answer once more. */
 async function sendAgain(current: VisualPostDocument) {
-  const mode = current.pendingSave.value?.mode
+  const request = current.pendingSave.value
   feedback.value = null
   const result = await current.retry()
-  answered(current, result, mode?.kind === 'explicit' ? { schedule: mode.expectedScheduleVersion ?? null } : undefined)
+  answered(current, result, request?.mode?.kind === 'explicit' ? { revision: request.requested.revision, schedule: request.mode.expectedScheduleVersion ?? null } : undefined)
   return result
 }
 /**
- * `explicit`: the schedule an explicit save named. A wanted save that asks for no more than that one is done, and so is one
- * whose request was refused, except for a session that ended.
+ * `explicit`: what an explicit save asked for. When the session had ended, it is wanted again, for `signedIn` to send. A wanted
+ * save that asks for no more than a confirmed one is done, and so is one whose request was refused.
  */
-function answered(current: VisualPostDocument, result: SaveResult | undefined, explicit?: { schedule: string | null }) {
+function answered(current: VisualPostDocument, result: SaveResult | undefined, explicit?: WantedSave) {
   reportSaved(result)
+  if (result?.kind === 'failed' && result.code === 'signed_out' && signedOut.value) wanted ??= explicit
   if (!wanted || !result) return
   if (result.kind !== 'saved' ? result.code !== 'signed_out' && !current.pendingSave.value : explicit?.schedule === wanted.schedule && result.ack.localRevision >= wanted.revision) wanted = undefined
 }
@@ -650,7 +659,7 @@ async function discardChanges() {
     await settled(); await current.saveEnded()
     if (!active || owner.value !== current) return
     if (current.dirty.value || current.pendingSave.value) {
-      await (current.pendingSave.value ? retrySave(current) : saveExplicitly(current, current.knownSchedule()))
+      await (current.pendingSave.value ? retrySave(current) : saveExplicitly(current, null))
       if (!active || owner.value !== current || current.dirty.value || current.pendingSave.value) return
     }
     const saved = current.saved.value
@@ -705,20 +714,22 @@ async function answer(go: boolean) {
 }
 /** The logout goes ahead and will clear every browser copy: stop writing them, and stop saving. */
 function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
-/** Waits for the save the author asked for, but not for a server that does not answer: the browser copy holds the text. */
-async function wantedSaved() {
+/**
+ * Waits for the save the author asked for and then for `rest`, which saves what is left, but not for a server that does not
+ * answer: the browser copy holds the text.
+ */
+async function savedBeforeLeaving(rest: () => Promise<unknown> | undefined) {
   await settled()
-  if (!sending) return
+  const saves = async () => { await sending; await rest() }
   let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([sending, new Promise(resolve => { timer = setTimeout(resolve, SAVE_BEFORE_LEAVING_MS) })])
-  clearTimeout(timer)
+  try { await Promise.race([saves(), new Promise(resolve => { timer = setTimeout(resolve, SAVE_BEFORE_LEAVING_MS) })]) }
+  finally { clearTimeout(timer) }
 }
 async function canLeave() {
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
-  await wantedSaved()
+  await savedBeforeLeaving(() => automaticReady.value && !composing() ? automatic.value?.flush() : undefined)
   if (!owner.value || signingOut.value) return true
-  if (automaticReady.value && !composing()) await automatic.value?.flush()
   if (pendingAnswer || untitledText(owner.value)) return ask('leave')
   const result = await owner.value.flushRecovery()
   return (result.saved && owner.value.recoveryCurrent.value) || !owner.value.dirty.value || window.confirm(t('leave.confirm'))
@@ -730,13 +741,10 @@ async function canLeave() {
 async function canSignOut() {
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
-  await wantedSaved()
-  if (signingOut.value) return true
   const current = owner.value
-  if (current && automaticReady.value && !composing()) {
-    if (current.pendingSave.value) await retrySave(current)
-    else if (current.dirty.value) await automatic.value?.flush()
-  }
+  await savedBeforeLeaving(() => !current || !automaticReady.value || composing() ? undefined
+    : current.pendingSave.value ? retrySave(current) : current.dirty.value ? automatic.value?.flush() : undefined)
+  if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
   return current && (current.dirty.value || current.pendingSave.value) ? ask('signOut') : true
 }

@@ -443,7 +443,7 @@ it('Ctrl+S before the session ended is sent once the author has signed in again'
   signInAs('7')
   window.dispatchEvent(new Event('focus')); await flushPromises()
   await waitForAutomaticSave()
-  expect(kinds(flights)).toContain('explicit')
+  expect(kinds(flights)).toEqual(['explicit'])
   expect(owner.dirty.value).toBe(false)
   expect(schedule.savedRevision).toBe('2')
 })
@@ -543,4 +543,173 @@ it('a newer draft that replaces the page brings a schedule the author has not se
   await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
   await wrapper.findComponent({ name: 'PublishDialog' }).findAll('.modal-actions button').find(item => item.text() === 'Publish')!.trigger('click'); await flushPromises()
   expect(wrapper.emitted('restored')).toEqual([[newer, true]])
+})
+
+/** The next save finds the session ended. */
+function endSession() {
+  const save = hoisted.transport
+  hoisted.transport = async () => { hoisted.transport = save; throw new SignedOutError() }
+}
+/** The page's author signs in again in another tab and comes back to this one. */
+async function signInAgain() {
+  signInAs('7')
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+}
+
+it.each([['is sent again', false, '2'], ['leaves the schedule alone when more was typed', true, '1']] as const)('Ctrl+S that finds the session ended %s after signing in', async (_, typed, savedRevision) => {
+  const { flights, schedule } = scheduledElsewhere()
+  endSession()
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper)
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
+  if (typed) owner.editMetadata({ summary: 'Half a sen' })
+  await signInAgain()
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(owner.dirty.value).toBe(false)
+  expect(schedule.savedRevision).toBe(savedRevision)
+  expect(missed(wrapper)).toBe(typed)
+})
+
+it('Ctrl+S without an answer whose retry finds the session ended is sent again after signing in', async () => {
+  const { flights, schedule } = scheduledElsewhere()
+  endSession()
+  const ended = hoisted.transport
+  hoisted.transport = async () => { hoisted.transport = ended; throw new TypeError('Failed to fetch') }
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper)
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
+  await signInAgain()
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+/**
+ * Opens the schedule dialog and confirms it. The server then schedules the draft revision that the request names, or refuses. `sent` lists
+ * the requests for a schedule and every save in the order they went out.
+ */
+async function scheduling(refuses = false) {
+  const elsewhere = scheduledElsewhere(), sent: string[] = [], save = hoisted.transport
+  elsewhere.schedule.state = 'cancelled'
+  hoisted.transport = async flight => { sent.push(flight.mode!.kind); return save(flight) }
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    sent.push('schedule')
+    if (refuses) return new Response(JSON.stringify({ code: 'conflict', error: 'Try again later.' }), { status: 409 })
+    Object.assign(elsewhere.schedule, { version: '2', state: 'waiting', savedRevision: JSON.parse(String(init?.body)).expectedRevision })
+    server.post = { ...elsewhere.latest(), schedule: { ...elsewhere.schedule } }
+    return new Response(JSON.stringify(elsewhere.schedule))
+  }))
+  const mounted = await mountEditor(markRaw(postFixture()))
+  async function confirm() {
+    await mounted.wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    mounted.wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule'); await flushPromises()
+    await mounted.wrapper.get('input[type="datetime-local"]').setValue('2099-01-01T10:00')
+    await mounted.wrapper.findAll('.modal-actions button').find(item => item.text() === 'Schedule')!.trigger('click'); await flushPromises()
+  }
+  return { ...elsewhere, ...mounted, sent, confirm }
+}
+/** Holds back the next read of the post until the returned function is called. */
+function heldRead() {
+  const held = deferred<void>()
+  api.getPostDocument.mockImplementationOnce(async () => { await held.promise; return server.post! })
+  return async () => { held.resolve(); await flushPromises(); await flushPromises() }
+}
+
+it('Ctrl+S while Schedule checks the saved text is sent after the schedule, and says that it is not scheduled', async () => {
+  const { wrapper, owner, sent, schedule, confirm } = await scheduling()
+  const read = heldRead()
+  await confirm()
+  owner.editMetadata({ summary: 'Typed since' })
+  await press(wrapper)
+  expect(sent).toEqual([])
+  await read()
+  expect(sent).toEqual(['schedule', 'explicit'])
+  expect(schedule.savedRevision).toBe('1')
+  expect(owner.dirty.value).toBe(false)
+  expect(missed(wrapper)).toBe(true)
+})
+
+it('Ctrl+S with nothing typed since Schedule started saves nothing more', async () => {
+  const { wrapper, owner, sent, schedule, confirm } = await scheduling()
+  const answer = heldAnswer()
+  owner.editMetadata({ summary: 'Scheduled' })
+  await confirm()
+  await press(wrapper)
+  await answer()
+  expect(sent).toEqual(['explicit', 'schedule'])
+  expect(schedule.savedRevision).toBe('2')
+  expect(missed(wrapper)).toBe(false)
+})
+
+it('Ctrl+S is still sent when the Schedule it waited for is refused', async () => {
+  const { wrapper, sent, confirm } = await scheduling(true)
+  const read = heldRead()
+  await confirm()
+  await press(wrapper)
+  await read()
+  expect(sent).toEqual(['schedule', 'explicit'])
+  expect(notice(wrapper)).toContain('Try again later.')
+})
+
+it('Ctrl+S is still sent when cancelling the schedule fails while it waits', async () => {
+  const { wrapper, owner, sent, schedule, confirm } = await scheduling()
+  await confirm()
+  expect(notice(wrapper)).toContain('Scheduled')
+  owner.editMetadata({ summary: 'Saved automatically' })
+  await owner.save({ category: 'journal' }, 'automatic')
+  const held = deferred<Response>()
+  vi.stubGlobal('fetch', vi.fn(() => held.promise))
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('cancel-schedule'); await flushPromises()
+  await press(wrapper)
+  expect(sent).toEqual(['schedule', 'automatic'])
+  held.reject(new TypeError('Failed to fetch')); await flushPromises(); await flushPromises()
+  expect(sent).toEqual(['schedule', 'automatic', 'explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+/** Ctrl+S got no answer, and the server does not answer its retry at all. */
+async function unanswered() {
+  const { schedule } = scheduledElsewhere()
+  hoisted.transport = async () => { hoisted.transport = () => new Promise(() => {}); throw new TypeError('Failed to fetch') }
+  const mounted = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  vi.useFakeTimers()
+  mounted.owner.editMetadata({ summary: 'Unfinished' })
+  await press(mounted.wrapper)
+  expect(mounted.owner.pendingSave.value?.mode?.kind).toBe('explicit')
+  return mounted
+}
+
+it('leaving waits a few seconds for the retry of a save without an answer', async () => {
+  const { wrapper } = await unanswered()
+  const allowed = vi.fn()
+  void (wrapper.vm as unknown as { canLeave(): Promise<boolean> }).canLeave().then(allowed)
+  await vi.advanceTimersByTimeAsync(2_900); await flushPromises()
+  expect(allowed).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200); await flushPromises()
+  expect(allowed).toHaveBeenCalledExactlyOnceWith(true)
+})
+
+it('signing out asks after a few seconds when the server does not answer the retry of a save', async () => {
+  const { wrapper } = await unanswered()
+  const question = () => wrapper.findAll('.stub-dialog h2').some(title => title.text() === 'Sign out without saving?')
+  void (wrapper.vm as unknown as { canSignOut(): Promise<boolean> }).canSignOut()
+  await vi.advanceTimersByTimeAsync(2_900); await flushPromises()
+  expect(question()).toBe(false)
+  await vi.advanceTimersByTimeAsync(200); await flushPromises()
+  expect(question()).toBe(true)
+})
+
+it('Discard changes during an automatic save does not move the schedule its answer brings', async () => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically()
+  vi.mocked(discardPostDraft).mockRejectedValueOnce(new HttpError('Unavailable', 503, 'unavailable'))
+  owner.editMetadata({ summary: 'To be discarded' })
+  wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('discardChanges'); await flushPromises()
+  await answer()
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  expect(known(flights)).toEqual([undefined, undefined])
+  expect(schedule.savedRevision).toBe('1')
 })
