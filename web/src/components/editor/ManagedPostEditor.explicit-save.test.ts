@@ -585,6 +585,21 @@ it('Keep my changes saves the text by itself', async () => {
   expect(schedule.savedRevision).toBe('1')
 })
 
+it('Keep my changes during another request saves the text after it', async () => {
+  const { wrapper, owner, flights, schedule, refuse, keep, readAnswered } = await conflicting(), held = deferred<Response>()
+  await refuse(); await keep()
+  vi.stubGlobal('fetch', vi.fn(() => held.promise))
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('cancel-schedule'); await flushPromises()
+  await readAnswered()
+  expect(owner.conflict.value).toBe(false)
+  expect(flights).toEqual([])
+  held.resolve(new Response(JSON.stringify({ ...schedule, version: '2', state: 'cancelled' }))); await flushPromises()
+  await waitForAutomaticSave()
+  expect(kinds(flights)).toEqual(['automatic'])
+  expect(owner.dirty.value).toBe(false)
+})
+
 it('Ctrl+S during a Publish whose build fails later moves the schedule', async () => {
   const { flights, schedule, latest } = scheduledElsewhere(), accepted = deferred<{ id: string; status: string; revision: number; details: null }>()
   const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
@@ -651,4 +666,23 @@ it('a read of the status that a save overtook does not hide that the schedule ha
   expect(missed(wrapper)).toBe(true)
   read.resolve(markRaw(postFixture())); await flushPromises()
   expect(missed(wrapper)).toBe(true)
+})
+
+it('Ctrl+S sends a save without an answer again after Publish found the draft that it stored', async () => {
+  const { flights, latest } = scheduledElsewhere(), read = deferred<void>(), store = hoisted.transport
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  api.getPostDocument.mockImplementationOnce(async () => { await read.promise; return latest() })
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  await wrapper.findComponent({ name: 'PublishDialog' }).findAll('.modal-actions button').find(item => item.text().startsWith('Publish'))!.trigger('click'); await flushPromises()
+  // The server stores this save while Publish reads the draft, and its answer gets lost.
+  hoisted.transport = async flight => { await store(flight); throw new TypeError('Failed to fetch') }
+  owner.editMetadata({ summary: 'Mine' })
+  void owner.save({ category: 'journal' }, 'automatic'); await flushPromises()
+  read.resolve(); await flushPromises()
+  expect(owner.conflict.value).toBe(true)
+  hoisted.transport = async () => latest()
+  await press(wrapper)
+  expect(kinds(flights)).toEqual(['automatic'])
+  expect(owner.conflict.value).toBe(false); expect(owner.pendingSave.value).toBeUndefined(); expect(owner.dirty.value).toBe(false)
 })

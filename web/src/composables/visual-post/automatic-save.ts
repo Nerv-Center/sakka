@@ -84,8 +84,9 @@ export function createAutomaticSave(options: {
       if (disposed) return
       if (running) await running
       // The host asked for this save, so it goes out even when no change is waiting here,
-      // as after a refusal this module did not see; `ready()` still decides.
-      if (disposed || !options.ready()) return
+      // as after a refusal this module did not see. While `ready()` says no, it waits for `resume()`.
+      if (disposed) return
+      if (!options.ready()) { waiting = true; return }
       clear(retryTimer); retryTimer = undefined
       await start()
     },

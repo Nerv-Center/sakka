@@ -2,11 +2,12 @@
 import { expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
-import type { SaveFlight } from '../../editor/visual/save-flight'
+import type { PostDocumentState, SaveFlight } from '../../editor/visual/save-flight'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
-import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave, server } from './ManagedPostEditor.test-support'
+import { api, clickSave, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave, server } from './ManagedPostEditor.test-support'
+import { press } from './ManagedPostEditor.schedule-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -67,6 +68,54 @@ it('a restored copy with an unanswered save offers Retry instead of Discard them
   expect(discard(wrapper)).toBeUndefined()
   expect(named(wrapper, 'Retry')).toBeDefined()
   expect(wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
+})
+
+const keep = async (wrapper: VueWrapper) => { wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises() }
+/** Opens an article whose draft on the server is newer than the copy in this browser. */
+async function openedOnNewerDraft(pending: boolean, transport: (flight: SaveFlight) => PostDocumentState) {
+  const flights: SaveFlight[] = []
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  hoisted.transport = async flight => { flights.push(flight); return transport(flight) }
+  storedCopy('post', pending)
+  const mounted = await mountEditor(markRaw(postFixture(documentFixture('On the server'), '2')))
+  expect(mounted.owner.conflict.value).toBe(true)
+  return { flights, ...mounted }
+}
+it.each([
+  ['Retry', async (wrapper: VueWrapper) => { await named(wrapper, 'Retry')!.trigger('click'); await flushPromises() }, ['automatic', 'explicit']],
+  ['Ctrl+S', press, ['automatic', 'explicit']], ['Keep my changes', keep, ['automatic']],
+] as const)('%s sends a save without an answer again when the draft is newer, and learns that it was stored', async (_, act, sent) => {
+  const { flights, wrapper, owner } = await openedOnNewerDraft(true, flight => postFixture(flight.requested.document, '2'))
+  await act(wrapper)
+  expect(flights[0]?.requestId).toBe(ids.request)
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(sent)
+  expect(owner.conflict.value).toBe(false); expect(owner.dirty.value).toBe(false)
+  expect(wrapper.find('.save-status').text()).toBe('Saved')
+})
+
+it('Keep my changes settles a save without an answer that the server refuses for a newer draft', async () => {
+  const { flights, wrapper, owner } = await openedOnNewerDraft(true, flight => {
+    if (flight.expectedRevision === '1') throw new HttpError('Draft changed', 409, 'conflict')
+    return postFixture(flight.requested.document, '3')
+  })
+  await keep(wrapper)
+  expect(flights.map(flight => flight.expectedRevision)).toEqual(['1', '2'])
+  expect(owner.conflict.value).toBe(false); expect(owner.dirty.value).toBe(false)
+})
+
+it('Save draft on a restored copy says that the saved draft is newer', async () => {
+  const { flights, wrapper } = await openedOnNewerDraft(false, flight => postFixture(flight.requested.document, '3'))
+  expect(notice(wrapper)).toContain('Unsaved changes from this browser were restored.')
+  await clickSave(wrapper)
+  expect(flights).toEqual([])
+  expect(notice(wrapper)).toContain('A newer saved version exists. Review it before saving.')
+})
+
+it('Keep my changes saves a restored copy that nobody has edited', async () => {
+  const { flights, wrapper, owner } = await openedOnNewerDraft(false, flight => postFixture(flight.requested.document, '3'))
+  await keep(wrapper)
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic'])
+  expect(owner.dirty.value).toBe(false)
 })
 
 it('a discarded copy is not saved automatically when loading the saved draft fails', async () => {

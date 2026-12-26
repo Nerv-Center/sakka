@@ -103,6 +103,24 @@ describe('the schedule a save knows', () => {
     expect(owner.scheduleOutdated.value).toBe(missed)
     await owner.dispose()
   })
+  it.each([
+    ['has the text of a save whose answer is not here yet', '2', false], ['lacks it', '1', true],
+  ] as const)('a read of the status says whether the schedule %s', async (_, savedRevision, missed) => {
+    const owner = await open({ ...postFixture(), schedule: schedule('1', '1') }, vi.fn())
+    owner.updateStatus({ ...postFixture(documentFixture('Mine'), '2'), schedule: schedule('2', savedRevision) })
+    expect(owner.saved.value!.draftRevision).toBe('1')
+    expect(owner.scheduleOutdated.value).toBe(missed)
+    await owner.dispose()
+  })
+  it('reads the status only once when the article closes during the read', async () => {
+    const owner = await open(postFixture(), async flight => postFixture(flight.requested.document, '2')), first = deferred<PostDocumentState>()
+    const read = vi.fn(() => first.promise)
+    const done = owner.readStatus(read)
+    owner.editMetadata({ summary: 'Mine' }); await owner.save({ category: 'journal', slug: 'a-story' })
+    await owner.dispose()
+    first.resolve(postFixture()); await done
+    expect(read).toHaveBeenCalledOnce()
+  })
 })
 it('blocks saving a recovered conflicting base until explicit resolution', async () => {
   const storage = memoryStorage(), transport = vi.fn()

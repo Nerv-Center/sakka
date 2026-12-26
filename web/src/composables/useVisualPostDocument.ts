@@ -48,7 +48,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const snapshot = shallowRef(session.snapshot()), saved = shallowRef(options.initial)
   const target = shallowRef<SourceTarget>({ ...options.target }), busy = ref(false), failure = shallowRef<OwnerFailure | null>(null)
   const recovered = ref(!!reported), conflict = ref(!!reported && !!options.initial && reported.baseRevision !== options.initial.draftRevision)
-  /** A restored copy no one has edited yet: the page must not send it on its own. */
+  /** A restored copy no one has edited or chosen to keep yet: the page must not send it on its own. */
   const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
   /** The version of the schedule the writer has seen. An explicit save moves only that one to its text. */
@@ -56,8 +56,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** Raised with each state that a save or action of this tab brought. */
   let changes = 0
   /** Whether a schedule waits to publish the post with older text than the saved draft. The page says so, and the writer then knows that schedule. */
-  const scheduleOutdated = computed(() => !!saved.value && scheduleLacksDraft(saved.value))
-  watch(saved, state => { if (state?.schedule && scheduleLacksDraft(state)) knownSchedule = state.schedule.version }, { flush: 'sync', immediate: true })
+  const scheduleOutdated = ref(false)
+  /** `state`: the one the schedule came with. A read can see the draft of a save whose answer is not here yet, which `saved` does not have. */
+  function compareSchedule(state: PostDocumentState) {
+    scheduleOutdated.value = scheduleLacksDraft(state)
+    if (scheduleOutdated.value) knownSchedule = state.schedule!.version
+  }
+  if (options.initial) compareSchedule(options.initial)
   const recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
@@ -175,7 +180,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       if (result.kind === 'saved') {
         // The transport set it while the save ran, which the compiler does not follow.
         const answer = acknowledged as PostDocumentState | undefined
-        if (answer) { changes++; saved.value = answer }
+        if (answer) { changes++; saved.value = answer; compareSchedule(answer) }
         snapshot.value = session.snapshot()
         conflict.value = false; recovered.value = false
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
@@ -195,8 +200,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
-    changes++
-    saved.value = latest; snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
+    changes++; recoveredUntouched.value = false
+    saved.value = latest; compareSchedule(latest); snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
     await flushRecovery()
     return true
   }
@@ -244,19 +249,20 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     const current = saved.value
     if (disposed || !current || state.postId !== current.postId) return
     saved.value = { ...current, status: state.status, liveVersion: state.liveVersion, publishedRevision: state.publishedRevision, schedule: state.schedule, addressFollowsTitle: state.addressFollowsTitle }
+    compareSchedule(state)
   }
   /** Takes the publication fields from `read`. A read that a save or action of this tab overtook can be the older state, so it is repeated. */
   async function readStatus(read: () => Promise<PostDocumentState>) {
     for (;;) {
       const before = changes, state = await read()
-      if (before === changes) { updateStatus(state); return }
+      if (before === changes || disposed) { updateStatus(state); return }
     }
   }
   /** Takes the schedule an action of this tab set or cancelled, which the writer therefore knows. */
   function setSchedule(schedule: PostSchedule) {
     if (disposed || !saved.value) return
     knownSchedule = schedule.version; changes++
-    saved.value = { ...saved.value, schedule }
+    saved.value = { ...saved.value, schedule }; compareSchedule(saved.value)
   }
   /** Resolves once no save of this document is running. */
   function saveEnded() {

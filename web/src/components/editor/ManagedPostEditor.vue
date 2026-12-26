@@ -520,6 +520,9 @@ async function resolveConflict() {
   if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
   const postId = current.saved.value.postId
   try {
+    // The newer draft can be the one that a save without an answer stored.
+    if (current.pendingSave.value && free.value) await retrySave()
+    if (!active || !current.conflict.value) return
     const kept = await current.resolveConflict(await gate.run(() => getPostDocument(postId)))
     if (active && kept && current.dirty.value && !explicit.value?.unsent.value) await automatic.value?.flush()
   } catch (reason) { feedback.value = failed(reason) }

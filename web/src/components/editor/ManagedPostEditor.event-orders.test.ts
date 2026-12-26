@@ -8,8 +8,8 @@ import { markRaw } from 'vue'
 import type { PostDocumentState, PostSchedule, SaveFlight } from '../../editor/visual/save-flight'
 import { HttpError, SignedOutError } from '../../api/http-error'
 import { discardPostDraft } from '../../api/post-documents'
-import { deferred, postFixture } from '../../composables/visual-post/test-fixtures'
-import { api, auth, hoisted, mountEditor, people } from './ManagedPostEditor.test-support'
+import { deferred, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import { api, auth, hoisted, mountEditor, people, postKey } from './ManagedPostEditor.test-support'
 import { missed, press } from './ManagedPostEditor.schedule-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
@@ -162,6 +162,11 @@ function createServer(log: (line: string) => void) {
         return new Response(JSON.stringify(put(body.expectedRevision)))
       })
     },
+    /** An earlier visit asked for this save. The server has stored it when `arrived`, and the page never got the answer. */
+    earlier(flight: SaveFlight, arrived: boolean) {
+      if (flight.mode?.kind === 'explicit') { this.explicit.add(flight.requestId); asked.push(summary(flight)); seen.add(flight.mode.expectedScheduleVersion ?? null) }
+      if (arrived) save(flight)
+    },
     /** A second tab saves a text of its own. */
     editElsewhere() {
       if (!signedIn) return
@@ -180,6 +185,20 @@ async function play(seed: number, print: boolean) {
   const pick = <T,>(values: readonly T[]) => values[Math.floor(next() * values.length)]!
   const remote = createServer(log)
   if (next() < 0.6) remote.scheduleElsewhere()
+  let typed = 0, presses = 0, moves = 0
+  hoisted.storage = undefined
+  if (next() < 0.4) {
+    // An earlier visit left text in this browser, at times with a save that got no answer.
+    const storage = memoryStorage(), { document, schedule } = remote.post(), way = pick(['not sent', 'not arrived', 'stored'] as const), kind = pick(['automatic', 'explicit'] as const)
+    const snapshot = { revision: 3, document: { ...document, metadata: { ...document.metadata, summary: `text ${++typed}` } } }
+    const flight: SaveFlight = { requestId: ids.request, target: { kind: 'post', postId: ids.post }, requested: snapshot, expectedRevision: '1',
+      mode: { kind, editSession: 'earlier-visit', ...(kind === 'explicit' && schedule ? { expectedScheduleVersion: schedule.version } : {}) } }
+    log(`opens a copy of "text 1", ${way === 'not sent' ? way : `${kind} save ${way}`}`)
+    void storage.write(postKey, { version: 1, baseRevision: '1', snapshot }, way === 'not sent' ? undefined : { kind: 'begin', flight })
+    if (way !== 'not sent') { remote.earlier(flight, way === 'stored'); if (kind === 'explicit') presses++ }
+    hoisted.storage = () => storage
+    if (next() < 0.3) remote.editElsewhere()
+  }
   hoisted.transport = flight => remote.transport(flight)
   vi.stubGlobal('fetch', vi.fn(remote.fetch))
   vi.stubGlobal('confirm', vi.fn(() => true))
@@ -192,7 +211,6 @@ async function play(seed: number, print: boolean) {
   api.movePostDocument.mockImplementation(remote.move)
   api.getLiveComparison.mockImplementation(remote.compare)
   vi.useFakeTimers()
-  let typed = 0, presses = 0, moves = 0
   /** Presses a button in Article settings, which are disabled while a request runs. */
   const settings = async (event: string, ...values: unknown[]) => {
     await wrapper.find('button[aria-label="Article settings"]').trigger('click')
@@ -207,7 +225,12 @@ async function play(seed: number, print: boolean) {
   const ask = () => { presses++; remote.asked.push(text()); remote.seen.add(owner.knownSchedule() ?? null) }
   const act = {
     type: async () => { owner.editMetadata({ summary: `text ${++typed}` }); log(`types "text ${typed}"`) },
-    save: async () => { log('presses Ctrl+S'); ask(); last = { text: text(), puts: remote.puts, refusals: remote.refusals, edits: remote.edits }; await press(wrapper) },
+    save: async () => { log('presses Ctrl+S'); ask(); last = { text: text(), puts: remote.puts, refusals: remote.refusals, edits: remote.edits }; await press(wrapper)
+      if (remote.held.length || !remote.signedIn || owner.busy.value || wrapper.find('.signed-out-state').exists()) return
+      // Nothing runs that the save could wait for.
+      if (owner.pendingSave.value) remote.faults.push('Ctrl+S does not send the save without an answer')
+      else if (owner.conflict.value && !owner.failure.value) remote.faults.push('Ctrl+S says nothing about the newer draft')
+    },
     wait: async () => { log('waits'); await vi.advanceTimersByTimeAsync(pick([500, 3_000, 10_000])); await flushPromises() },
     answer: async () => {
       if (!remote.held.length) return
@@ -283,19 +306,19 @@ it('keeps every rule in random orders of events', async () => {
     const faults = [...remote.faults]
     if (remote.held.length && !reopened) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
     const stopped = owner.conflict.value || !!owner.failure.value
-    if (!stopped && owner.dirty.value) faults.push('text is not saved and the page does not say so')
+    // The page says that a copy was restored, and sends it once the author has touched or kept it.
+    if (!stopped && owner.dirty.value && !owner.recoveredUntouched.value) faults.push('text is not saved and the page does not say so')
     if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
-    const scheduled = remote.scheduled()
+    const scheduled = remote.scheduled(), { draftRevision, schedule } = remote.post()
+    // What another tab did since the last answer, the page learns with the next one.
+    const { value: known } = owner.saved, current = known?.draftRevision === draftRevision && known.schedule?.version === schedule?.version
     // Older than the text of the last Ctrl+S, unless that save was refused, another tab changed the draft later, or it scheduled later and newer text was typed.
     const behind = !!last && scheduled !== undefined && remote.asked.lastIndexOf(scheduled) < remote.asked.lastIndexOf(last.text)
       && last.refusals === remote.refusals && last.edits === remote.edits && (last.text === text || last.puts === remote.puts)
     // A text typed later includes it, since every text here replaces the one before.
     const number = (value: string) => Number(value.split(' ').at(-1) || 0)
     if (!stopped && last && last.refusals === remote.refusals && !remote.stored.some(value => number(value) >= number(last.text))) faults.push(`the save of "${last.text}" never went out`)
-    if (!stopped && behind && !missed(wrapper)) faults.push(`the schedule has "${scheduled}", the author saved "${last?.text}", and the page does not say so`)
-    const { draftRevision, schedule } = remote.post()
-    // What another tab did since the last answer, the page learns with the next one.
-    const { value: known } = owner.saved, current = known?.draftRevision === draftRevision && known.schedule?.version === schedule?.version
+    if (!stopped && current && behind && !missed(wrapper)) faults.push(`the schedule has "${scheduled}", the author saved "${last?.text}", and the page does not say so`)
     const outdated = schedule?.state === 'waiting' && schedule.savedRevision !== draftRevision
     if (!stopped && !reopened && current && outdated && !missed(wrapper)) faults.push(`the schedule has "${scheduled}" instead of the saved draft, and the page does not say so`)
     if (!reopened && current && !outdated && missed(wrapper)) faults.push('the page says that the schedule lacks changes, and it does not')

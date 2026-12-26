@@ -4,7 +4,8 @@
  * The last one asked for waits while another request runs, while an earlier save has no answer, until the author has
  * signed in again, and until a conflict is settled. It then goes out once, with the schedule the author had seen when
  * asking, and once more when it found the session ended or a newer draft. It is dropped when the page opens other text
- * or closes, and when a title or category is missing by then, which the page says.
+ * or closes, and when a title or category is missing by then, which the page says. A conflict does not hold back the
+ * save without an answer: the newer draft can be the one that it stored.
  *
  * This module decides when such a save goes out. Automatic saves and what the page says are not its concern.
  */
@@ -30,7 +31,7 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
   /** Requests whose answer is not dealt with yet, which can settle the wanted save as well. */
   const open = ref(0)
   /** Whether the wanted save goes out by itself once nothing else runs. */
-  const due = computed(() => !!wanted.value && !page.signedOut() && !owner.conflict.value && (!owner.pendingSave.value || wanted.value.resend))
+  const due = computed(() => !!wanted.value && !page.signedOut() && (owner.pendingSave.value ? wanted.value.resend : !owner.conflict.value))
   const ready = computed(() => due.value && open.value === 0 && !owner.busy.value && page.free())
   const quiet = computed(() => !sending.value && !due.value)
   const stop = watch(ready, value => { if (value) void send() }, { flush: 'sync' })
@@ -78,6 +79,7 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
   return {
     /** The author asks for a save. `schedule`: the version of the schedule they have seen. */
     async ask(schedule: string | null) {
+      if (owner.conflict.value && !owner.pendingSave.value) owner.failure.value = { code: 'conflict' }
       wanted.value = { revision: owner.session.snapshot().revision, schedule, resend: !!owner.pendingSave.value && !owner.busy.value }
       await sent()
     },
