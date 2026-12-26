@@ -10,19 +10,24 @@ use sakka_db::post_documents::PostLocation;
 use sakka_db::post_schedules::{block_file_post, refused_schedules, scheduler_publishes};
 use std::path::{Path, PathBuf};
 
-/// The source files one tick rewrote.
+/// What one tick did about the file posts that are due.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Rewritten {
+pub(super) struct FilePosts {
     pub published: usize,
     /// Posts turned into drafts because their author, or who scheduled them, lost access.
     pub blocked: usize,
+    /// Posts left as they are, because they keep their time, whose time has
+    /// passed since the last build started. That build did not show them.
+    pub released: usize,
 }
 
+/// `built` is when the last build started; `None` when none has.
 pub(super) async fn publish_due(
     project: &Path,
     pool: &sakka_db::Pool,
     now: jiff::Timestamp,
-) -> anyhow::Result<Rewritten> {
+    built: Option<jiff::Timestamp>,
+) -> anyhow::Result<FilePosts> {
     let project = project.to_owned();
     let pool = pool.clone();
     crate::mutation_store::operation::run(
@@ -45,7 +50,8 @@ pub(super) async fn publish_due(
                 }
             })
             .await?;
-            let mut rewritten = Rewritten::default();
+            let mut posts = FilePosts::default();
+            let mut enlisted = false;
             loop {
                 let (remaining, next) = tokio::task::spawn_blocking(move || {
                     let next = cursor.next();
@@ -55,6 +61,7 @@ pub(super) async fn publish_due(
                 cursor = remaining;
                 let Some(DuePost {
                     path,
+                    due,
                     mut frontmatter,
                     body,
                 }) = next
@@ -69,6 +76,9 @@ pub(super) async fn publish_due(
                     && let Some(at) = &location
                     && !scheduler_publishes(&mut tx, &at.space, &at.category, &at.slug).await?
                 {
+                    if built.is_none_or(|built| due.is_after(built)) {
+                        posts.released += 1;
+                    }
                     continue;
                 }
                 if blocked {
@@ -88,24 +98,25 @@ pub(super) async fn publish_due(
                 if blocked && let Some(at) = &location {
                     block_file_post(&mut tx, &at.space, &at.category, &at.slug).await?;
                 }
-                if rewritten == Rewritten::default() {
+                if !enlisted {
                     let receipt =
                         sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?;
                     operation.enlist(receipt).await?;
+                    enlisted = true;
                 }
                 operation.write(&path, raw.as_bytes()).await?;
                 if blocked {
-                    rewritten.blocked += 1;
+                    posts.blocked += 1;
                 } else {
-                    rewritten.published += 1;
+                    posts.published += 1;
                 }
             }
-            if rewritten != Rewritten::default() {
+            if enlisted {
                 operation.finish(tx.commit().await).await?;
             } else {
                 tx.rollback().await?;
             }
-            Ok::<_, ApiError>(rewritten)
+            Ok::<_, ApiError>(posts)
         },
     )
     .await
@@ -132,6 +143,7 @@ fn post_location(content: &Path, path: &Path) -> Option<PostLocation> {
 /// A file post whose publish time has passed.
 struct DuePost {
     path: PathBuf,
+    due: sakka_content::dates::Rfc3339,
     frontmatter: Frontmatter,
     body: String,
 }
@@ -196,6 +208,7 @@ impl Iterator for Cursor {
             }
             return Some(DuePost {
                 path: path.to_owned(),
+                due,
                 frontmatter,
                 body,
             });
@@ -215,7 +228,8 @@ mod tests {
         let raw = "---\ntitle='Scheduled'\ndate='2026-01-01'\npublish_at='2020-01-01T00:00:00Z'\n---\nBody";
         std::fs::write(&source, raw).unwrap();
         crate::mutation_store::test_support::fail_file_commits(&pool).await;
-        let result = super::publish_due(project.path(), &pool, sakka_content::dates::now()).await;
+        let result =
+            super::publish_due(project.path(), &pool, sakka_content::dates::now(), None).await;
         assert!(
             result.is_err(),
             "legacy scheduler bypassed the filesystem receipt transaction"

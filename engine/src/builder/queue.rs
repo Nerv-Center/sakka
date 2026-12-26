@@ -20,6 +20,8 @@ struct Requests {
     running: bool,
     /// The last build failed before it rendered anything.
     could_not_start: bool,
+    /// Shortly before the last build that rendered something read its input.
+    last_started: Option<jiff::Timestamp>,
     waiters: Vec<(u64, oneshot::Sender<Completion>)>,
     jobs: Jobs,
 }
@@ -198,6 +200,15 @@ impl BuildQueue {
             .could_not_start
     }
 
+    /// When the last build that could start did so, whether it finished or
+    /// failed. It shows no post that was released later. `None` until one has.
+    pub(crate) fn last_started(&self) -> Option<jiff::Timestamp> {
+        self.requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .last_started
+    }
+
     /// How many builds have been requested since the queue was created,
     /// counting requests that a single build covers.
     #[cfg(test)]
@@ -253,6 +264,7 @@ impl BuildQueue {
                     requests.jobs.building(through);
                     through
                 };
+                let started = sakka_content::dates::now();
                 let mut succeeded = Vec::new();
                 let prepared = match generation {
                     Ok(generation) => publications::prepare(
@@ -266,10 +278,13 @@ impl BuildQueue {
                     Err(error) => Err(error),
                 };
                 let began = prepared.is_ok();
-                self.requests
-                    .lock()
-                    .expect("build queue requests poisoned")
-                    .could_not_start = !began;
+                {
+                    let mut requests = self.requests.lock().expect("build queue requests poisoned");
+                    requests.could_not_start = !began;
+                    if began {
+                        requests.last_started = Some(started);
+                    }
+                }
                 let result = match prepared {
                     Ok(generation) => {
                         publications::build(

@@ -10,6 +10,8 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
+    /// File posts that keep their time, and whose time has passed since the last build started.
+    released: usize,
     /// Managed posts made drafts because their author, or who scheduled them, lost access.
     withdrawn: usize,
 }
@@ -19,6 +21,7 @@ impl DuePosts {
         self.admitted > 0
             || self.legacy_changed > 0
             || self.legacy_blocked > 0
+            || self.released > 0
             || self.withdrawn > 0
     }
     /// The commit for the rewritten source files; `None` when there are none.
@@ -34,12 +37,14 @@ impl DuePosts {
     }
 }
 /// Publish and block what is due by `now`, and count each kind in `due` once it
-/// is committed, so the counts hold when a later step fails.
+/// is committed, so the counts hold when a later step fails. `built` is when
+/// the last build started.
 async fn collect_due(
     project: &Path,
     pool: &db::Pool,
     renames: &MediaRenames,
     now: jiff::Timestamp,
+    built: Option<jiff::Timestamp>,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
     due.admitted = {
@@ -47,9 +52,10 @@ async fn collect_due(
         db::post_schedules::dispatch_due_posts_except(pool, now, publishing.names()).await?
     };
     due.withdrawn = withdraw_refused(project, pool, now).await?;
-    let legacy = legacy::publish_due(project, pool, now).await?;
+    let legacy = legacy::publish_due(project, pool, now, built).await?;
     due.legacy_changed = legacy.published;
     due.legacy_blocked = legacy.blocked;
+    due.released = legacy.released;
     Ok(())
 }
 /// Make the refused managed posts that are due drafts. The next build writes
@@ -104,7 +110,9 @@ pub(crate) async fn run_tick(
     now: jiff::Timestamp,
 ) -> anyhow::Result<()> {
     let mut due = DuePosts::default();
-    if let Err(error) = change_sources(project, pool, renames, now, &mut due).await {
+    if let Err(error) =
+        change_sources(project, pool, renames, now, queue.last_started(), &mut due).await
+    {
         if due.needs_build() {
             queue.build_background();
         }
@@ -134,14 +142,17 @@ async fn change_sources(
     pool: &db::Pool,
     renames: &MediaRenames,
     now: jiff::Timestamp,
+    built: Option<jiff::Timestamp>,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
-    collect_due(project, pool, renames, now, due).await?;
+    collect_due(project, pool, renames, now, built, due).await?;
     if let Some(message) = due.commit_message() {
         crate::source_git::commit(project, pool, message).await?;
     }
     Ok(())
 }
+#[cfg(test)]
+mod released_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +166,7 @@ mod tests {
             pool,
             &renames,
             sakka_content::dates::now(),
+            None,
             &mut due,
         )
         .await?;
@@ -236,6 +248,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
+                released: 0,
                 withdrawn: 0,
             }
         );
@@ -303,6 +316,7 @@ mod tests {
                 admitted: 0,
                 legacy_changed: 1,
                 legacy_blocked: 0,
+                released: 0,
                 withdrawn: 0,
             }
         );
