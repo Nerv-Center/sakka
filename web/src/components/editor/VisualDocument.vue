@@ -5,6 +5,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import { NodeSelection } from '@tiptap/pm/state'
 import { attachVisualEditor, type VisualCommand, type VisualEditorAdapter } from '../../editor/visual/tiptap-adapter'
+import { holdsText } from '../../editor/visual/tiptap-range'
 import { visualExtensions, type PreviewState, type SourceLocator } from '../../editor/visual/tiptap-presentation'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
@@ -26,6 +27,8 @@ const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [err
   mediaSelection: [value: MediaSelection | undefined]; notice: [message: string]
   /** The style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
   blockStyle: [style: string]
+  /** Whether text is selected, which Bold and Italic need. */
+  textSelected: [selected: boolean]
   /** How many dropped, pasted or chosen files are still uploading; leaving the page stops them. */
   pendingUploads: [count: number]
   /** Whether input sent while the view waits for a parse is held. */
@@ -42,7 +45,7 @@ let uploads: UploadQueue | undefined, slots: readonly UploadSlot[] = [], dropAt:
 let attachedSession: SourceSession | undefined, revision = 0, unsubscribeRevision: (() => void) | undefined, redrawQueued = false
 let dragFrame = 0, dragCoords: { left: number; top: number } | undefined
 const refreshListeners = new Set<() => void>()
-let mediaSelected: MediaSelection | undefined, styleShown: string | undefined
+let mediaSelected: MediaSelection | undefined, styleShown: string | undefined, textShown = false
 watch(() => props.refreshStates, () => { for (const listener of refreshListeners) listener() })
 
 async function requestSource(locator: SourceLocator) {
@@ -98,6 +101,13 @@ function reportBlockStyle() {
   if (style === styleShown) return
   styleShown = style
   emit('blockStyle', style)
+}
+function reportTextSelected() {
+  const state = editor.value?.state
+  const selected = !!state && holdsText(state.doc, state.selection.from, state.selection.to)
+  if (selected === textShown) return
+  textShown = selected
+  emit('textSelected', selected)
 }
 /** Redraws the placeholders and the drop line; they are decorations, so the document does not change. */
 function redraw() {
@@ -219,7 +229,7 @@ onMounted(() => {
   // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
   editor.value.registerPlugin(uploadPlugin(uploadView, labels, fileDrags),
     (plugin, plugins) => [plugin, ...plugins])
-  editor.value.on('transaction', ({ transaction }) => { reportMediaSelection(transaction.docChanged); reportBlockStyle() })
+  editor.value.on('transaction', ({ transaction }) => { reportMediaSelection(transaction.docChanged); reportBlockStyle(); reportTextSelected() })
   attach()
 })
 watch(() => props.session, async () => {

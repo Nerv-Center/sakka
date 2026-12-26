@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
 import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
@@ -215,12 +216,12 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('\\#x\\*')
     expect(editor.getText()).toBe('#x*')
   })
-  it('rejects collapsed formatting without leaving uncommitted stored marks', () => {
+  it('ignores formatting without selected text and leaves no uncommitted stored marks', () => {
     const { editor, session, rejected } = fixture('a')
     select(editor, 2)
     editor.commands.toggleBold()
     expect(editor.state.storedMarks?.map(mark => mark.type.name) ?? []).toEqual([])
-    expect(rejected).toHaveBeenCalled()
+    expect(rejected).not.toHaveBeenCalled()
     type(editor, 'b')
     expect(session.snapshot().document.body).toBe('ab')
   })
@@ -339,11 +340,21 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe(body)
     expect(rejected).not.toHaveBeenCalled()
   })
-  it('Bold with a collapsed caret reports the refusal', () => {
+  it.each(['b', 'i'])('Ctrl+%s without selected text changes nothing and reports nothing', name => {
     const { editor, session, rejected } = fixture('one two')
-    select(editor, 2, 2); ctrl(editor, 'b')
+    select(editor, 2, 2); ctrl(editor, name)
     expect(session.snapshot().document.body).toBe('one two')
-    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ kind: 'rejected', code: 'unsupported_edit' }))
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('Bold on a selected picture changes nothing and reports nothing', () => {
+    const { body, projection } = projectionFixture('media-edit-text-after')
+    const { editor, session, bridge, rejected } = fixture(body, projection)
+    let picture = -1
+    editor.state.doc.descendants((node, at) => { if (node.type.name === 'sourceMedia') picture = at })
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, picture)))
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(false)
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
   })
   it('Mod-b uses Cmd on macOS', () => {
     const control = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }), command = new KeyboardEvent('keydown', { key: 'b', metaKey: true })
