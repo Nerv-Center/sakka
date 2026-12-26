@@ -136,7 +136,9 @@ describe.each([[false, []], [true, ['changesNotSaved']]])('a refused request, wi
 type Repeat = [string, first: PostState, next: PostState, boolean, asked?: PostState]
 it.each<Repeat>([
   ['a public post that is a draft by now', post(), draft, true], ['a public post that is private by now', post(), hidden, true],
-  ['a post published at its time', post({ publishAt: passed }), post(), true], ['a draft that got a time', draft, scheduled, true],
+  ['a post published at its time', post({ publishAt: passed }), post(), true], ['a draft that got a time', draft, scheduled, false],
+  ['a private post that is public from its time by now', post({ publishAt: later, visibility: 'private' }), scheduled, false], ['a draft that got a time as private', draft, post({ publishAt: later, visibility: 'private' }), true],
+  ['a blocked post that got a new time', blocked, post({ publishAt: other }), false], ['a scheduled post that got another time', scheduled, post({ publishAt: other }), true], ['a public post that got a time', post(), scheduled, true],
   ['a draft that is published by now', draft, post(), false], ['a draft that is published as private by now', { ...draft, visibility: 'private' }, hidden, true],
   ['a scheduled post that is published before its time', scheduled, post(), false], ['a blocked post that is published by now', post({ publishAt: passed, isBlocked: true }), post(), false],
   ['a private post that is unlisted by now', hidden, unlisted, false], ['an unlisted post that is public by now', unlisted, post(), false],

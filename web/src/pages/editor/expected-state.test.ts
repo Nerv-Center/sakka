@@ -345,7 +345,7 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     await openAndBlock()
     Object.assign(server.post, { draft: false, publish_at: other, schedule_blocked: undefined })
     await type('Two', space)
-    expect(server.post).toMatchObject({ title: 'Two', draft: false, publish_at: other })
+    expect(server.post).toMatchObject({ title: 'One', draft: false, publish_at: other })
   })
 
   it.each([
@@ -481,6 +481,9 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     ['published it although its time was blocked', { publish_at: later, schedule_blocked: true }, { publish_at: undefined, schedule_blocked: undefined }],
     ['made it public', { visibility: 'private' }, { visibility: 'public' }],
     ['made it readable with its link', { visibility: 'private' }, { visibility: 'unlisted' }],
+    ['made it public from its time', { publish_at: later, visibility: 'private' }, { visibility: 'public' }],
+    ['scheduled its draft', { draft: true }, { draft: false, publish_at: later }],
+    ['given it a new time after a block', { publish_at: later, schedule_blocked: true }, { publish_at: other, schedule_blocked: undefined }],
   ]
   describe.each<[string, () => Promise<unknown>]>([
     ['the automatic save', () => vi.advanceTimersByTimeAsync(5000)], ['Ctrl+S', async () => { press(); await vi.advanceTimersByTimeAsync(5000) }],
@@ -556,8 +559,8 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
   it.each<[string, Record<string, unknown>, Partial<PostFull>, () => unknown, string, string]>([
     ['a new slug', { draft: true }, { draft: false }, () => editor.handleSlugRename('due-soon'), 'Due', `${NOT_RENAMED} ${UNSAVED}`],
     ['Publish now', { publish_at: later, visibility: 'private' }, { publish_at: undefined, visibility: 'public' }, () => editor.requestPublish(), 'Due', CHANGED],
-    ['Publish now on a page that is still scheduled', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, () => editor.requestPublish(), 'One', NOT_PUBLISHED],
-    ['Schedule', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, schedule, 'One', NOT_SCHEDULED],
+    ['Publish now on a page that is still scheduled', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, () => editor.requestPublish(), 'Due', `${NOT_PUBLISHED} ${UNSAVED}`],
+    ['Schedule', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, schedule, 'Due', `${NOT_SCHEDULED} ${UNSAVED}`],
   ])('does not do %s that was pressed during the save which found more readers', async (_, before, now, act, title, message) => {
     await open(space, before)
     const answer = await holdSave('One')

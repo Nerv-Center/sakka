@@ -65,14 +65,19 @@ function isMoreVisible(now: PostState, known: PostState): boolean {
   return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
 
-/** How far the post reaches, as an index of `VISIBILITIES`. One that is not published reaches nobody, as a private one. */
-function readership(state: PostState): number {
-  return state.draft || state.isBlocked || dueTime(state) !== null ? 0 : VISIBILITIES.indexOf(state.visibility)
+/** How far the post reaches once its time has come, as an index of `VISIBILITIES`. A draft reaches nobody, as a private post. */
+function laterReadership(state: PostState): number {
+  return state.draft || state.isBlocked ? 0 : VISIBILITIES.indexOf(state.visibility)
 }
 
-/** Whether more people can read the post `now` than when it was `known`. */
+/** How far the post reaches at this moment, in the same way. */
+function readership(state: PostState): number {
+  return dueTime(state) === null ? laterReadership(state) : 0
+}
+
+/** Whether more people can read the post `now`, or can once its time has come, than when it was `known`. */
 function hasMoreReaders(now: PostState, known: PostState): boolean {
-  return readership(now) > readership(known)
+  return readership(now) > readership(known) || laterReadership(now) > laterReadership(known)
 }
 
 /** What the post is once the request is stored. A post that keeps its block has the one of `state`. */
@@ -82,7 +87,7 @@ function outcome({ sent, endsBlock }: Prepared, state: PostState): PostState {
 
 /**
  * Whether the automatic save may go out as `next` after the post had changed from `known` to `now`. It may not give the text to
- * more people than `first`, the automatic save before that, would have, or than `asked`, which is what the last button asked for
+ * more people, at once or at the publish time, than `first`, the automatic save before that, would have, or than `asked`, which is what the last button asked for
  * when it got no answer.
  */
 export function mayRepeatAutomatically(first: Prepared, known: PostState, next: Prepared, now: PostState, asked: PostState | null): boolean {
