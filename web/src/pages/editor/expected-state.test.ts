@@ -124,9 +124,10 @@ describe.each(['blog', 'notes', 'wiki'])('a post in %s', space => {
     const changed = onServer()
     await type('One', space)
     expect([form(), onServer(), editor.scheduleBlocked.value]).toEqual([changed, changed, server.post.schedule_blocked === true])
-    if (space === 'blog') {
-      expect([server.post.title, state.title.value, editor.saveState.value, editor.error.value]).toEqual(['Due', 'One', 'error', message])
-      await save(space)
+    if (space === 'blog' || editor.head.value.status === 'published') {
+      expect([server.post.title, state.title.value, editor.saveState.value, editor.errors.value]).toEqual(['Due', 'One', 'error', [space === 'blog' ? message : CHANGED]])
+      press()
+      await flushPromises()
     }
     expect([server.post.title, onServer(), editor.saveState.value, editor.isDirty.value]).toEqual(['One', changed, 'saved', false])
     state.visibility.value = 'unlisted'
@@ -355,9 +356,9 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
 
   it('fails when the post changes again before the second request, and then saves by itself', async () => {
     await open(space)
-    server.post.visibility = 'private'
+    server.post.visibility = 'unlisted'
     updatePost.mockImplementationOnce(server.update).mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
-      server.post.visibility = 'unlisted'
+      server.post.visibility = 'private'
       return server.update(...request)
     })
     state.title.value = 'One'
@@ -365,7 +366,7 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     await vi.advanceTimersByTimeAsync(500)
     expect([updatePost.mock.calls.length, server.post.title, editor.saveState.value, editor.errors.value]).toEqual([2, 'Due', 'error', [CHANGED]])
     await vi.advanceTimersByTimeAsync(5000)
-    expect(server.post).toMatchObject({ title: 'One', visibility: 'unlisted' })
+    expect(server.post).toMatchObject({ title: 'One', visibility: 'private' })
   })
 
   it.each([
@@ -458,6 +459,72 @@ describe.each(['notes', 'wiki'])('a page in %s that saves itself', space => {
     expect(editor.errors.value).toEqual(['Disk full'])
     await vi.advanceTimersByTimeAsync(5000)
     expect([server.post.title, editor.saveState.value, editor.errors.value]).toEqual(['One', 'saved', []])
+  })
+})
+
+describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space => {
+  const opened: Array<[string, Record<string, unknown>, Partial<PostFull>]> = [
+    ['published its draft', { draft: true }, { draft: false }],
+    ['published it before its time', { publish_at: later }, { publish_at: undefined }],
+    ['published it although its time was blocked', { publish_at: later, schedule_blocked: true }, { publish_at: undefined, schedule_blocked: undefined }],
+    ['made it public', { visibility: 'private' }, { visibility: 'public' }],
+    ['made it readable with its link', { visibility: 'private' }, { visibility: 'unlisted' }],
+  ]
+  describe.each<[string, () => Promise<unknown>]>([
+    ['the automatic save', () => vi.advanceTimersByTimeAsync(5000)], ['Ctrl+S', async () => { press(); await vi.advanceTimersByTimeAsync(5000) }],
+  ])('refused at %s', (_, first) => {
+    it.each(opened)('waits for a press once somebody has %s', async (_, before, now) => {
+      await open(space, before)
+      Object.assign(server.post, now)
+      const changed = onServer()
+      state.title.value = 'One'
+      await flushPromises()
+      await first()
+      await type('Two', space)
+      expect([server.post.title, state.title.value, editor.isDirty.value]).toEqual(['Due', 'Two', true])
+      expect([form(), editor.saveState.value, editor.postChanged.value, editor.errors.value]).toEqual([changed, 'error', true, [CHANGED]])
+      press()
+      await flushPromises()
+      expect([server.post.title, onServer(), editor.saveState.value, editor.errors.value]).toEqual(['Two', changed, 'saved', []])
+      await type('Three', space)
+      expect([server.post.title, onServer()]).toEqual(['Three', changed])
+    })
+  })
+
+  it('still waits when the press did not reach the server', async () => {
+    await open(space, { draft: true })
+    server.post.draft = false
+    await type('One', space)
+    loseRequest()
+    press()
+    await flushPromises()
+    await type('Two', space)
+    expect([server.post.title, editor.saveState.value, editor.postChanged.value]).toEqual(['Due', 'error', false])
+    press()
+    await flushPromises()
+    expect([server.post.title, editor.saveState.value]).toEqual(['Two', 'saved'])
+  })
+
+  it('sends by itself what the user made public, also when the answer to that was lost', async () => {
+    await open(space, { visibility: 'private' })
+    loseAnswer()
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    await type('One', space)
+    expect([server.post.title, server.post.visibility, editor.saveState.value]).toEqual(['One', 'public', 'saved'])
+  })
+
+  it('does not make a page public that somebody published as private while the user chose public for the draft', async () => {
+    await open(space, { draft: true, visibility: 'private' })
+    server.post.draft = false
+    state.visibility.value = 'public'
+    await flushPromises()
+    await save(space)
+    expect([onServer(), editor.saveState.value]).toEqual([{ draft: false, publish_at: null, visibility: 'private' }, 'error'])
+    press()
+    await flushPromises()
+    expect([onServer().visibility, editor.saveState.value]).toEqual(['public', 'saved'])
   })
 })
 

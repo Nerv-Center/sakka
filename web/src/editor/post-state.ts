@@ -65,12 +65,36 @@ function isMoreVisible(now: PostState, known: PostState): boolean {
   return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
 
+/** Who can read the post: 0 as long as it is not published, or private, 1 everybody with its link, 2 everybody. */
+function readership(state: PostState): number {
+  return state.draft || state.isBlocked || dueTime(state) !== null ? 0 : VISIBILITIES.indexOf(state.visibility)
+}
+
+/** Whether more people can read the post `now` than when it was `known`. */
+export function hasMoreReaders(now: PostState, known: PostState): boolean {
+  return readership(now) > readership(known)
+}
+
+/** What the post is once the request is stored. A post that keeps its block has the one of `state`. */
+function outcome({ sent, endsBlock }: Prepared, state: PostState): PostState {
+  return { draft: sent.draft, publishAt: sent.publishAt, visibility: sent.visibility, isBlocked: state.isBlocked && !endsBlock }
+}
+
 /**
- * Whether a request that was refused because the post had changed from `known` to `now` may go out again by itself.
- * `choseVisibility` says that the user changed the visibility in the form.
+ * Whether an automatic save that was refused because the post had changed from `known` to `now` may go out again as `next`.
+ * It may not give the text to more people than the refused one would have, or than `asked`, which is what the last button
+ * asked for when it got no answer.
+ */
+export function mayRepeatAutomatically(first: Prepared, known: PostState, next: Prepared, now: PostState, asked: PostState | null): boolean {
+  const result = outcome(next, now)
+  return !hasMoreReaders(result, outcome(first, known)) || (asked !== null && !hasMoreReaders(result, asked))
+}
+
+/**
+ * Whether the request of a button that was refused because the post had changed from `known` to `now` may go out again by
+ * itself. `choseVisibility` says that the user changed the visibility in the form.
  */
 export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared, known: PostState, now: PostState, choseVisibility: boolean): boolean {
-  if (request.isAutomatic) return true
   // A save of the text keeps the block, so a post without it is not what was asked for.
   const asked: PostState = { ...(request.asked ?? sent), isBlocked: known.isBlocked && !endsBlock && !request.asked }
   if (isSamePublication(now, asked) && now.visibility === asked.visibility) return true
@@ -80,7 +104,7 @@ export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared
 }
 
 function isPublic(state: PostState): boolean {
-  return !state.draft && !state.isBlocked && dueTime(state) === null && state.visibility === 'public'
+  return readership(state) === 2
 }
 
 export type Refusal = 'publishedMeanwhile' | 'publishedNotScheduled' | 'publishedNotRenamed' |

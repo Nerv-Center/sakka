@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorForm } from './editor-form'
-import { dueTime, isSamePublication, maySendAgain, refusal, prepare, type PostState, type SaveRequest } from './post-state'
+import { dueTime, isSamePublication, mayRepeatAutomatically, maySendAgain, refusal, prepare, type PostState, type SaveRequest } from './post-state'
 
 const NOW = '2026-12-01T12:00:00Z', passed = '2026-11-01T09:30:20Z', later = '2099-01-01T09:30:20Z', other = '2099-02-02T09:30:00Z'
 beforeEach(() => { vi.useFakeTimers({ now: new Date(NOW) }) })
@@ -73,8 +73,6 @@ it.each<Case>([
   ['Save on a scheduled post that more people may read by now', save, { publishAt: later, visibility: 'private' }, { ...scheduled, visibility: 'private' }, scheduled, false],
   ['Save draft on a draft that more people may read by now', { action: 'draft' }, { draft: true, visibility: 'private' }, { ...draft, visibility: 'private' }, draft, true],
   ['Save with another visibility on a post that more people may read by now', save, { visibility: 'unlisted' }, post({ visibility: 'private' }), post(), true, false, true],
-  ['the automatic save on a post that more people may read by now', { isAutomatic: true }, { visibility: 'private' }, post({ visibility: 'private' }), post(), true],
-  ['the automatic save after any change', { isAutomatic: true }, { draft: true }, draft, post(), true],
   ['Save after only the visibility became narrower', save, {}, post(), post({ visibility: 'private' }), true],
   ['Schedule on a post that fewer people may read by now', { action: 'schedule', newTime: later }, { publishAt: later }, scheduled, { ...scheduled, visibility: 'private' }, false],
   ['the text before Publish now on a draft that fewer people may read by now', { asked: { ...post(), action: 'publish' } }, { draft: true }, draft, { ...draft, visibility: 'private' }, false],
@@ -133,4 +131,16 @@ describe.each([[false, []], [true, ['changesNotSaved']]])('a refused request, wi
       for (const savesItself of [false, true]) expect([name, refusal(request, known, now, savesItself, isUnsaved)]).toEqual([name, [expected, ...unsaved]])
     }
   })
+})
+
+type Repeat = [string, first: PostState, next: PostState, boolean, asked?: PostState]
+it.each<Repeat>([
+  ['a public post that is a draft by now', post(), draft, true], ['a public post that is private by now', post(), hidden, true],
+  ['a post published at its time', post({ publishAt: passed }), post(), true], ['a draft that got a time', draft, scheduled, true],
+  ['a draft that is published by now', draft, post(), false], ['a draft that is published as private by now', { ...draft, visibility: 'private' }, hidden, true],
+  ['a scheduled post that is published before its time', scheduled, post(), false], ['a blocked post that is published by now', post({ publishAt: passed, isBlocked: true }), post(), false],
+  ['a private post that is unlisted by now', hidden, unlisted, false], ['an unlisted post that is public by now', unlisted, post(), false],
+  ['a draft that a lost Publish now made public', draft, post(), true, post()], ['a draft that somebody made public after a lost Publish now as unlisted', { ...draft, visibility: 'unlisted' }, post(), false, unlisted],
+])('repeats the automatic save of %s only for no more readers', (_, first, next, expected, asked) => {
+  expect(mayRepeatAutomatically({ sent: first, endsBlock: false }, first, { sent: next, endsBlock: false }, next, asked ?? null)).toBe(expected)
 })

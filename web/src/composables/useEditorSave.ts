@@ -4,7 +4,7 @@ import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
-import { isSamePublication, maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
+import { hasMoreReaders, isSamePublication, mayRepeatAutomatically, maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
@@ -92,6 +92,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   let unsavedReason: { shown: string, rest: string } | null = null
   /** What a button that got no answer asked for, and the error it left in `error`. */
   let unanswered: { asked: PostState, shown: string } | null = null
+  /** A save was refused because more people can read the post by now. No automatic save gives them the text before a button does. */
+  let waitsForButton = false
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -203,11 +205,17 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         if (!stillCurrent()) return
         known = before
         now = storedState()
-        if (!known || !now || missingReason.value !== null || !maySendAgain(request, first, known, now, choseVisibility)) {
+        if (!known || !now || missingReason.value !== null) throw e
+        const next = prepared(request)
+        const mayRepeat = request.isAutomatic
+          ? mayRepeatAutomatically(first, known, next, now, unanswered?.asked ?? null)
+          : maySendAgain(request, first, known, now, choseVisibility)
+        if (!mayRepeat) {
+          waitsForButton = request.isAutomatic || hasMoreReaders(now, known)
           throw e
         }
         known = now = null
-        return await send(prepared(request), request)
+        return await send(next, request)
       }
     } catch (e: unknown) {
       if (stillCurrent()) {
@@ -290,9 +298,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
     // Never overwrite later edits.
     takeState(saved, key => opts[key].value === before[key])
-    isUnsure.value = refusedByChange.value = false
+    isUnsure.value = refusedByChange.value = waitsForButton = false
     if (unsavedReason?.shown === opts.error.value) opts.error.value = unsavedReason.rest
-    unsavedReason = null
+    unsavedReason = unanswered = null
     Object.assign(sent, saved)
     const blockEnded = wasBlocked && !result.schedule_blocked
     opts.blockedTime.value = result.schedule_blocked ? saved.publishAt : null
@@ -332,7 +340,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   async function save(request?: SaveRequest) {
-    if (pendingSave || pendingRelease) return
+    if (pendingSave || pendingRelease || (request?.isAutomatic && waitsForButton)) return
     leaving = false
     try {
       const target = await run(request)
