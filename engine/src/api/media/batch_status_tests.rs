@@ -120,7 +120,7 @@ async fn a_bulk_move_that_moves_nothing_answers_the_failure_status() {
         body["error"]
             .as_str()
             .unwrap()
-            .starts_with("1 file(s) could not be moved: ")
+            .starts_with("1 file could not be moved: ")
     );
     assert!(body["moved"].as_array().unwrap().is_empty());
     assert_eq!(failed(&body, 0)["status"], 409);
@@ -269,7 +269,7 @@ async fn a_bulk_delete_that_deletes_nothing_answers_500() {
         body["error"]
             .as_str()
             .unwrap()
-            .starts_with("1 file(s) could not be deleted: ")
+            .starts_with("1 file could not be deleted: ")
     );
     assert_eq!(failed(&body, 0)["status"], 500);
 }
@@ -296,7 +296,7 @@ async fn a_bulk_delete_whose_variant_cleanup_fails_answers_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body["error"],
-        "1 file(s) were deleted in storage but the media database could not be updated. Run a media resync to reconcile."
+        "1 file was deleted in storage but the media database could not be updated. Run a media resync to reconcile."
     );
 }
 
@@ -319,7 +319,7 @@ async fn a_bulk_delete_whose_row_delete_fails_answers_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body["error"],
-        "1 file(s) were deleted in storage but the media database could not be updated. Run a media resync to reconcile."
+        "1 file was deleted in storage but the media database could not be updated. Run a media resync to reconcile."
     );
 }
 
@@ -402,8 +402,10 @@ async fn a_migration_that_moves_nothing_answers_500() {
     .await;
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(body["error"].as_str().unwrap().starts_with(
-        "1 file(s) could not be migrated: The file has changed since it was uploaded."
-    ));
+    assert!(
+        body["error"].as_str().unwrap().starts_with(
+            "1 file could not be migrated: The file has changed since it was uploaded."
+        )
+    );
     assert_eq!(failed(&body, 0)["status"], 500);
 }

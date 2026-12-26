@@ -658,9 +658,9 @@ async fn bulk_move_owned(
                         db_moves.len(),
                     );
                     db_sync_error = Some(format!(
-                        "{} file(s) were moved on disk but the media database could not \
-                         be updated: {detail}. Run a media resync to reconcile.",
-                        db_moves.len(),
+                        "{} moved on disk but the media database could not be updated: \
+                         {detail}. Run a media resync to reconcile.",
+                        super::batch::files_were(db_moves.len()),
                     ));
                 }
             }
