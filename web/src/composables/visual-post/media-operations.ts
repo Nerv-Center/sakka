@@ -100,6 +100,9 @@ function fileStem(prefix: string): string {
   return stem || 'image'
 }
 
+/** The message of a 409 for a name that is taken. Other conflicts, such as a storage that is not available, have their own. */
+const NAME_TAKEN = 'file already exists'
+
 function uploadError(error: unknown): MediaUploadError {
   if (error instanceof MediaUploadError) return error
   if (error instanceof UserChangedError) return new MediaUploadError('user_changed')
@@ -107,7 +110,7 @@ function uploadError(error: unknown): MediaUploadError {
   if (error instanceof HttpError) {
     if (error.status === 504) return new MediaUploadError('timed_out')
     if (error.status === 413) return new MediaUploadError('too_large')
-    if (error.status === 409) return new MediaUploadError('name_taken')
+    if (error.status === 409 && error.message === NAME_TAKEN) return new MediaUploadError('name_taken')
     if (error.status === 415) return new MediaUploadError('unsupported_type')
     if (error.status === 507) return new MediaUploadError('over_limit', error.message)
     return new MediaUploadError('server', error.message)

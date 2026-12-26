@@ -284,7 +284,9 @@ it('maps the other failures to codes', async () => {
   const cases: [unknown, string, string | undefined][] = [
     [new SignedOutError(), 'signed_out', undefined],
     [new UserChangedError(), 'user_changed', undefined],
-    [new HttpError('Name taken', 409), 'name_taken', undefined],
+    [new HttpError('file already exists', 409), 'name_taken', undefined],
+    [new HttpError('The storage of this space is not available. Contact an administrator.', 409), 'server', 'The storage of this space is not available. Contact an administrator.'],
+    [new HttpError('The space became private during the upload. Upload the file again.', 409), 'server', 'The space became private during the upload. Upload the file again.'],
     [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
     [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],
     [new HttpError('The upload stopped sending data. Try again.', 400), 'server', 'The upload stopped sending data. Try again.'],

@@ -119,6 +119,7 @@ pub(super) async fn store_upload(
                 }
             }
         }
+        // The block editor recognizes a taken name by this text.
         Err(ApiError::conflict("file already exists"))
     }).await.map_err(|error| {
         tracing::error!(%error, "upload task failed");
