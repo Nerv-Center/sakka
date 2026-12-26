@@ -114,23 +114,26 @@ const selectMode = ref(false)
 const bulkMoving = ref(false)
 const showBulkMoveModal = ref(false)
 const bulkMoveTarget = ref('')
+// Shown in the open move dialog, which covers the page's own message.
+const moveError = ref('')
 
 const bulkMode = computed(() => bulkSelected.value.size > 0)
 
 // Single-file move
 const showSingleMoveModal = ref(false)
 const singleMoveTarget = ref('')
+watch([showBulkMoveModal, showSingleMoveModal], () => { moveError.value = '' })
 async function executeSingleMove() {
   if (!selected.value) return
   bulkMoving.value = true
-  error.value = ''
+  error.value = moveError.value = ''
   try {
     await bulkMoveMedia([selected.value.filename], singleMoveTarget.value)
     files.value = await listAdminMedia()
     selected.value = null
     showSingleMoveModal.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
+    moveError.value = toErrorMessage(e, 'Could not move the files. Try again.')
   } finally {
     bulkMoving.value = false
   }
@@ -489,7 +492,7 @@ async function executeBulkDelete() {
 
 async function executeBulkMove() {
   bulkMoving.value = true
-  error.value = ''
+  error.value = moveError.value = ''
   try {
     const result = await bulkMoveMedia([...bulkSelected.value], bulkMoveTarget.value)
     // Re-fetch the full list to get updated filenames
@@ -505,7 +508,7 @@ async function executeBulkMove() {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
+    moveError.value = toErrorMessage(e, 'Could not move the files. Try again.')
     try { files.value = await listAdminMedia() } catch { /* the error above stays shown */ }
   } finally {
     bulkMoving.value = false
@@ -958,6 +961,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       :bulk-selected="bulkSelected"
       :bulk-deleting="bulkDeleting"
       :bulk-moving="bulkMoving"
+      :move-error="moveError"
       :spaces="spaces"
       @delete="executeDelete"
       @bulk-delete="executeBulkDelete"

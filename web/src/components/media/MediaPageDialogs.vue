@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '@/api/types'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 
 defineProps<{
   selected: AdminMediaEntry | null
@@ -13,6 +14,8 @@ defineProps<{
   bulkSelected: Set<string>
   bulkDeleting: boolean
   bulkMoving: boolean
+  /** Why the last try in the open move dialog failed. */
+  moveError: string
   spaces: SpaceInfo[]
 }>()
 
@@ -99,6 +102,9 @@ const { t } = useI18n()
         <option value="">Shared (root)</option>
         <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
       </select>
+      <div v-if="moveError" class="mt-4" role="alert">
+        <ErrorBanner class="mb-0!" :message="moveError" :dismissible="false" />
+      </div>
     </div>
     <template #footer>
       <button
@@ -135,6 +141,9 @@ const { t } = useI18n()
         <option value="">Shared (root)</option>
         <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
       </select>
+      <div v-if="moveError" class="mt-4" role="alert">
+        <ErrorBanner class="mb-0!" :message="moveError" :dismissible="false" />
+      </div>
     </div>
     <template #footer>
       <button

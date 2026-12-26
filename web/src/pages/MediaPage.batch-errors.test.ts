@@ -55,27 +55,47 @@ describe('MediaPage batch errors', () => {
 
   it('reloads the file list when a bulk move fails', async () => {
     const wrapper = await render()
-    vi.mocked(bulkMoveMedia).mockRejectedValue(new HttpError('1 file(s) could not be moved: x', 409))
+    vi.mocked(bulkMoveMedia).mockRejectedValue(new HttpError('1 file could not be moved: x', 409))
     await selectBoth(wrapper)
     await wrapper.findAll('button').find(button => button.text().trim() === 'Move to...')!.trigger('click')
     await wrapper.find('dialog select').setValue('news')
     await wrapper.find('dialog .btn-primary').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('1 file(s) could not be moved: x')
+    expect(wrapper.text()).toContain('1 file could not be moved: x')
     expect(listAdminMedia).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it.each(['one', 'several'] as const)('says in the dialog why %s could not be moved, until it is closed', async count => {
+    const wrapper = await render()
+    const refusal = 'A post that uses this file is being published. Try again in a moment.'
+    vi.mocked(bulkMoveMedia).mockRejectedValueOnce(new HttpError(refusal, 409))
+    if (count === 'several') await selectBoth(wrapper)
+    else await wrapper.findAll('.media-card')[0]!.trigger('click')
+    const open = () => wrapper.findAll('button')
+      .find(button => ['Move to...', 'Move'].includes(button.text().trim()))!.trigger('click')
+    await open()
+    expect(wrapper.find('dialog [role="alert"]').exists()).toBe(false)
+    await wrapper.get('dialog .btn-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog [role="alert"]').text()).toBe(refusal)
+    await wrapper.get('dialog .btn-secondary').trigger('click')
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    await open()
+    expect(wrapper.get('dialog').find('[role="alert"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
   it('reloads the file list when a bulk delete fails', async () => {
     const wrapper = await render()
-    vi.mocked(bulkDeleteMedia).mockRejectedValue(new HttpError('1 file(s) could not be deleted: x', 500))
+    vi.mocked(bulkDeleteMedia).mockRejectedValue(new HttpError('1 file could not be deleted: x', 500))
     await selectBoth(wrapper)
     await wrapper.findAll('button').find(button => button.text().trim() === 'Delete 2')!.trigger('click')
     await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('1 file(s) could not be deleted: x')
+    expect(wrapper.text()).toContain('1 file could not be deleted: x')
     expect(listAdminMedia).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
