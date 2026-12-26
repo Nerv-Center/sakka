@@ -60,9 +60,13 @@ type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredSt
 
 const VISIBILITIES = ['private', 'unlisted', 'public']
 
-/** Whether more people can read the post with the visibility it has `now` than with the one that was `known`, once it is published. */
+/**
+ * Whether more people can read the post with the visibility it has `now` than with the one that was `known`, at once or from
+ * its time. It counts for a blocked post too, because the next press of "Publish now" would release the text with it. For
+ * any other draft it does not: whoever publishes that one picks who can read it.
+ */
 function isMoreVisible(now: PostState, known: PostState): boolean {
-  return VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
+  return (!now.draft || now.isBlocked) && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
 
 /** The moment from which the visibility counts: always, from the publish time, or never. A time that cannot be read never comes. */
@@ -74,8 +78,8 @@ function releasedFrom(state: PostState): number {
 }
 
 /**
- * Whether the post reaches more people `now` than when it was `known`, or the same people earlier. A wider visibility counts
- * for a draft and a blocked post too: the next press of "Publish now" would release them with it.
+ * Whether the post reaches more people `now` than when it was `known`, or the same people earlier. A private post counts as
+ * read by nobody, although an administrator can let single people read it.
  */
 function hasMoreReaders(now: PostState, known: PostState): boolean {
   return isMoreVisible(now, known) || (now.visibility !== 'private' && releasedFrom(now) < releasedFrom(known))

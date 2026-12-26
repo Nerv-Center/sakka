@@ -482,7 +482,7 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     ['made it public', { visibility: 'private' }, { visibility: 'public' }],
     ['made it readable with its link', { visibility: 'private' }, { visibility: 'unlisted' }],
     ['made it public while its time was blocked', { publish_at: later, schedule_blocked: true, visibility: 'private' }, { visibility: 'public' }],
-    ['made its draft public', { draft: true, visibility: 'private' }, { visibility: 'public' }],
+    ['made its blocked draft public', { draft: true, publish_at: later, schedule_blocked: true, visibility: 'private' }, { visibility: 'public' }],
     ['given it an earlier time', { publish_at: other }, { publish_at: later }],
     ['made it public from its time', { publish_at: later, visibility: 'private' }, { visibility: 'public' }],
     ['scheduled its draft', { draft: true }, { draft: false, publish_at: later }],
