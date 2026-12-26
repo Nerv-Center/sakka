@@ -7,10 +7,12 @@ use sakka_content::content::refused_schedules::RefusedSchedules;
 use sakka_content::dates;
 use serde::{Deserialize, Serialize};
 mod refused;
+mod released;
 pub(crate) use refused::block_scheduled_in;
 pub use refused::{
     forget_refusal_in, refused_managed_posts, set_scheduled_by_in, withdraw_refused_posts,
 };
+pub use released::released_since;
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

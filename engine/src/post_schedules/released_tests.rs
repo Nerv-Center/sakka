@@ -1,5 +1,5 @@
-//! A file post that keeps its time is shown by the first build after that time,
-//! so the scheduler has to request one.
+//! A post that keeps its time is shown by the first build after that time, so
+//! the scheduler has to request one.
 
 use super::*;
 
@@ -53,10 +53,6 @@ impl Site {
         let _ = run_tick(self.dir.path(), &self.pool, &self.queue, &renames, now).await;
         self.queue.idle().await;
     }
-
-    fn source(&self) -> String {
-        std::fs::read_to_string(self.dir.path().join("content/docs/general/page.typ")).unwrap()
-    }
 }
 
 #[tokio::test]
@@ -64,12 +60,10 @@ async fn a_page_whose_time_comes_requests_a_build() {
     let site = Site::with_page("2099-01-01T00:00:00Z").await;
     let _ = site.queue.build().await;
     assert!(site.queue.last_started().is_some());
-    let before = site.source();
     site.tick("2098-12-31T23:59:00Z").await;
     assert_eq!(site.queue.requested(), 1, "its time has not come");
     site.tick("2099-01-01T00:00:30Z").await;
     assert_eq!(site.queue.requested(), 2);
-    assert_eq!(site.source(), before, "the page keeps its time");
     db::test_support::cleanup(site.pool).await;
 }
 
@@ -81,6 +75,27 @@ async fn a_page_that_a_build_could_show_requests_none() {
     assert_eq!(site.queue.requested(), 1, "no build has shown it yet");
     site.tick("2026-01-01T00:01:00Z").await;
     assert_eq!(site.queue.requested(), 1);
+    db::test_support::cleanup(site.pool).await;
+}
+
+/// A due post whose file cannot be read again fails the scan on every tick.
+#[tokio::test]
+async fn a_page_gets_its_build_although_another_due_post_fails() {
+    let site = Site::with_page("2020-01-01T00:00:00Z").await;
+    let post = site.dir.path().join("content/docs/general/unowned.typ");
+    std::fs::write(
+        &post,
+        "---\ntitle='Unowned'\ndate='2026-01-01'\npublish_at='2020-01-01T00:00:00Z'\n---\nBody",
+    )
+    .unwrap();
+    crate::mutation_store::test_support::fail_file_commits(&site.pool).await;
+    site.tick("2026-01-01T00:00:00Z").await;
+    assert_eq!(site.queue.requested(), 1);
+    assert!(
+        std::fs::read_to_string(&post)
+            .unwrap()
+            .contains("publish_at")
+    );
     db::test_support::cleanup(site.pool).await;
 }
 

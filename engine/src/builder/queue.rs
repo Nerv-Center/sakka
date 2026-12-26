@@ -20,7 +20,7 @@ struct Requests {
     running: bool,
     /// The last build failed before it rendered anything.
     could_not_start: bool,
-    /// Shortly before the last build that rendered something read its input.
+    /// See [`BuildQueue::last_started`].
     last_started: Option<jiff::Timestamp>,
     waiters: Vec<(u64, oneshot::Sender<Completion>)>,
     jobs: Jobs,
@@ -200,8 +200,11 @@ impl BuildQueue {
             .could_not_start
     }
 
-    /// When the last build that could start did so, whether it finished or
-    /// failed. It shows no post that was released later. `None` until one has.
+    /// When the last build that could start did so, just before it read any
+    /// content. It shows no post that was released later. A build that failed
+    /// counts too, because the next one would fail the same way, unless a
+    /// publication ended with it: the next build runs without that one. `None`
+    /// until a build counts.
     pub(crate) fn last_started(&self) -> Option<jiff::Timestamp> {
         self.requests
             .lock()
@@ -244,6 +247,7 @@ impl BuildQueue {
 
     async fn run(self: Arc<Self>) {
         loop {
+            let last_started = self.last_started();
             let mut attempt = 1;
             let (began, before, through, result) = loop {
                 #[cfg(test)]
@@ -322,7 +326,16 @@ impl BuildQueue {
                 match sakka_db::publications::next_queued_id(&self.pool).await {
                     // A failed operation can leave another queued one. A
                     // failure without progress must not spin on the same job.
-                    Ok(next) => next.is_some() && (result.is_ok() || next != before),
+                    Ok(next) => {
+                        let progressed = result.is_ok() || next != before;
+                        if result.is_err() && progressed {
+                            self.requests
+                                .lock()
+                                .expect("build queue requests poisoned")
+                                .last_started = last_started;
+                        }
+                        next.is_some() && progressed
+                    }
                     Err(error) => {
                         tracing::error!("Could not read pending publications: {error:#}");
                         false

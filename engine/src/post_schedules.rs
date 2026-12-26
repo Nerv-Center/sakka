@@ -10,7 +10,7 @@ struct DuePosts {
     admitted: usize,
     legacy_changed: usize,
     legacy_blocked: usize,
-    /// File posts that keep their time, and whose time has passed since the last build started.
+    /// Posts whose time has passed since the last build that could show them.
     released: usize,
     /// Managed posts made drafts because their author, or who scheduled them, lost access.
     withdrawn: usize,
@@ -38,7 +38,7 @@ impl DuePosts {
 }
 /// Publish and block what is due by `now`, and count each kind in `due` once it
 /// is committed, so the counts hold when a later step fails. `built` is when
-/// the last build started.
+/// the last build read the posts.
 async fn collect_due(
     project: &Path,
     pool: &db::Pool,
@@ -47,15 +47,16 @@ async fn collect_due(
     built: Option<jiff::Timestamp>,
     due: &mut DuePosts,
 ) -> anyhow::Result<()> {
+    // A wiki page, a note and a post saved in the editor keep their time.
+    due.released = db::post_schedules::released_since(pool, built, now).await?;
     due.admitted = {
         let publishing = renames.publishing().await;
         db::post_schedules::dispatch_due_posts_except(pool, now, publishing.names()).await?
     };
     due.withdrawn = withdraw_refused(project, pool, now).await?;
-    let legacy = legacy::publish_due(project, pool, now, built).await?;
+    let legacy = legacy::publish_due(project, pool, now).await?;
     due.legacy_changed = legacy.published;
     due.legacy_blocked = legacy.blocked;
-    due.released = legacy.released;
     Ok(())
 }
 /// Make the refused managed posts that are due drafts. The next build writes
