@@ -89,6 +89,7 @@ const { t } = useI18n()
   <BaseModal
     v-if="showBulkMoveModal"
     title="Move files to space"
+    :dismissible="!bulkMoving"
     @close="showBulkMoveModal = false"
   >
     <div class="px-5 py-4">
@@ -128,6 +129,7 @@ const { t } = useI18n()
   <BaseModal
     v-if="showSingleMoveModal && selected"
     title="Move file to space"
+    :dismissible="!bulkMoving"
     @close="showSingleMoveModal = false"
   >
     <div class="px-5 py-4">

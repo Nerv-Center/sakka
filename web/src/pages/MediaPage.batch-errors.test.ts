@@ -70,7 +70,8 @@ describe('MediaPage batch errors', () => {
   it.each(['one', 'several'] as const)('says in the dialog why %s could not be moved, until it is closed', async count => {
     const wrapper = await render()
     const refusal = 'A post that uses this file is being published. Try again in a moment.'
-    vi.mocked(bulkMoveMedia).mockRejectedValueOnce(new HttpError(refusal, 409))
+    let refuse!: () => void
+    vi.mocked(bulkMoveMedia).mockReturnValueOnce(new Promise((_, reject) => { refuse = () => reject(new HttpError(refusal, 409)) }))
     if (count === 'several') await selectBoth(wrapper)
     else await wrapper.findAll('.media-card')[0]!.trigger('click')
     const open = () => wrapper.findAll('button')
@@ -78,8 +79,13 @@ describe('MediaPage batch errors', () => {
     await open()
     expect(wrapper.find('dialog [role="alert"]').exists()).toBe(false)
     await wrapper.get('dialog .btn-primary').trigger('click')
+    // Closed while the move runs, the dialog could not show the reason any more.
+    const close = () => wrapper.get<HTMLButtonElement>('dialog [aria-label="Close"]').element
+    expect(close().disabled).toBe(true)
+    refuse()
     await flushPromises()
     expect(wrapper.get('dialog [role="alert"]').text()).toBe(refusal)
+    expect(close().disabled).toBe(false)
     await wrapper.get('dialog .btn-secondary').trigger('click')
     expect(wrapper.find('dialog').exists()).toBe(false)
     await open()
