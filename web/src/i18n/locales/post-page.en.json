@@ -64,7 +64,7 @@
     "titleBeforePublishing": "Enter an article title before publishing.",
     "categoryBeforePublishing": "Choose a category before publishing.",
     "pendingBeforeMove": "Resolve the pending save before moving the article.",
-    "scheduledMeanwhile": "This post has been scheduled in the meantime, without your last changes. Save again to include them.",
+    "scheduledWithoutChanges": "This post is scheduled without your last changes. Save again to include them.",
     "moved": "Article moved. Reopen it to load the saved location.",
     "restoredKeptLocal": "Version restored. Later local changes were kept; reopen the article to review them.",
     "restoredReopen": "Version restored. Reopen the article to load it.",

@@ -172,6 +172,8 @@ const binding = computed(() => document.value?.tableSources.find(value => value.
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
 const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
+/** How long leaving waits for a save that is running. */
+const SAVE_BEFORE_LEAVING_MS = 3_000
 /** One edit session per mount: every save from this editor names it. */
 const editSession = crypto.randomUUID()
 let active = true
@@ -200,61 +202,65 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
     : !category.value ? { key: publishing ? 'save.categoryBeforePublishing' : 'save.categoryBeforeSaving' } : null
 }
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
-/** The save the author asked for while another one ran, until it has been sent or dropped. */
-let waitingSave: Promise<void> | undefined
-/** The save the author asked for while an earlier request has no answer. It follows that answer. */
-let saveAfterAnswer: { schedule?: string | null } | undefined
-/** Whether the running save is one the author asked for. */
-let savingExplicitly = false
+/** The save the author asked for last, until it goes out: the text and the schedule they had before them. */
+let wanted: { revision: number; schedule: string | null } | undefined
+let sending: Promise<void> | undefined
 /** Save draft, Ctrl+S and Retry. */
 async function save() {
+  const current = owner.value
   // Read before any wait: the answer of a running save can bring a schedule the author has not seen.
-  const schedule = owner.value?.knownSchedule()
-  await settled(); if (!active || !owner.value || signingOut.value) return
+  const schedule = current?.knownSchedule() ?? null
+  await settled()
   // Signed out: only the same author signing back in (`signedIn`) may send this text.
-  if (signedOut.value) return
-  if (owner.value.busy.value && !operationBlocked.value) {
-    waitingSave ??= saveAfterRunning(owner.value, schedule).finally(() => { waitingSave = undefined })
-    await waitingSave
-  } else if (owner.value.pendingSave.value) {
-    saveAfterAnswer = { schedule }
-    feedback.value = null
-    await retrySave(owner.value)
-  } else await saveExplicitly(owner.value, schedule)
+  if (!active || !current || signingOut.value || signedOut.value) return
+  wanted = { revision: current.session.snapshot().revision, schedule }
+  await sendWanted(current, true)
 }
-/** `schedule`: the version of the schedule the author knew when asking for the save. */
-async function saveExplicitly(current: VisualPostDocument, schedule?: string | null) {
-  saveAfterAnswer = undefined
+/** `again`: also sends a request that got no answer once more, which `wanted` otherwise waits for. */
+function sendWanted(current: VisualPostDocument, again = false) {
+  sending ??= sendEach(current, again).finally(() => { sending = undefined })
+  return sending
+}
+async function sendEach(current: VisualPostDocument, again: boolean) {
+  let waited = false
+  if (again && !current.busy.value && current.pendingSave.value) { waited = true; await sendAgain(current) }
+  for (; wanted; waited = true) {
+    while (current.busy.value) { waited = true; await current.saveEnded(); await settled() }
+    // A publication or a discard that started during the wait has its own text.
+    if (!active || signingOut.value || signedOut.value || (waited && operationBlocked.value)) { wanted = undefined; return }
+    if (!wanted || current.pendingSave.value) return
+    const { revision, schedule } = wanted
+    wanted = undefined
+    // Text typed since is unfinished: it is saved, but the schedule keeps its text and the page says so.
+    await saveExplicitly(current, revision === current.session.snapshot().revision ? schedule : null)
+  }
+}
+/** `schedule`: the version of the schedule that gets this text. */
+async function saveExplicitly(current: VisualPostDocument, schedule: string | null) {
   const missing = missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
-  savingExplicitly = true
-  try {
-    const result = await current.save(creation(), 'explicit', schedule)
-    reportSaved(result)
-    return result
-  } finally { savingExplicitly = false }
+  answered(current, await current.save(creation(), 'explicit', schedule), { schedule })
 }
-async function saveAfterRunning(current: VisualPostDocument, schedule?: string | null) {
-  const repeated = savingExplicitly
-  while (current.busy.value) { await current.saveEnded(); await settled() }
-  if (!active || signingOut.value || signedOut.value || operationBlocked.value) return
-  if (current.pendingSave.value) { saveAfterAnswer = { schedule }; return }
-  // Asked for twice: the first save has stored this text.
-  if (repeated && !current.dirty.value) return
-  await saveExplicitly(current, schedule)
+/** Sends the request that got no answer once more. */
+async function sendAgain(current: VisualPostDocument) {
+  const mode = current.pendingSave.value?.mode
+  feedback.value = null
+  const result = await current.retry()
+  answered(current, result, mode?.kind === 'explicit' ? { schedule: mode.expectedScheduleVersion ?? null } : undefined)
+  return result
 }
-/** Sends the request that got no answer once more, then the save the author asked for since, unless that request stored its text. */
+/** `explicit`: the schedule an explicit save named. A wanted save that asks for no more than that one is done, and so is one whose request was refused. */
+function answered(current: VisualPostDocument, result: SaveResult | undefined, explicit?: { schedule: string | null }) {
+  reportSaved(result)
+  if (!wanted || !result) return
+  if (result.kind !== 'saved' ? !current.pendingSave.value : explicit?.schedule === wanted.schedule && result.ack.localRevision >= wanted.revision) wanted = undefined
+}
+/** Sends the request that got no answer once more, then the save the author asked for in the meantime. */
 async function retrySave(current: VisualPostDocument) {
-  const explicit = current.pendingSave.value?.mode?.kind === 'explicit'
-  savingExplicitly = explicit
-  let result: SaveResult | undefined
-  try { result = await current.retry(); reportSaved(result) }
-  finally { savingExplicitly = false }
-  const asked = saveAfterAnswer
-  if (!active || result?.kind !== 'saved' || !asked) return result
-  if (explicit && !current.dirty.value) { saveAfterAnswer = undefined; return result }
-  return await saveExplicitly(current, asked.schedule) ?? result
+  const result = await sendAgain(current)
+  if (result?.kind === 'saved') await sendWanted(current)
+  return result
 }
 /** Tells the page about a confirmed save, so its address follows the saved post. */
 function reportSaved(result: SaveResult | undefined) {
@@ -629,7 +635,7 @@ async function discardChanges() {
     await settled(); await current.saveEnded()
     if (!active || owner.value !== current) return
     if (current.dirty.value || current.pendingSave.value) {
-      await (current.pendingSave.value ? retrySave(current) : save())
+      await (current.pendingSave.value ? retrySave(current) : saveExplicitly(current, current.knownSchedule()))
       if (!active || owner.value !== current || current.dirty.value || current.pendingSave.value) return
     }
     const saved = current.saved.value
@@ -684,11 +690,19 @@ async function answer(go: boolean) {
 }
 /** The logout goes ahead and will clear every browser copy: stop writing them, and stop saving. */
 function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
+/** Waits for the save the author asked for, but not for a server that does not answer: the browser copy holds the text. */
+async function wantedSaved() {
+  await settled()
+  if (!sending) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([sending, new Promise(resolve => { timer = setTimeout(resolve, SAVE_BEFORE_LEAVING_MS) })])
+  clearTimeout(timer)
+}
 async function canLeave() {
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
-  await settled(); await waitingSave
-  if (!owner.value) return true
+  await wantedSaved()
+  if (!owner.value || signingOut.value) return true
   if (automaticReady.value && !composing()) await automatic.value?.flush()
   if (pendingAnswer || untitledText(owner.value)) return ask('leave')
   const result = await owner.value.flushRecovery()
@@ -701,7 +715,8 @@ async function canLeave() {
 async function canSignOut() {
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
-  await settled(); await waitingSave
+  await wantedSaved()
+  if (signingOut.value) return true
   const current = owner.value
   if (current && automaticReady.value && !composing()) {
     if (current.pendingSave.value) await retrySave(current)
@@ -716,10 +731,10 @@ function beforeUnload(event: BeforeUnloadEvent) {
   const dirty = current.dirty.value
   if ((dirty && neverSaved.value) || current.pendingSave.value || headerState.value === 'failed' || (dirty && !current.recoveryCurrent.value) || uploading.value > 0) { event.preventDefault(); event.returnValue = '' }
 }
-/** The source editor handles the key itself and lets the event go on to the page. */
+/** Before the source editor, whose own Ctrl+S would save once more, and again and again while the keys are held. */
 function keyboard(event: KeyboardEvent) {
-  if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
-  event.preventDefault()
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
+  event.preventDefault(); event.stopPropagation()
   if (!event.repeat) void save()
 }
 onMounted(async () => {
@@ -760,7 +775,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
 </script>
 
 <template>
-  <main class="managed-editor" :class="{ 'signed-out': signedOut }" @keydown="keyboard">
+  <main class="managed-editor" :class="{ 'signed-out': signedOut }" @keydown.capture="keyboard">
     <aside class="managed-rail" :aria-label="t('header.navigation')">
       <span class="rail-logo" role="img" aria-label="Sakka">さ</span>
       <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
@@ -776,7 +791,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="retryAction" @discard="discardRestored" />
-          <div v-if="owner.missedSchedule.value" class="editor-notice" role="status"><span>{{ t('save.scheduledMeanwhile') }}</span></div>
+          <div v-if="owner.missedSchedule.value" class="editor-notice" role="status"><span>{{ t('save.scheduledWithoutChanges') }}</span></div>
           <div v-if="outsideChange" class="editor-notice" role="status">
             <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
           </div>

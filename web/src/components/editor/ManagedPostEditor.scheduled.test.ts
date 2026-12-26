@@ -4,6 +4,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { PostDocumentState, PostSchedule, SaveFlight } from '../../editor/visual/save-flight'
 import { HttpError } from '../../api/http-error'
+import { discardPostDraft } from '../../api/post-documents'
 import { deferred, documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
 import { api, clickSave, editorStub, hoisted, mountEditor, notice, server, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
@@ -15,7 +16,7 @@ vi.mock('../../composables/visual-post/preview', async () => (await import('./Ma
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
 vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 
-const MISSED = 'This post has been scheduled in the meantime, without your last changes. Save again to include them.'
+const MISSED = 'This post is scheduled without your last changes. Save again to include them.'
 /** Whether the page says that the schedule publishes the post without its last changes. */
 const missed = (wrapper: VueWrapper) => wrapper.findAll('.editor-notice').some(line => line.text() === MISSED)
 
@@ -309,16 +310,46 @@ it('Ctrl+S again after more typing saves that text too, and does not move the sc
   expect(missed(wrapper)).toBe(true)
 })
 
-it('a press that the source editor has handled, or a held key, does not save again', async () => {
+it('Ctrl+S while the save it waited for goes out saves the text typed since', async () => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  const answerExplicit = heldAnswer()
+  await answer()
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  owner.editMetadata({ summary: 'More' })
+  await press(wrapper)
+  await answerExplicit()
+  expect(kinds(flights)).toEqual(['automatic', 'explicit', 'explicit'])
+  expect(known(flights)).toEqual(['1', '1', '1'])
+  expect(schedule.savedRevision).toBe('3')
+  expect(missed(wrapper)).toBe(false)
+})
+
+it('text typed after Ctrl+S, before its save goes out, is saved but not scheduled', async () => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  owner.editMetadata({ summary: 'Half a sen' })
+  await answer()
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  expect(flights[1]!.requested.document.metadata.summary).toBe('Half a sen')
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
+  await press(wrapper)
+  expect(schedule.savedRevision).toBe('3')
+  expect(missed(wrapper)).toBe(false)
+})
+
+it('a held Ctrl+S in the source editor saves once', async () => {
   const { flights } = scheduledElsewhere()
   const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
   owner.editMetadata({ summary: 'Unfinished' })
   const writing = wrapper.findComponent({ name: 'WritingEditor' })
-  // CodeMirror runs its own Ctrl+S, prevents the browser's and lets the event go on.
+  // CodeMirror runs its own Ctrl+S for each repeat, prevents the browser's and lets the event go on.
   writing.element.addEventListener('keydown', (event: Event) => { event.preventDefault(); writing.vm.$emit('save') })
-  writing.element.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }))
-  await flushPromises()
-  await press(wrapper, { repeat: true })
+  for (const repeat of [false, true, true]) {
+    writing.element.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true, repeat }))
+    await flushPromises()
+  }
   expect(kinds(flights)).toEqual(['explicit'])
 })
 
@@ -334,11 +365,38 @@ it.each(['unmount', 'stopForSignOut'] as const)('Ctrl+S during an automatic save
 it.each(['canLeave', 'canSignOut'] as const)('%s waits for the save that Ctrl+S asked for during an automatic save', async step => {
   const { wrapper, flights, schedule, answer } = await savingAutomatically(true)
   await press(wrapper)
-  const allowed = (wrapper.vm as unknown as Record<typeof step, () => Promise<boolean>>)[step]()
+  const allowed = vi.fn()
+  void (wrapper.vm as unknown as Record<typeof step, () => Promise<boolean>>)[step]().then(allowed)
+  await flushPromises()
+  expect(allowed).not.toHaveBeenCalled()
   await answer()
-  expect(await allowed).toBe(true)
+  expect(allowed).toHaveBeenCalledExactlyOnceWith(true)
   expect(kinds(flights)).toEqual(['automatic', 'explicit'])
   expect(schedule.savedRevision).toBe('2')
+})
+
+it('leaving waits a few seconds for that save, then goes on with the copy in this browser', async () => {
+  const { wrapper } = await savingAutomatically(true)
+  await press(wrapper)
+  const allowed = vi.fn()
+  void (wrapper.vm as unknown as { canLeave(): Promise<boolean> }).canLeave().then(allowed)
+  await flushPromises()
+  expect(allowed).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(3_000); await flushPromises()
+  expect(allowed).toHaveBeenCalledExactlyOnceWith(true)
+})
+
+it('leaving asks nothing when the logout goes ahead while it waits for a save', async () => {
+  const confirm = vi.fn(() => true)
+  vi.stubGlobal('confirm', confirm)
+  const { wrapper, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  const page = wrapper.vm as unknown as { canLeave(): Promise<boolean>; stopForSignOut(): void }, allowed = page.canLeave()
+  await flushPromises()
+  page.stopForSignOut()
+  await answer('lost')
+  expect(await allowed).toBe(true)
+  expect(confirm).not.toHaveBeenCalled()
 })
 
 it.each(['by itself', 'with Ctrl+S'] as const)('an automatic save without an answer is sent again %s, then the save the author asked for', async way => {
@@ -352,6 +410,43 @@ it.each(['by itself', 'with Ctrl+S'] as const)('an automatic save without an ans
   expect(known(flights).at(-1)).toBe('1')
   expect(schedule.savedRevision).toBe('2')
   expect(owner.pendingSave.value).toBeFalsy()
+})
+
+it('text typed after Ctrl+S is not scheduled when an automatic save without an answer is sent again later', async () => {
+  const { wrapper, owner, flights, schedule, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  await answer('lost')
+  owner.editMetadata({ summary: 'Half a sen' })
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(kinds(flights)).toEqual(['automatic', 'automatic', 'explicit'])
+  expect(flights[2]!.requested.document.metadata.summary).toBe('Half a sen')
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
+})
+
+it('Ctrl+S is forgotten when the request it waited for is refused', async () => {
+  const { wrapper, owner, flights, answer } = await savingAutomatically(true)
+  await press(wrapper)
+  await answer('lost')
+  const save = hoisted.transport
+  hoisted.transport = async () => { hoisted.transport = save; throw new HttpError('Too large', 413, 'too_large') }
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(owner.pendingSave.value).toBeFalsy()
+  const later = heldAnswer()
+  owner.editMetadata({ summary: 'Later' })
+  await waitForAutomaticSave()
+  await later('lost')
+  await vi.advanceTimersByTimeAsync(30_000); await flushPromises()
+  expect(kinds(flights)).toEqual(['automatic', 'automatic', 'automatic'])
+})
+
+it('Discard changes brings a schedule from another tab as one the author has not seen', async () => {
+  const { schedule } = scheduledElsewhere()
+  const live = { ...postFixture(documentFixture('Live'), '3'), schedule: { ...schedule, savedRevision: '3' } }
+  vi.mocked(discardPostDraft).mockResolvedValueOnce(live)
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('discardChanges'); await flushPromises()
+  expect(wrapper.emitted('restored')).toEqual([[live, true]])
 })
 
 it('an automatic save without an answer is only sent again when the author asked for nothing', async () => {
