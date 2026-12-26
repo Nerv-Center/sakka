@@ -7,7 +7,7 @@ use crate::post_documents::{
 use crate::test_support::{TestWriter, cleanup, pool};
 use sakka_content::content::source_envelope::SourceEnvelope;
 
-async fn setup() -> (Pool, TestWriter, PostDocumentState) {
+pub(super) async fn setup() -> (Pool, TestWriter, PostDocumentState) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&p)
@@ -46,7 +46,7 @@ async fn setup() -> (Pool, TestWriter, PostDocumentState) {
     .unwrap();
     (p, a, s)
 }
-async fn save(
+pub(super) async fn save(
     p: &Pool,
     a: &TestWriter,
     s: &PostDocumentState,
@@ -94,7 +94,7 @@ async fn send(
     )
     .await
 }
-async fn schedule(p: &Pool, a: &TestWriter, s: &PostDocumentState) -> PostSchedule {
+pub(super) async fn schedule(p: &Pool, a: &TestWriter, s: &PostDocumentState) -> PostSchedule {
     schedule_at(p, a, s, "2030-01-01T00:00:00Z", None).await
 }
 /// Schedule the draft for `due_at` in place of the schedule `replaces`.

@@ -308,7 +308,8 @@ pub(crate) fn publishable(space: &str, category: &str, slug: &str) -> Result<(),
 
 /// Record `envelope` as the post's live version, as a finished publication
 /// does: a draft envelope records an unpublish, any other a publish. A publish
-/// ends a blocked schedule.
+/// ends a blocked schedule, and one that waits to publish `revision` or older
+/// text, which would publish the post a second time. One of newer text waits on.
 pub(crate) async fn record_live_version_in(
     tx: &mut Tx<'_>,
     post: &str,
@@ -320,9 +321,10 @@ pub(crate) async fn record_live_version_in(
     let draft = envelope.metadata().draft;
     if !draft {
         sqlx::query(sq(
-            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state='blocked'",
+            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND (state='blocked' OR (state='waiting' AND saved_revision<=$2))",
         ))
         .bind(post)
+        .bind(revision)
         .execute(&mut **tx)
         .await?;
     }

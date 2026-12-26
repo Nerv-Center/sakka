@@ -190,6 +190,26 @@ it('reads the status again after a new time, a cancelled time and a publish that
     actions.dispose(); await owner.dispose()
   }
 })
+it.each([['succeeded', 'cancelled', 'published'], ['failed', 'waiting', 'scheduled'], ['interrupted', 'waiting', 'scheduled']] as const)('shows the schedule until a publish succeeds: %s', async (outcome, schedule, state) => {
+  vi.useFakeTimers()
+  const waiting = postFixture()
+  waiting.schedule = { version: '3', savedRevision: '1', state: 'waiting', dueAt: '2030-01-01T12:00:00Z', operationId: null }
+  waiting.status = { ...waiting.status, state: 'scheduled', scheduledFor: '2030-01-01T12:00:00Z' }
+  const ended = { ...waiting, schedule: { ...waiting.schedule, state: 'cancelled' as const }, status: { ...postFixture().status, state: 'published' as const } }
+  const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null }), status = vi.fn().mockResolvedValue({ id: 'operation', status: outcome, revision: 1, details: null })
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: waiting, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const onSucceeded = vi.fn(async () => owner.updateStatus(ended))
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { gate: openGate, document: unchanged(owner), publish, status }, { onSucceeded })
+  await actions.publish()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(onSucceeded).not.toHaveBeenCalled()
+  expect(owner.saved.value?.schedule?.state).toBe('waiting')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(actions.notice.value).toEqual({ action: 'publish', state: outcome })
+  expect(owner.saved.value?.schedule?.state).toBe(schedule)
+  expect(owner.saved.value?.status.state).toBe(state)
+  actions.dispose(); await owner.dispose()
+})
 it('reports a live_changed refusal as its own failure code', async () => {
   const conflict = new HttpError('Live copy changed', 409, 'live_changed')
   const publish = vi.fn().mockRejectedValue(conflict), unpublish = vi.fn().mockRejectedValue(conflict)

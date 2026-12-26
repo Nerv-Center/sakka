@@ -519,6 +519,8 @@ mod legacy_tests;
 #[cfg(test)]
 mod passed_time_tests;
 #[cfg(test)]
+mod published_tests;
+#[cfg(test)]
 mod refused_tests;
 #[cfg(test)]
 mod tests;

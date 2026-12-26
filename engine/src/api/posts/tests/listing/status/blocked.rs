@@ -327,6 +327,23 @@ async fn publishing_an_editor_post_ends_its_blocked_schedule() {
     assert_eq!(state, "cancelled");
 }
 
+/// A publish ends a schedule that waits, so nothing publishes the post again later.
+#[tokio::test]
+async fn publishing_an_editor_post_ends_its_waiting_schedule() {
+    let desk = desk().await;
+    let uri = format!("/api/post-documents/{}", desk.record.post_id);
+    let blocked = desk.get(Some(&desk.token), &uri).await;
+    desk.schedule(blocked["schedule"]["version"].as_str(), NEW)
+        .await;
+    desk.expect("edited", "scheduled").await;
+    publish_record(&desk.state, desk.owner, &desk.record).await;
+    let document = desk.get(Some(&desk.token), &uri).await;
+    assert_eq!(document["schedule"]["state"], "cancelled");
+    assert_eq!(document["status"]["state"], "published");
+    assert_eq!(document["status"]["scheduledFor"], Value::Null);
+    desk.expect("edited", "published").await;
+}
+
 /// Each of `changes` to `edited` is refused and changes nothing.
 async fn refuses_edits(desk: &Desk, changes: &[Value]) {
     let publications_before = publications(desk).await;
