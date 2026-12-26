@@ -90,9 +90,10 @@ fn open_writable(path: &Path) -> Option<std::fs::File> {
     let protected = file.metadata().ok()?.permissions().readonly();
     (!protected).then_some(file)
 }
-/// One background tick; private saves and empty ticks never request a build. A
-/// due post that has to wait for another publication requests the build of that,
-/// unless one is running.
+/// One background tick; private saves and empty ticks never request a build.
+/// Publications that wait get one unless one is running. Nothing else requests
+/// it after a build that could not start, and until then the site can be closed
+/// and due posts have to wait.
 /// A tick that fails part way requests one for what it committed before.
 pub(crate) async fn run_tick(
     project: &Path,
@@ -109,10 +110,7 @@ pub(crate) async fn run_tick(
         return Err(error);
     }
     // A build that runs ends publications as well, and the next tick follows it.
-    if due.needs_build()
-        || (!queue.is_running()
-            && db::post_schedules::due_posts_wait_for_a_build(pool, now).await?)
-    {
+    if due.needs_build() || (!queue.is_running() && db::publications::any_pending(pool).await?) {
         queue.build().await?;
     }
     if due.commit_message().is_some() {
@@ -428,6 +426,19 @@ mod tests {
         OlderVersion,
         FullQueue,
     }
+    /// The build that they were queued for could not start, and nobody requests another.
+    #[tokio::test]
+    async fn publications_that_wait_without_a_build_get_one_before_a_post_is_due() {
+        let p = scheduled(Waiting::OlderVersion).await;
+        let dir = tempfile::tempdir().unwrap();
+        let queue = BuildQueue::new(dir.path().to_owned(), dir.path().join("output"), p.clone());
+        let early = "2098-12-31T00:00:00Z".parse().unwrap();
+        // This project has nothing to build, so the build itself fails.
+        let _ = run_tick(dir.path(), &p, &queue, &MediaRenames::default(), early).await;
+        assert_eq!(queue.requested(), 1);
+        queue.idle().await;
+        db::test_support::cleanup(p).await;
+    }
     /// Nobody requested the build of the publications that it waits for.
     #[tokio::test]
     async fn a_due_post_that_waits_for_publications_requests_their_build() {
@@ -436,11 +447,6 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let queue =
                 BuildQueue::new(dir.path().to_owned(), dir.path().join("output"), p.clone());
-            let early = "2098-12-31T00:00:00Z".parse().unwrap();
-            run_tick(dir.path(), &p, &queue, &MediaRenames::default(), early)
-                .await
-                .unwrap();
-            assert_eq!(queue.requested(), 0);
             let due = "2099-01-02T00:00:00Z".parse().unwrap();
             // This project has nothing to build, so the build itself fails.
             let _ = run_tick(dir.path(), &p, &queue, &MediaRenames::default(), due).await;
