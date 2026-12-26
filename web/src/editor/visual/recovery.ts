@@ -275,11 +275,14 @@ export function validateSaveFlight(value: unknown): asserts value is SaveFlight 
     if ((value.target as SourceTarget).kind !== 'draft' || !validCreation(value.creation)) throw new RecoveryError('invalid_record')
     boundedJsonBytes(value.creation, 4096)
   }
-  if ('mode' in value && !validMode(value.mode)) throw new RecoveryError('invalid_record')
+  if ('mode' in value && !validMode(value.mode, value.target as SourceTarget)) throw new RecoveryError('invalid_record')
   validateSnapshot(value.requested)
 }
-function validMode(value: unknown): boolean {
-  return exact(value, ['kind', 'editSession']) && (value.kind === 'automatic' || value.kind === 'explicit')
+/** Only a save of a stored post can name a schedule; the request that creates a post refuses the field. */
+function validMode(value: unknown, target: SourceTarget): boolean {
+  const scheduled = !!value && typeof value === 'object' && 'expectedScheduleVersion' in value
+  return exact(value, scheduled ? ['kind', 'editSession', 'expectedScheduleVersion'] : ['kind', 'editSession'])
+    && (!scheduled || (target.kind === 'post' && validSavedRevision(value.expectedScheduleVersion))) && (value.kind === 'automatic' || value.kind === 'explicit')
     && typeof value.editSession === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value.editSession)
 }
 /** A first save names its category and, unless the server derives it from the title, its slug. */

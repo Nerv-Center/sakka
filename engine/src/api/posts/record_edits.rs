@@ -167,6 +167,7 @@ pub(super) async fn save_draft(
         SaveMode {
             kind: SaveKind::Explicit,
             edit_session: None,
+            schedule_version: document.schedule.as_ref().map(|s| s.version.clone()),
         },
         None,
         Some(audit(sakka_db::audit::actions::POST_UPDATE)),

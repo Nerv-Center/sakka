@@ -48,6 +48,17 @@ it('accepts a pending save with a mode', () => {
     expect(() => validateSaveFlight({ ...base, creation, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
   }
 })
+it('accepts a known schedule version only as a version number, on a save of a stored post', () => {
+  const base = { requestId: postId, target: { kind: 'post', postId }, requested: record().snapshot, expectedRevision: '4' }
+  const mode = (expectedScheduleVersion: unknown) => ({ kind: 'explicit', editSession: 'abc', expectedScheduleVersion })
+  expect(() => validateSaveFlight({ ...base, mode: mode('3') })).not.toThrow()
+  for (const version of ['', '-1', 'soon', 3, null, undefined]) {
+    expect(() => validateSaveFlight({ ...base, mode: mode(version) })).toThrow(expect.objectContaining({ code: 'invalid_record' }))
+  }
+  // The request that creates a post refuses the field.
+  expect(() => validateSaveFlight({ ...base, target: key.target, expectedRevision: null, creation: { category: 'journal' }, mode: mode('3') }))
+    .toThrow(expect.objectContaining({ code: 'invalid_record' }))
+})
 it('refuses an edit session with other characters', () => {
   const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
   for (const mode of [{ kind: 'explicit', editSession: 'a b' }, { kind: 'explicit', editSession: '' }, { kind: 'explicit', editSession: 'a'.repeat(65) },

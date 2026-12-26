@@ -199,6 +199,7 @@ mod tests {
                 mode: sakka_db::post_documents::SaveMode {
                     kind: sakka_db::post_documents::SaveKind::Explicit,
                     edit_session: None,
+                    schedule_version: None,
                 },
                 space: "news".into(),
                 category: "articles".into(),
@@ -284,6 +285,7 @@ mod tests {
                 mode: sakka_db::post_documents::SaveMode {
                     kind: sakka_db::post_documents::SaveKind::Explicit,
                     edit_session: None,
+                    schedule_version: None,
                 },
                 space: "news".into(),
                 category: "articles".into(),

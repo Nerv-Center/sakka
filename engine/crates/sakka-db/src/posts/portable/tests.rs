@@ -72,6 +72,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: "general".into(),
@@ -182,6 +183,7 @@ async fn a_new_post_cannot_claim_a_case_alias_of_a_reserved_route() {
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: category.into(),

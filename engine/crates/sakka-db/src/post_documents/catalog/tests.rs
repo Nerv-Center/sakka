@@ -27,6 +27,7 @@ fn request(title: &str, slug: &str) -> CreateDocumentRequest {
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: "general".into(),

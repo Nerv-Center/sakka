@@ -16,6 +16,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 mod pending;
+mod scheduled;
 mod visibility;
 
 async fn create_record(
@@ -175,6 +176,7 @@ async fn save(
         post_documents::SaveMode {
             kind: post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         None,
     )

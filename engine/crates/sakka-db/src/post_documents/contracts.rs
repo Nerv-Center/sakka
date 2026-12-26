@@ -84,6 +84,11 @@ pub enum SaveKind {
 pub struct SaveMode {
     pub kind: SaveKind,
     pub edit_session: Option<String>,
+    /// The version of the schedule the writer saw. An explicit save moves only that
+    /// schedule to the new revision, so text never joins a schedule its writer does not know.
+    /// Left out of the serialized mode when absent, because save receipts hash that form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_version: Option<String>,
 }
 #[derive(Debug)]
 pub enum DocumentError {

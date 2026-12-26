@@ -62,6 +62,7 @@ async fn a_concurrent_first_save_during_a_build_still_publishes() {
             mode: SaveMode {
                 kind: SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),

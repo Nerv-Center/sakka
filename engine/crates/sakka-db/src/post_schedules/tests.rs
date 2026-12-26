@@ -46,6 +46,7 @@ async fn seed(
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "articles".into(),
@@ -139,6 +140,7 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
         post_documents::SaveMode {
             kind: post_documents::SaveKind::Automatic,
             edit_session: Some("later".into()),
+            schedule_version: None,
         },
         None,
     )
@@ -606,6 +608,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "articles".into(),

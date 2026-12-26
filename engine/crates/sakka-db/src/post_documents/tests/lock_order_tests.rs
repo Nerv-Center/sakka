@@ -94,7 +94,7 @@ fn spawn_write(
 async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
     let (p, owner) = fixture().await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();
-    crate::post_schedules::schedule_post(
+    let schedule = crate::post_schedules::schedule_post(
         &p,
         owner.grant(),
         &first.post_id,
@@ -118,12 +118,17 @@ async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
     document.body = "Explicit text while the tick holds its schedule".into();
     let result = tokio::time::timeout(
         crate::test_support::HANG_LIMIT,
-        save_document(
+        save_document_once(
             &p,
             owner.grant(),
             &first.post_id,
             &first.draft_revision,
+            &uuid::Uuid::new_v4().to_string(),
             document.clone(),
+            SaveMode {
+                schedule_version: Some(schedule.version),
+                ..SaveMode::default()
+            },
             None,
         ),
     )

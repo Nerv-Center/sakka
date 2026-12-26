@@ -130,8 +130,8 @@ it('a version restore sends the selected source, and Versions gets the schedule'
   const versions = wrapper.findComponent({ name: 'ManagedVersionsDialog' })
   expect(versions.props('schedule')).toEqual(schedule)
   versions.vm.$emit('restore', { publishedVersion: 4 }); await flushPromises()
-  expect(api.restorePostVersion).toHaveBeenLastCalledWith(ids.post, '1', { publishedVersion: 4 })
-  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Restored version'), '3')]])
+  expect(api.restorePostVersion).toHaveBeenLastCalledWith(ids.post, '1', { publishedVersion: 4 }, '3')
+  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Restored version'), '3'), false]])
 })
 
 it('a refused restore closes Versions and shows the notice', async () => {

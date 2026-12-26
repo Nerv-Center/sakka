@@ -290,6 +290,7 @@ async fn versions_are_never_pruned() {
             SaveMode {
                 kind: SaveKind::Automatic,
                 edit_session: Some(format!("session-{n}")),
+                schedule_version: None,
             },
             None,
         )

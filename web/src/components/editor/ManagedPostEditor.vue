@@ -21,7 +21,7 @@ import { postDocumentPath } from '../../editor/lspClient'
 import { restoreFileDraftSalt } from '../../editor/visual/recovery'
 import { documentFile } from '../../editor/visual/document-file'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
-import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
+import { scheduleLacksDraft, type PostDocumentState, type PostLocation, type SaveCreationContext, type SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { downloadBlob } from '../../utils/download'
 import { toErrorMessage } from '../../utils/error'
@@ -48,10 +48,11 @@ import ConfirmModal from '../ui/ConfirmModal.vue'
  * `author` is the name shown for the user the page was opened for, `username` their username.
  * `defaultLicense`: the name of the licence a post without one gets, from the space or the site.
  * `draftSalt`: for a post opened from a file, the salt its `draftSessionId` is derived from (`fileDraftSession`).
+ * `scheduledMeanwhile`: whether `initial` is a restored version that a waiting schedule does not publish; the page says so once.
  */
 const props = defineProps<{ userId: string; author: string; username: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
-  draftSessionId: string; draftSalt?: string | null; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
-const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined] }>()
+  draftSessionId: string; draftSalt?: string | null; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string }; scheduledMeanwhile?: boolean }>()
+const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined, scheduledMeanwhile?: boolean] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
@@ -60,7 +61,7 @@ const { t, dateLocale } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
 /** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
 type PageMessage = { key: PageKey; detail?: string }
-const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'unpublish' | 'tableSource' | 'compare'>(null)
+const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(props.scheduledMeanwhile ? { key: 'save.scheduledMeanwhile' } : null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'unpublish' | 'tableSource' | 'compare'>(null)
 /** The slug the author typed for a post never saved; `null` while its address follows the title. */
 const typedSlug = ref<string | null>(null), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
@@ -212,8 +213,13 @@ async function save(retry = false) {
 function reportSaved(result: SaveResult | undefined) {
   if (!active || result?.kind !== 'saved' || !owner.value) return
   automatic.value?.saveSucceeded()
+  reportSchedule(owner.value)
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
+/** After a confirmed save: says when the post waits for a time set elsewhere, which publishes it without this text. */
+function reportSchedule(current: VisualPostDocument) { if (current.missedSchedule.value) feedback.value = { key: 'save.scheduledMeanwhile' } }
+/** Without its schedule the post has nothing to include text in, so an earlier notice about that goes. */
+function cancelSchedule() { feedback.value = null; void actions.value?.cancelSchedule() }
 function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
 /**
  * Saves the post file in this tab, its settings and body, as the server would store it. When the file cannot be
@@ -416,8 +422,10 @@ async function move(to: AddressInput): Promise<boolean> {
   try {
     if (current.pendingSave.value || current.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return false }
     if (!current.saved.value || current.dirty.value) {
+      feedback.value = null
       const result = await current.save(creation())
       if (result?.kind !== 'saved') return false
+      reportSchedule(current)
     }
     const saved = current.saved.value!
     const result = await gate.run(() => movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug))
@@ -444,7 +452,7 @@ async function restore(source: { publishedVersion: number } | { draftSlot: numbe
   operationBusy.value = true
   const localRevision = current.snapshot.value.revision
   try {
-    const result = await gate.run(() => restorePostVersion(saved.postId, saved.draftRevision, source))
+    const result = await gate.run(() => restorePostVersion(saved.postId, saved.draftRevision, source, saved.schedule?.version))
     if (!active) return
     if (current.snapshot.value.revision !== localRevision) { restoreNotice({ key: 'save.restoredKeptLocal' }); return }
     if (!await current.resolveConflict(result)) { restoreNotice({ key: 'save.restoredReopen' }); return }
@@ -461,7 +469,7 @@ async function restore(source: { publishedVersion: number } | { draftSlot: numbe
       restoreNotice({ key: 'save.restoredKeptLocal' })
       return
     }
-    emit('restored', result)
+    emit('restored', result, scheduleLacksDraft(result))
   } catch (reason) { restoreNotice(failed(reason)) }
   finally { operationBusy.value = false }
 }
@@ -738,7 +746,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
-      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="openSchedule" @cancel-schedule="actions?.cancelSchedule()" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="openSchedule" @cancel-schedule="cancelSchedule" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>

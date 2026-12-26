@@ -62,6 +62,21 @@ it('sends kind and editSession with every save', async () => {
   expect(bodies[1]).toEqual({ requestId: ids.request, draftSessionId: ids.draft, expectedSourceHash: 'abc', kind: 'automatic', editSession: 'session-1_A', document })
   expect(bodies[2]).toEqual({ expectedRevision: '12', document, requestId: ids.request, kind: 'automatic', editSession: 'session-1_A' })
 })
+it('sends the schedule version a save knows', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  const document = documentFixture(), mode = { kind: 'explicit' as const, editSession: 'session-1_A', expectedScheduleVersion: '3' }
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'post', postId: ids.post }, requested: { revision: 8, document }, expectedRevision: '12', mode })
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ expectedRevision: '12', document, requestId: ids.request, kind: 'explicit', editSession: 'session-1_A', expectedScheduleVersion: '3' })
+})
+it('a restore sends the schedule version only when it knows one', async () => {
+  const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  await restorePostVersion(ids.post, '4', { draftSlot: 2 }, '3')
+  await restorePostVersion(ids.post, '4', { draftSlot: 2 })
+  expect(fetch.mock.calls.map(call => JSON.parse(call[1].body))).toEqual([
+    { expectedRevision: '4', draftSlot: 2, expectedScheduleVersion: '3' }, { expectedRevision: '4', draftSlot: 2 }])
+})
 it('sends neither field for a pending save recovered without a mode', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(postFixture())))
   vi.stubGlobal('fetch', fetch)

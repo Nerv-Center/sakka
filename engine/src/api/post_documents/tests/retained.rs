@@ -33,6 +33,7 @@ async fn fixture(
             mode: sakka_db::post_documents::SaveMode {
                 kind: sakka_db::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "general".into(),
@@ -219,6 +220,7 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
             mode: sakka_db::post_documents::SaveMode {
                 kind: sakka_db::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "general".into(),

@@ -1,6 +1,6 @@
 //! At most five draft slots per post; automatic saves rewrite only their own
 //! session's working slot. Retention never touches published versions.
-use crate::post_documents::storage::{HeadScope, Tx, readable_head, valid_id};
+use crate::post_documents::storage::{HeadScope, Tx, readable_head, revision, valid_id};
 use crate::post_documents::{DocumentError, DocumentReader, SaveKind, SaveMode};
 use crate::{Pool, sq};
 
@@ -43,7 +43,11 @@ impl SaveMode {
         {
             return Err(DocumentError::Invalid("Invalid edit session".into()));
         }
-        Ok(())
+        self.known_schedule().map(drop)
+    }
+
+    fn known_schedule(&self) -> Result<Option<i64>, DocumentError> {
+        self.schedule_version.as_deref().map(revision).transpose()
     }
 }
 
@@ -154,26 +158,50 @@ pub(crate) async fn record_slot_in(
     };
     if kept {
         keep_in(tx, post, slot).await?;
-        follow_schedule_in(tx, post, revision).await?;
+        if let Some(version) = mode.known_schedule()? {
+            follow_schedule_in(tx, post, version, revision).await?;
+        }
     }
     trim_in(tx, post).await?;
     prune_in(tx, post, now).await?;
     Ok(slot)
 }
 
-pub(crate) async fn follow_schedule_in(
+/// The schedule of a post that waits for its time.
+#[derive(Clone, Copy, sqlx::FromRow)]
+pub(super) struct WaitingSchedule {
+    pub version: i64,
+    pub saved_revision: i64,
+}
+
+pub(super) async fn waiting_schedule_in(
     tx: &mut Tx<'_>,
     post: &str,
+) -> Result<Option<WaitingSchedule>, DocumentError> {
+    Ok(sqlx::query_as(sq(
+        "SELECT version,saved_revision FROM post_document_schedules WHERE post_id=$1 AND state='waiting'",
+    ))
+    .bind(post)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// Move the waiting schedule to `revision` when it is still the one at `version`.
+/// A schedule set or changed since then keeps the text it was set for.
+pub(super) async fn follow_schedule_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    version: i64,
     revision: i64,
 ) -> Result<(), DocumentError> {
     #[cfg(feature = "postgres")]
-    let schedule_sql = "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND state='waiting' AND post_id IN (SELECT post_id FROM post_document_schedules WHERE post_id=$2 AND state='waiting' FOR UPDATE SKIP LOCKED)";
+    let schedule_sql = "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND version=$3 AND state='waiting' AND post_id IN (SELECT post_id FROM post_document_schedules WHERE post_id=$2 AND version=$3 AND state='waiting' FOR UPDATE SKIP LOCKED)";
     #[cfg(feature = "sqlite")]
-    let schedule_sql =
-        "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND state='waiting'";
+    let schedule_sql = "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND version=$3 AND state='waiting'";
     sqlx::query(sq(schedule_sql))
         .bind(revision)
         .bind(post)
+        .bind(version)
         .execute(&mut **tx)
         .await?;
     Ok(())

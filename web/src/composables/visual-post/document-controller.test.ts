@@ -59,6 +59,51 @@ it('retry resends the kind of the failed save', async () => {
   expect(attempts[1]!.mode).toEqual({ kind: 'automatic', editSession: 'test-session' })
   await owner.dispose()
 })
+describe('the schedule a save knows', () => {
+  const schedule = (version: string, savedRevision: string, state: 'waiting' | 'cancelled' = 'waiting') => ({ version, savedRevision, state, dueAt: '2030-01-01T00:00:00Z', operationId: null })
+  const open = (initial: PostDocumentState | undefined, transport: (flight: SaveFlight) => Promise<PostDocumentState>, storage = memoryStorage()) => useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog',
+    target: initial ? { kind: 'post', postId: ids.post } : { kind: 'draft', draftSessionId: ids.draft }, ...(initial ? { initial } : { document: documentFixture() }), recovery: createRecoveryStore(storage), transport })
+  it('names the schedule last loaded or saved here, and none for a new post', async () => {
+    const attempts: SaveFlight[] = []
+    const answers = [null, schedule('2', '2'), schedule('2', '3')]
+    const owner = await open(undefined, async flight => { attempts.push(flight); return { ...postFixture(flight.requested.document, String(attempts.length)), schedule: answers[attempts.length - 1]! } })
+    for (const summary of ['One', 'Two', 'Three']) { owner.editMetadata({ summary }); await owner.save({ category: 'journal', slug: 'a-story' }) }
+    expect(attempts.map(flight => flight.mode)).toEqual([{ kind: 'explicit', editSession: 'test-session' }, { kind: 'explicit', editSession: 'test-session' },
+      { kind: 'explicit', editSession: 'test-session', expectedScheduleVersion: '2' }])
+    await owner.dispose()
+    const loaded = await open({ ...postFixture(), schedule: schedule('7', '1') }, async flight => { attempts.push(flight); return { ...postFixture(flight.requested.document, '2'), schedule: schedule('7', '2') } })
+    loaded.editMetadata({ summary: 'Four' }); await loaded.save({ category: 'journal', slug: 'a-story' })
+    expect(attempts[3]!.mode?.expectedScheduleVersion).toBe('7')
+    await loaded.dispose()
+  })
+  it('resends the identical request after the tab learned another schedule and reopened', async () => {
+    const attempts: SaveFlight[] = [], storage = memoryStorage()
+    const first = await open({ ...postFixture(), schedule: schedule('1', '1') }, async flight => { attempts.push(flight); throw new TypeError('Connection lost') }, storage)
+    first.editMetadata({ summary: 'Mine' }); await first.save({ category: 'journal', slug: 'a-story' })
+    first.updateStatus({ ...postFixture(), schedule: schedule('2', '1') })
+    await first.retry(); await first.dispose()
+    const again = await open({ ...postFixture(), schedule: schedule('2', '1') }, async flight => { attempts.push(flight); return { ...postFixture(flight.requested.document, '2'), schedule: schedule('2', '1') } }, storage)
+    await again.retry()
+    expect(attempts).toHaveLength(3)
+    expect(attempts[0]!.mode).toEqual({ kind: 'explicit', editSession: 'test-session', expectedScheduleVersion: '1' })
+    expect(attempts[1]).toEqual(attempts[0]); expect(attempts[2]).toEqual(attempts[0])
+    expect(again.missedSchedule.value).toBe(true)
+    await again.dispose()
+  })
+  it.each([
+    ['an explicit save the schedule did not take', 'explicit', schedule('2', '1'), true],
+    ['an explicit save the schedule took', 'explicit', schedule('2', '2'), false],
+    ['an explicit save beside a cancelled schedule', 'explicit', schedule('2', '1', 'cancelled'), false],
+    ['an explicit save of a post with no schedule', 'explicit', null, false],
+    ['an automatic save', 'automatic', schedule('2', '1'), false],
+  ] as const)('says whether the waiting schedule lacks the text after %s', async (_, kind, answered, missed) => {
+    const owner = await open(postFixture(), async flight => ({ ...postFixture(flight.requested.document, '2'), schedule: answered }))
+    owner.editMetadata({ summary: 'Mine' })
+    await owner.save({ category: 'journal', slug: 'a-story' }, kind)
+    expect(owner.missedSchedule.value).toBe(missed)
+    await owner.dispose()
+  })
+})
 it('blocks saving a recovered conflicting base until explicit resolution', async () => {
   const storage = memoryStorage(), transport = vi.fn()
   let owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage), transport })

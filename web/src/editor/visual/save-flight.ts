@@ -8,7 +8,8 @@ export type { SourceTarget } from './recovery'
 export type SaveCreationContext = { category: string; slug?: string; file?: { sourceHash: string } }
 /** Whether a save was started by the timer or by the writer, and the edit session it belongs to. */
 export type SaveKind = 'automatic' | 'explicit'
-export type SaveMode = { kind: SaveKind; editSession: string }
+/** `expectedScheduleVersion`: the schedule of the post this tab knows. An explicit save moves only that one to the new text. */
+export type SaveMode = { kind: SaveKind; editSession: string; expectedScheduleVersion?: SavedRevision }
 export type SaveFlight = { creation?: SaveCreationContext; mode?: SaveMode; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
 export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string
@@ -16,6 +17,8 @@ export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevisio
 export type PostDocumentState = { postId: string; location: PostLocation; draftRevision: SavedRevision
   publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null
   status: PostStatus; liveVersion: number | null; addressFollowsTitle: boolean }
+/** Whether the post waits for a time that publishes it without its latest text. */
+export const scheduleLacksDraft = (state: PostDocumentState) => state.schedule?.state === 'waiting' && state.schedule.savedRevision !== state.draftRevision
 export type SaveAck = { serverRevision: SavedRevision; localRevision: number; dirty: boolean }
 type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'signed_out' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
 export type SaveResult =

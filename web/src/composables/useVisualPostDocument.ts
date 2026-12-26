@@ -7,7 +7,7 @@ import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
 import { createRecoveryStore, RecoveryError, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
 import { RECOVERY_PURGE_CHANNEL } from '../editor/visual/recovery-purge'
-import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
+import { createSaveFlightHandler, scheduleLacksDraft, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveMode, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
 import type { Gate } from './visual-post/session-gate'
@@ -20,6 +20,8 @@ import type { Gate } from './visual-post/session-gate'
  */
 export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
   recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean }
+/** The server's answer to a save, and the kind of the request it answers. */
+type Acknowledged = { state: PostDocumentState; kind: SaveKind }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
 export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
@@ -50,13 +52,15 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** A restored copy no one has edited yet: the page must not send it on its own. */
   const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
+  /** Whether the last save was explicit and left a waiting schedule on older text, because this tab did not know that schedule. */
+  const missedSchedule = ref(false)
   const lastResult = shallowRef<SaveResult>(), recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
   const discarded = ref(false)
   /** Set by `stopRecovery`: this owner writes no browser copy again. */
   let stopped = false
-  let disposed = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: PostDocumentState | undefined
+  let disposed = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: Acknowledged | undefined
   /** Whether a copy this owner restored or wrote may still be stored; a clean state removes it. */
   let wroteCopy = !!restored.record && !(stale && left?.saved)
   /** When this owner last got its copy into browser storage (`Date.now()`); null while it has put none there. */
@@ -67,7 +71,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     baseRevision: reported?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => {
       const send = options.transport ?? (flight => saveDocumentFlight(options.space, flight))
-      const state = await options.gate(() => send(flight)); acknowledged = state; return state
+      const state = await options.gate(() => send(flight)); acknowledged = { state, kind: flight.mode?.kind ?? 'explicit' }; return state
     } })
   function syncRequest() { if (!disposed && !stopped) { const state = handler.state(); target.value = state.key.target; pendingSave.value = state.pending ?? pendingSave.value } }
   async function flushRecovery(): Promise<RecoveryOutcome> {
@@ -149,13 +153,17 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       historyGroup: `metadata:${Object.keys(patch).sort().join(',')}` })
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
+  function saveMode(kind: SaveKind): SaveMode {
+    const known = target.value.kind === 'post' ? saved.value?.schedule?.version : undefined
+    return { kind, editSession: options.editSession, ...(known === undefined ? {} : { expectedScheduleVersion: known }) }
+  }
   async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
     if (disposed || stopped || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
-    busy.value = true; failure.value = null; acknowledged = undefined
+    busy.value = true; failure.value = null; acknowledged = undefined; missedSchedule.value = false
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
-        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
+        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, saveMode(kind))
       if (disposed || stopped) return result
       if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) { wroteCopy = true; copiedAt.value = Date.now() }
       lastResult.value = result
@@ -163,7 +171,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       pendingSave.value = handler.state().pending
       syncRequest()
       if (result.kind === 'saved') {
-        if (acknowledged) saved.value = acknowledged
+        // The transport set it while the save ran, which the compiler does not follow.
+        const answer = acknowledged as Acknowledged | undefined
+        if (answer) {
+          const { state } = answer
+          saved.value = state
+          missedSchedule.value = answer.kind === 'explicit' && scheduleLacksDraft(state)
+        }
         snapshot.value = session.snapshot()
         conflict.value = false; recovered.value = false
         // The server holds this text now, so the browser copy the save wrote goes, even if the tab is closed next.
@@ -234,7 +248,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   }
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
-  return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
+  return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, missedSchedule: readonly(missedSchedule), pendingSave,
     recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

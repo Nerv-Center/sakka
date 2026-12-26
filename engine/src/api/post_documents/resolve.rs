@@ -159,6 +159,7 @@ pub(crate) async fn first_save(
                 mode: store::SaveMode {
                     kind: body.kind,
                     edit_session: body.edit_session,
+                    schedule_version: None,
                 },
             },
             explicit.then_some(sakka_db::audit::PostEntry {

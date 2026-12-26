@@ -88,6 +88,7 @@ fn mode(kind: SaveKind, session: Option<&str>) -> SaveMode {
     SaveMode {
         kind,
         edit_session: session.map(str::to_owned),
+        schedule_version: None,
     }
 }
 async fn create(

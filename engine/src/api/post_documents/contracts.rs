@@ -38,12 +38,19 @@ pub(crate) struct SaveRequest {
     pub edit_session: Option<String>,
     pub request_id: String,
     pub expected_revision: String,
+    /// The schedule the writer saw. An explicit save moves only that one to the
+    /// new text; without the field it leaves any schedule on its text.
+    #[serde(default)]
+    pub expected_schedule_version: Option<String>,
     pub document: DocumentDraft,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RestoreRequest {
     pub expected_revision: String,
+    /// As for [`SaveRequest`].
+    #[serde(default)]
+    pub expected_schedule_version: Option<String>,
     #[serde(default)]
     pub revision: Option<String>,
     #[serde(default)]

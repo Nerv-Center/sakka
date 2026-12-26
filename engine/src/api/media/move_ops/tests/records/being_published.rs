@@ -346,6 +346,7 @@ async fn a_scheduled_post_is_published_with_the_new_name() {
                 post_documents::SaveMode {
                     kind: post_documents::SaveKind::Automatic,
                     edit_session: Some("typing".into()),
+                    schedule_version: None,
                 },
                 None,
             )

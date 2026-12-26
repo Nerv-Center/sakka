@@ -90,6 +90,7 @@ pub(crate) async fn create(
                 mode: store::SaveMode {
                     kind: body.kind.into(),
                     edit_session: body.edit_session,
+                    schedule_version: None,
                 },
                 space,
                 request_id: body.request_id,
@@ -168,6 +169,7 @@ pub(crate) async fn save(
             store::SaveMode {
                 kind: body.kind.into(),
                 edit_session: body.edit_session,
+                schedule_version: body.expected_schedule_version,
             },
             title_slug,
             explicit.then_some(sakka_db::audit::PostEntry {
@@ -271,6 +273,7 @@ pub(crate) async fn restore(
     let renames = state.media_renames.clone();
     let before = crate::builder::change_counters(&state.pool).await;
     let expected_revision = body.expected_revision;
+    let schedule_version = body.expected_schedule_version;
     crate::api::mutation::run_owned(async move {
         let publishing = renames.publishing().await;
         let restored = store::restore_version_audited(
@@ -279,6 +282,7 @@ pub(crate) async fn restore(
             &post,
             &expected_revision,
             source,
+            schedule_version.as_deref(),
             Some(sakka_db::audit::PostEntry {
                 action: sakka_db::audit::actions::POST_UPDATE,
                 detail: Some(&detail),

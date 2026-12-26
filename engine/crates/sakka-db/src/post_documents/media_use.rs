@@ -4,7 +4,7 @@
 
 use crate::grant_authority::{GrantActor, GrantError, WriteActor, space_grant};
 use crate::post_documents::draft_actions::replace_draft_in;
-use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in};
+use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in, waiting_schedule_in};
 use crate::post_documents::storage::{
     Tx, allocate_revision_in, check_grant, envelope_at, insert_revision_at, lock_writable_head,
 };
@@ -276,17 +276,12 @@ pub async fn rewrite_draft_media(
                 }
                 updated
             };
-            let scheduled: Option<i64> = sqlx::query_scalar(sq(
-                "SELECT saved_revision FROM post_document_schedules WHERE post_id=$1 AND state='waiting'",
-            ))
-            .bind(&head.post_id)
-            .fetch_optional(&mut **tx)
-            .await?;
+            let scheduled = waiting_schedule_in(&mut tx, &head.post_id).await?;
             let expected = head.draft_revision;
             let now = sakka_content::dates::now_seconds();
             let mut changed = false;
-            if let Some(revision) = scheduled.filter(|revision| *revision != expected) {
-                let current = envelope_at(&mut tx, &head.post_id, revision).await?;
+            if let Some(schedule) = scheduled.filter(|s| s.saved_revision != expected) {
+                let current = envelope_at(&mut tx, &head.post_id, schedule.saved_revision).await?;
                 let updated = rename(current.raw());
                 if updated != current.raw() {
                     let revision = allocate_revision_in(&mut tx, &head.post_id).await?;
@@ -309,7 +304,7 @@ pub async fn rewrite_draft_media(
                         now,
                     )
                     .await?;
-                    follow_schedule_in(&mut tx, &head.post_id, revision).await?;
+                    follow_schedule_in(&mut tx, &head.post_id, schedule.version, revision).await?;
                     changed = true;
                 }
             }
@@ -317,6 +312,7 @@ pub async fn rewrite_draft_media(
             let updated = rename(current.raw());
             if updated != current.raw() {
                 let envelope = SourceEnvelope::parse(updated)?;
+                let on_draft = scheduled.filter(|s| s.saved_revision == expected);
                 replace_draft_in(
                     &mut tx,
                     &actor,
@@ -324,7 +320,8 @@ pub async fn rewrite_draft_media(
                     expected,
                     &envelope,
                     now,
-                    scheduled == Some(expected),
+                    on_draft.is_some(),
+                    on_draft.map(|schedule| schedule.version),
                 )
                 .await?;
                 changed = true;
