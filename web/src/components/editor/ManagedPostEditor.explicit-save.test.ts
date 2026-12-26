@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { markRaw } from 'vue'
+import type { PostDocumentState } from '../../editor/visual/save-flight'
 import { HttpError, SignedOutError } from '../../api/http-error'
 import { discardPostDraft } from '../../api/post-documents'
 import { deferred, documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
@@ -301,14 +302,14 @@ it('Ctrl+S while Schedule checks the saved text is sent after the schedule, and 
   expect(missed(wrapper)).toBe(true)
 })
 
-it('Ctrl+S with nothing typed since Schedule started saves nothing more', async () => {
+it('Ctrl+S with nothing typed since Schedule started leaves the schedule as it is', async () => {
   const { wrapper, owner, sent, schedule, confirm } = await scheduling()
   const answer = heldAnswer()
   owner.editMetadata({ summary: 'Scheduled' })
   await confirm()
   await press(wrapper)
   await answer()
-  expect(sent).toEqual(['explicit', 'schedule'])
+  expect(sent).toEqual(['explicit', 'schedule', 'explicit'])
   expect(schedule.savedRevision).toBe('2')
   expect(missed(wrapper)).toBe(false)
 })
@@ -525,4 +526,129 @@ it('signing out asks when the save that moves the schedule has no answer yet', a
   void (wrapper.vm as unknown as { canSignOut(): Promise<boolean> }).canSignOut()
   await vi.advanceTimersByTimeAsync(3_100); await flushPromises()
   expect(wrapper.findAll('.stub-dialog h2').some(title => title.text() === 'Sign out without saving?')).toBe(true)
+})
+
+/** An automatic save is on its way and will find the draft that somebody else saved as revision 2. `readAnswered` answers the read of Keep my changes. */
+async function conflicting() {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const elsewhere = scheduledElsewhere(), store = hoisted.transport, first = deferred<void>(), read = deferred<void>()
+  hoisted.transport = async () => { hoisted.transport = store; await first.promise; throw new HttpError('Draft changed', 409, 'conflict') }
+  const mounted = await mountEditor(markRaw({ ...postFixture(), schedule: { ...elsewhere.schedule } }))
+  vi.useFakeTimers()
+  mounted.owner.editMetadata({ summary: 'Mine' })
+  await waitForAutomaticSave()
+  api.getPostDocument.mockImplementation(async () => { await read.promise; return { ...postFixture(documentFixture(), '2'), schedule: { ...elsewhere.schedule } } })
+  const refuse = async () => { first.resolve(); await flushPromises() }
+  const keep = async () => { mounted.wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises() }
+  const readAnswered = async () => { read.resolve(); await flushPromises() }
+  return { ...elsewhere, ...mounted, refuse, keep, readAnswered }
+}
+
+it('Ctrl+S during an automatic save that finds a newer draft goes out after Keep my changes', async () => {
+  const { wrapper, owner, flights, schedule, refuse, keep, readAnswered } = await conflicting()
+  await press(wrapper); await refuse()
+  expect(owner.conflict.value).toBe(true)
+  expect(flights).toEqual([])
+  await keep(); await readAnswered()
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('Ctrl+S while Keep my changes reads the newer draft goes out after it', async () => {
+  const { wrapper, flights, schedule, refuse, keep, readAnswered } = await conflicting()
+  await refuse(); await keep(); await press(wrapper)
+  expect(flights).toEqual([])
+  await readAnswered()
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('Ctrl+S that finds a newer draft itself goes out again after Keep my changes, with the schedule it named', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const { flights, schedule } = scheduledElsewhere(), store = hoisted.transport
+  hoisted.transport = async () => { hoisted.transport = store; throw new HttpError('Draft changed', 409, 'conflict') }
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  owner.editMetadata({ summary: 'Mine' })
+  await press(wrapper)
+  expect(owner.conflict.value).toBe(true)
+  api.getPostDocument.mockResolvedValueOnce({ ...postFixture(documentFixture(), '2'), schedule: { ...schedule } })
+  wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises()
+  expect(known(flights)).toEqual(['1'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('Keep my changes saves the text by itself', async () => {
+  const { owner, flights, schedule, refuse, keep, readAnswered } = await conflicting()
+  await refuse(); await keep(); await readAnswered()
+  expect(kinds(flights)).toEqual(['automatic'])
+  expect(owner.dirty.value).toBe(false)
+  expect(schedule.savedRevision).toBe('1')
+})
+
+it('Ctrl+S during a Publish whose build fails later moves the schedule', async () => {
+  const { flights, schedule, latest } = scheduledElsewhere(), accepted = deferred<{ id: string; status: string; revision: number; details: null }>()
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Newer' }); await waitForAutomaticSave()
+  api.getPostDocument.mockImplementation(async () => ({ ...latest(), schedule: { ...schedule } }))
+  api.publishPostDocument.mockImplementationOnce(() => accepted.promise)
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  await wrapper.findComponent({ name: 'PublishDialog' }).findAll('.modal-actions button').find(item => item.text().startsWith('Publish'))!.trigger('click'); await flushPromises()
+  await press(wrapper)
+  expect(kinds(flights)).toEqual(['automatic'])
+  // The server cancels the waiting schedule only when the build succeeds.
+  accepted.resolve({ id: 'operation', status: 'queued', revision: 2, details: null }); await flushPromises()
+  expect(kinds(flights)).toEqual(['automatic', 'explicit'])
+  expect(schedule.savedRevision).toBe('2')
+})
+
+it('a retry after signing in waits for the action that still runs', async () => {
+  const { schedule } = scheduledElsewhere(), save = hoisted.transport, sent: string[] = [], held = deferred<Response>(), counts = deferred<never>()
+  hoisted.transport = async () => { hoisted.transport = async flight => { sent.push(flight.mode!.kind); return save(flight) }; throw new TypeError('Failed to fetch') }
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper)
+  vi.stubGlobal('fetch', vi.fn(() => held.promise))
+  // Article settings reads the number of versions, which finds the session ended while the schedule is being cancelled.
+  api.getPostVersions.mockImplementationOnce(() => counts.promise)
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('cancel-schedule'); await flushPromises()
+  counts.reject(new SignedOutError()); await flushPromises()
+  await signInAgain()
+  expect(sent).toEqual([])
+  held.resolve(new Response(JSON.stringify({ ...schedule, version: '2', state: 'cancelled' }))); await flushPromises()
+  await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  expect(sent).toEqual(['explicit'])
+})
+
+it('View changes waits for the save that Ctrl+S asked for during an automatic save', async () => {
+  const { wrapper, owner, answer } = await savingAutomatically(true)
+  owner.editMetadata({ summary: 'Newer' })
+  await press(wrapper)
+  const later = heldAnswer(), compared: string[] = []
+  api.getLiveComparison.mockImplementation(async () => { compared.push(owner.saved.value!.document.metadata.summary); return {} })
+  wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('viewChanges'); await flushPromises()
+  await answer(); await flushPromises()
+  expect(compared).toEqual([])
+  await later(); await flushPromises()
+  expect(compared).toEqual(['Newer'])
+})
+
+it('a read of the status that a save overtook does not hide that the schedule has older text', async () => {
+  const { flights, schedule, latest } = scheduledElsewhere(), read = deferred<PostDocumentState>()
+  schedule.state = 'cancelled'
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  api.publishPostDocument.mockResolvedValueOnce({ id: 'operation', status: 'succeeded', revision: 2, details: null })
+  // Publish reads the draft before it starts and the status after it.
+  api.getPostDocument.mockResolvedValueOnce(postFixture()).mockImplementationOnce(() => read.promise).mockImplementation(async () => ({ ...latest(), schedule: { ...schedule } }))
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  await wrapper.findComponent({ name: 'PublishDialog' }).findAll('.modal-actions button').find(item => item.text().startsWith('Publish'))!.trigger('click'); await flushPromises()
+  schedule.state = 'waiting'
+  owner.editMetadata({ summary: 'Unfinished' })
+  await press(wrapper)
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(missed(wrapper)).toBe(true)
+  read.resolve(markRaw(postFixture())); await flushPromises()
+  expect(missed(wrapper)).toBe(true)
 })

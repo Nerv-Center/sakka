@@ -1,9 +1,10 @@
 /**
  * The saves an author asks for with Save draft, Ctrl+S or Retry. Only these move a waiting schedule to the text.
  *
- * The last one asked for is kept until it goes out: while another request runs, while an earlier save has no answer,
- * and until the author has signed in again. It is then sent once, with the schedule the author had seen when asking,
- * and once more when the session had ended. It is not sent when a publish or schedule has taken the same text.
+ * The last one asked for waits while another request runs, while an earlier save has no answer, until the author has
+ * signed in again, and until a conflict is settled. It then goes out once, with the schedule the author had seen when
+ * asking, and once more when it found the session ended or a newer draft. It is dropped when the page opens other text
+ * or closes, and when a title or category is missing by then, which the page says.
  *
  * This module decides when such a save goes out. Automatic saves and what the page says are not its concern.
  */
@@ -19,8 +20,6 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
   free(): boolean
   /** Reactive. */
   signedOut(): boolean
-  /** The draft revision that the last publish or schedule took. Reactive. */
-  taken(): { revision: string } | undefined
   /** Waits until the document holds everything typed. */
   settled(): Promise<void>
   /** Where a new post goes; undefined, and said on the page, when a title or category is missing. */
@@ -31,14 +30,10 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
   /** Requests whose answer is not dealt with yet, which can settle the wanted save as well. */
   const open = ref(0)
   /** Whether the wanted save goes out by itself once nothing else runs. */
-  const due = computed(() => !!wanted.value && !page.signedOut() && (!owner.pendingSave.value || wanted.value.resend))
+  const due = computed(() => !!wanted.value && !page.signedOut() && !owner.conflict.value && (!owner.pendingSave.value || wanted.value.resend))
   const ready = computed(() => due.value && open.value === 0 && !owner.busy.value && page.free())
   const quiet = computed(() => !sending.value && !due.value)
-  const stops = [
-    watch(ready, value => { if (value) void send() }, { flush: 'sync' }),
-    // `send` waits before it reads `wanted`, so this comes first when the publish or schedule was the last thing running.
-    watch(page.taken, taken => { if (taken && !owner.dirty.value && taken.revision === owner.saved.value?.draftRevision) wanted.value = undefined }, { flush: 'sync' }),
-  ]
+  const stop = watch(ready, value => { if (value) void send() }, { flush: 'sync' })
   async function send() {
     if (sending.value) return
     sending.value = true
@@ -74,11 +69,11 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
       page.answered(result)
       if (result?.kind === 'saved') {
         if (asked && wanted.value && asked.schedule === wanted.value.schedule && result.ack.localRevision >= wanted.value.revision) wanted.value = undefined
-      } else if (result?.code === 'signed_out' && !owner.pendingSave.value) wanted.value ??= asked
+      } else if ((result?.code === 'signed_out' || result?.code === 'conflict') && !owner.pendingSave.value) wanted.value ??= asked
       return result
     } finally { open.value-- }
   }
-  /** Resolves once the wanted save is out, or waits for an answer or for the author to sign in. */
+  /** Resolves once the wanted save is out, or waits for an answer or for the author: to sign in, or to settle a conflict. */
   async function sent() { if (!quiet.value) await new Promise<void>(resolve => { watch(quiet, () => resolve(), { flush: 'sync', once: true }) }) }
   return {
     /** The author asks for a save. `schedule`: the version of the schedule they have seen. */
@@ -91,6 +86,6 @@ export function createExplicitSave(owner: VisualPostDocument, page: {
     unsent: readonly(computed(() => !!wanted.value || sending.value)),
     /** The text it was asked for is gone, or nothing may be saved any more. */
     forget() { wanted.value = undefined },
-    dispose() { wanted.value = undefined; stops.forEach(stop => stop()) },
+    dispose() { wanted.value = undefined; stop() },
   }
 }

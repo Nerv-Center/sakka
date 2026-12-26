@@ -8,7 +8,7 @@ import { deferred } from './test-fixtures'
 
 function fixture() {
   const busy = ref(false), free = ref(true), sent: (string | null)[] = [], replies: ReturnType<typeof deferred<SaveResult>>[] = []
-  const owner = { busy, dirty: ref(true), pendingSave: shallowRef(), saved: shallowRef({ draftRevision: '1' }), session: { snapshot: () => ({ revision: 0 }) },
+  const owner = { busy, conflict: ref(false), pendingSave: shallowRef(), session: { snapshot: () => ({ revision: 0 }) },
     async save(_creation: unknown, _kind: unknown, schedule: string | null) {
       const reply = deferred<SaveResult>()
       sent.push(schedule); replies.push(reply); busy.value = true
@@ -18,7 +18,7 @@ function fixture() {
       await flushPromises()
       return result
     } } as unknown as VisualPostDocument
-  const saves = createExplicitSave(owner, { free: () => free.value, signedOut: () => false, taken: () => undefined, settled: async () => {}, creation: () => ({ category: 'journal' }), answered() {} })
+  const saves = createExplicitSave(owner, { free: () => free.value, signedOut: () => false, settled: async () => {}, creation: () => ({ category: 'journal' }), answered() {} })
   const answer = async () => { replies.shift()!.resolve({ kind: 'saved', ack: { localRevision: 0 } } as SaveResult); await flushPromises(); await flushPromises() }
   return { saves, sent, answer, free }
 }

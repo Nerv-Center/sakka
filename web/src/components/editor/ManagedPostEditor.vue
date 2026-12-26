@@ -197,6 +197,8 @@ const automaticReady = computed(() => {
     && !signedOut.value && !operationBusy.value && !actions.value.busy.value && !signingOut.value
 })
 watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
+/** Whether no publish, move, deletion or other request that changes the post is running. A deletion without an answer leaves the post open. */
+const free = computed(() => !operationBusy.value && !signingOut.value && !actions.value?.busy.value && !actions.value?.removed.value && !(actions.value?.removing.value && !actions.value.pending.value))
 function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
   const publishing = action === 'publishing'
   return !document.value?.metadata.title.trim() ? { key: publishing ? 'save.titleBeforePublishing' : 'save.titleBeforeSaving' }
@@ -261,7 +263,8 @@ async function signedIn() {
   if (current.failure.value?.code === 'signed_out') current.clearFailure()
   preview.value?.invalidate()
   actions.value?.resumeStatus()
-  // A save the author asked for goes out by itself now.
+  // A save the author asked for goes out by itself now. During another request, so do the others once it has ended.
+  if (!free.value) return
   if (current.pendingSave.value) await retrySave()
   else if (current.dirty.value && !explicit.value?.unsent.value) await automatic.value?.flush()
 }
@@ -342,7 +345,7 @@ async function publish(note: string, expectedLiveVersion: () => number | null) {
 async function liveChanged(note = '') {
   const current = owner.value, saved = current?.saved.value
   if (!current || !saved) return
-  try { current.updateStatus(await gate.run(() => getPostDocument(saved.postId))) }
+  try { await current.readStatus(() => gate.run(() => getPostDocument(saved.postId))) }
   catch (reason) { if (active) feedback.value = failed(reason) }
   if (active) await compare('outside', note)
 }
@@ -427,7 +430,8 @@ async function move(to: AddressInput): Promise<boolean> {
   try {
     if (current.pendingSave.value || current.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return false }
     if (!current.saved.value || current.dirty.value) {
-      const result = await current.save(creation())
+      // The author asked for a new address, not to schedule this text.
+      const result = await current.save(creation(), 'explicit', null)
       if (result?.kind !== 'saved') return false
     }
     const saved = current.saved.value!
@@ -515,8 +519,10 @@ async function resolveConflict() {
   const current = owner.value
   if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
   const postId = current.saved.value.postId
-  try { await current.resolveConflict(await gate.run(() => getPostDocument(postId))) }
-  catch (reason) { feedback.value = failed(reason) }
+  try {
+    const kept = await current.resolveConflict(await gate.run(() => getPostDocument(postId)))
+    if (active && kept && current.dirty.value && !explicit.value?.unsent.value) await automatic.value?.flush()
+  } catch (reason) { feedback.value = failed(reason) }
 }
 async function remove() {
   await settled()
@@ -574,8 +580,9 @@ async function compare(mode: 'draft' | 'outside', note = '') {
   if (!active || owner.value !== current || operationBlocked.value) return
   // A post opened from its file has no saved record to compare until this editor saves it.
   if (!current.saved.value) await save()
-  else if (current.pendingSave.value) { await retrySave(); await explicit.value?.sent() }
+  else if (current.pendingSave.value) await retrySave()
   else if (automaticReady.value && !composing()) await automatic.value?.flush()
+  await explicit.value?.sent()
   const saved = current.saved.value
   if (!active || owner.value !== current || !saved) return
   try { const value = await gate.run(() => getLiveComparison(saved.postId)); if (active) { comparison.value = value; comparisonMode.value = mode; comparisonNote = note; modal.value = 'compare' } }
@@ -705,13 +712,11 @@ onMounted(async () => {
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value,
       allowed: () => !signedOut.value, gate: gate.run })
     actions.value = createDocumentActions(current, creation, { gate: gate.run }, {
-      onSucceeded: postId => gate.run(() => getPostDocument(postId)).then(current.updateStatus), onReplaced: openReplaced })
+      onSucceeded: postId => current.readStatus(() => gate.run(() => getPostDocument(postId))), onReplaced: openReplaced })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
       retry: retrySave })
-    explicit.value = createExplicitSave(current, { signedOut: () => signedOut.value, taken: () => actions.value?.taken.value, settled, answered: reportSaved,
-      // A deletion that the server has not confirmed leaves the post open, and its text can be saved.
-      free: () => !operationBusy.value && !signingOut.value && !actions.value?.busy.value && !actions.value?.removed.value && !(actions.value?.removing.value && !actions.value.pending.value),
+    explicit.value = createExplicitSave(current, { signedOut: () => signedOut.value, free: () => free.value, settled, answered: reportSaved,
       creation: () => {
         const missing = missingLocation('saving')
         if (missing) feedback.value = missing

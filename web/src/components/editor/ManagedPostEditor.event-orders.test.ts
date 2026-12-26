@@ -34,8 +34,8 @@ function numbers(seed: number) {
   }
 }
 type Outcome = 'answered' | 'lost' | 'storedWithoutAnswer' | 'refused' | 'signedOut'
-/** One request held at the server until the run answers it. */
-type Held = { name: string; kind: 'save' | 'action' | 'other'; answer: (outcome: Outcome) => Promise<void> }
+/** One request held at the server until the run answers it. `carryOut` has the server do it now and answer later. */
+type Held = { name: string; kind: 'save' | 'action' | 'other'; carryOut: () => void; answer: (outcome: Outcome) => Promise<void> }
 
 /** The parts of the server that saves, schedules and publications touch, with one schedule, and with a receipt for each save. */
 function createServer(log: (line: string) => void) {
@@ -43,7 +43,11 @@ function createServer(log: (line: string) => void) {
   /** Every text the author asked to save, publish or schedule, in order, and the schedule versions the page showed then. */
   const asked: string[] = [], seen = new Set<string | null>()
   const texts = new Map<string, string>([['1', '']])
-  let state = postFixture(), schedule: PostSchedule | null = null, signedIn = true, version = 0, puts = 0
+  /** The texts of the explicit saves that the server stored. */
+  const stored: string[] = []
+  let state = postFixture(), schedule: PostSchedule | null = null, signedIn = true, version = 0, puts = 0, edits = 0
+  /** The build of the last publish, with the version of the schedule that it replaces when it succeeds. */
+  let build: { status: 'queued' | 'succeeded' | 'failed'; revision: string; replaces: string | undefined } | undefined
   const summary = (flight: SaveFlight) => flight.requested.document.metadata.summary
   const snapshot = (): PostDocumentState => ({ ...state, schedule: schedule && { ...schedule } })
   /**
@@ -54,10 +58,20 @@ function createServer(log: (line: string) => void) {
     const clash = kind !== 'other' && held.find(other => other.kind !== 'other' && other.kind !== kind)
     if (clash) faults.push(`${name} went out while ${clash.name} was running`)
     const reply = deferred<T>()
-    const entry: Held = { name, kind, answer: async outcome => {
+    let done: { value: T } | { reason: unknown } | undefined
+    const carryOut = () => {
+      if (done || !signedIn) return
+      log(`${name}: carried out`)
+      try { done = { value: run() } } catch (reason) { done = { reason } }
+    }
+    const entry: Held = { name, kind, carryOut, answer: async outcome => {
       held.splice(held.indexOf(entry), 1)
       log(`${name}: ${outcome}`)
-      if (!signedIn || outcome === 'signedOut') { signedIn = false; reply.reject(new SignedOutError()) }
+      if (done) {
+        if (outcome === 'lost' || outcome === 'storedWithoutAnswer') reply.reject(new TypeError('Failed to fetch'))
+        else if ('value' in done) reply.resolve(done.value)
+        else reply.reject(done.reason)
+      } else if (!signedIn || outcome === 'signedOut') { signedIn = false; reply.reject(new SignedOutError()) }
       else if (outcome === 'lost') reply.reject(new TypeError('Failed to fetch'))
       else if (outcome === 'refused' && refuse()) reply.reject(new HttpError('Refused', 422, 'refused'))
       else {
@@ -75,8 +89,9 @@ function createServer(log: (line: string) => void) {
     if (flight.expectedRevision !== state.draftRevision) throw new HttpError('Draft changed', 409, 'conflict')
     const changed = JSON.stringify(flight.requested.document) !== JSON.stringify(state.document)
     const draftRevision = changed ? String(Number(state.draftRevision) + 1) : state.draftRevision
-    state = { ...postFixture(flight.requested.document, draftRevision), publishedRevision: state.publishedRevision }
+    state = { ...state, ...postFixture(flight.requested.document, draftRevision), location: state.location, publishedRevision: state.publishedRevision }
     texts.set(draftRevision, summary(flight))
+    if (flight.mode?.kind === 'explicit') stored.push(summary(flight))
     if (flight.mode?.kind === 'explicit' && schedule?.state === 'waiting' && flight.mode.expectedScheduleVersion === schedule.version) {
       schedule = { ...schedule, savedRevision: draftRevision }
       if (!asked.includes(summary(flight))) faults.push(`the schedule got "${summary(flight)}", which nobody asked to save`)
@@ -88,11 +103,15 @@ function createServer(log: (line: string) => void) {
   function put(revision: string) { version++; puts++; schedule = { version: String(version), savedRevision: revision, state: 'waiting', dueAt: '2099-01-01T09:00:00.000Z', operationId: null }; return { ...schedule } }
   const refused = () => { throw new HttpError('The schedule was changed in the meantime.', 409, 'conflict') }
   return {
-    held, faults, asked, seen, explicit: new Set<string>(), signOuts: 0,
+    held, faults, asked, seen, stored, explicit: new Set<string>(),
+    /** What lets one request for a save go out as two: the end of a session, and a conflict that the author settles. */
+    repeats: 0,
     /** Explicit saves that were refused, which the page says. */
     refusals: 0,
     /** How often a schedule was set, here or in another tab. */
     get puts() { return puts },
+    /** How often another tab changed the draft. */
+    get edits() { return edits },
     get signedIn() { return signedIn }, signIn() { signedIn = true },
     post: snapshot, scheduled: () => schedule?.state === 'waiting' ? texts.get(schedule.savedRevision) : undefined,
     transport(flight: SaveFlight) {
@@ -110,13 +129,27 @@ function createServer(log: (line: string) => void) {
     read: () => hold('read', 'other', snapshot),
     publish: (_post: string, revision: string) => hold(`publish ${revision}`, 'action', () => {
       if (revision !== state.draftRevision) throw new HttpError('Draft changed', 409, 'conflict')
-      state = { ...state, publishedRevision: revision }
-      if (schedule) schedule = { ...schedule, version: String(++version), state: 'cancelled' }
-      return { id: 'operation', status: 'succeeded', revision: 2, details: null }
+      build = { status: 'queued', revision, replaces: schedule?.state === 'waiting' ? schedule.version : undefined }
+      return { id: 'operation', status: 'queued', revision: 2, details: null }
     }),
+    /** The server finishes the build that waits. Only one that succeeds cancels the schedule. */
+    build(status: 'succeeded' | 'failed') {
+      if (build?.status !== 'queued') return
+      log(`the build has ${status}`); build.status = status
+      if (status === 'failed') return
+      state = { ...state, publishedRevision: build.revision }
+      if (schedule && schedule.version === build.replaces) schedule = { ...schedule, version: String(++version), state: 'cancelled' }
+    },
+    move: (_post: string, revision: string, category: string, slug: string) => hold(`move to ${slug}`, 'action', () => {
+      if (revision !== state.draftRevision) throw new HttpError('Draft changed', 409, 'conflict')
+      state = { ...state, location: { space: 'blog', category, slug } }
+      return snapshot()
+    }),
+    compare: () => hold('compare', 'other', () => ({})),
     remove: () => hold('delete', 'action', () => { throw new HttpError('Busy', 409, 'busy') }),
     discard: () => hold('discard', 'action', () => { throw new HttpError('Unavailable', 503, 'unavailable') }),
     fetch: (_url: string, init?: RequestInit) => {
+      if (init?.body === undefined) return hold('status', 'other', () => new Response(JSON.stringify({ id: 'operation', status: build!.status, revision: 2, details: null })))
       const body = JSON.parse(String(init?.body)) as { expectedRevision: string; expectedScheduleVersion: string | null }
       const current = () => schedule?.state === 'waiting' ? schedule.version : null
       if (init?.method === 'DELETE') return hold('cancel', 'action', () => {
@@ -128,6 +161,14 @@ function createServer(log: (line: string) => void) {
         if (body.expectedRevision !== state.draftRevision || (schedule && body.expectedScheduleVersion !== schedule.version)) refused()
         return new Response(JSON.stringify(put(body.expectedRevision)))
       })
+    },
+    /** A second tab saves a text of its own. */
+    editElsewhere() {
+      if (!signedIn) return
+      log('another tab changes the draft'); edits++
+      const draftRevision = String(Number(state.draftRevision) + 1), { document } = state
+      state = { ...state, draftRevision, document: { ...document, metadata: { ...document.metadata, summary: `other text ${edits}` } } }
+      texts.set(draftRevision, `other text ${edits}`)
     },
     /** A second tab schedules the draft that the server holds. */
     scheduleElsewhere() { if (signedIn) { log('another tab schedules'); put(state.draftRevision) } },
@@ -148,30 +189,48 @@ async function play(seed: number, print: boolean) {
   auth.currentUser = async () => remote.signedIn ? people[7]! : null
   const { wrapper, owner } = await mountEditor(markRaw(remote.post()))
   api.getPostDocument.mockImplementation(remote.read)
+  api.movePostDocument.mockImplementation(remote.move)
+  api.getLiveComparison.mockImplementation(remote.compare)
   vi.useFakeTimers()
+  let typed = 0, presses = 0, moves = 0
   /** Presses a button in Article settings, which are disabled while a request runs. */
-  const settings = async (event: string) => {
+  const settings = async (event: string, ...values: unknown[]) => {
     await wrapper.find('button[aria-label="Article settings"]').trigger('click')
     const dialog = wrapper.findComponent({ name: 'ManagedArticleSettings' })
     if (dialog.props('busy')) return
-    log(`presses ${event}`); dialog.vm.$emit(event); await flushPromises()
+    log(`presses ${event}`); presses++; dialog.vm.$emit(event, ...values); await flushPromises()
   }
   const text = () => owner.session.snapshot().document.metadata.summary
-  let typed = 0
+  const page = wrapper.vm as unknown as { canLeave(): Promise<boolean>; canSignOut(): Promise<boolean> }
   /** The text the author asked to save last, and how often a schedule had been set by then. */
-  let last: { text: string; puts: number; refusals: number } | undefined, presses = 0
+  let last: { text: string; puts: number; refusals: number; edits: number } | undefined
   const ask = () => { presses++; remote.asked.push(text()); remote.seen.add(owner.knownSchedule() ?? null) }
   const act = {
     type: async () => { owner.editMetadata({ summary: `text ${++typed}` }); log(`types "text ${typed}"`) },
-    save: async () => { log('presses Ctrl+S'); ask(); last = { text: text(), puts: remote.puts, refusals: remote.refusals }; await press(wrapper) },
+    save: async () => { log('presses Ctrl+S'); ask(); last = { text: text(), puts: remote.puts, refusals: remote.refusals, edits: remote.edits }; await press(wrapper) },
     wait: async () => { log('waits'); await vi.advanceTimersByTimeAsync(pick([500, 3_000, 10_000])); await flushPromises() },
     answer: async () => {
       if (!remote.held.length) return
       const outcome = pick(['answered', 'answered', 'answered', 'lost', 'storedWithoutAnswer', 'refused', 'signedOut'] as const)
-      if (outcome === 'signedOut') remote.signOuts++
+      if (outcome === 'signedOut') remote.repeats++
       await pick(remote.held).answer(outcome)
     },
+    carryOut: async () => { if (remote.held.length) pick(remote.held).carryOut() },
+    build: async () => remote.build(pick(['succeeded', 'failed'])),
     elsewhere: async () => remote.scheduleElsewhere(),
+    edit: async () => remote.editElsewhere(),
+    keep: async () => {
+      if (!owner.conflict.value) return
+      log('keeps the changes'); remote.repeats++; wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises()
+    },
+    move: () => settings('apply', { location: { category: 'journal', slug: `address-${++moves}` }, metadata: {} }),
+    compare: async () => { log('presses View changes'); presses++; wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('viewChanges'); await flushPromises() },
+    leave: async () => { log('starts to leave, then stays'); void page.canLeave(); await flushPromises() },
+    signOut: async () => {
+      log('starts to sign out, then stays'); void page.canSignOut(); await flushPromises()
+      await vi.advanceTimersByTimeAsync(3_000); await flushPromises()
+      await wrapper.findAll('.stub-dialog button').find(item => item.text() === 'Stay')?.trigger('click'); await flushPromises()
+    },
     signIn: async () => { if (remote.signedIn) return; log('signs in again'); remote.signIn(); window.dispatchEvent(new Event('focus')); await flushPromises() },
     publish: async () => {
       const button = wrapper.get('.document-actions button.primary')
@@ -198,35 +257,43 @@ async function play(seed: number, print: boolean) {
       if (button && button.attributes('disabled') === undefined) { log('presses Retry'); ask(); await button.trigger('click'); await flushPromises() }
     },
   }
-  const likely = ['type', 'type', 'type', 'save', 'save', 'save', 'wait', 'wait', 'answer', 'answer', 'answer', 'answer', 'signIn', 'elsewhere', 'publish', 'schedule', 'cancel', 'delete', 'discard', 'retry'] as const
-  for (let step = 0; step < STEPS; step++) await act[pick(likely)]()
+  const likely = ['type', 'type', 'type', 'type', 'save', 'save', 'save', 'save', 'wait', 'wait', 'answer', 'answer', 'answer', 'answer', 'answer', 'answer', 'carryOut', 'signIn', 'elsewhere',
+    'publish', 'build', 'build', 'schedule', 'cancel', 'delete', 'discard', 'retry', 'edit', 'keep', 'move', 'compare', 'leave', 'signOut'] as const
+  /** Whether the page has opened a newer draft anew, which ends this one. */
+  const reopened = () => !!wrapper.emitted('restored')
+  for (let step = 0; step < STEPS && !reopened(); step++) await act[pick(likely)]()
   // Everything comes to rest: the author is back, every request gets its answer, and the timers run.
   log('-- to rest')
-  for (let round = 0; round < 40; round++) {
+  for (let round = 0; round < 40 && !reopened(); round++) {
     remote.signIn(); window.dispatchEvent(new Event('focus')); await flushPromises()
+    if (round === 5) remote.build(pick(['succeeded', 'failed']))
+    await act.keep()
     for (let answered = 0; remote.held.length && answered < 20; answered++) await remote.held[0]!.answer('answered')
     await vi.advanceTimersByTimeAsync(5_000); await flushPromises()
     if (!remote.held.length && round > 20) break
   }
-  return { wrapper, owner, remote, steps, last, presses, text: text() }
+  return { wrapper, owner, remote, steps, last: reopened() ? undefined : last, presses, text: text(), reopened: reopened() }
 }
 
 const runs = only === undefined ? Array.from({ length: RUNS }, (_, index) => FIRST + index) : [only]
 it('keeps every rule in random orders of events', async () => {
   const broken: string[] = []
   for (const seed of runs) {
-    const { wrapper, owner, remote, steps, last, presses, text } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
+    const { wrapper, owner, remote, steps, last, presses, text, reopened } = await play(seed, only !== undefined).catch((cause: unknown) => { throw new Error(`run ${seed} stopped`, { cause }) })
     const faults = [...remote.faults]
-    if (remote.held.length) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
+    if (remote.held.length && !reopened) faults.push(`requests never end: ${remote.held.map(entry => entry.name).join(', ')}`)
     const stopped = owner.conflict.value || !!owner.failure.value
     if (!stopped && owner.dirty.value) faults.push('text is not saved and the page does not say so')
-    if (owner.conflict.value) faults.push('conflict with a draft that only this tab writes')
+    if (owner.conflict.value) faults.push('Keep my changes does not settle the conflict')
     const scheduled = remote.scheduled()
     // Older than the text of the last Ctrl+S, unless that save was refused, or another tab scheduled later and newer text was typed.
     const behind = !!last && scheduled !== undefined && remote.asked.lastIndexOf(scheduled) < remote.asked.lastIndexOf(last.text)
       && last.refusals === remote.refusals && (last.text === text || last.puts === remote.puts)
+    // A text typed later includes it, since every text here replaces the one before.
+    const number = (value: string) => Number(value.split(' ').at(-1) || 0)
+    if (!stopped && last && last.refusals === remote.refusals && !remote.stored.some(value => number(value) >= number(last.text))) faults.push(`the save of "${last.text}" never went out`)
     if (!stopped && behind && !missed(wrapper)) faults.push(`the schedule has "${scheduled}", the author saved "${last?.text}", and the page does not say so`)
-    if (remote.explicit.size > presses + remote.signOuts) faults.push(`${remote.explicit.size} saves for ${presses} presses`)
+    if (remote.explicit.size > presses + remote.repeats) faults.push(`${remote.explicit.size} saves for ${presses} presses`)
     if (faults.length) broken.push(`run ${seed}: ${faults.join('; ')}\n  ${steps.join('\n  ')}`)
     vi.useRealTimers(); wrapper.unmount(); vi.unstubAllGlobals()
   }

@@ -52,17 +52,15 @@ it('an address change that saves first says it, and saving again includes the te
   expect(missed(wrapper)).toBe(false)
 })
 
-it('an address change whose save includes the text takes the earlier notice away', async () => {
-  const { schedule, latest } = scheduledElsewhere()
+it('an address change saves the text without scheduling it, and says so', async () => {
+  const { flights, schedule, latest } = scheduledElsewhere()
   api.movePostDocument.mockImplementation(async (_postId, _revision, category, slug) => ({ ...latest(), location: { space: 'blog', category, slug } }))
-  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
-  owner.editMetadata({ summary: 'Unfinished' })
-  await clickSave(wrapper)
-  expect(missed(wrapper)).toBe(true)
-  owner.editMetadata({ summary: 'Finished' })
+  const { wrapper, owner } = await mountEditor(markRaw({ ...postFixture(), schedule: { ...schedule } }))
+  owner.editMetadata({ summary: 'Half a sen' })
   await changeAddress(wrapper)
-  expect(schedule.savedRevision).toBe('3')
-  expect(missed(wrapper)).toBe(false)
+  expect(kinds(flights)).toEqual(['explicit'])
+  expect(schedule.savedRevision).toBe('1')
+  expect(missed(wrapper)).toBe(true)
 })
 
 it('says it at once after an automatic save, until a save includes the text', async () => {
@@ -165,7 +163,7 @@ it('keeping my text after a conflict does not move the schedule the conflict bro
   expect(owner.conflict.value).toBe(true)
   api.getPostDocument.mockResolvedValueOnce({ ...latest(), schedule: { ...schedule } })
   wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('keep'); await flushPromises()
-  await clickSave(wrapper)
+  expect(kinds(flights)).toEqual(['explicit'])
   expect(known(flights)).toEqual([undefined])
   expect(schedule.savedRevision).toBe('2')
   expect(missed(wrapper)).toBe(true)
