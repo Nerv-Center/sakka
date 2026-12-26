@@ -181,6 +181,8 @@ describe.each(['wiki', 'notes'])('a page in %s', space => {
     ['Publish now', (page: Page) => page.button('Publish now')!.trigger('click'), publishRequest],
     ['Schedule', (page: Page) => page.schedule(entered), { title: 'Due', draft: false, publish_at: enteredTime, reschedule: true }],
   ])('saves waiting text before %s, and sends nothing more when that fails', async (_, act, request) => {
+    // The page saves by itself half a second after typing, which a slow run would reach before the button.
+    vi.useFakeTimers()
     for (const fields of [scheduled, blocked, { ...blocked, draft: true }]) {
       updatePost.mockReset().mockRejectedValueOnce(new HttpError('Disk full', 500)).mockImplementation(answer)
       const page = await open(fields, space)
