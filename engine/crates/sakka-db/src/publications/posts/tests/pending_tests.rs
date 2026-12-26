@@ -61,12 +61,17 @@ async fn a_schedule_that_is_due_while_another_revision_is_published_keeps_waitin
     let (p, a, first) = fixture().await;
     let saved = save_b(&p, &a, &first).await;
     let request = schedule_request(&saved.draft_revision);
-    schedule_post(&p, a.grant(), &first.post_id, request)
+    let stored = schedule_post(&p, a.grant(), &first.post_id, request.clone())
         .await
         .unwrap();
     let op = enqueue_post(&p, a.grant(), &first.post_id, "1", &request_id())
         .await
         .unwrap();
+    // Asking again for what is stored is no conflict.
+    let same = schedule_post(&p, a.grant(), &first.post_id, request)
+        .await
+        .unwrap();
+    assert_eq!(same.version, stored.version);
     let now = "2026-10-28T12:00:00Z".parse().unwrap();
     assert_eq!(dispatch_due_posts(&p, now).await.unwrap(), 0);
     let schedule = || async {
@@ -116,5 +121,26 @@ async fn a_post_gets_no_time_while_it_is_published() {
     schedule_post(&p, a.grant(), &first.post_id, schedule_request("1"))
         .await
         .unwrap();
+    cleanup(p).await;
+}
+
+/// The build that withdraws the post ends after the time was stored.
+#[tokio::test]
+async fn a_post_gets_no_time_while_it_is_withdrawn() {
+    let (p, a, first) = fixture().await;
+    super::public_output_tests::publish(&p, &a, &first.post_id, "1", "initial").await;
+    let op = enqueue_unpublish(&p, a.grant(), &first.post_id, 1, &request_id())
+        .await
+        .unwrap();
+    let schedule = || schedule_post(&p, a.grant(), &first.post_id, schedule_request("1"));
+    let result = schedule().await;
+    assert!(
+        matches!(result, Err(DocumentError::PublishingInProgress)),
+        "{result:?}"
+    );
+    crate::publications::terminal(&p, &op.id, "failed", "test")
+        .await
+        .unwrap();
+    schedule().await.unwrap();
     cleanup(p).await;
 }

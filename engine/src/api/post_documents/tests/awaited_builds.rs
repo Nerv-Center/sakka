@@ -1,5 +1,5 @@
 //! Actions that are refused because a publication of the post waits. It can wait
-//! without a build, and only another request starts one.
+//! without a build, and the refusal requests one.
 use super::draft_actions::{fixture, make_live};
 use super::*;
 use crate::api::rbac_http_test::put_request;
@@ -362,6 +362,23 @@ async fn fill_queue(pool: &sakka_db::Pool) {
             .await
             .unwrap();
     }
+}
+
+/// The build that runs takes what waits as well.
+#[tokio::test]
+async fn a_refusal_requests_no_build_while_one_runs() {
+    use crate::api::post_documents::errors::request_awaited_build;
+    let waiting = Waiting::new().await;
+    let queue = &waiting.state.build_queue;
+    // The build that runs waits for this one.
+    let output = waiting._tmp.path().join("public");
+    let held = crate::publication::BuildGeneration::begin(&output).unwrap();
+    queue.build_background();
+    let refusal = sakka_db::post_documents::DocumentError::PublishingInProgress;
+    assert!(request_awaited_build(queue, &refusal));
+    assert_eq!(queue.requested(), 1);
+    drop(held);
+    assert_eq!(waiting.publications().await.0, 0);
 }
 
 #[tokio::test]

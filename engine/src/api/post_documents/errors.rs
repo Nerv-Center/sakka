@@ -146,13 +146,14 @@ impl From<DocumentError> for AuthoringError {
 /// Request the build of the publications that a write was refused for, and say
 /// whether it was refused for any. They can wait without a build: the worker
 /// stops when it cannot open the output, and the refused write requests none.
+/// A build that runs goes on to what waits, so none is requested then.
 /// Pass only a refusal that somebody who may write the post gets.
 pub(crate) fn request_awaited_build(queue: &Arc<BuildQueue>, refusal: &DocumentError) -> bool {
     let awaited = matches!(
         refusal,
         DocumentError::PublishingInProgress | DocumentError::QueueFull
     );
-    if awaited {
+    if awaited && !queue.is_running() {
         queue.build_background();
     }
     awaited

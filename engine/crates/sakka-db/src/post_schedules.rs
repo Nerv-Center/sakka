@@ -231,8 +231,8 @@ pub async fn schedule_post_audited(
     if current.as_ref().map(|r| r.version) != expected {
         return Err(DocumentError::Conflict);
     }
-    // The build would make the post public, or remove it, before the time that
-    // is stored here.
+    // The build of that publication would publish or withdraw the post before
+    // the time that is stored here.
     if crate::post_documents::publishing_in(&mut tx, post).await? {
         return Err(DocumentError::PublishingInProgress);
     }
