@@ -190,8 +190,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         if (!dirty.value && !pendingSave.value) await removeStored(handler.state().key)
       } else {
         if (result.code === 'conflict') conflict.value = true
-        failure.value = result.saved === 'unknown' ? { code: 'unconfirmed' }
-          : result.code === 'conflict' || result.code === 'address_in_use' || result.code === 'signed_out' || result.code === 'unresolved' || result.code === 'recovery' ? { code: result.code }
+        failure.value = result.code === 'signed_out' ? { code: 'signed_out' } : result.saved === 'unknown' ? { code: 'unconfirmed' }
+          : result.code === 'conflict' || result.code === 'address_in_use' || result.code === 'unresolved' || result.code === 'recovery' ? { code: result.code }
           : result.error ? { code: 'server', detail: toErrorMessage(result.error) } : { code: 'transport' }
       }
       return result

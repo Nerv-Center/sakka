@@ -38,6 +38,8 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
   recoveryStore.scopeToken(key)
   if ((baseRevision !== null && !validSavedRevision(baseRevision)) || (key.target.kind === 'draft') !== (baseRevision === null)) throw new RecoveryError('invalid_record')
   let pending: SaveFlight | undefined, token: number | undefined, busy = false, disposed = false
+  /** Whether `pending` has gone out before, so the server may have stored it. */
+  let attempted = false
   function assertScope(expected = token): void {
     if (disposed) throw new RecoveryError('scope')
     recoveryStore.scopeToken(key, expected)
@@ -125,8 +127,9 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
       // slug, so it releases the request without marking a revision conflict.
       const addressInUse = code === 'address_in_use'
       const conflict = !addressInUse && (status === 409 || code === 'conflict')
-      // The server checks the session before any write, so a 401 saved nothing.
+      // The server checks the session before any write, so a 401 saved nothing. An earlier attempt may have, so that request is kept.
       const signedOut = status === 401
+      if (signedOut && attempted) return failed('signed_out', 'unknown', error, await retain())
       if (conflict || addressInUse || signedOut || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
         let retained: RecoveryOutcome
         try { retained = track(await recoveryStore.rejectSave(key, flight, currentRecord())) }
@@ -136,7 +139,7 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
         return failed(conflict ? 'conflict' : addressInUse ? 'address_in_use' : signedOut ? 'signed_out' : 'rejected', false, error, retained)
       }
       return failed('transport', 'unknown', error, await retain())
-    } finally { busy = false }
+    } finally { busy = false; attempted = attempted || sent }
   }
   return {
     state() { assertScope(); return { key: structuredClone(key), baseRevision, busy, pending: pending ? structuredClone(pending) : undefined } },
@@ -149,17 +152,18 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
       try {
         if (disposed) throw new RecoveryError('scope')
         token = recoveryStore.scopeToken(key)
+        // Before any wait: `mode` was chosen for this text.
+        const requested = session.snapshot()
         const stored = await recoveryStore.readRecovery(key)
         assertScope()
         if (stored.record?.pendingSave) return failed('unresolved', 'unknown')
-        const requested = session.snapshot()
         validateRecoveryRecord({ version: 1, baseRevision, snapshot: requested })
         const flight: SaveFlight = { requestId, target: structuredClone(key.target), requested, expectedRevision: baseRevision,
           ...(creation === undefined ? {} : { creation: structuredClone(creation) }),
           ...(mode === undefined ? {} : { mode: { ...mode } }) }
         validateSaveFlight(flight)
         if (options.requireCreationContext && key.target.kind === 'draft' && !creation) return failed('invalid_request', false)
-        pending = flight
+        pending = flight; attempted = false
       } catch (error) { return failed(error instanceof RecoveryError && error.code === 'scope' ? 'scope' : 'invalid_request', false, error) }
       finally { busy = false }
       return execute()
@@ -178,7 +182,7 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
         if (!same(record.pendingSave.target, key.target) || baseRevision !== record.baseRevision
           || current.revision < record.snapshot.revision
           || (current.revision === record.snapshot.revision && !same(current, record.snapshot))) return failed('invalid_request', false)
-        pending = structuredClone(record.pendingSave)
+        pending = structuredClone(record.pendingSave); attempted = true
       } catch (error) { return failed(error instanceof RecoveryError && error.code === 'scope' ? 'scope' : 'invalid_request', false, error) }
       finally { busy = false }
       return execute()

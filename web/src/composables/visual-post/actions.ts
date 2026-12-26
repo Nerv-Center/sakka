@@ -35,6 +35,8 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
   const gate = transport.gate
   const busy = ref(false), failure = shallowRef<ActionFailure | null>(null), notice = shallowRef<ActionNotice | null>(null), operation = shallowRef<PublicationOperation>(), pending = shallowRef<PendingAction>()
   const removing = ref(false), removed = ref(false)
+  /** The draft revision of the last publish or schedule that the server accepted; a new object for each. */
+  const taken = shallowRef<{ revision: string }>()
   let disposed = false, statusEpoch = 0, statusTimer: ReturnType<typeof setTimeout> | undefined
   /** The status check that stopped because the author is signed out; `resumeStatus` runs it again. */
   let pausedStatus: (() => Promise<void>) | undefined
@@ -116,10 +118,12 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
           : flight.kind === 'unpublish' ? (transport.unpublish ?? unpublishPostDocument)(flight.postId, flight.requestId, flight.expectedLiveVersion)
           : (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options))
         if (disposed) return
+        if (flight.kind === 'publish') taken.value = { revision: flight.revision }
         trackPublication(flight, result)
       } else {
         const result = await gate(() => (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId))
         if (disposed) return
+        taken.value = { revision: flight.revision }
         if (owner.saved.value?.postId === flight.postId) owner.setSchedule(result)
         notice.value = { action: 'schedule', state: 'scheduled', dueAt: result.dueAt }
         void refreshStatus(flight.postId)
@@ -193,6 +197,6 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     pausedStatus = undefined
     if (paused && !disposed) void paused()
   }
-  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string, replaced?: string | null) => begin('schedule', dueAt, undefined, replaced), retry, cancelSchedule, resumeStatus,
+  return { busy, failure, notice, operation, pending, removing, removed, taken, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string, replaced?: string | null) => begin('schedule', dueAt, undefined, replaced), retry, cancelSchedule, resumeStatus,
     dispose() { disposed = true; stopStatus() } }
 }

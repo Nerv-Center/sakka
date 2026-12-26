@@ -8,6 +8,7 @@ import { createDocumentActions, type ActionFailure, type ActionNotice, type Publ
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
+import { createExplicitSave } from '../../composables/visual-post/explicit-save'
 import { createSessionGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState, type BrowserCopy } from '../../composables/visual-post/header-state'
@@ -55,7 +56,7 @@ const props = defineProps<{ userId: string; author: string; username: string; sp
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined, scheduleUnseen?: boolean] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
-const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
+const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>(), explicit = shallowRef<ReturnType<typeof createExplicitSave>>()
 const writing = ref<InstanceType<typeof WritingEditor>>()
 const { t, dateLocale } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
@@ -172,7 +173,7 @@ const binding = computed(() => document.value?.tableSources.find(value => value.
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
 const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
-/** How long leaving waits for saves. */
+/** How long leaving and signing out wait for saves. */
 const SAVE_BEFORE_LEAVING_MS = 3_000
 /** One edit session per mount: every save from this editor names it. */
 const editSession = crypto.randomUUID()
@@ -202,89 +203,18 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
     : !category.value ? { key: publishing ? 'save.categoryBeforePublishing' : 'save.categoryBeforeSaving' } : null
 }
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
-/** A save the author asked for: the text and the schedule they had before them. */
-type WantedSave = { revision: number; schedule: string | null }
-/** The last of them, until it goes out. */
-let wanted: WantedSave | undefined
-let sending: Promise<void> | undefined
-/** Save draft, Ctrl+S and Retry. */
+/** Save draft, Ctrl+S and Retry. Also when signed out: the save then goes out once this page's author is back. */
 async function save() {
   const current = owner.value
   // Read before any wait: the answer of a running save can bring a schedule the author has not seen.
   const schedule = current?.knownSchedule() ?? null
   await settled()
-  // Signed out: only the same author signing back in (`signedIn`) may send this text.
-  if (!active || !current || signingOut.value || signedOut.value) return
-  wanted = { revision: current.session.snapshot().revision, schedule }
-  await sendWanted(current, true)
-}
-/** `again`: also sends a request that got no answer once more, which `wanted` otherwise waits for. */
-function sendWanted(current: VisualPostDocument, again = false) { return sending ??= sendEach(current, again) }
-async function sendEach(current: VisualPostDocument, again: boolean) {
-  try {
-    // First, so that `sending` is set before it ends below.
-    await settled()
-    let waited = false, acted = false
-    if (again && !current.busy.value && current.pendingSave.value) { waited = true; await sendAgain(current) }
-    for (; wanted; waited = true) {
-      while (current.busy.value || actions.value?.busy.value) {
-        waited = true; acted ||= !current.busy.value
-        await (current.busy.value ? current.saveEnded() : actionEnded()); await settled()
-      }
-      // Sent by `signedIn` once the same author is back.
-      if (signedOut.value) return
-      // Nothing to save after a publish or schedule of this text. A discard or restore that started during the wait replaces it.
-      if (!active || signingOut.value || (acted && !current.dirty.value && tookText()) || (waited && operationBlocked.value)) { wanted = undefined; return }
-      if (!wanted || current.pendingSave.value) return
-      const { revision, schedule } = wanted
-      wanted = undefined
-      // Text typed since is unfinished: it is saved, but the schedule keeps its text and the page says so.
-      await saveExplicitly(current, revision === current.session.snapshot().revision ? schedule : null)
-    }
-  } finally { sending = undefined }
-}
-/** Resolves once no publish, schedule or other action is running. */
-function actionEnded() {
-  return new Promise<void>(resolve => { const stop = watch(() => !!actions.value?.busy.value, busy => { if (!busy) { stop(); resolve() } }, { flush: 'sync' }) })
-}
-/** Whether the action that just ended published or scheduled the saved text. A failed one can leave an earlier notice. */
-function tookText() {
-  const done = actions.value?.failure.value ? null : actions.value?.notice.value
-  return done?.action === 'publish' || (done?.action === 'schedule' && done.state === 'scheduled')
-}
-/** `schedule`: the version of the schedule that gets this text. */
-async function saveExplicitly(current: VisualPostDocument, schedule: string | null) {
-  const missing = missingLocation('saving')
-  if (missing) { feedback.value = missing; return }
+  if (!active || !current || signingOut.value) return
   feedback.value = null
-  const { revision } = current.session.snapshot()
-  answered(current, await current.save(creation(), 'explicit', schedule), { revision, schedule })
+  await explicit.value?.ask(schedule)
 }
-/** Sends the request that got no answer once more. */
-async function sendAgain(current: VisualPostDocument) {
-  const request = current.pendingSave.value
-  feedback.value = null
-  const result = await current.retry()
-  answered(current, result, request?.mode?.kind === 'explicit' ? { revision: request.requested.revision, schedule: request.mode.expectedScheduleVersion ?? null } : undefined)
-  return result
-}
-/**
- * `explicit`: what an explicit save asked for. When the session had ended, it is wanted again, for `signedIn` to send. A wanted
- * save that asks for no more than a confirmed one is done, and so is one whose request was refused.
- */
-function answered(current: VisualPostDocument, result: SaveResult | undefined, explicit?: WantedSave) {
-  reportSaved(result)
-  if (result?.kind === 'failed' && result.code === 'signed_out' && signedOut.value) wanted ??= explicit
-  if (!wanted || !result) return
-  if (result.kind !== 'saved' ? result.code !== 'signed_out' && !current.pendingSave.value : explicit?.schedule === wanted.schedule && result.ack.localRevision >= wanted.revision) wanted = undefined
-}
-/** Sends the request that got no answer once more, then the save the author asked for in the meantime. Returns the last answer. */
-async function retrySave(current: VisualPostDocument) {
-  const result = await sendAgain(current)
-  if (result?.kind !== 'saved' || !wanted) return result
-  await sendWanted(current)
-  return current.lastResult.value
-}
+/** Sends the save without an answer once more. */
+async function retrySave() { feedback.value = null; return explicit.value?.resend() }
 /** Tells the page about a confirmed save, so its address follows the saved post. */
 function reportSaved(result: SaveResult | undefined) {
   if (!active || result?.kind !== 'saved' || !owner.value) return
@@ -331,9 +261,9 @@ async function signedIn() {
   if (current.failure.value?.code === 'signed_out') current.clearFailure()
   preview.value?.invalidate()
   actions.value?.resumeStatus()
-  if (current.pendingSave.value) await retrySave(current)
-  else if (wanted) await sendWanted(current)
-  else if (current.dirty.value) await automatic.value?.flush()
+  // A save the author asked for goes out by itself now.
+  if (current.pendingSave.value) await retrySave()
+  else if (current.dirty.value && !explicit.value?.unsent.value) await automatic.value?.flush()
 }
 watch(signedOutReason, (reason, before) => {
   if (!reason) { signedOutDialog.value = false; otherUser.value = null; return }
@@ -521,6 +451,7 @@ function restoreNotice(message: PageMessage) {
 /** Has the page opened anew on `latest`. A schedule the author has not seen, or was told about just now, counts as unseen there. */
 function reopen(current: VisualPostDocument, latest: PostDocumentState | undefined) {
   const version = latest?.schedule?.version
+  explicit.value?.forget()
   emit('restored', latest, version !== undefined && (current.missedSchedule.value || version !== current.knownSchedule()))
 }
 async function restore(source: { publishedVersion: number } | { draftSlot: number }) {
@@ -593,7 +524,7 @@ async function remove() {
   if (!window.confirm(t(owner.value.dirty.value ? 'confirm.deleteUnsaved' : 'confirm.delete'))) return
   closeModal(); await actions.value.remove()
 }
-watch(() => actions.value?.removed.value, removed => { if (active && removed) emit('back') })
+watch(() => actions.value?.removed.value, removed => { if (active && removed) { explicit.value?.forget(); emit('back') } })
 async function tableSource(id: string) {
   selectedBinding.value = id; modal.value = 'tableSource'; sourceInfoError.value = ''
   if (signedOut.value) return
@@ -643,7 +574,7 @@ async function compare(mode: 'draft' | 'outside', note = '') {
   if (!active || owner.value !== current || operationBlocked.value) return
   // A post opened from its file has no saved record to compare until this editor saves it.
   if (!current.saved.value) await save()
-  else if (current.pendingSave.value) await retrySave(current)
+  else if (current.pendingSave.value) { await retrySave(); await explicit.value?.sent() }
   else if (automaticReady.value && !composing()) await automatic.value?.flush()
   const saved = current.saved.value
   if (!active || owner.value !== current || !saved) return
@@ -659,7 +590,7 @@ async function discardChanges() {
     await settled(); await current.saveEnded()
     if (!active || owner.value !== current) return
     if (current.dirty.value || current.pendingSave.value) {
-      await (current.pendingSave.value ? retrySave(current) : saveExplicitly(current, null))
+      await (current.pendingSave.value ? retrySave() : explicit.value?.save(null))
       if (!active || owner.value !== current || current.dirty.value || current.pendingSave.value) return
     }
     const saved = current.saved.value
@@ -713,14 +644,11 @@ async function answer(go: boolean) {
   open.resolve(go)
 }
 /** The logout goes ahead and will clear every browser copy: stop writing them, and stop saving. */
-function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
-/**
- * Waits for the save the author asked for and then for `rest`, which saves what is left, but not for a server that does not
- * answer: the browser copy holds the text.
- */
+function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true; explicit.value?.forget() }
+/** Waits for the save the author asked for and for `rest`, which saves what is left, but not for a server that does not answer. */
 async function savedBeforeLeaving(rest: () => Promise<unknown> | undefined) {
   await settled()
-  const saves = async () => { await sending; await rest() }
+  const saves = async () => { await explicit.value?.sent(); await rest(); await explicit.value?.sent() }
   let timer: ReturnType<typeof setTimeout> | undefined
   try { await Promise.race([saves(), new Promise(resolve => { timer = setTimeout(resolve, SAVE_BEFORE_LEAVING_MS) })]) }
   finally { clearTimeout(timer) }
@@ -743,10 +671,10 @@ async function canSignOut() {
   if (pendingAnswer) return pendingAnswer
   const current = owner.value
   await savedBeforeLeaving(() => !current || !automaticReady.value || composing() ? undefined
-    : current.pendingSave.value ? retrySave(current) : current.dirty.value ? automatic.value?.flush() : undefined)
+    : current.pendingSave.value ? retrySave() : current.dirty.value ? automatic.value?.flush() : undefined)
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
-  return current && (current.dirty.value || current.pendingSave.value) ? ask('signOut') : true
+  return current && (current.dirty.value || current.pendingSave.value || explicit.value?.unsent.value) ? ask('signOut') : true
 }
 function beforeUnload(event: BeforeUnloadEvent) {
   const current = owner.value
@@ -780,7 +708,15 @@ onMounted(async () => {
       onSucceeded: postId => gate.run(() => getPostDocument(postId)).then(current.updateStatus), onReplaced: openReplaced })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
-      retry: () => retrySave(current) })
+      retry: retrySave })
+    explicit.value = createExplicitSave(current, { signedOut: () => signedOut.value, taken: () => actions.value?.taken.value, settled, answered: reportSaved,
+      // A deletion that the server has not confirmed leaves the post open, and its text can be saved.
+      free: () => !operationBusy.value && !signingOut.value && !actions.value?.busy.value && !actions.value?.removed.value && !(actions.value?.removing.value && !actions.value.pending.value),
+      creation: () => {
+        const missing = missingLocation('saving')
+        if (missing) feedback.value = missing
+        return missing ? undefined : creation()
+      } })
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing, gate: gate.run })
     window.addEventListener('beforeunload', beforeUnload)
     window.addEventListener('focus', signedIn)
@@ -788,7 +724,7 @@ onMounted(async () => {
   finally { if (active) loading.value = false }
 })
 onBeforeUnmount(() => {
-  active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose()
+  active = false; automatic.value?.dispose(); explicit.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose()
   const closed = Promise.resolve(owner.value?.dispose()).catch(() => {})
   // An open question is answered once the last copy is written, so a logout waiting on it clears that copy too.
   question.value?.resolve(closed.then(() => true))
