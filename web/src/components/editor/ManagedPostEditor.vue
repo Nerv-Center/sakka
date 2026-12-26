@@ -48,11 +48,11 @@ import ConfirmModal from '../ui/ConfirmModal.vue'
  * `author` is the name shown for the user the page was opened for, `username` their username.
  * `defaultLicense`: the name of the licence a post without one gets, from the space or the site.
  * `draftSalt`: for a post opened from a file, the salt its `draftSessionId` is derived from (`fileDraftSession`).
- * `scheduledMeanwhile`: whether `initial` is a restored version that a waiting schedule does not publish; the page says so once.
+ * `scheduleUnseen`: the author has not seen the schedule of `initial`, as after a restore whose answer brought it.
  */
 const props = defineProps<{ userId: string; author: string; username: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
-  draftSessionId: string; draftSalt?: string | null; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string }; scheduledMeanwhile?: boolean }>()
-const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined, scheduledMeanwhile?: boolean] }>()
+  draftSessionId: string; draftSalt?: string | null; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string }; scheduleUnseen?: boolean }>()
+const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined, scheduleUnseen?: boolean] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
@@ -61,7 +61,7 @@ const { t, dateLocale } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
 /** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
 type PageMessage = { key: PageKey; detail?: string }
-const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(props.scheduledMeanwhile ? { key: 'save.scheduledMeanwhile' } : null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'unpublish' | 'tableSource' | 'compare'>(null)
+const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'unpublish' | 'tableSource' | 'compare'>(null)
 /** The slug the author typed for a post never saved; `null` while its address follows the title. */
 const typedSlug = ref<string | null>(null), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
@@ -200,10 +200,21 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
     : !category.value ? { key: publishing ? 'save.categoryBeforePublishing' : 'save.categoryBeforeSaving' } : null
 }
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
+/** Whether an explicit save waits for the running one. Leaving and signing out withdraw it. */
+let queued = false
 async function save(retry = false) {
   await settled(); if (!active || !owner.value || signingOut.value) return
   // Signed out: only the same author signing back in (`signedIn`) may send this text.
   if (signedOut.value) return
+  if (!retry && owner.value.busy.value && !operationBlocked.value) {
+    if (queued) return
+    queued = true
+    while (queued && owner.value.busy.value) { await owner.value.saveEnded(); await settled() }
+    if (!queued) return
+    queued = false
+    // The header offers Retry for a save that got no answer.
+    if (operationBlocked.value || owner.value.pendingSave.value) return
+  }
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
@@ -213,13 +224,8 @@ async function save(retry = false) {
 function reportSaved(result: SaveResult | undefined) {
   if (!active || result?.kind !== 'saved' || !owner.value) return
   automatic.value?.saveSucceeded()
-  reportSchedule(owner.value)
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
-/** After a confirmed save: says when the post waits for a time set elsewhere, which publishes it without this text. */
-function reportSchedule(current: VisualPostDocument) { if (current.missedSchedule.value) feedback.value = { key: 'save.scheduledMeanwhile' } }
-/** Without its schedule the post has nothing to include text in, so an earlier notice about that goes. */
-function cancelSchedule() { feedback.value = null; void actions.value?.cancelSchedule() }
 function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
 /**
  * Saves the post file in this tab, its settings and body, as the server would store it. When the file cannot be
@@ -422,10 +428,8 @@ async function move(to: AddressInput): Promise<boolean> {
   try {
     if (current.pendingSave.value || current.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return false }
     if (!current.saved.value || current.dirty.value) {
-      feedback.value = null
       const result = await current.save(creation())
       if (result?.kind !== 'saved') return false
-      reportSchedule(current)
     }
     const saved = current.saved.value!
     const result = await gate.run(() => movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug))
@@ -452,7 +456,7 @@ async function restore(source: { publishedVersion: number } | { draftSlot: numbe
   operationBusy.value = true
   const localRevision = current.snapshot.value.revision
   try {
-    const result = await gate.run(() => restorePostVersion(saved.postId, saved.draftRevision, source, saved.schedule?.version))
+    const result = await gate.run(() => restorePostVersion(saved.postId, saved.draftRevision, source, current.knownSchedule()))
     if (!active) return
     if (current.snapshot.value.revision !== localRevision) { restoreNotice({ key: 'save.restoredKeptLocal' }); return }
     if (!await current.resolveConflict(result)) { restoreNotice({ key: 'save.restoredReopen' }); return }
@@ -553,11 +557,6 @@ const saveReason = computed(() => {
 /** Why the publish button does nothing right now: the save reasons, then uploads, then nothing new to publish. */
 const publishReason = computed(() => saveReason.value
   || (!owner.value || signedOut.value ? '' : uploading.value > 0 ? t('header.reasonUploads', uploading.value) : nothingToPublish.value ? t('header.reasonNoChanges') : ''))
-/** Resolves once no save of this document is running. */
-function saveSettled(current: VisualPostDocument) {
-  if (!current.busy.value) return Promise.resolve()
-  return new Promise<void>(resolve => { const stop = watch(() => current.busy.value, busy => { if (!busy) { stop(); resolve() } }) })
-}
 const isConflict = (reason: unknown) => reason instanceof HttpError && reason.code === 'conflict'
 /**
  * Opens the draft beside the live post. Sends the waiting change first, without adding a version, so "Your draft"
@@ -566,7 +565,7 @@ const isConflict = (reason: unknown) => reason instanceof HttpError && reason.co
 async function compare(mode: 'draft' | 'outside', note = '') {
   const current = owner.value
   if (!active || !current || operationBlocked.value || (!current.saved.value && !props.file)) return
-  await settled(); await saveSettled(current)
+  await settled(); await current.saveEnded()
   if (!active || owner.value !== current || operationBlocked.value) return
   // A post opened from its file has no saved record to compare until this editor saves it.
   if (!current.saved.value) await save()
@@ -583,7 +582,7 @@ async function discardChanges() {
   if (!active || !current || operationBlocked.value) return
   operationBusy.value = true
   try {
-    await settled(); await saveSettled(current)
+    await settled(); await current.saveEnded()
     if (!active || owner.value !== current) return
     if (current.dirty.value || current.pendingSave.value) {
       await save(!!current.pendingSave.value)
@@ -640,8 +639,9 @@ async function answer(go: boolean) {
   open.resolve(go)
 }
 /** The logout goes ahead and will clear every browser copy: stop writing them, and stop saving. */
-function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
+function stopForSignOut() { queued = false; owner.value?.stopRecovery(); signingOut.value = true }
 async function canLeave() {
+  queued = false
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
   await settled()
@@ -656,6 +656,7 @@ async function canLeave() {
  * first when they can be, and the author is asked otherwise. Copies stop only in `stopForSignOut`.
  */
 async function canSignOut() {
+  queued = false
   if (signingOut.value) return true
   if (pendingAnswer) return pendingAnswer
   await settled()
@@ -679,7 +680,7 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: openedDocument, gate: gate.run,
+      initial: props.initial, scheduleUnseen: props.scheduleUnseen, document: openedDocument, gate: gate.run,
       // A sign-out in another tab removes the salt; each copy written puts it back, so this post finds the copy when it is opened again.
       restoreCopyKey: !props.initial && props.draftSalt ? () => restoreFileDraftSalt(props.userId, props.draftSalt!) : undefined })
     // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
@@ -702,7 +703,7 @@ onMounted(async () => {
   finally { if (active) loading.value = false }
 })
 onBeforeUnmount(() => {
-  active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose()
+  active = false; queued = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose()
   const closed = Promise.resolve(owner.value?.dispose()).catch(() => {})
   // An open question is answered once the last copy is written, so a logout waiting on it clears that copy too.
   question.value?.resolve(closed.then(() => true))
@@ -728,6 +729,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="retryAction" @discard="discardRestored" />
+          <div v-if="owner.missedSchedule.value" class="editor-notice" role="status"><span>{{ t('save.scheduledMeanwhile') }}</span></div>
           <div v-if="outsideChange" class="editor-notice" role="status">
             <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
           </div>
@@ -746,7 +748,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
-      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="openSchedule" @cancel-schedule="cancelSchedule" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="openSchedule" @cancel-schedule="actions?.cancelSchedule()" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>

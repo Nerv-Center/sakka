@@ -63,9 +63,9 @@ describe('the schedule a save knows', () => {
   const schedule = (version: string, savedRevision: string, state: 'waiting' | 'cancelled' = 'waiting') => ({ version, savedRevision, state, dueAt: '2030-01-01T00:00:00Z', operationId: null })
   const open = (initial: PostDocumentState | undefined, transport: (flight: SaveFlight) => Promise<PostDocumentState>, storage = memoryStorage()) => useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog',
     target: initial ? { kind: 'post', postId: ids.post } : { kind: 'draft', draftSessionId: ids.draft }, ...(initial ? { initial } : { document: documentFixture() }), recovery: createRecoveryStore(storage), transport })
-  it('names the schedule last loaded or saved here, and none for a new post', async () => {
+  it('names the schedule it opened with or said it missed, and none for a new post', async () => {
     const attempts: SaveFlight[] = []
-    const answers = [null, schedule('2', '2'), schedule('2', '3')]
+    const answers = [null, schedule('2', '1'), schedule('2', '3')]
     const owner = await open(undefined, async flight => { attempts.push(flight); return { ...postFixture(flight.requested.document, String(attempts.length)), schedule: answers[attempts.length - 1]! } })
     for (const summary of ['One', 'Two', 'Three']) { owner.editMetadata({ summary }); await owner.save({ category: 'journal', slug: 'a-story' }) }
     expect(attempts.map(flight => flight.mode)).toEqual([{ kind: 'explicit', editSession: 'test-session' }, { kind: 'explicit', editSession: 'test-session' },
@@ -76,7 +76,7 @@ describe('the schedule a save knows', () => {
     expect(attempts[3]!.mode?.expectedScheduleVersion).toBe('7')
     await loaded.dispose()
   })
-  it('resends the identical request after the tab learned another schedule and reopened', async () => {
+  it('says that a save sent again did not reach the schedule the page opened with', async () => {
     const attempts: SaveFlight[] = [], storage = memoryStorage()
     const first = await open({ ...postFixture(), schedule: schedule('1', '1') }, async flight => { attempts.push(flight); throw new TypeError('Connection lost') }, storage)
     first.editMetadata({ summary: 'Mine' }); await first.save({ category: 'journal', slug: 'a-story' })
@@ -95,7 +95,7 @@ describe('the schedule a save knows', () => {
     ['an explicit save the schedule took', 'explicit', schedule('2', '2'), false],
     ['an explicit save beside a cancelled schedule', 'explicit', schedule('2', '1', 'cancelled'), false],
     ['an explicit save of a post with no schedule', 'explicit', null, false],
-    ['an automatic save', 'automatic', schedule('2', '1'), false],
+    ['an automatic save', 'automatic', schedule('2', '1'), true],
   ] as const)('says whether the waiting schedule lacks the text after %s', async (_, kind, answered, missed) => {
     const owner = await open(postFixture(), async flight => ({ ...postFixture(flight.requested.document, '2'), schedule: answered }))
     owner.editMetadata({ summary: 'Mine' })

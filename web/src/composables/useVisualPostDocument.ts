@@ -2,12 +2,12 @@
  * Managed article ownership, durable recovery and captured saves. Views never own persistence state.
  * The browser keeps a copy of the article only while it differs from the server or a save is pending.
  */
-import { computed, readonly, ref, shallowRef } from 'vue'
+import { computed, readonly, ref, shallowRef, watch } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
 import { createRecoveryStore, RecoveryError, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
 import { RECOVERY_PURGE_CHANNEL } from '../editor/visual/recovery-purge'
-import { createSaveFlightHandler, scheduleLacksDraft, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveMode, type SaveResult } from '../editor/visual/save-flight'
+import { createSaveFlightHandler, scheduleLacksDraft, type PostDocumentState, type PostSchedule, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveMode, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
 import type { Gate } from './visual-post/session-gate'
@@ -17,11 +17,12 @@ import type { Gate } from './visual-post/session-gate'
  * `restoreCopyKey` runs before each browser copy is written. A post opened from a file puts back the salt its draft
  * id is derived from, which a sign-out in another tab removes; it answers false when the copy would not be found
  * again, and the copy then counts as kept in this tab only.
+ * `scheduleUnseen`: the writer has not seen the schedule of `initial`.
  */
 export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
-  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean }
-/** The server's answer to a save, and the kind of the request it answers. */
-type Acknowledged = { state: PostDocumentState; kind: SaveKind }
+  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean; scheduleUnseen?: boolean }
+/** The server's answer to a save, and whether that save was an explicit one. */
+type Acknowledged = { state: PostDocumentState; explicit: boolean }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
 export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
@@ -52,8 +53,14 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** A restored copy no one has edited yet: the page must not send it on its own. */
   const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
-  /** Whether the last save was explicit and left a waiting schedule on older text, because this tab did not know that schedule. */
+  /** The version of the schedule the writer has seen. An explicit save moves only that one to its text. */
+  let knownSchedule = options.scheduleUnseen ? undefined : options.initial?.schedule?.version
+  /** Whether a schedule the writer had not seen waits to publish the post without its latest text. */
   const missedSchedule = ref(false)
+  watch(saved, state => {
+    if (!state?.schedule || !scheduleLacksDraft(state)) missedSchedule.value = false
+    else if (state.schedule.version !== knownSchedule) { knownSchedule = state.schedule.version; missedSchedule.value = true }
+  }, { flush: 'sync', immediate: true })
   const lastResult = shallowRef<SaveResult>(), recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
@@ -71,7 +78,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     baseRevision: reported?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => {
       const send = options.transport ?? (flight => saveDocumentFlight(options.space, flight))
-      const state = await options.gate(() => send(flight)); acknowledged = { state, kind: flight.mode?.kind ?? 'explicit' }; return state
+      const state = await options.gate(() => send(flight)); acknowledged = { state, explicit: flight.mode?.kind !== 'automatic' }; return state
     } })
   function syncRequest() { if (!disposed && !stopped) { const state = handler.state(); target.value = state.key.target; pendingSave.value = state.pending ?? pendingSave.value } }
   async function flushRecovery(): Promise<RecoveryOutcome> {
@@ -154,13 +161,12 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
   function saveMode(kind: SaveKind): SaveMode {
-    const known = target.value.kind === 'post' ? saved.value?.schedule?.version : undefined
-    return { kind, editSession: options.editSession, ...(known === undefined ? {} : { expectedScheduleVersion: known }) }
+    return { kind, editSession: options.editSession, ...(knownSchedule === undefined ? {} : { expectedScheduleVersion: knownSchedule }) }
   }
   async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
     if (disposed || stopped || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
-    busy.value = true; failure.value = null; acknowledged = undefined; missedSchedule.value = false
+    busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
         : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, saveMode(kind))
@@ -174,9 +180,9 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         // The transport set it while the save ran, which the compiler does not follow.
         const answer = acknowledged as Acknowledged | undefined
         if (answer) {
-          const { state } = answer
-          saved.value = state
-          missedSchedule.value = answer.kind === 'explicit' && scheduleLacksDraft(state)
+          saved.value = answer.state
+          // A save sent again can name an older schedule than the one the writer has seen.
+          if (answer.explicit && scheduleLacksDraft(answer.state)) missedSchedule.value = true
         }
         snapshot.value = session.snapshot()
         conflict.value = false; recovered.value = false
@@ -246,9 +252,20 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (disposed || !current || state.postId !== current.postId) return
     saved.value = { ...current, status: state.status, liveVersion: state.liveVersion, publishedRevision: state.publishedRevision, schedule: state.schedule, addressFollowsTitle: state.addressFollowsTitle }
   }
+  /** Takes the schedule an action of this tab set or cancelled, which the writer therefore knows. */
+  function setSchedule(schedule: PostSchedule) {
+    if (disposed || !saved.value) return
+    knownSchedule = schedule.version
+    saved.value = { ...saved.value, schedule }
+  }
+  /** Resolves once no save of this document is running. */
+  function saveEnded() {
+    if (!busy.value) return Promise.resolve()
+    return new Promise<void>(resolve => { const stop = watch(busy, running => { if (!running) { stop(); resolve() } }, { flush: 'sync' }) })
+  }
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, missedSchedule: readonly(missedSchedule), pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, setSchedule, saveEnded, knownSchedule: () => knownSchedule, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

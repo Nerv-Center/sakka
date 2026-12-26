@@ -17,7 +17,7 @@ import SignedOutPage from '../../components/editor/SignedOutPage.vue'
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
 const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string; status: PostDocumentState['status'] }>()
-const loading = ref(true), error = ref(''), signedOut = ref(false), legacy = ref(false), draftSessionId = ref(''), draftSalt = ref<string | null>(null), category = ref(''), editorKey = ref(0), defaultLicense = ref(''), scheduledMeanwhile = ref(false)
+const loading = ref(true), error = ref(''), signedOut = ref(false), legacy = ref(false), draftSessionId = ref(''), draftSalt = ref<string | null>(null), category = ref(''), editorKey = ref(0), defaultLicense = ref(''), scheduleUnseen = ref(false)
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 /** The Typst editor, loaded only for the notes, wiki pages and posts that open in it. */
 const typstEditor = shallowRef<Component>()
@@ -32,7 +32,7 @@ function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>)
 const scopeKey = computed(() => routeScope(route))
 let generation = 0, internalScope: string | undefined
 async function load() {
-  const epoch = ++generation; loading.value = true; error.value = ''; signedOut.value = false; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined; scheduledMeanwhile.value = false
+  const epoch = ++generation; loading.value = true; error.value = ''; signedOut.value = false; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined; scheduleUnseen.value = false
   // A 401 while loading shows the signed-out page in place of the post page, not the sign-in page.
   const release = keepPageOpenWhenSignedOut()
   try {
@@ -116,7 +116,7 @@ function saved(state: PostDocumentState) {
  * `lacksText`: a waiting schedule publishes the post without that draft's text, which the new editor then says.
  */
 async function restored(state: PostDocumentState | undefined, lacksText = false) {
-  if (state) { initial.value = markRaw(state); scheduledMeanwhile.value = lacksText; editorKey.value++; return }
+  if (state) { initial.value = markRaw(state); scheduleUnseen.value = lacksText; editorKey.value++; return }
   if (!route.params.slug) {
     // A new draft id, so the next editor reads no copy. The move is internal: no leave check, no second load.
     const query = { ...route.query, draft: crypto.randomUUID() }
@@ -193,7 +193,7 @@ onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutH
   <SignedOutPage v-if="signedOut" :space-name="current?.name ?? ''" />
   <section v-else-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
   <component :is="typstEditor" v-else-if="(legacy || liveSpace) && typstEditor && auth.user.value" :key="scopeKey" @missing="error = $event" />
-  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :username="auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :draft-salt="draftSalt" :initial="initial" :file="file" :lsp="lsp" :scheduled-meanwhile="scheduledMeanwhile" @back="back" @saved="saved" @restored="restored" />
+  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :username="auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :draft-salt="draftSalt" :initial="initial" :file="file" :lsp="lsp" :schedule-unseen="scheduleUnseen" @back="back" @saved="saved" @restored="restored" />
 </template>
 <style scoped>
 .gateway-state { min-height: 100dvh; padding: 48px; background: var(--admin-bg); color: var(--admin-fg); }

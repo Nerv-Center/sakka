@@ -77,6 +77,30 @@ it('reports a queued publication as a notice code', async () => {
   expect(actions.failure.value).toBeNull()
   actions.dispose(); await owner.dispose()
 })
+it('schedules in place of the schedule on screen, not one its own save brings', async () => {
+  const theirs = { version: '9', savedRevision: '1', state: 'waiting' as const, dueAt: '2030-01-01T12:00:00Z', operationId: null }
+  const schedule = vi.fn().mockRejectedValue(new HttpError('Schedule changed', 409, 'conflict'))
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()),
+    transport: async flight => ({ ...postFixture(flight.requested.document, '2'), schedule: theirs }) })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { gate: openGate, document: unchanged(owner), schedule })
+  owner.editMetadata({ summary: 'Mine' })
+  await actions.schedule('2030-02-01T12:00:00Z')
+  expect(schedule.mock.calls[0]!.slice(0, 3)).toEqual([ids.post, '2', null])
+  expect(owner.missedSchedule.value).toBe(true)
+  actions.dispose(); await owner.dispose()
+})
+it('knows the schedule it set, so typing after it brings no notice and Save draft moves it', async () => {
+  const own = { version: '1', savedRevision: '1', state: 'waiting' as const, dueAt: '2030-01-01T12:00:00Z', operationId: null }, flights: SaveFlight[] = []
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()),
+    transport: async flight => { flights.push(flight); return { ...postFixture(flight.requested.document, String(flights.length + 1)), schedule: own } } })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { gate: openGate, document: unchanged(owner), schedule: vi.fn().mockResolvedValue(own) })
+  await actions.schedule('2030-01-01T12:00:00Z')
+  owner.editMetadata({ summary: 'Typed' }); await owner.save({ category: 'journal' }, 'automatic')
+  expect(owner.missedSchedule.value).toBe(false)
+  owner.editMetadata({ summary: 'Done' }); await owner.save({ category: 'journal' })
+  expect(flights[1]!.mode?.expectedScheduleVersion).toBe('1')
+  actions.dispose(); await owner.dispose()
+})
 it('reports a scheduled publication with its due time and then its cancellation', async () => {
   const state = postFixture(documentFixture(), '7')
   state.schedule = { version: '3', savedRevision: '4', state: 'waiting', dueAt: '2026-11-01T12:00:00Z', operationId: null }

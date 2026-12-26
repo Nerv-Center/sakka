@@ -177,11 +177,11 @@ it('discarding restored changes of a never-saved draft opens a new empty draft w
   wrapper.unmount()
 })
 it('tells only the editor opened after a restore that the post was scheduled without its text', async () => {
-  const Stub = defineComponent({ name: 'ManagedPostEditor', props: { initial: Object, scheduledMeanwhile: Boolean }, emits: ['restored'], setup: (_, { expose }) => { expose({ canLeave: async () => true }); return () => h('div') } })
+  const Stub = defineComponent({ name: 'ManagedPostEditor', props: { initial: Object, scheduleUnseen: Boolean }, emits: ['restored'], setup: (_, { expose }) => { expose({ canLeave: async () => true }); return () => h('div') } })
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
   await router.push('/write/blog/journal/a-story'); await router.isReady()
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
-  const told = () => wrapper.findComponent(Stub).props('scheduledMeanwhile')
+  const told = () => wrapper.findComponent(Stub).props('scheduleUnseen')
   const restored = postFixture(documentFixture('Restored version'), '2')
   expect(told()).toBe(false)
   wrapper.findComponent(Stub).vm.$emit('restored', restored, true); await flushPromises()

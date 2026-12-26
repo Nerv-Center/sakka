@@ -1,5 +1,5 @@
 /** Publish, unpublish and schedule the exact saved head selected by the action; later typing stays private. */
-import { ref, shallowRef, watch } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { cancelPostSchedule, deletePostDocument, getPostDocument, getPostPublication, publishPostDocument, schedulePostDocument, unpublishPostDocument, type PublicationOperation } from '../../api/post-documents'
 import type { VisualPostDocument } from '../useVisualPostDocument'
 import type { PostDocumentState, SaveCreationContext } from '../../editor/visual/save-flight'
@@ -81,11 +81,6 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     }
     statusTimer = setTimeout(() => { void poll() }, 2000)
   }
-  /** Resolves once no save of this document is running. */
-  function saveEnded() {
-    if (!owner.busy.value) return Promise.resolve()
-    return new Promise<void>(resolve => { const stop = watch(owner.busy, busy => { if (!busy) { stop(); resolve() } }, { flush: 'sync' }) })
-  }
   /** Whether `revision` is still the server's draft. Gives a newer draft to `onReplaced`; a failed read is reported. */
   async function stillCurrent(postId: string, revision: string): Promise<boolean> {
     let latest: PostDocumentState
@@ -94,7 +89,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason), retry: true }
       return false
     }
-    await saveEnded()
+    await owner.saveEnded()
     if (disposed) return false
     // A save from here during the read was accepted, so the server's draft was `revision` until then.
     if (latest.draftRevision === revision || owner.saved.value?.draftRevision !== revision) return true
@@ -125,7 +120,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       } else {
         const result = await gate(() => (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId))
         if (disposed) return
-        if (owner.saved.value?.postId === flight.postId) owner.saved.value = { ...owner.saved.value, schedule: result }
+        if (owner.saved.value?.postId === flight.postId) owner.setSchedule(result)
         notice.value = { action: 'schedule', state: 'scheduled', dueAt: result.dueAt }
         void refreshStatus(flight.postId)
       }
@@ -145,12 +140,14 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     if (pending.value) { failure.value = { code: 'request_pending' }; return }
     busy.value = true; failure.value = null; notice.value = null
     try {
+      // Read before the save in `capture`, which can bring a schedule the author has not seen; the server then refuses.
+      const scheduleVersion = owner.saved.value?.schedule?.version ?? null
       const captured = await capture()
       if (!captured || disposed) return
       const requestId = crypto.randomUUID()
       if (kind === 'schedule') {
         if (!dueAt || !Number.isFinite(Date.parse(dueAt))) { failure.value = { code: 'choose_time' }; return }
-        pending.value = { ...captured, requestId, kind, dueAt: new Date(dueAt).toISOString(), scheduleVersion: owner.saved.value?.schedule?.version ?? null }
+        pending.value = { ...captured, requestId, kind, dueAt: new Date(dueAt).toISOString(), scheduleVersion }
       } else pending.value = { ...captured, requestId, kind, options }
       await send()
     } finally { busy.value = false }
@@ -180,7 +177,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     try {
       const version = saved.schedule.version
       const schedule = await gate(() => (transport.cancel ?? cancelPostSchedule)(saved.postId, version))
-      if (!disposed && owner.saved.value?.postId === saved.postId) { owner.saved.value = { ...owner.saved.value, schedule }; notice.value = { action: 'schedule', state: 'cancelled' }; void refreshStatus(saved.postId) }
+      if (!disposed && owner.saved.value?.postId === saved.postId) { owner.setSchedule(schedule); notice.value = { action: 'schedule', state: 'cancelled' }; void refreshStatus(saved.postId) }
     } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
     finally { busy.value = false }
   }
