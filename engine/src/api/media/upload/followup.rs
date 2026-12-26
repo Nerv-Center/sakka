@@ -4,10 +4,10 @@
 use axum::body::Bytes;
 use sakka_media::{MediaBackend, UploadNewError};
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
-use super::cpu;
+use super::{UploadAdmission, cpu};
 use crate::api::ApiError;
+use crate::api::media::operations::delete_variants;
 use crate::compiler_process::CompileError;
 use crate::compiler_process::raster::WebpOutcome;
 use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
@@ -24,19 +24,35 @@ pub(super) struct Options {
 }
 
 pub(super) async fn schedule(
-    permit: OwnedSemaphorePermit,
+    admission: UploadAdmission,
     source: Bytes,
     backend: Arc<dyn MediaBackend>,
     name: String,
-    options: Options,
+    mut options: Options,
     mut claim: Claim,
     raster: CompilerService,
 ) -> Result<(), ApiError> {
-    if options.webp.is_none() && !options.thumbnail && !options.probe {
+    let has_work = options.webp.is_some() || options.thumbnail || options.probe;
+    if !has_work && !claim.retained() {
         claim.finish().await?;
         return Ok(());
     }
     tokio::spawn(async move {
+        let UploadAdmission {
+            permit,
+            destination: _destination,
+        } = admission;
+        // An earlier file of the name may have left versions, which would be
+        // served for this one. The claim keeps every other writer away. When
+        // they cannot be deleted, no more is asked of the storage: the
+        // original can be read, and the name keeps its record.
+        if claim.retained()
+            && let Err(error) = delete_variants(backend.as_ref(), &name).await
+        {
+            tracing::error!("Failed to delete old variants of '{name}': {error}");
+            options.webp = None;
+            options.thumbnail = false;
+        }
         let source_name = name.clone();
         let result = cpu::run(permit, move || {
             let webp = options.webp.as_ref().and_then(|config| {
@@ -75,10 +91,12 @@ pub(super) async fn schedule(
             write_outputs(&mut claim, backend.as_ref(), &name, webp, thumbnail).await
         {
             tracing::error!("Media follow-up outcome uncertain for '{name}': {error}");
-            if let Err(error) = claim.uncertain().await {
-                tracing::error!("Failed to retain uncertain media authority for '{name}': {error}");
+            // The original is not in doubt. Whoever uses its name again must
+            // expect the version that may still arrive.
+            if let Err(error) = claim.record_versions().await {
+                tracing::error!("Failed to record a possible variant of '{name}': {error}");
+                return;
             }
-            return;
         }
         let result: anyhow::Result<()> = async {
             // The active claim prevents delete/reuse during external writes.

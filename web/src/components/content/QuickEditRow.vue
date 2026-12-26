@@ -7,7 +7,7 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { isPublicationDateValid } from '@/utils/publication-date'
-import { postStatus } from '@/utils/post-status'
+import { isDraft } from '@/utils/post-status'
 
 const { t } = useI18n()
 
@@ -15,7 +15,8 @@ const props = defineProps<{
   post: PostEntry
   allTags: TagInfo[]
   saving: boolean
-  error?: boolean
+  /** Why the last save failed, and whether sending the same edit again can succeed. */
+  error?: { message: string; retry: boolean } | null
   colspan: number
   /** Name of the license a post without its own license gets. */
   defaultLicense: string
@@ -31,14 +32,16 @@ const editTitle = ref(props.post.title)
 const editSummary = ref(props.post.summary ?? '')
 const editTags = ref<string[]>([...props.post.tags])
 // A published post with a saved change is not a draft, though its `draft` flag says so.
-const isDraft = postStatus(props.post) === 'draft'
-const editDraft = ref(isDraft)
+const wasDraft = isDraft(props.post)
+const editDraft = ref(wasDraft)
 const editSticky = ref(props.post.sticky)
 const editDate = ref(props.post.date)
 const editLicense = ref(props.post.license ?? '')
 
 const titleInput = ref<HTMLInputElement | null>(null)
 const id = useId()
+// The user may change only the title and the draft state.
+const limited = computed(() => props.post.limited_editing === true)
 
 const tagOptions = computed(() => props.allTags.map(tag => ({ name: tag.name, count: tag.count })))
 const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving && isPublicationDateValid(editDate.value))
@@ -61,7 +64,7 @@ function buildPayload(): UpdatePost | null {
     data.tags = editTags.value
     changed = true
   }
-  if (editDraft.value !== isDraft) {
+  if (editDraft.value !== wasDraft) {
     data.draft = editDraft.value
     changed = true
   }
@@ -116,24 +119,24 @@ onMounted(() => titleInput.value?.focus())
             <input :id="`${id}-title`" ref="titleInput" v-model="editTitle" :aria-label="t('content.quickEditRow.labelTitle')" type="text" required>
           </label>
           <label class="quick-field" :for="`${id}-summary`">{{ t('content.quickEditRow.labelSummary') }}
-            <input :id="`${id}-summary`" v-model="editSummary" type="text" :placeholder="t('content.quickEditRow.summaryPlaceholder')">
+            <input :id="`${id}-summary`" v-model="editSummary" type="text" :disabled="limited" :placeholder="t('content.quickEditRow.summaryPlaceholder')">
           </label>
           <div class="quick-field quick-tags">
             <span>{{ t('content.quickEditRow.labelTags') }}</span>
-            <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving" />
+            <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving || limited" />
           </div>
-          <PublicationDateInput v-model="editDate" />
+          <PublicationDateInput v-model="editDate" :disabled="limited" />
           <div class="quick-toggles">
             <label>{{ t('content.quickEditRow.labelDraft') }}<ToggleSwitch v-model="editDraft" :aria-label="t('content.quickEditRow.labelDraft')" color="amber" :disabled="saving" /></label>
-            <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving" /></label>
+            <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving || limited" /></label>
           </div>
-          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving" /></div>
+          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault', { value: defaultLicense })" :disabled="saving || limited" /></div>
         </fieldset>
-        <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ t('content.quickEditRow.saveFailed') }}</div>
+        <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ error.message }}</div>
         <div class="quick-actions">
           <router-link :to="`/write/${post.space}/${post.category}/${post.slug}`" :tabindex="saving ? -1 : undefined" :aria-disabled="saving || undefined" @click="saving && $event.preventDefault()">{{ t('content.quickEditRow.openFullEditor') }}</router-link>
           <button type="button" class="btn-secondary" :disabled="saving" @click="emit('cancel')">{{ t('content.quickEditRow.cancel') }}</button>
-          <button type="submit" class="btn-primary" :disabled="!canSave">{{ saving ? t('content.quickEditRow.saving') : error ? t('content.quickEditRow.retry') : t('content.quickEditRow.save') }}</button>
+          <button type="submit" class="btn-primary" :disabled="!canSave">{{ saving ? t('content.quickEditRow.saving') : error?.retry ? t('content.quickEditRow.retry') : t('content.quickEditRow.save') }}</button>
         </div>
       </form>
     </td>
@@ -146,6 +149,7 @@ onMounted(() => titleInput.value?.focus())
 .quick-edit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; min-width: 0; border: 0; margin: 0; padding: 0; }
 .quick-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--admin-muted); }
 .quick-field > input { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-surface); color: var(--admin-fg); font-size: 13px; }
+.quick-field > input:disabled { background: var(--admin-bg); }
 .quick-field :deep(.select-trigger) { min-height: 36px; }
 .quick-field :deep(> div), .quick-field :deep(.select-trigger) { max-width: 100%; }
 .quick-tags { grid-column: 1 / -1; }

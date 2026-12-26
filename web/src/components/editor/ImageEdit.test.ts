@@ -24,3 +24,10 @@ describe.each([ImageEditPanel, ImageEditPopover])('image inspector', (component)
     expect(wrapper.emitted('update')).toBeUndefined()
   })
 })
+
+it('takes no input over the page while the page takes none', async () => {
+  wrapper = mount(ImageEditPopover, { props: { params: { filename: 'photo.jpg' }, top: 20, left: 20 }, global: { plugins: [i18n] } })
+  expect(document.querySelector('body > .fixed')!.hasAttribute('inert')).toBe(false)
+  await wrapper.setProps({ inert: true })
+  expect(document.querySelector('body > .fixed')!.hasAttribute('inert')).toBe(true)
+})

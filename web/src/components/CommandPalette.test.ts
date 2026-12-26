@@ -626,7 +626,7 @@ describe('CommandPalette', () => {
     const btn = wrapper.findAll('button').find(b => b.text().includes("Today's note in Journal"))
     expect(btn).toBeDefined()
     await btn!.trigger('mousedown')
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/write\/journal\/daily\/\d{4}-\d{2}-\d{2}$/))
+    expect(mockPush).toHaveBeenCalledWith({ path: expect.stringMatching(/^\/write\/journal\/daily\/\d{4}-\d{2}-\d{2}$/), state: { newNote: true } })
   })
 
   it('Today\'s note command appears when filtering by "today"', async () => {

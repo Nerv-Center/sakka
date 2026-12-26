@@ -31,6 +31,7 @@ pub struct OidcProviderMeta {
 /// State stored per in-flight OIDC authorization request.
 pub struct OidcFlowState {
     pub provider_name: String,
+    pub access_revision: i64,
     /// Resolved client IP used to bound pending login flows per source.
     pub source_ip: Option<String>,
     /// PKCE code verifier (random bytes, base64url-encoded, no padding).
@@ -51,6 +52,7 @@ pub struct OidcFlowState {
 /// browser to keep the same network address throughout the ceremony.
 pub struct PasskeyAuthState {
     pub auth_state: webauthn_rs::prelude::DiscoverableAuthentication,
+    pub access_revision: i64,
     pub created_at: std::time::Instant,
     pub source_ip: Option<String>,
 }
@@ -122,6 +124,7 @@ impl CrawlerCache {
 /// and the TOTP step rechecks that `first` still exists.
 pub struct MfaChallenge {
     pub user_id: i64,
+    pub access_revision: i64,
     pub credential_hash: Zeroizing<String>,
     pub first: sakka_db::admission::FirstFactor,
     pub created_at: std::time::Instant,
@@ -190,15 +193,21 @@ pub struct AppState {
     /// Bounds concurrent media conversion tasks (image variant generation
     /// + video thumbnail extraction) to avoid blocking pool exhaustion.
     pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Bounds multipart requests before the parser can prefetch their bodies.
+    /// Bounds worker uploads, whose whole bodies are read into memory.
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Bounds the media uploads of people, held from the first byte of the
+    /// body to the end of the request.
+    pub(crate) upload_slots: Arc<UploadSlots>,
+    /// True once the server shuts down, which ends uploads still sending and
+    /// limits how long requests for work on stored files wait for an answer.
+    pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
+    /// The files being renamed. No post that names one is queued for publication.
+    pub(crate) media_renames: Arc<crate::media_renames::MediaRenames>,
     /// Retained by investigation response buffers until their bytes are released.
     pub investigation_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Bounds concurrent Typst preview compilations (the 30s timeout caps each
-    /// one; this caps how many run at once so a burst can't exhaust the pool).
-    pub preview_semaphore: Arc<tokio::sync::Semaphore>,
-    /// Per-user token bucket for the preview compiler — one author may
-    /// flurry-edit but cannot monopolise the shared compile budget.
+    /// Shared by all page renders, including the optional page for a post.
+    pub(crate) preview_slots: Arc<PreviewSlots>,
+    /// Per-user request rate across page and article previews.
     pub preview_rate_limiter: TokenBucket<i64>,
     /// Compiler pool the article preview admits compiles through. The server
     /// holds the process-wide pool here, so previews and builds share one
@@ -330,6 +339,8 @@ pub struct AppState {
     /// mutation; with no admin watching, sends are dropped (the queue reconciles
     /// on connect via the initial list fetch).
     pub baitai_events: tokio::sync::broadcast::Sender<baitai_types::BaitaiEvent>,
+    /// The S3 storages that content security policies name.
+    pub media_sources: crate::serve::media_sources::MediaSources,
 }
 
 impl AppState {
@@ -453,8 +464,11 @@ pub(crate) fn test_app_state_over(
         lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        upload_slots: Arc::default(),
+        upload_stop: tokio::sync::watch::Sender::new(false),
+        media_renames: Arc::default(),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
-        preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        preview_slots: Arc::default(),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
         compiler: crate::compiler_process::supervisor::CompilerService::standalone(),
         svg_validator: crate::compiler_process::supervisor::CompilerService::standalone_svg(),
@@ -494,5 +508,6 @@ pub(crate) fn test_app_state_over(
         commit_queue,
         build_queue,
         baitai_events: tokio::sync::broadcast::channel(256).0,
+        media_sources: Default::default(),
     }
 }

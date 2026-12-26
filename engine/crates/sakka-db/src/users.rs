@@ -1,5 +1,10 @@
 use super::{Pool, q};
+use crate::grant_authority::{self, GrantActor, GrantStatus};
 use anyhow::Result;
+
+mod access;
+#[cfg(test)]
+mod access_tests;
 
 mod authorized_delete;
 mod authorized_role;
@@ -9,6 +14,7 @@ mod delete_row;
 mod password;
 mod profile;
 mod registration;
+pub use access::{AccessUpdate, set_disabled_authorized};
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
 pub(crate) use delete_row::delete_user_row;
@@ -23,6 +29,8 @@ pub struct UserRow {
     pub username: String,
     pub password_hash: String,
     pub role: String,
+    pub disabled: bool,
+    pub access_revision: i64,
     pub created_at: i64,
     pub updated_at: i64,
     // Added by migration 0006
@@ -107,19 +115,21 @@ pub async fn count(pool: &Pool) -> Result<i64> {
     Ok(count)
 }
 
-/// Number of users with the admin role.
+/// Number of enabled users with the admin role.
 pub async fn count_admins(pool: &Pool) -> Result<i64> {
-    let count =
-        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM users WHERE role = $1"))
-            .bind(Role::Admin.as_str())
+    Ok(
+        sqlx::query_scalar::<_, i64>(crate::sq(ENABLED_ADMIN_COUNT_SQL))
             .fetch_one(pool)
-            .await?;
-    Ok(count)
+            .await?,
+    )
 }
+
+const ENABLED_ADMIN_COUNT_SQL: &str =
+    "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = FALSE";
 
 /// The bootstrap singleton is present on every migrated populated site.
 /// Upsert also supports test databases that inserted users directly. The
-/// write lock serializes role changes and deletions across SQLite and PG.
+/// write lock serializes account access, role changes and deletions.
 async fn lock_admin_changes(tx: &mut sqlx::Transaction<'_, crate::Db>, now: i64) -> Result<()> {
     sqlx::query(crate::sq(
         "INSERT INTO bootstrap_claim (id, claimed_at) VALUES (1, $1)
@@ -132,19 +142,35 @@ async fn lock_admin_changes(tx: &mut sqlx::Transaction<'_, crate::Db>, now: i64)
 }
 
 async fn is_last_admin(tx: &mut sqlx::Transaction<'_, crate::Db>, id: i64) -> Result<bool> {
-    let target_role =
-        sqlx::query_scalar::<_, String>(crate::sq("SELECT role FROM users WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    if target_role.as_deref() != Some("admin") {
+    let enabled_admin: bool = sqlx::query_scalar(crate::sq(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND role = 'admin' AND disabled = FALSE)",
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !enabled_admin {
         return Ok(false);
     }
-    let count =
-        sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM users WHERE role = 'admin'"))
-            .fetch_one(&mut **tx)
-            .await?;
+    let count = sqlx::query_scalar::<_, i64>(crate::sq(ENABLED_ADMIN_COUNT_SQL))
+        .fetch_one(&mut **tx)
+        .await?;
     Ok(count <= 1)
+}
+
+/// With the target user locked, require operator authority for an operator.
+/// Operator assignment changes take the same user lock.
+async fn can_manage_target(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    id: i64,
+    actor: GrantActor<'_>,
+) -> Result<bool> {
+    let assigned: bool = sqlx::query_scalar(crate::sq(
+        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id = $1)",
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(!assigned || grant_authority::current_operator(tx, actor).await? == GrantStatus::Current)
 }
 
 /// Replace a password by username and revoke sessions and API tokens atomically.

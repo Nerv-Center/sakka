@@ -59,9 +59,15 @@ let authorUserId  = -1
 let readerUserId  = -1
 let authorSession = ''  // cookie header value for author-user
 let readerSession = ''  // cookie header value for reader-user
+const createdPosts: Array<{ slug: string; draft: boolean }> = []
 
 test.describe('RBAC — roles and visibility tiers', () => {
   test.beforeAll(async () => {
+    // Playwright can run this suite's hooks more than once in the same worker.
+    authorUserId = -1
+    readerUserId = -1
+    createdPosts.length = 0
+
     // 1. Create the private test space
     const spaceRes = await apiFetch('/spaces', {
       method: 'POST',
@@ -79,9 +85,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     // 2. Create test users via the invitation system.
     //
     // Instance invitations carry a SYSTEM role (admin|user) — the per-space
-    // `author`/`reader` roles are granted separately below. Tolerate 409
-    // (user already exists from a prior run with the same SUFFIX — shouldn't
-    // happen, but be defensive).
+    // `author`/`reader` roles are granted separately below.
     async function createInvitedUser(username: string): Promise<number> {
       const email = `${username}@rbac-e2e.local`
       const invRes = await apiFetch('/admin/invitations', {
@@ -128,9 +132,10 @@ test.describe('RBAC — roles and visibility tiers', () => {
         headers: { 'Content-Type': 'application/json', Cookie: authorSession },
         body: JSON.stringify({ title: slug, slug, body: `= ${slug}\n\nRBAC test post.\n`, draft }),
       })
-      if (!res.ok && res.status !== 409) {
+      if (!res.ok) {
         throw new Error(`Create post ${slug} failed: ${res.status} ${await res.text()}`)
       }
+      createdPosts.push({ slug, draft })
     }
 
     await createPost(PUBLIC_POST_SLUG, false)
@@ -141,12 +146,24 @@ test.describe('RBAC — roles and visibility tiers', () => {
   })
 
   test.afterAll(async () => {
-    // Delete posts from trash too (soft-deleted first)
-    for (const slug of [PUBLIC_POST_SLUG, DRAFT_POST_SLUG]) {
-      await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}`, { method: 'DELETE' })
-        .catch(() => {})
-      await apiFetch(`/trash/${SPACE_SLUG}/general/${slug}`, { method: 'DELETE' })
-        .catch(() => {})
+    const cleanupErrors: string[] = []
+    for (const { slug, draft } of createdPosts) {
+      try {
+        const path = `/spaces/${SPACE_SLUG}/general/posts/${slug}`
+        // The worker admin cannot see the author's private draft until it is in Trash.
+        const trashed = draft
+          ? await fetch(`${apiBase()}${path}`, { method: 'DELETE', headers: { Cookie: authorSession } })
+          : await apiFetch(path, { method: 'DELETE' })
+        if (!trashed.ok) {
+          throw new Error(`Trash post ${slug} failed: ${trashed.status} ${await trashed.text()}`)
+        }
+        const purged = await apiFetch(`/trash/${SPACE_SLUG}/general/${slug}`, { method: 'DELETE' })
+        if (!purged.ok) {
+          throw new Error(`Purge post ${slug} failed: ${purged.status} ${await purged.text()}`)
+        }
+      } catch (error) {
+        cleanupErrors.push(String(error))
+      }
     }
 
     // Delete test users
@@ -158,6 +175,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
     // NOTE: No space DELETE endpoint exists yet. Leave the space; it's
     // named with a unique SUFFIX so it won't collide across test runs.
+    if (cleanupErrors.length) throw new Error(cleanupErrors.join('\n'))
   })
 
   // ── Test 1: Anonymous can't enumerate private space (404, not leak) ──────

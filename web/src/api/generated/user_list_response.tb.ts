@@ -29,7 +29,9 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
     total: Type.Number({ format: "int64" }),
     users: Type.Array(
       Type.Object({
+        can_change_access: Type.Boolean(),
         created_at: Type.Number({ format: "int64" }),
+        disabled: Type.Boolean(),
         display_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         email: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         id: Type.Number({ format: "int64" }),
@@ -75,7 +77,9 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
       UserEntry: {
         type: "object",
         properties: {
+          can_change_access: { type: "boolean" },
           created_at: { type: "integer", format: "int64" },
+          disabled: { type: "boolean" },
           display_name: { type: ["string", "null"] },
           email: { type: ["string", "null"] },
           id: { type: "integer", format: "int64" },
@@ -106,6 +110,8 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
           "id",
           "username",
           "role",
+          "disabled",
+          "can_change_access",
           "created_at",
           "updated_at",
           "providers",

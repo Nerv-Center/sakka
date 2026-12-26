@@ -8,7 +8,11 @@ use crate::api::media::*;
 /// in the DB that the caller is not authorised to view (via the same
 /// space/uploader check used by the `/media/{path}` serving endpoint).
 ///
-/// Items present on the filesystem but absent from the DB (e.g. theme
+/// The default storage lists its own files. Files on the other storages come
+/// from their `media` rows, up to 500 for each storage, so no other storage is
+/// asked for a listing.
+///
+/// Items present on the default storage but absent from the DB (e.g. theme
 /// scaffolding assets, files restored out-of-band) inherit their space's
 /// privacy. Files scoped to a missing space are hidden. Unscoped files and
 /// public-space files remain public.
@@ -84,7 +88,62 @@ pub async fn list(
         }
         visible.push(entry);
     }
+
+    // A file's row says which storage holds it, so its entry replaces a copy
+    // of the same name on the default storage.
+    let elsewhere = on_other_storages(&state, &auth_user).await?;
+    if !elsewhere.is_empty() {
+        let names: std::collections::HashSet<&str> =
+            elsewhere.iter().map(|entry| entry.name.as_str()).collect();
+        visible.retain(|entry| !names.contains(entry.name.as_str()));
+        visible.extend(elsewhere);
+        visible.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(Json(visible))
+}
+
+/// The most files `GET /api/media` adds from one storage besides the default:
+/// the newest ones the caller may see.
+const OTHER_STORAGE_LIMIT: i64 = 500;
+
+/// The files the caller may see on running storages the default one does not
+/// list. Local storages share one folder, so a local default lists them all.
+async fn on_other_storages(state: &AppState, user: &AuthUser) -> Result<Vec<MediaEntry>, ApiError> {
+    let is_local = |name: &String| state.local_media_backends.contains(name);
+    let default_is_local = is_local(&state.default_backend);
+    let others: Vec<&String> = state
+        .media_backends
+        .keys()
+        .filter(|name| **name != state.default_backend && !(default_is_local && is_local(name)))
+        .collect();
+    if others.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let config = crate::site_config::load(&state.project_dir).await?;
+    let mut scopes = std::collections::HashMap::new();
+    let mut entries = Vec::new();
+    for storage in others {
+        let rows =
+            sakka_db::media::list_visible_on(&state.pool, user.id, storage, OTHER_STORAGE_LIMIT)
+                .await?;
+        for row in rows {
+            // A file without the private flag is private in a private space,
+            // which decides its address.
+            let Some(is_private) = admin_media_visibility(state, user, &row, &mut scopes).await?
+            else {
+                continue;
+            };
+            let url =
+                resolve_media_url(state, &config.media, storage, &row.filename, is_private).await;
+            entries.push(MediaEntry {
+                url,
+                name: row.filename,
+                size: u64::try_from(row.size).unwrap_or_default(),
+            });
+        }
+    }
+    Ok(entries)
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -117,7 +176,7 @@ const DEFAULT_PAGE_SIZE: i64 = 100;
 /// while still has working image URLs) against the exposure window if a
 /// signed URL leaks (e.g. via a shared screenshot, proxy log, or Referer
 /// header).
-const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
+pub(crate) const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
 
 /// Override `entry.url` with a short-lived pre-signed URL if `backend` mints
 /// one for this filename. Used by `list()`, whose entries come from the
@@ -157,9 +216,9 @@ pub(super) async fn apply_presigned_url(
 /// visibility filter before reaching it.
 ///
 /// If signing fails, or the named backend isn't registered at runtime, a
-/// private row fails CLOSED to the app's gated `/media` path (which 404s for a
-/// non-local object and re-checks visibility) rather than degrading to the raw
-/// public bucket URL, which would expose the private object.
+/// private row fails CLOSED to the app's gated `/media` path (which re-checks
+/// visibility and signs the URL or answers 404) rather than degrading to the
+/// raw public bucket URL, which would expose the private object.
 pub(super) async fn resolve_media_url(
     state: &AppState,
     media_config: &sakka_content::config::MediaConfig,
@@ -178,8 +237,8 @@ pub(super) async fn resolve_media_url(
     // Private object-store row: sign the URL. If signing fails, or the backend is
     // not registered at runtime, fail CLOSED to the app's gated /media path — do
     // NOT fall back to `plain_url` (the raw public bucket URL), which would expose
-    // the private object. The gated path 404s for a non-local object and
-    // re-checks visibility. (Signing is pure local HMAC and does not fail in
+    // the private object. The gated path re-checks visibility and never gives
+    // the raw URL of a private object. (Signing is pure local HMAC and does not fail in
     // practice with our fixed expiry; this guards the principle and any future
     // change such as a configurable expiry.)
     let gated = || format!("/media/{}", filename);
@@ -263,8 +322,8 @@ pub(super) async fn admin_media_visibility(
 /// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
 ///
 /// Returns media metadata from the DB index, optionally filtered by uploader.
-/// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
-/// this returns richer metadata including uploader, sha256, url, and uploader name.
+/// Unlike `GET /api/media`, which also lists files without a row, this returns
+/// richer metadata including uploader, sha256, url, and uploader name.
 pub async fn list_admin(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -384,7 +443,19 @@ pub struct SpaceMediaEntry {
     pub is_private: bool,
 }
 
+/// Optional filename lookup for the per-space media listing.
+#[derive(Deserialize, Default)]
+pub struct SpaceMediaQuery {
+    /// Exact stored filenames separated by LF.
+    pub names: Option<String>,
+}
+
+const MAX_NAMED_FILES: usize = 100;
+
 /// `GET /api/spaces/{space}/media` — per-space media, readable-scoped.
+///
+/// Without a query, returns up to 500 readable files. With `names`, returns the
+/// readable matches for one to 100 distinct nonempty filenames, in the same order.
 ///
 /// The contributor-facing counterpart to the admin-only
 /// `GET /api/admin/media?space=`. Returns the media files belonging to one
@@ -406,6 +477,7 @@ pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    Query(query): Query<SpaceMediaQuery>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
 
@@ -423,8 +495,30 @@ pub async fn list_for_space(
         return Err(ApiError::not_found("space not found"));
     }
 
-    let filtered =
-        sakka_db::media::list_in_space(&state.pool, &space, can_see_private, 500).await?;
+    let filtered = if let Some(text) = query.names.as_deref() {
+        let mut names = std::collections::HashSet::new();
+        for name in text.split('\n').filter(|name| !name.is_empty()) {
+            names.insert(name);
+            if names.len() > MAX_NAMED_FILES {
+                return Err(ApiError::bad_request(format!(
+                    "Look up at most {MAX_NAMED_FILES} files at a time"
+                )));
+            }
+        }
+        if names.is_empty() {
+            return Err(ApiError::bad_request("Name at least one file"));
+        }
+
+        // NUL cannot occur in a stored filename or be bound as PostgreSQL text.
+        let names = names
+            .into_iter()
+            .filter(|name| !name.contains('\0'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        sakka_db::media::list_named_in_space(&state.pool, &space, can_see_private, &names).await?
+    } else {
+        sakka_db::media::list_in_space(&state.pool, &space, can_see_private, 500).await?
+    };
 
     let mut entries = Vec::with_capacity(filtered.len());
     for r in filtered {

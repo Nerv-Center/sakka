@@ -17,6 +17,17 @@ fn walkdir(dir: &str) -> Vec<std::path::PathBuf> {
 }
 
 fn main() {
+    // The raster worker runs on the executable's main thread. Decoding even
+    // a small AVIF in a debug build exceeds the MSVC default 1 MiB stack.
+    // Match Rust's usual 2 MiB thread reserve in the server and its probe.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && std::env::var_os("CARGO_FEATURE_SERVE").is_some()
+    {
+        const STACK_RESERVE: usize = 2 * 1024 * 1024;
+        println!("cargo::rustc-link-arg-bin=sakka=/STACK:{STACK_RESERVE}");
+        println!("cargo::rustc-link-arg-examples=/STACK:{STACK_RESERVE}");
+    }
+
     // Always declare what triggers a rerun so cargo skips this
     // script entirely when watched paths haven't changed.
     println!("cargo:rerun-if-changed=../web/src");

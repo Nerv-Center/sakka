@@ -383,6 +383,69 @@ async fn use_count(pool: &Pool, token: &str) -> i64 {
     .unwrap()
 }
 
+#[tokio::test]
+async fn account_access_disabled_issuers_cannot_authorize_invitation_redemption() {
+    use crate::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let pool = test_database().await;
+    user(&pool, "standing-admin", Role::Admin).await;
+    let site_issuer = user(&pool, "site-issuer", Role::Admin).await;
+    let space_issuer = user(&pool, "space-issuer", Role::User).await;
+    sqlx::query("INSERT INTO spaces (slug, name, visibility) VALUES ('access-club', 'Access Club', 'private')")
+        .execute(&pool).await.unwrap();
+    crate::permissions::set(&pool, space_issuer, "access-club", "space-admin")
+        .await
+        .unwrap();
+    Invite::by("site-invite", "user", site_issuer)
+        .create(&pool)
+        .await;
+    Invite {
+        scope_type: "space",
+        scope_value: Some("access-club"),
+        ..Invite::by("space-invite", "author", space_issuer)
+    }
+    .create(&pool)
+    .await;
+    Invite::global("unrelated-invite", "user")
+        .create(&pool)
+        .await;
+
+    for (issuer, token, role, username) in [
+        (site_issuer, "site-invite", "user", "new-site-user"),
+        (space_issuer, "space-invite", "author", "new-space-user"),
+    ] {
+        assert_eq!(
+            set_disabled_authorized(&pool, issuer, true, GrantActor::GlobalToken)
+                .await
+                .unwrap(),
+            AccessUpdate::Applied
+        );
+        assert_eq!(
+            refused(account(&pool, from(LOCAL), redeem(token, role, username)).await),
+            Refusal::InviterRevoked
+        );
+        assert_unclaimed(&pool, token, username).await;
+        assert_eq!(
+            set_disabled_authorized(&pool, issuer, false, GrantActor::GlobalToken)
+                .await
+                .unwrap(),
+            AccessUpdate::Applied
+        );
+        created(account(&pool, from(LOCAL), redeem(token, role, username)).await);
+    }
+    created(
+        account(
+            &pool,
+            from(LOCAL),
+            redeem("unrelated-invite", "user", "other-user"),
+        )
+        .await,
+    );
+}
+
 async fn assert_unclaimed(pool: &Pool, token: &str, username: &str) {
     assert_eq!(use_count(pool, token).await, 0);
     assert!(!exists(pool, username).await);

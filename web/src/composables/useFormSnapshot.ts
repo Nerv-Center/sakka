@@ -19,6 +19,11 @@ export function useFormSnapshot(getValues: () => unknown[]) {
     hasSnapshot.value = true
   }
 
+  /** Changes what the current values are compared with, field by field. */
+  function editSnapshot(edit: (value: unknown, index: number) => unknown) {
+    snapshot.value = snapshot.value.map(edit)
+  }
+
   const isDirty = computed(() => {
     // Read every reactive dependency BEFORE the early return so the computed
     // re-evaluates after the first takeSnapshot() even when it was first
@@ -36,7 +41,7 @@ export function useFormSnapshot(getValues: () => unknown[]) {
     return false
   })
 
-  return { isDirty, takeSnapshot }
+  return { isDirty, takeSnapshot, editSnapshot }
 }
 
 /** Shallow clone: arrays are copied (one level), primitives passed through. */

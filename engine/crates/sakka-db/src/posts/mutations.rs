@@ -101,9 +101,10 @@ pub(crate) async fn remove_row_in(
     Ok(())
 }
 
-/// Keep the author of the post row at this address under the post's
-/// reference key, replacing any author kept for that key before, so a
-/// restore from the trash can give the post its author back.
+/// Keep the author of the post row at this address, who set its time, when one
+/// of them lost access and whether it is a draft under the post's reference key,
+/// replacing what was kept for that key before, so a restore from the trash can
+/// give all back.
 async fn save_trashed_author_in(
     conn: &mut Connection,
     key: &str,
@@ -113,7 +114,7 @@ async fn save_trashed_author_in(
 ) -> Result<()> {
     forget_trashed_author_in(&mut *conn, key).await?;
     sqlx::query(sq(
-        "INSERT INTO trashed_post_authors (reference_key, author_id) SELECT $1, author_id FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND author_id IS NOT NULL",
+        "INSERT INTO trashed_post_authors (reference_key, author_id, access_lost_at, scheduled_by, draft) SELECT $1, author_id, access_lost_at, scheduled_by, draft FROM posts WHERE space=$2 AND category=$3 AND slug=$4 AND (author_id IS NOT NULL OR access_lost_at IS NOT NULL OR scheduled_by IS NOT NULL)",
     ))
     .bind(key)
     .bind(space)
@@ -124,15 +125,26 @@ async fn save_trashed_author_in(
     Ok(())
 }
 
-/// Take the author kept for this reference key, removing the kept row.
-async fn take_trashed_author_in(conn: &mut Connection, key: &str) -> Result<Option<i64>> {
-    let author = sqlx::query_scalar(sq(
-        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id",
+/// What the trash keeps of a post row besides the file.
+#[derive(Default, sqlx::FromRow)]
+struct TrashedAuthor {
+    author_id: Option<i64>,
+    access_lost_at: Option<i64>,
+    scheduled_by: Option<i64>,
+    /// Empty for a post trashed before the trash kept it.
+    draft: Option<bool>,
+}
+
+/// Take what [`save_trashed_author_in`] kept for this reference key, removing
+/// the kept row.
+async fn take_trashed_author_in(conn: &mut Connection, key: &str) -> Result<TrashedAuthor> {
+    let kept = sqlx::query_as(sq(
+        "DELETE FROM trashed_post_authors WHERE reference_key=$1 RETURNING author_id, access_lost_at, scheduled_by, draft",
     ))
     .bind(key)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(author)
+    Ok(kept.unwrap_or_default())
 }
 
 /// Drop the author kept for a trashed post whose reference leaves the
@@ -156,16 +168,20 @@ pub async fn restore(pool: &Pool, row: &PostRow) -> Result<()> {
 
 pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
-    restore_row_in(conn, row).await
+    restore_row_in(conn, row, row.draft).await
 }
 
 /// [`restore_in`] under an administrator's authorized write, opened with
-/// [`crate::authorized::begin_content`].
+/// [`crate::authorized::begin_content`]. `was_draft` is the draft state in the
+/// trashed file, which `row` may have changed.
 pub async fn restore_authorized(
     write: &mut crate::authorized::Authorized,
     row: &PostRow,
+    was_draft: bool,
 ) -> Result<()> {
-    restore_in(write.tx(), row).await
+    let conn = write.tx();
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    restore_row_in(conn, row, was_draft).await
 }
 
 /// [`relocate_in`] under an administrator's authorized write, opened with
@@ -202,7 +218,13 @@ pub async fn update_file_mtime_authorized(
     update_file_mtime_in(write.tx(), space, category, slug, file_mtime).await
 }
 
-pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+/// Put `row` back into the index with what the trash kept of it. `was_draft` is
+/// the draft state in the trashed file.
+pub(crate) async fn restore_row_in(
+    conn: &mut Connection,
+    row: &PostRow,
+    was_draft: bool,
+) -> Result<()> {
     let exists: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -212,7 +234,7 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .fetch_one(&mut *conn)
     .await?;
     ensure!(exists == 0, "A post already occupies the restore path");
-    let mut saved_author = None;
+    let mut saved = TrashedAuthor::default();
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -224,13 +246,34 @@ pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Resu
     .await?
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
-        saved_author = take_trashed_author_in(&mut *conn, &record.key).await?;
+        saved = take_trashed_author_in(&mut *conn, &record.key).await?;
+    }
+    // Nobody knew whether this post was a draft, so it was marked like a
+    // scheduled one. Its file says it is an ordinary draft.
+    if saved.draft.is_none() && was_draft {
+        saved.access_lost_at = None;
+    }
+    // The upgrade named the author without knowing whether the post has a time.
+    if row.draft || row.publish_at.as_deref().unwrap_or_default().is_empty() {
+        saved.scheduled_by = None;
     }
     let row = PostRow {
-        author_id: row.author_id.or(saved_author),
+        author_id: row.author_id.or(saved.author_id),
         ..row.clone()
     };
     upsert_index_in(&mut *conn, &row).await?;
+    if saved.access_lost_at.is_some() || saved.scheduled_by.is_some() {
+        sqlx::query(sq(
+            "UPDATE posts SET access_lost_at=$1,scheduled_by=$2 WHERE space=$3 AND category=$4 AND slug=$5",
+        ))
+        .bind(saved.access_lost_at)
+        .bind(saved.scheduled_by)
+        .bind(&row.space)
+        .bind(&row.category)
+        .bind(&row.slug)
+        .execute(&mut *conn)
+        .await?;
+    }
     Ok(())
 }
 
@@ -410,9 +453,9 @@ pub(crate) async fn rename_category_in(
     super::managed::carry_category_records_in(conn, space, old, new)
         .await
         .map_err(|error| match error {
-            DocumentError::PublishingInProgress => sqlx::Error::Protocol(
-                "A post in this category is being published. Try again in a moment.".into(),
-            ),
+            DocumentError::PublishingInProgress => {
+                sqlx::Error::Protocol(super::managed::CATEGORY_IS_PUBLISHING.into())
+            }
             DocumentError::AddressInUse => {
                 sqlx::Error::Protocol("A post already exists at one of the new addresses".into())
             }
@@ -546,6 +589,9 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
     //
     // author_id is included in INSERT but intentionally excluded from the
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
+    //
+    // access_lost_at blocks one publication time and scheduled_by names who set
+    // it, so a new time clears both. A draft waits for no time and names nobody.
     let (date_sort_seconds, date_sort_nanos) = sakka_content::publication_date::sort_key(&row.date);
     sqlx::query(
         crate::sq("INSERT INTO posts
@@ -562,6 +608,11 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
            draft           = excluded.draft,
            sticky          = excluded.sticky,
            visibility      = excluded.visibility,
+           access_lost_at  = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
+                                  THEN posts.access_lost_at ELSE NULL END,
+           scheduled_by    = CASE WHEN COALESCE(posts.publish_at,'') = COALESCE(excluded.publish_at,'')
+                                       AND NOT excluded.draft
+                                  THEN posts.scheduled_by ELSE NULL END,
            publish_at      = excluded.publish_at,
            content_type    = excluded.content_type,
            parent_category = excluded.parent_category,

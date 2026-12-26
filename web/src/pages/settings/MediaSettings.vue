@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getMediaConfig, getUploadUsage, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
+import { getMediaConfig, getUploadUsage, upsertBackendConfig, deleteBackendConfig, migrateMedia, setDefaultUploadBackend } from '@/api/media'
 import { getInstanceSettings } from '@/api/client'
 import type { BackendConfigResponse, MediaConfigResponse, UploadUsage } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -60,6 +60,9 @@ function uploadLimitValue(key: typeof UPLOAD_LIMIT_KEYS[number]): unknown {
 }
 const error = ref('')
 const saving = ref(false)
+const savingDefault = ref<string | null>(null)
+const migrating = ref(false)
+const backendBusy = computed(() => saving.value || migrating.value)
 
 const values = ref<Record<string, unknown>>({})
 const qualityDraft = ref<number | null>(null)
@@ -96,12 +99,67 @@ function editState(b: BackendConfigResponse): BackendEdit {
   }
 }
 
+function isBackendDirty(b: BackendConfigResponse): boolean {
+  const draft = editing.value[b.name]
+  if (!draft) return false
+  const saved = editState(b)
+  return (Object.keys(saved) as (keyof BackendEdit)[]).some(key => draft[key] !== saved[key])
+}
+
+function applyBackendConfig(next: MediaConfigResponse, savedName?: string) {
+  const previous = new Map(config.value?.backends.map(backend => [backend.name, backend]))
+  editing.value = Object.fromEntries(next.backends.map(b => {
+    const stored = previous.get(b.name)
+    const draft = b.name !== savedName && stored && isBackendDirty(stored) ? editing.value[b.name] : undefined
+    return [b.name, draft ?? editState(b)]
+  }))
+  config.value = next
+}
+
+function canMakeDefault(backend: BackendConfigResponse): boolean {
+  return backend.name !== config.value?.selected_upload_backend
+    && backend.upload_available && !isBackendDirty(backend)
+}
+
+async function makeDefault(backend: BackendConfigResponse) {
+  if (backendBusy.value || !canMakeDefault(backend)) return
+  saving.value = true
+  savingDefault.value = backend.name
+  error.value = ''
+  try {
+    applyBackendConfig(await setDefaultUploadBackend(backend.name))
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, t('settings.mediaSettings.backends.setDefaultFailed'))
+  } finally {
+    savingDefault.value = null
+    saving.value = false
+  }
+}
+
+const pendingDefault = ref<BackendConfigResponse | null>(null)
+
+function askMakeDefault(backend: BackendConfigResponse) {
+  if (backendBusy.value || !canMakeDefault(backend)) return
+  if (backend.type === 's3') pendingDefault.value = backend
+  else void makeDefault(backend)
+}
+
+function confirmMakeDefault() {
+  const backend = pendingDefault.value
+  pendingDefault.value = null
+  if (backend) void makeDefault(backend)
+}
+
 // New backend form
 const showNewForm = ref(false)
 const newName = ref('')
 const newType = ref('s3')
 const newFields = ref<S3Fields>(emptyS3Fields())
 const newMissing = ref<S3RequiredField[]>([])
+const canAddBackend = computed(() => {
+  const name = newName.value.trim()
+  return !!name && !config.value?.backends.some(backend => backend.name === name)
+})
 
 function openNewForm() {
   newName.value = ''
@@ -134,6 +192,7 @@ const backendTypeOptions = computed(() => [
 ])
 
 async function saveBackend(name: string) {
+  if (backendBusy.value) return
   const ed = editing.value[name]
   if (!ed) return
   const stored = config.value?.backends.find(b => b.name === name)
@@ -142,11 +201,12 @@ async function saveBackend(name: string) {
     : []
   if (missing.value[name].length) return
   saving.value = true
+  error.value = ''
   try {
     // An empty text field is sent as "" and clears the stored value. The key
     // inputs never show the stored keys, so a blank key is left out and the
     // server keeps the stored one.
-    config.value = await upsertBackendConfig({
+    applyBackendConfig(await upsertBackendConfig({
       name,
       type: ed.type,
       endpoint: ed.endpoint,
@@ -156,10 +216,7 @@ async function saveBackend(name: string) {
       secret_key: ed.secretKey || undefined,
       public_url: ed.publicUrl,
       path_style: ed.pathStyle,
-    })
-    // Re-init editing state after save
-    const b = config.value.backends.find(b => b.name === name)
-    if (b) editing.value[name] = editState(b)
+    }), name)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not save backend. Try again.')
   } finally {
@@ -169,19 +226,26 @@ async function saveBackend(name: string) {
 
 const removeBackendAction = useConfirmAction<string>()
 
+function storageTypeLabel(name: string): string {
+  const s3 = config.value?.backends.some(b => b.name === name && b.type === 's3')
+  return t(s3 ? 'settings.mediaSettings.backends.s3Label' : 'settings.mediaSettings.backends.localLabel')
+}
+
 function askRemoveBackend(name: string) {
+  if (backendBusy.value || name === config.value?.selected_upload_backend) return
   removeBackendAction.request(name)
 }
 
 async function executeRemoveBackend() {
+  if (backendBusy.value) return
   await removeBackendAction.execute(async (name) => {
     saving.value = true
+    error.value = ''
     try {
-      config.value = await deleteBackendConfig({ name })
-      delete editing.value[name]
+      applyBackendConfig(await deleteBackendConfig({ name }))
+      delete missing.value[name]
     } catch (e: unknown) {
       error.value = toErrorMessage(e, 'Could not remove backend. Try again.')
-      throw e
     } finally {
       saving.value = false
     }
@@ -189,24 +253,22 @@ async function executeRemoveBackend() {
 }
 
 async function addBackend() {
+  if (backendBusy.value || !canAddBackend.value) return
   const name = newName.value.trim()
-  if (!name) return
   // An S3 backend is saved with every setting it needs to start, in one request.
   const s3 = newType.value === 's3'
   newMissing.value = s3 ? missingS3Fields(newFields.value, { hasAccessKey: false, hasSecretKey: false }) : []
   if (newMissing.value.length) return
   saving.value = true
+  error.value = ''
   try {
     const f = newFields.value
-    config.value = await upsertBackendConfig(s3
+    applyBackendConfig(await upsertBackendConfig(s3
       ? {
           name, type: 's3', endpoint: f.endpoint, bucket: f.bucket, region: f.region,
           public_url: f.publicUrl, access_key: f.accessKey, secret_key: f.secretKey, path_style: f.pathStyle,
         }
-      : { name, type: newType.value })
-    // Add editing state for the new backend
-    const b = config.value.backends.find(b => b.name === name)
-    if (b) editing.value[b.name] = editState(b)
+      : { name, type: newType.value }), name)
     showNewForm.value = false
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not add backend. Try again.')
@@ -220,7 +282,6 @@ async function addBackend() {
 const migrateSource = ref('')
 const migrateDest = ref('')
 const migrateDeleteSource = ref(false)
-const migrating = ref(false)
 const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[]; total_bytes?: number | null } | null>(null)
 const dryRunResult = ref<{ migrated: number; total_bytes?: number | null } | null>(null)
 
@@ -229,8 +290,14 @@ const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) 
 // A backend added since startup has no running backend to move files to or
 // from until the server restarts.
 const migrateBackendOptions = computed(() =>
-  (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name, notLoaded: !b.loaded }))
+  (config.value?.backends ?? []).map(b => ({
+    name: b.type === 's3' ? t('settings.mediaSettings.migration.s3Name', { name: b.name }) : b.name,
+    slug: b.name,
+    notLoaded: !b.loaded,
+  }))
 )
+const migratesToS3 = computed(() =>
+  config.value?.backends.some(b => b.name === migrateDest.value && b.type === 's3') ?? false)
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -240,7 +307,7 @@ function formatBytes(bytes: number): string {
 }
 
 async function runDryRun() {
-  if (!migrateSource.value || !migrateDest.value) return
+  if (backendBusy.value || !migrateSource.value || !migrateDest.value) return
   migrating.value = true
   dryRunResult.value = null
   error.value = ''
@@ -255,7 +322,7 @@ async function runDryRun() {
 }
 
 async function runMigration() {
-  if (!migrateSource.value || !migrateDest.value) return
+  if (backendBusy.value || !migrateSource.value || !migrateDest.value) return
   migrating.value = true
   migrateResult.value = null
   dryRunResult.value = null
@@ -328,34 +395,40 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Backend Cards -->
+      <ErrorBanner
+        v-if="config.upload_default === null"
+        :message="t('settings.mediaSettings.backends.defaultUnavailable')"
+        :dismissible="false"
+      />
       <SectionCard
         v-for="b in config.backends"
         :key="b.name"
         :title="b.name"
+        :subtitle="isBackendDirty(b) ? t('settings.mediaSettings.backends.unsavedChanges') : undefined"
         :data-backend="b.name"
       >
         <template v-if="restartPending.has(b.name)" #titleSuffix>
           <Badge variant="warning" size="xs" data-badge="restart">{{ t('settings.row.restart') }}</Badge>
         </template>
         <template #actions>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted uppercase tracking-wide">
-            {{ b.type }}
-          </span>
-          <span
-            v-if="b.name === config.default_backend"
-            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent-text uppercase tracking-wide"
-          >
-            {{ t('settings.mediaSettings.backends.defaultLabel') }}
-          </span>
+          <div class="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-1">
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted uppercase tracking-wide">
+              {{ b.type }}
+            </span>
+            <span v-if="b.name === config.selected_upload_backend" class="text-xs font-medium text-admin-accent-text whitespace-nowrap">
+              {{ t('settings.mediaSettings.backends.defaultLabel') }}
+            </span>
+          </div>
         </template>
 
-        <div>
+        <fieldset :disabled="backendBusy" class="m-0 p-0 border-0 min-w-0">
           <FormField v-slot="{ labelId }" layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect
               v-model="editing[b.name]!.type"
               :options="backendTypeOptions"
               :placeholder="t('settings.mediaSettings.backends.selectType')"
               :aria-labelledby="labelId"
+              :disabled="backendBusy"
             />
           </FormField>
 
@@ -367,24 +440,38 @@ async function runMigration() {
             :missing="missing[b.name]"
           />
 
-          <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
+          <p v-if="b.upload_available && isBackendDirty(b)" class="mb-3 text-xs text-admin-warning-text">
+            {{ t('settings.mediaSettings.backends.pauseUploadsWarning', { name: b.name }) }}
+          </p>
+          <div class="flex flex-wrap items-center justify-start sm:justify-end gap-2 pt-3 border-t border-admin-border">
             <button
-              v-if="config.backends.length > 1"
+              v-if="canMakeDefault(b)"
+              class="btn-secondary text-xs sm:mr-auto"
+              :disabled="backendBusy"
+              @click="askMakeDefault(b)"
+            >
+              {{ t('settings.mediaSettings.backends.makeDefault') }}
+            </button>
+            <span v-if="savingDefault === b.name" class="text-xs text-admin-muted" role="status">
+              {{ t('settings.mediaSettings.backends.savingDefault') }}
+            </span>
+            <button
+              v-if="config.backends.length > 1 && b.name !== config.selected_upload_backend && config.upload_default !== null"
               class="btn-danger text-xs"
-              :disabled="saving"
+              :disabled="backendBusy"
               @click="askRemoveBackend(b.name)"
             >
               {{ t('settings.mediaSettings.backends.remove') }}
             </button>
             <button
               class="btn-primary text-xs"
-              :disabled="saving"
+              :disabled="backendBusy"
               @click="saveBackend(b.name)"
             >
               {{ t('settings.mediaSettings.backends.save') }}
             </button>
           </div>
-        </div>
+        </fieldset>
       </SectionCard>
 
       <SectionCard v-for="name in removedBackends" :key="`removed-${name}`" :data-backend-removed="name">
@@ -403,6 +490,7 @@ async function runMigration() {
       <div v-if="!showNewForm">
         <button
           class="text-xs text-admin-accent hover:text-admin-accent"
+          :disabled="backendBusy"
           @click="openNewForm"
         >
           <span class="i-carbon-add" aria-hidden="true" />
@@ -410,7 +498,7 @@ async function runMigration() {
         </button>
       </div>
       <SectionCard v-else :title="t('settings.mediaSettings.backends.newBackendTitle')">
-        <div>
+        <fieldset :disabled="backendBusy" class="m-0 p-0 border-0 min-w-0">
           <FormField layout="row" :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
             <input
               v-model="newName"
@@ -420,18 +508,18 @@ async function runMigration() {
             >
           </FormField>
           <FormField v-slot="{ labelId }" layout="row" :label="t('settings.mediaSettings.backends.typeLabel')">
-            <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" :aria-labelledby="labelId" />
+            <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" :aria-labelledby="labelId" :disabled="backendBusy" />
           </FormField>
           <S3BackendFields v-if="newType === 's3'" v-model="newFields" :missing="newMissing" />
           <div class="flex justify-end gap-2 pt-3 border-t border-admin-border">
             <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
               {{ t('settings.mediaSettings.backends.cancel') }}
             </button>
-            <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
+            <button class="btn-primary text-xs" :disabled="backendBusy || !canAddBackend" @click="addBackend">
               {{ t('settings.mediaSettings.backends.add') }}
             </button>
           </div>
-        </div>
+        </fieldset>
       </SectionCard>
 
       <!-- Upload limits -->
@@ -496,6 +584,10 @@ async function runMigration() {
             </div>
           </div>
 
+          <p v-if="migratesToS3" class="m-0 text-xs text-admin-warning-text" role="status">
+            {{ t('settings.mediaSettings.migration.s3Warning') }}
+          </p>
+
           <div class="flex items-center justify-between">
             <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
             <ToggleSwitch v-model="migrateDeleteSource" :aria-label="t('settings.mediaSettings.migration.deleteSourceLabel')" />
@@ -504,14 +596,14 @@ async function runMigration() {
           <div class="flex items-center gap-3">
             <button
               class="btn-secondary text-xs"
-              :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
+              :disabled="backendBusy || !migrateSource || !migrateDest || migrateSource === migrateDest"
               @click="runDryRun"
             >
               {{ t('settings.mediaSettings.migration.preview') }}
             </button>
             <button
               class="btn-primary text-xs"
-              :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
+              :disabled="backendBusy || !migrateSource || !migrateDest || migrateSource === migrateDest"
               @click="runMigration"
             >
               {{ migrating ? t('settings.mediaSettings.migration.migrating') : t('settings.mediaSettings.migration.migrate') }}
@@ -533,7 +625,7 @@ async function runMigration() {
             <p :class="migrateResult.failed.length ? 'text-admin-warning-text' : 'text-admin-success-text'">
               {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}<template v-if="migrateResult.failed.length">, {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}</template>
             </p>
-            <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
+            <ul v-if="migrateResult.failed.length" class="mt-2 mb-0 space-y-1 list-none p-0">
               <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-admin-warning-text">
                 <span class="font-mono">{{ f.filename }}</span> — {{ f.error }}
               </li>
@@ -544,9 +636,25 @@ async function runMigration() {
     </div>
 
     <ConfirmModal
+      v-if="pendingDefault"
+      :title="t('settings.mediaSettings.backends.defaultConfirmTitle')"
+      :subject="{ name: pendingDefault.name, label: t('settings.mediaSettings.backends.s3Label') }"
+      :details="[
+        t('settings.mediaSettings.backends.defaultPublic'),
+        t(config.private_upload_default_with_s3
+          ? 'settings.mediaSettings.backends.defaultPrivateKept'
+          : 'settings.mediaSettings.backends.defaultPrivateBlocked'),
+      ]"
+      :confirm-label="t('settings.mediaSettings.backends.makeDefault')"
+      variant="primary"
+      @confirm="confirmMakeDefault"
+      @cancel="pendingDefault = null"
+    />
+
+    <ConfirmModal
       v-if="removeBackendAction.pending.value"
       :title="t('settings.mediaSettings.backends.removeConfirmTitle')"
-      :message="t('settings.mediaSettings.backends.removeConfirm', { name: removeBackendAction.pending.value })"
+      :subject="{ name: removeBackendAction.pending.value, label: storageTypeLabel(removeBackendAction.pending.value) }"
       :confirm-label="t('settings.mediaSettings.backends.remove')"
       :loading="removeBackendAction.loading.value"
       variant="danger"

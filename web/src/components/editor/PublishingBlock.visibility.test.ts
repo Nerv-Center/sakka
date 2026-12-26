@@ -4,6 +4,8 @@ import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/locales/en.json'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import Badge from '@/components/ui/Badge.vue'
+import { formatDateTime } from '@/utils/time-format'
 import PublishingBlock from './PublishingBlock.vue'
 
 const state = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
@@ -14,7 +16,7 @@ const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', mes
 function mountWith(visibility: string) {
   state.value = {
     date: ref('2026-10-09'), byline: ref(''), versionNote: ref(''), isEditing: ref(true),
-    publishAt: ref(null), visibility: ref(visibility), sticky: ref(false), postStatus: ref('published'),
+    publishAt: ref(null), visibility: ref(visibility), sticky: ref(false), postStatus: ref('published'), scheduleBlocked: ref(false),
   }
   return mount(PublishingBlock, { props: { zone: 'panel' }, global: { plugins: [i18n] } })
 }
@@ -54,4 +56,18 @@ describe('visibility', () => {
     expect(chosen).toEqual(['public', 'unlisted', 'private'])
     wrapper.unmount()
   })
+})
+
+it.each(['header', 'panel'] as const)('shows Schedule blocked with the time instead of the status in the %s', zone => {
+  const publishAt = '2099-12-26T09:00:00Z'
+  state.value = {
+    date: ref('2026-10-09'), byline: ref(''), versionNote: ref(''), isEditing: ref(true),
+    publishAt: ref(publishAt), blockedTime: ref(publishAt), visibility: ref('public'), sticky: ref(false), postStatus: ref('scheduled'), scheduleBlocked: ref(true),
+  }
+  const wrapper = mount(PublishingBlock, { props: { zone }, global: { plugins: [i18n] } })
+  const badge = wrapper.getComponent(Badge)
+  expect([badge.props('variant'), badge.text(), badge.attributes('title')])
+    .toEqual(['warning', `Schedule blocked: ${formatDateTime(publishAt, 'en')}`, undefined])
+  expect(wrapper.find('.i-carbon-time').exists()).toBe(false)
+  wrapper.unmount()
 })

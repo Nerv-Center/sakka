@@ -75,7 +75,7 @@ it('names the user it was opened for on every request it sends, and stops once i
   await media.upload({ file: new File(['x'], 'photo.png', { type: 'image/png' }), name: 'photo.png' })
   await wrapper.find('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
   await button(wrapper, 'Publish now').trigger('click'); await flushPromises()
-  // The publication is queued; its status check runs two seconds later, and once it succeeds the page reloads the post.
+  // The page reads the post before it publishes. The publication is queued; its status check runs two seconds later, and once it succeeds the page reloads the post.
   vi.useFakeTimers()
   wrapper.findComponent({ name: 'PublishDialog' }).vm.$emit('publish', ''); await flushPromises()
   await vi.advanceTimersByTimeAsync(2_000); await flushPromises()
@@ -87,6 +87,7 @@ it('names the user it was opened for on every request it sends, and stops once i
     'GET /api/spaces/blog/media',
     'POST /api/media',
     `GET ${post}/versions?limit=50`,
+    `GET ${post}`,
     `POST ${post}/publish`,
     `GET ${post}/publications/operation`,
     `GET ${post}`,

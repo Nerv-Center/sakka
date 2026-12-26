@@ -57,6 +57,9 @@ mod managed;
 mod mutations;
 mod portable;
 pub(crate) use date_order::backfill as backfill_date_order;
+pub(crate) use managed::{
+    CATEGORY_IS_PUBLISHING, category_has_heads_in, guard_category_in, index_published_in,
+};
 pub use managed::{
     CarryBatch, ManagedSlugs, active_heads_in_category_in, active_heads_in_category_page_in,
     carry_category_records_batch_in, carry_category_records_in, category_publishing_in,
@@ -64,7 +67,6 @@ pub use managed::{
     read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
     read_move_row_in, read_withdrawn_file_in,
 };
-pub(crate) use managed::{category_has_heads_in, guard_category_in, index_published_in};
 pub(crate) use portable::backfill as backfill_portable_keys;
 #[cfg(test)]
 mod date_order_tests;
@@ -106,14 +108,14 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// than the three values is never listed. Used by the unauthenticated
 /// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    let publication_due = crate::reach::due("p.publish_at");
+    let released = crate::reach::released("p");
     let sql = format!(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility = 'public'
               AND s.visibility = 'public'
-              AND {publication_due}
+              AND {released}
             ORDER BY p.date DESC
             LIMIT $1 OFFSET $2"
     );
@@ -369,13 +371,33 @@ pub async fn find_titles(
 }
 
 /// Slim post-row projection containing only the fields the API layer needs
-/// for RBAC decisions (visibility + draft + author_id).
+/// for RBAC decisions.
 #[derive(Debug, Clone)]
 pub struct PostMetaRow {
     pub visibility: PostVisibility,
     pub draft: bool,
     pub author_id: Option<i64>,
     pub publish_at: Option<String>,
+    /// Its author, or who scheduled it, lost access before its publication time.
+    pub refused: bool,
+}
+
+impl PostMetaRow {
+    /// Only its author, or a reader it is shared with, may see the post: it is
+    /// a draft, its publication time is still ahead, or that time does not
+    /// publish it because its author, or who set it, lost access before it.
+    pub fn is_unpublished(&self) -> bool {
+        self.draft || self.is_scheduled()
+    }
+
+    /// Not a draft, but held back by its publication time.
+    pub fn is_scheduled(&self) -> bool {
+        !self.draft
+            && (self.refused
+                || sakka_content::content::publish_at::hidden_by_publish_at(
+                    self.publish_at.as_deref(),
+                ))
+    }
 }
 
 /// Look up the RBAC-relevant metadata for a post.  Returns `Ok(None)` when
@@ -388,21 +410,25 @@ pub async fn find_post_metadata(
     category: &str,
     slug: &str,
 ) -> Result<Option<PostMetaRow>> {
-    let row: Option<(String, bool, Option<i64>, Option<String>)> = sqlx::query_as(crate::sq(
-        "SELECT visibility, draft, author_id, publish_at FROM posts
-             WHERE space = $1 AND category = $2 AND slug = $3",
-    ))
-    .bind(space)
-    .bind(category)
-    .bind(slug)
-    .fetch_optional(pool)
-    .await?;
+    let sql = format!(
+        "SELECT p.visibility, p.draft, p.author_id, p.publish_at, {} FROM posts p
+             WHERE p.space = $1 AND p.category = $2 AND p.slug = $3",
+        crate::reach::refused_schedule("p")
+    );
+    let row: Option<(String, bool, Option<i64>, Option<String>, bool)> =
+        sqlx::query_as(crate::sq(&sql))
+            .bind(space)
+            .bind(category)
+            .bind(slug)
+            .fetch_optional(pool)
+            .await?;
 
-    Ok(row.map(|(v, d, a, publish_at)| PostMetaRow {
+    Ok(row.map(|(v, d, a, publish_at, refused)| PostMetaRow {
         visibility: PostVisibility::from_stored(&v),
         draft: d,
         author_id: a,
         publish_at,
+        refused,
     }))
 }
 
@@ -433,7 +459,8 @@ pub async fn find_post_metadata_many(
             n += 3;
         }
         let raw = format!(
-            "SELECT space, category, slug, visibility, draft, author_id, publish_at FROM posts WHERE {}",
+            "SELECT space, category, slug, visibility, draft, author_id, publish_at, {} FROM posts p WHERE {}",
+            crate::reach::refused_schedule("p"),
             clauses.join(" OR "),
         );
         let sql = q(&raw);
@@ -447,12 +474,13 @@ pub async fn find_post_metadata_many(
                 bool,
                 Option<i64>,
                 Option<String>,
+                bool,
             ),
         >(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
-        for (space, category, slug, visibility, draft, author_id, publish_at) in
+        for (space, category, slug, visibility, draft, author_id, publish_at, refused) in
             query.fetch_all(pool).await?
         {
             out.insert(
@@ -462,6 +490,7 @@ pub async fn find_post_metadata_many(
                     draft,
                     author_id,
                     publish_at,
+                    refused,
                 },
             );
         }
@@ -496,7 +525,7 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
 /// visibility of its space cannot be established.
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
-    let due = crate::reach::due("p.publish_at");
+    let released = crate::reach::released("p");
     #[cfg(feature = "sqlite")]
     let sql = q(&format!(
         "SELECT t.value, COUNT(*) as cnt \
@@ -505,7 +534,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
               json_each(p.tags) AS t \
          WHERE p.visibility = 'public' \
            AND p.draft = FALSE \
-           AND {due} \
+           AND {released} \
            AND s.visibility = 'public' \
          GROUP BY t.value \
          ORDER BY t.value"
@@ -519,7 +548,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
               unnest(p.tags) AS t(tag) \
          WHERE p.visibility = 'public' \
            AND p.draft = FALSE \
-           AND {due} \
+           AND {released} \
            AND s.visibility = 'public' \
          GROUP BY t.tag \
          ORDER BY t.tag"

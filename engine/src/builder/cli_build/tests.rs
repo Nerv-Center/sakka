@@ -117,6 +117,7 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
                 mode: sakka_db::post_documents::SaveMode {
                     kind: sakka_db::post_documents::SaveKind::Explicit,
                     edit_session: None,
+                    schedule_version: None,
                 },
                 space: "news".into(),
                 category: "articles".into(),
@@ -171,4 +172,85 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
             .join("content/news/articles/entry.typ")
             .exists()
     );
+}
+
+#[cfg(all(feature = "serve", feature = "sqlite"))]
+#[test]
+fn the_built_site_leaves_out_the_posts_blocked_before_they_were_due() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title='CLI'\nbase_url='https://example.test'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(project.path()).unwrap();
+    let category = project.path().join("content/news/articles");
+    std::fs::create_dir_all(&category).unwrap();
+    let authors = ["kept", "disabled", "removed"];
+    for slug in authors {
+        std::fs::write(
+            category.join(format!("{slug}.typ")),
+            format!(
+                "---\ntitle = \"{slug}\"\ndate = \"2026-10-27\"\n\
+                 publish_at = \"2020-01-01T00:00:00Z\"\n---\nBody\n"
+            ),
+        )
+        .unwrap();
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let pool = sakka_db::init(project.path()).await.unwrap();
+        sqlx::query("INSERT INTO spaces(slug,name,space_type) VALUES('news','News','blog')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sakka_db::posts::sync_from_dir(&pool, &project.path().join("content"))
+            .await
+            .unwrap();
+        let mut accounts = Vec::new();
+        for name in authors {
+            let author = sakka_db::users::create(&pool, name, "x", sakka_db::users::Role::User)
+                .await
+                .unwrap();
+            sakka_db::permissions::set(&pool, author, "news", "author")
+                .await
+                .unwrap();
+            let set = sqlx::query("UPDATE posts SET author_id=$1 WHERE slug=$2")
+                .bind(author)
+                .bind(name)
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert_eq!(set.rows_affected(), 1);
+            accounts.push((name, author));
+        }
+        sakka_db::test_support::lose_access_before_due(&pool, async {
+            for (name, author) in accounts {
+                match name {
+                    "disabled" => {
+                        let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+                        sakka_db::users::set_disabled_authorized(&pool, author, true, actor)
+                            .await
+                            .unwrap();
+                    }
+                    "removed" => sakka_db::permissions::delete(&pool, author, "news")
+                        .await
+                        .unwrap(),
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        pool.close().await;
+    });
+    let output = project.path().join("public");
+    build(project.path(), &output, false).unwrap();
+    let public = crate::publication::Snapshot::open(&output).unwrap();
+    let on_site = authors.map(|slug| {
+        public
+            .path()
+            .join(format!("blogs/news/articles/{slug}/index.html"))
+            .exists()
+    });
+    assert_eq!(on_site, [true, false, false]);
 }

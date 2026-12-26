@@ -59,6 +59,7 @@ export const PostStatus = /* @__PURE__ */ (() => (Type.Object(
       Type.Literal("draft"),
       Type.Literal("scheduled"),
       Type.Literal("invalidPublishAt"),
+      Type.Literal("scheduleBlocked"),
     ]),
   },
   {
@@ -99,7 +100,13 @@ export const PostStatus = /* @__PURE__ */ (() => (Type.Object(
       },
       PostState: {
         type: "string",
-        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+        enum: [
+          "published",
+          "draft",
+          "scheduled",
+          "invalidPublishAt",
+          "scheduleBlocked",
+        ],
       },
     },
     $id: "PostStatus",

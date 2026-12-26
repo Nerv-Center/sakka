@@ -315,12 +315,18 @@ impl Store {
             }
             copy_legacy(&entry.path(), &stage.join(entry.file_name()))?;
         }
-        fs::rename(stage, self.generation(&id))?;
-        self.write_manifest(&Manifest {
+        let copy = self.generation(&id);
+        fs::rename(stage, &copy)?;
+        let stored = self.write_manifest(&Manifest {
             version: 1,
             current: id,
             previous: None,
-        })
+        });
+        if stored.is_err() {
+            // Nothing refers to it, and the next build would make another one.
+            let _ = fs::remove_dir_all(copy);
+        }
+        stored
     }
 }
 
@@ -422,6 +428,9 @@ impl BuildGeneration {
         for name in ["generations", "staging", "leases", "trash"] {
             directory(&store.root.join(name))?;
         }
+        // Before anything that can fail: a start that fails is repeated, and
+        // each one can leave a partial copy here.
+        store.clean_owned("staging")?;
         let publication = lock_file(&store.root.join("publication.lock"))?;
         FileExt::lock_exclusive(&publication)?;
         store.manifest()?; // Corruption is an error, never an excuse to replace the current site.
@@ -429,7 +438,6 @@ impl BuildGeneration {
         store.retire(store.manifest()?.as_ref())?;
         store.clean_metadata()?;
         drop(publication);
-        store.clean_owned("staging")?;
         store.clean_owned("trash")?;
         let id = generation_id();
         let path = store.root.join("staging").join(&id);

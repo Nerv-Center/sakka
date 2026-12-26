@@ -12,7 +12,7 @@ import { toErrorMessage } from '@/utils/error'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t } = useI18n()
-const { selectedSpace, selectedCategory, slug, postStatus, isEditing } = useEditorState()
+const { selectedSpace, selectedCategory, slug, postStatus, isEditing, limitedEditing } = useEditorState()
 const { user } = useAuth()
 
 // Sharing applies to a SAVED draft — it needs a slug on the server, and the
@@ -59,7 +59,8 @@ function _handleKey(event: KeyboardEvent) {
 
 async function load() {
   error.value = ''
-  if (!canShare.value) { shares.value = []; members.value = []; return }
+  // Only its author learns who a draft is shared with.
+  if (!canShare.value || limitedEditing.value) { shares.value = []; members.value = []; return }
   try {
     const [s, m] = await Promise.all([
       listShares(selectedSpace.value, selectedCategory.value, slug.value),
@@ -75,7 +76,7 @@ async function load() {
 }
 
 onMounted(load)
-watch([canShare, slug, selectedSpace, selectedCategory], load)
+watch([canShare, limitedEditing, slug, selectedSpace, selectedCategory], load)
 
 async function add(username: string) {
   const name = username.trim()
@@ -119,6 +120,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
           :aria-activedescendant="listVisible ? activeId : undefined"
           @input="open = true"
           class="add-input"
+          :disabled="limitedEditing"
           type="text"
           :placeholder="t('editor.settingsSharingSection.addPlaceholder')"
           autocomplete="off"
@@ -148,8 +150,8 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 
       <p v-if="error" class="field-error">{{ error }}</p>
 
-      <EmptyState v-if="shares.length === 0" compact>{{ t('editor.settingsSharingSection.notShared') }}</EmptyState>
-      <div v-else class="shared-list" data-testid="share-list">
+      <EmptyState v-if="shares.length === 0 && !limitedEditing" compact>{{ t('editor.settingsSharingSection.notShared') }}</EmptyState>
+      <div v-else-if="shares.length > 0" class="shared-list" data-testid="share-list">
         <div v-for="u in shares" :key="u.user_id" class="shared-row">
           <span class="avatar">{{ initial(u.username) }}</span>
           <span class="name">{{ u.username }}</span>
@@ -185,6 +187,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
   padding: 8px 12px; background: var(--admin-surface); color: var(--admin-fg);
   font-size: 13px; font-family: inherit;
 }
+.add-input:disabled { opacity: .5; }
 .add-input:focus { outline: none; border-color: var(--admin-accent); box-shadow: 0 0 0 3px var(--admin-accent-soft); }
 
 .dropdown {

@@ -21,6 +21,9 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+// Read once, while this file loads: on a slow disk the reads alone take longer than a test's time limit.
+const SOURCES = sourceFiles(SRC).map(file => ({ file, text: readFileSync(file, 'utf8') }))
+
 const PLAIN_STATUS_TEXT = [
   // A UnoCSS text utility in a plain status colour.
   /\btext-admin-(?:success|warning|danger)(?:-strong)?(?![-\w])/g,
@@ -31,8 +34,8 @@ const PLAIN_STATUS_TEXT = [
 describe('status text colours', () => {
   it('no component draws text or icons in a plain status colour', () => {
     const uses: string[] = []
-    for (const file of sourceFiles(SRC)) {
-      const lines = readFileSync(file, 'utf8').split('\n')
+    for (const { file, text } of SOURCES) {
+      const lines = text.split('\n')
       lines.forEach((line, index) => {
         for (const pattern of PLAIN_STATUS_TEXT) {
           for (const match of line.matchAll(pattern)) uses.push(`${relative(SRC, file)}:${index + 1} ${match[0]}`)
@@ -175,10 +178,10 @@ function literalTextColour(value: string): boolean {
 describe('fixed text colours', () => {
   it('no component draws text in a Tailwind palette colour', () => {
     const uses: string[] = []
-    for (const file of sourceFiles(SRC)) {
+    for (const { file, text } of SOURCES) {
       const name = relative(SRC, file).replaceAll('\\', '/')
       if (FIXED_TEXT_FILES[name] || file.endsWith('.css')) continue
-      readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+      text.split('\n').forEach((line, index) => {
         if (FIXED_TEXT_CLASSES.some(classes => line.includes(classes))) return
         for (const match of line.matchAll(PALETTE_TEXT)) uses.push(`${name}:${index + 1} ${match[0]}`)
       })
@@ -188,10 +191,10 @@ describe('fixed text colours', () => {
 
   it('no style rule draws text in a literal colour', () => {
     const uses: string[] = []
-    for (const file of sourceFiles(SRC)) {
+    for (const { file, text } of SOURCES) {
       const name = relative(SRC, file).replaceAll('\\', '/')
       if (FIXED_TEXT_FILES[name] || file.endsWith('.ts')) continue
-      for (const { selectors, declarations } of cssRules(cssOf(file, readFileSync(file, 'utf8')))) {
+      for (const { selectors, declarations } of cssRules(cssOf(file, text))) {
         const colour = declarations.get('color')
         if (colour === undefined || !literalTextColour(colour)) continue
         const drawn = selectors.filter(selector => !FIXED_TEXT_SELECTORS.some(pattern => pattern.test(selector)))
@@ -203,16 +206,15 @@ describe('fixed text colours', () => {
 
   it('no text colour falls back from an admin token that is not defined', () => {
     // A fallback after an undefined token is the colour that is always drawn.
-    const files = sourceFiles(SRC)
     const defined = new Set<string>()
-    for (const file of files) {
-      for (const match of readFileSync(file, 'utf8').matchAll(/(--admin-[\w-]+)\s*:|['"`](--admin-[\w-]+)['"`]/g)) defined.add(match[1] ?? match[2]!)
+    for (const { text } of SOURCES) {
+      for (const match of text.matchAll(/(--admin-[\w-]+)\s*:|['"`](--admin-[\w-]+)['"`]/g)) defined.add(match[1] ?? match[2]!)
     }
     for (const name of ADMIN_TOKEN_NAMES) defined.add(`--${name}`)
     const uses: string[] = []
-    for (const file of files) {
+    for (const { file, text } of SOURCES) {
       if (file.endsWith('.ts')) continue
-      for (const { selectors, declarations } of cssRules(cssOf(file, readFileSync(file, 'utf8')))) {
+      for (const { selectors, declarations } of cssRules(cssOf(file, text))) {
         const token = /^var\((--admin-[\w-]+)\s*,/.exec(declarations.get('color') ?? '')?.[1]
         if (token && !defined.has(token)) uses.push(`${relative(SRC, file).replaceAll('\\', '/')} ${selectors.join(', ')}: ${token}`)
       }
@@ -224,8 +226,7 @@ describe('fixed text colours', () => {
 describe('accent text colour', () => {
   it('no component draws the plain accent as text on the accent tint', () => {
     const uses: string[] = []
-    for (const file of sourceFiles(SRC)) {
-      const text = readFileSync(file, 'utf8')
+    for (const { file, text } of SOURCES) {
       for (const selector of accentOnTintSelectors(cssOf(file, text))) uses.push(`${relative(SRC, file)} ${selector}`)
       if (file.endsWith('.css')) continue
       for (const match of text.matchAll(CLASS_STRINGS)) {

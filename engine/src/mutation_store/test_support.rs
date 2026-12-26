@@ -1,6 +1,6 @@
 //! Test helpers for the mutation store: a child test process that reopens the
-//! parent's database, and real deferred-constraint rejection at commit for
-//! filesystem receipt tests.
+//! parent's database, interrupted writes, and real deferred-constraint
+//! rejection at commit for filesystem receipt tests.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -72,6 +72,14 @@ pub(crate) fn pending_journals(project: &Path) -> usize {
     crate::mutation_store::journal::pending(project)
         .unwrap()
         .len()
+}
+
+pub(crate) fn leave_pending_settings(project: &std::path::Path, settings: &[u8]) {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut journal = super::journal::Journal::create(project, &id).unwrap();
+    journal
+        .write(std::path::Path::new("sakka.toml"), settings)
+        .unwrap();
 }
 
 pub(crate) async fn fail_file_commits(pool: &sakka_db::Pool) {

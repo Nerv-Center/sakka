@@ -30,7 +30,7 @@ const { t: navText } = useNavigationI18n()
 const { date, dateTime } = useUiDates()
 
 const items = ref<TrashedPost[]>([])
-const error = ref('')
+const actionError = ref('')
 
 // Names for the location cell. A lookup that fails, or a space or category deleted since the post was
 // trashed, is simply absent and the cell shows the slug.
@@ -56,10 +56,10 @@ async function loadLocationNames(posts: TrashedPost[]) {
   categoryNames.value = names
 }
 
-const { loading } = usePageLoad(async () => {
+const { loading, error: loadError } = usePageLoad(async () => {
   items.value = await listTrash()
   await loadLocationNames(items.value)
-}, error)
+})
 
 const headerCount = computed(() => t('pages.trashPage.headerCount', { n: items.value.length }))
 
@@ -121,37 +121,43 @@ const table = useDataTable<TrashedPost>({
   pageSize: 25,
 })
 
+async function applyTrashAction(posts: TrashedPost[], action: (post: TrashedPost) => Promise<unknown>) {
+  const completed = new Set<string>()
+  try {
+    for (const post of posts) {
+      await action(post)
+      completed.add(itemKey(post))
+    }
+    actionError.value = ''
+  } finally {
+    if (completed.size > 0) {
+      items.value = items.value.filter(post => !completed.has(itemKey(post)))
+      table.selected.value = new Set([...table.selected.value].filter(key => !completed.has(key)))
+    }
+  }
+}
+
 // ── Restore ─────────────────────────────────────────────────────────────────
 
 const restoring = ref(false)
 
-async function restoreOne(post: TrashedPost) {
+async function restorePosts(posts: TrashedPost[]) {
   restoring.value = true
   try {
-    await restoreTrashedPost(post)
-    items.value = items.value.filter(p => itemKey(p) !== itemKey(post))
+    await applyTrashAction(posts, restoreTrashedPost)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Restore failed')
+    actionError.value = toErrorMessage(e, 'Restore failed')
   } finally {
     restoring.value = false
   }
 }
 
-async function restoreSelected() {
-  restoring.value = true
-  try {
-    const toRestore = items.value.filter(p => table.isSelected(p))
-    for (const p of toRestore) {
-      await restoreTrashedPost(p)
-    }
-    const restoredKeys = new Set(toRestore.map(itemKey))
-    items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
-    table.clear()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Restore failed')
-  } finally {
-    restoring.value = false
-  }
+function restoreOne(post: TrashedPost) {
+  return restorePosts([post])
+}
+
+function restoreSelected() {
+  return restorePosts(items.value.filter(p => table.isSelected(p)))
 }
 
 // ── Permanent delete ────────────────────────────────────────────────────────
@@ -168,35 +174,34 @@ function askDestroySelected() {
 }
 
 async function executeDestroy() {
-  await destroyAction.execute(async (posts) => {
-    try {
-      for (const p of posts) {
-        await destroyTrashedPost(p)
-      }
-      const destroyedKeys = new Set(posts.map(itemKey))
-      items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
-      table.clear()
-    } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Delete failed')
-      throw e
+  try {
+    await destroyAction.execute(posts => applyTrashAction(posts, destroyTrashedPost))
+  } catch (e: unknown) {
+    actionError.value = toErrorMessage(e, 'Delete failed')
+    const pending = destroyAction.pending.value
+    if (pending) {
+      const remainingKeys = new Set(items.value.map(itemKey))
+      const remaining = pending.filter(post => remainingKeys.has(itemKey(post)))
+      destroyAction.pending.value = remaining.length > 0 ? remaining : null
     }
-  })
+  }
 }
 </script>
 
 <template>
-  <PageHeader :title="t('pages.trashPage.title')" :count="headerCount" />
+  <PageHeader :title="t('pages.trashPage.title')" :count="loading || loadError ? undefined : headerCount" />
 
   <div class="flex-1 overflow-y-auto p-8">
-    <ErrorBanner v-if="error" :message="error" :dismissible="false" />
+    <ErrorBanner v-if="loadError || actionError" :message="loadError || actionError" :dismissible="false" />
 
     <!-- Loading -->
     <LoadingPlaceholder v-if="loading" :text="t('pages.trashPage.loading')" />
 
-    <template v-else>
+    <template v-else-if="!loadError">
       <DataTable
         selectable
         :rows="table.rows.value"
+        :key-fn="itemKey"
         :columns="table.visibleColumns.value"
         :sort="table.sort.value"
         :page="table.page.value"

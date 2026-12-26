@@ -49,10 +49,9 @@ pub async fn preview(
         return Err(ApiError::too_many_requests());
     }
     let permit = state
-        .preview_semaphore
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::service_unavailable("Preview server busy; try again"))?;
+        .preview_slots
+        .try_acquire(user.id)
+        .ok_or_else(|| ApiError::service_unavailable("Preview server busy; try again"))?;
     let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     config.nav_links = sakka_db::settings::get(&state.pool, sakka_db::settings::NAV_LINKS)
@@ -83,27 +82,27 @@ pub async fn preview(
         draft: body.draft,
     });
     let registry = Arc::new(
-        crate::builder::shared_sidebars(snapshots, snippets.clone(), allow_js, true)
-            .await
-            .map_err(ApiError::bad_request)?,
-    );
-    let preloaded = editor::preview::context::preload(&state).await?;
-    let project = state.project_dir.clone();
-    let compiler_permit = if matches!(&body.route, SidebarPreviewRoute::Article { .. }) {
-        Some(
-            supervisor::shared()
-                .try_reserve()
-                .map_err(crate::api::build_handler::compiler_error)?,
+        crate::builder::shared_sidebars(
+            snapshots,
+            snippets.clone(),
+            allow_js,
+            true,
+            Some(Arc::clone(&permit)),
         )
-    } else {
-        None
-    };
+        .await
+        .map_err(ApiError::bad_request)?,
+    );
+    let preloaded =
+        editor::preview::context::load_context(&state, Some(Arc::clone(&permit))).await?;
+    let project = state.project_dir.clone();
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
     let capture = sources.clone();
+    let render_permit = Arc::clone(&permit);
     let (render, script_sources, theme) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             let _sources = capture;
+            let _permit = render_permit;
             let mut graph =
                 ContentGraph::load(&project.join("content"), config, false, Some(&preloaded))?;
             let themes_dir = project.join("themes");
@@ -217,12 +216,9 @@ pub async fn preview(
                     let engine = TemplateEngine::load_cached(&themes_dir, &theme)?
                         .with_sidebars(registry)?;
                     let render = Box::new(move || {
-                        let compiled = supervisor::shared().compile_reserved(
-                            compiler_permit
-                                .ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?,
-                            request,
-                            cancel,
-                        )?;
+                        let compiler = supervisor::shared();
+                        let compiled =
+                            compiler.compile_reserved(compiler.try_reserve()?, request, cancel)?;
                         graph.set_compiled_html(id, compiled);
                         pages::render_post_page(&engine, &graph, id)
                     });
@@ -235,7 +231,6 @@ pub async fn preview(
                 &default_theme,
             )?;
             let render = move || {
-                let _permit = permit;
                 let mut html = render()?;
                 editor::preview::append_site_snippets(&mut html, &snippets, allow_js)?;
                 let html = pages::document_editor_preview(&html, allow_js, &root_id);
@@ -257,6 +252,7 @@ pub async fn preview(
         &theme,
         &user,
         sources,
+        permit,
     )
     .await?;
     Ok(Json(StorePreviewResponse { token }))

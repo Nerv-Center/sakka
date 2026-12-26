@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { deleteMedia, png } from './_helpers'
+import { deleteMedia, noisePng } from './_helpers'
 import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
 
 const SUFFIX = `${Date.now()}-${process.pid}`
@@ -19,8 +19,10 @@ test('cards show where each file is used, and the toolbar filters by post and by
   const before = Number((await notUsed.textContent())!.replace(/\D/g, ''))
   await page.getByRole('button', { name: 'Upload' }).click()
   const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-  await page.locator('input[type="file"]').setInputFiles([USED, UNUSED].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
-  expect((await uploaded).ok()).toBe(true)
+  await page.locator('input[type="file"]').setInputFiles([USED, UNUSED].map(name => ({ name, mimeType: 'image/png', buffer: noisePng(4) })))
+  const uploadResponse = await uploaded
+  expect(uploadResponse.ok()).toBe(true)
+  await expect(uploadResponse.json()).resolves.toMatchObject([{ name: USED }, { name: UNUSED }])
 
   // The body as the editor's Image dialog writes it; the post stays a draft.
   const title = `Prison yard at dusk ${SUFFIX}`

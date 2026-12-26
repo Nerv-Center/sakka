@@ -35,7 +35,12 @@ pub mod actions {
     pub const USER_LOGOUT: &str = "user.logout";
     pub const USER_CREATE: &str = "user.create";
     pub const USER_DELETE: &str = "user.delete";
+    pub const USER_DISABLE: &str = "user.disable";
+    pub const USER_ENABLE: &str = "user.enable";
     pub const SETTINGS_UPDATE: &str = "settings.update";
+    pub const STORAGE_DEFAULT: &str = "storage.default";
+    pub const STORAGE_SAVE: &str = "storage.save";
+    pub const STORAGE_REMOVE: &str = "storage.remove";
     pub const LIB_UPDATE: &str = "lib.update";
     pub const LIB_DELETE: &str = "lib.delete";
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
@@ -379,7 +384,14 @@ mod tests {
             .await
             .unwrap();
         }
-        crate::users::delete(&pool, gone).await.unwrap();
+        // What deleting the account leaves of its row.
+        sqlx::query(crate::sq(
+            "UPDATE audit_log SET user_id = NULL WHERE user_id = $1",
+        ))
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
 
         crate::test_support::finish_migrations(&pool).await;
 

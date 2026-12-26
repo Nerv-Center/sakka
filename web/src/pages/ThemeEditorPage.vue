@@ -8,7 +8,8 @@
 // Detection happens here, in-component, with no redirect.
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getThemeManifest, type ThemeManifest } from '@/api/client'
+import { getThemeManifest } from '@/api/theme-manifest'
+import type { ThemeManifest } from '@/api/client'
 import FileThemeEditor from '@/pages/FileThemeEditor.vue'
 import { useI18n } from 'vue-i18n'
 

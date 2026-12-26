@@ -49,6 +49,7 @@ struct ArchiveFile {
     filename: String,
     /// Its name in the archive: the last segment of `filename`.
     name: String,
+    size: Option<u64>,
     backend: Arc<dyn MediaBackend>,
 }
 
@@ -94,8 +95,9 @@ pub async fn download_zip(
                 "More than one file is named '{name}'"
             )));
         }
-        let backend_name = rows
-            .get(&filename)
+        let row = rows.get(&filename);
+        let size = row.map(|row| row.size as u64);
+        let backend_name = row
             .map(|row| row.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let backend = state
@@ -105,15 +107,17 @@ pub async fn download_zip(
         files.push(ArchiveFile {
             filename,
             name,
+            size,
             backend,
         });
     }
 
     let first = &files[0];
-    let first =
-        first.backend.get(&first.filename).await.map_err(|e| {
-            ApiError::bad_request(format!("Failed to read '{}': {e}", first.filename))
-        })?;
+    let first = first
+        .backend
+        .get_sized(&first.filename, first.size)
+        .await
+        .map_err(|e| ApiError::bad_request(format!("Failed to read '{}': {e}", first.filename)))?;
 
     let (chunks, receiver) = mpsc::channel(CHUNKS_WAITING);
     let runtime = tokio::runtime::Handle::current();
@@ -188,7 +192,7 @@ fn write_files<W: Write>(
         let data = match next.take() {
             Some(data) => data,
             None => runtime
-                .block_on(file.backend.get(&file.filename))
+                .block_on(file.backend.get_sized(&file.filename, file.size))
                 .with_context(|| format!("reading '{}'", file.filename))?,
         };
         zip.start_file(file.name.as_str(), options)

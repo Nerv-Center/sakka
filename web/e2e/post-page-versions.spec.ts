@@ -57,7 +57,7 @@ test('scrolling to the last published version loads older ones without restoring
   const previewBodies: string[] = []
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON(); previewBodies.push(payload.document.body)
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, diagnostics: [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, pageBusy: false, diagnostics: [] } })
   })
   const { dialog, rows } = await openVersions(page)
   const current = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)

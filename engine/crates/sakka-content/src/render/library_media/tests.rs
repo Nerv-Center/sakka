@@ -1,17 +1,20 @@
 use super::*;
 
+mod addresses;
+
 fn facts(alt_text: Option<&str>, focal: Option<(u16, u16)>) -> HashMap<String, LibraryFacts> {
     HashMap::from([(
         "a.png".to_owned(),
         LibraryFacts {
             alt_text: alt_text.map(str::to_owned),
             focal,
+            ..Default::default()
         },
     )])
 }
 
 fn rendered(html: &str, facts: HashMap<String, LibraryFacts>) -> String {
-    apply_to_html(html, &["/media".to_owned()], &facts)
+    apply_to_html(html, &MediaAddresses::default(), &facts)
 }
 
 #[test]
@@ -130,16 +133,20 @@ fn escaped_placeholder_is_recognised() {
 fn longest_prefix_wins() {
     let html = apply_to_html(
         r#"<img src="https://cdn.example/m/blog/a.png">"#,
-        &[
-            "https://cdn.example/m".to_owned(),
-            "https://cdn.example/m/blog".to_owned(),
-        ],
+        &MediaAddresses {
+            storages: HashMap::from([
+                ("all".to_owned(), "https://cdn.example/m".to_owned()),
+                ("blog".to_owned(), "https://cdn.example/m/blog".to_owned()),
+            ]),
+            site: None,
+        },
         &HashMap::from([
             (
                 "a.png".to_owned(),
                 LibraryFacts {
                     alt_text: None,
                     focal: Some((5000, 5000)),
+                    ..Default::default()
                 },
             ),
             (
@@ -147,6 +154,7 @@ fn longest_prefix_wins() {
                 LibraryFacts {
                     alt_text: None,
                     focal: Some((1000, 1000)),
+                    ..Default::default()
                 },
             ),
         ]),

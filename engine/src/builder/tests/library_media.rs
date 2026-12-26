@@ -46,6 +46,7 @@ fn built_page_gets_library_alt_and_focal() {
             LibraryFacts {
                 alt_text: Some("A cat".to_owned()),
                 focal: Some((2500, 7500)),
+                ..Default::default()
             },
         )]),
     };

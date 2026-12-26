@@ -37,12 +37,14 @@ function user(allowance: UploadAllowance = { kind: 'default', bytes: null }): Us
     display_name: 'Mira Okafor',
     email: 'mira@example.com',
     role: 'user',
+    disabled: false,
+    can_change_access: true,
     providers: [],
     created_at: 1_760_000_000,
     updated_at: 1_760_000_000,
     upload_used_bytes: 1.2 * GB,
     upload_allowance: allowance,
-  } as UserEntry
+  }
 }
 
 function open(u = user(), defaultAllowanceBytes: number | null = 2 * GB) {

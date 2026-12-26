@@ -130,7 +130,7 @@
 
     // stored values are media-relative (same contract as the hero mascot);
     // absolute URLs (S3/CDN) and root-relative paths pass through unchanged -
-    // mirrors web/src/editor/coverUrl.ts's reconstructCoverUrl.
+    // mirrors mediaDisplayUrl in web/src/composables/useMediaUrls.ts.
     var mediaUrl = function (p) { return /^(https?:|\/)/.test(p) ? p : '/media/' + p; };
     // Offscreen-pause machinery, assigned below for scroll/parallax modes; kept
     // in function scope so a failed load can tear them down.

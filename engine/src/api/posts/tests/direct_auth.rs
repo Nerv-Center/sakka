@@ -45,5 +45,10 @@ pub(crate) async fn update(
     body: Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     let headers = headers(&state, &user).await;
-    super::super::mutations::update(State(state), Extension(user), path, headers, body).await
+    let answer =
+        super::super::mutations::update(State(state), Extension(user), path, headers, body).await?;
+    match answer {
+        SaveAnswer::Stored(post) => Ok(Json(post.info)),
+        SaveAnswer::Changed => panic!("a save that expects nothing is always stored"),
+    }
 }

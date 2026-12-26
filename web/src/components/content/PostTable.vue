@@ -7,16 +7,20 @@ import { useSelection } from '@/composables/useSelection'
 import { licenseName } from '@/data/licenses'
 import AnchoredPanel from '@/components/ui/AnchoredPanel.vue'
 import { DEFAULT_POST_COLUMNS, type PostColumn } from './post-columns'
-import { postStatus, statusVariant, storedPublishAt } from '@/utils/post-status'
+import { isDraft, postStatus, statusVariant, storedPublishAt } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import Badge from '@/components/ui/Badge.vue'
 import PostStatusPill from './PostStatusPill.vue'
 import QuickEditRow from './QuickEditRow.vue'
+import { HttpError } from '@/api/http-error'
+import { toErrorMessage } from '@/utils/error'
 import { comparePublicationDates } from '@/utils/publication-date'
 
 
 const { t } = useI18n()
 const { date: formatDate, dateTime } = useUiDates()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 
 const props = withDefaults(defineProps<{
   posts: PostEntry[]
@@ -52,7 +56,7 @@ const isVisible = (key: PostColumn) => props.columns.includes(key)
 const columnCount = computed(() => 3 + props.columns.filter(key => key !== 'title').length)
 const locationLabel = computed(() => t(props.hideSpace ? 'content.postTable.columnCategory' : 'content.postTable.columnLocation'))
 const postLocation = (post: PostEntry) => props.hideSpace ? post.category : `${post.space}/${post.category}`
-const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished'), invalidPublishAt: t('content.postTable.statusInvalidPublishAt') }))
+const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished'), invalidPublishAt: t('content.postTable.statusInvalidPublishAt'), scheduleBlocked: scheduleBlockedLabel() }))
 /** The stored value behind an invalid publish time badge, as its title. */
 function statusTitle(post: PostEntry): string | undefined {
   return postStatus(post, publicationNow.value) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
@@ -222,6 +226,9 @@ const treeRowMap = computed(() => {
 const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
   useSelection(() => sortedPosts.value, postKey)
 
+/** An administrator may not move or trash a blocked post of another author. */
+const selectionLimited = computed(() => sortedPosts.value.some(post => post.limited_editing && selected.value.has(postKey(post))))
+
 function emitMoveSelected() {
   const toMove = sortedPosts.value.filter(p => selected.value.has(postKey(p)))
   if (toMove.length > 0) emit('move', toMove)
@@ -235,31 +242,36 @@ function emitDeleteSelected() {
 // A rejected save leaves this row and its local field values mounted.
 const editingKey = ref<string | null>(null)
 const quickEditSaving = ref(false)
-const quickEditError = ref(false)
+const quickEditError = ref<{ message: string; retry: boolean } | null>(null)
 let editTrigger: HTMLButtonElement | null = null
 function startQuickEdit(post: PostEntry) {
   if (quickEditSaving.value) return
   editTrigger = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null
-  quickEditError.value = false
+  quickEditError.value = null
   editingKey.value = postKey(post)
 }
 async function closeQuickEdit() {
   if (quickEditSaving.value) return
   editingKey.value = null
-  quickEditError.value = false
+  quickEditError.value = null
   await nextTick()
   editTrigger?.focus()
+}
+/** Whether the server refused the edit itself, so that sending it again gives the same answer. */
+function isRefused(error: unknown): boolean {
+  return error instanceof HttpError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
 }
 async function handleQuickSave(post: PostEntry, data: UpdatePost) {
   if (quickEditSaving.value) return
   quickEditSaving.value = true
-  quickEditError.value = false
+  quickEditError.value = null
   try {
     await props.savePost(post, data)
     quickEditSaving.value = false
     await closeQuickEdit()
-  } catch {
-    quickEditError.value = true
+  } catch (e) {
+    const retry = !isRefused(e)
+    quickEditError.value = { message: retry ? t('content.quickEditRow.saveFailed') : toErrorMessage(e), retry }
   } finally {
     quickEditSaving.value = false
   }
@@ -291,8 +303,8 @@ onMounted(() => { if (props.tree) expandAll() })
   <div class="post-table-container">
     <div v-if="selected.size" class="post-selection" role="group" :aria-label="t('content.postTable.selectedActions')">
       <strong aria-live="polite">{{ t('content.postTable.selectedCount', { count: selected.size }) }}</strong>
-      <button type="button" :disabled="quickEditSaving" @click="emitMoveSelected"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.move') }}</button>
-      <button type="button" :disabled="quickEditSaving" @click="emitDeleteSelected"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trash') }}</button>
+      <button type="button" :disabled="quickEditSaving || selectionLimited" @click="emitMoveSelected"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.move') }}</button>
+      <button type="button" :disabled="quickEditSaving || selectionLimited" @click="emitDeleteSelected"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trash') }}</button>
       <button type="button" class="selection-clear" @click="clearSelection">{{ t('content.postTable.clear') }}</button>
     </div>
     <div class="post-table-surface">
@@ -341,11 +353,11 @@ onMounted(() => { if (props.tree) expandAll() })
                 </td>
                 <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><div class="post-location"><span class="post-category" :title="postLocation(post)">{{ postLocation(post) }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></div></td>
                 <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time :title="post.modified ? dateTime(post.modified / 1000) : undefined">{{ modifiedDate(post) }}</time></td>
-                <td v-if="isVisible('date')" class="date-cell"><time>{{ postStatus(post, publicationNow) === 'draft' ? '—' : formatDate(post.date) }}</time></td>
+                <td v-if="isVisible('date')" class="date-cell"><time>{{ isDraft(post, publicationNow) ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
                     <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" />
-                    <Badge v-else dot :variant="statusVariant(postStatus(post, publicationNow))" :title="statusTitle(post)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <Badge v-else :variant="statusVariant(postStatus(post, publicationNow))" :title="statusTitle(post)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
                     <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
@@ -360,8 +372,8 @@ onMounted(() => { if (props.tree) expandAll() })
                     <template #trigger><span class="i-carbon-overflow-menu-horizontal" aria-hidden="true" /></template>
                     <template #default="{ close }">
                       <button type="button" class="panel-option" @click="close(); startQuickEdit(post)"><span class="i-carbon-edit" aria-hidden="true" />{{ t('content.postTable.quickEditTitle') }}</button>
-                      <button type="button" class="panel-option" @click="close(); emit('move', [post])"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.moveTitle') }}</button>
-                      <button type="button" class="panel-option panel-danger" @click="close(); emit('delete', [post])"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trashTitle') }}</button>
+                      <button type="button" class="panel-option" :disabled="post.limited_editing" @click="close(); emit('move', [post])"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.moveTitle') }}</button>
+                      <button type="button" class="panel-option panel-danger" :disabled="post.limited_editing" @click="close(); emit('delete', [post])"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trashTitle') }}</button>
                     </template>
                   </AnchoredPanel>
                 </td>
@@ -413,6 +425,7 @@ input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 1
 .post-license { display: inline-flex; align-items: center; gap: 3px; color: var(--admin-muted); font-size: 10px; }
 .post-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-accent-soft); font-size: 12px; }
 .post-selection button, .tree-controls button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--admin-fg); cursor: pointer; min-height: 32px; }
+.post-selection button:disabled { opacity: .5; cursor: default; }
 .selection-clear { margin-left: auto; }
 .tree-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 12px; color: var(--admin-muted); font-size: 12px; }
 .tree-toggle { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; min-height: 24px; border: 0; border-radius: 4px; background: none; color: var(--admin-muted); cursor: pointer; }

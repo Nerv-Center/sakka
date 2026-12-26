@@ -5,7 +5,7 @@ use sakka_content::content::post_visibility::PostVisibility;
 
 const SPACE: &str = "kept";
 
-async fn seed_authored_post(pool: &Pool, slug: &str, author: i64) {
+pub(super) async fn seed_authored_post(pool: &Pool, slug: &str, author: i64) {
     sqlx::query(sq(
         "INSERT INTO spaces(slug,name,visibility) VALUES($1,$1,'public') ON CONFLICT DO NOTHING",
     ))
@@ -186,7 +186,7 @@ async fn authorless_post_loads_through_post_reads() {
     .unwrap();
     assert!(managed.iter().any(|post| matches!(
         post,
-        crate::post_documents::ManagementPost::Legacy(row)
+        crate::post_documents::ManagementPost::Legacy { row, .. }
             if row.slug == "orphan" && row.author_id.is_none()
     )));
 }

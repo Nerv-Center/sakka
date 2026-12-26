@@ -103,7 +103,7 @@ async fn load(pool: &Pool, presented: Presented<'_>) -> Result<Option<Credential
                  FROM sessions s
                  JOIN users u ON u.id = s.user_id
                  LEFT JOIN settings m ON m.key = $3
-                 WHERE s.token = $1 AND s.expires_at > $2",
+                 WHERE s.token = $1 AND s.expires_at > $2 AND u.disabled = FALSE",
             ))
             .bind(sha256_hex(token))
             .bind(now)
@@ -118,7 +118,7 @@ async fn load(pool: &Pool, presented: Presented<'_>) -> Result<Option<Credential
                  FROM api_tokens t
                  JOIN users u ON u.id = t.user_id
                  LEFT JOIN settings m ON m.key = $3
-                 WHERE t.token_hash = $1 AND t.scope = 'user'
+                 WHERE t.token_hash = $1 AND t.scope = 'user' AND u.disabled = FALSE
                    AND (t.expires_at IS NULL OR t.expires_at > $2)",
             ))
             .bind(sha256_hex(token))
@@ -147,6 +147,7 @@ async fn load(pool: &Pool, presented: Presented<'_>) -> Result<Option<Credential
                  ) c
                  JOIN users u ON u.id = c.user_id
                  LEFT JOIN settings m ON m.key = $4
+                 WHERE u.disabled = FALSE
                  LIMIT 1",
             ))
             .bind(credential_hash)

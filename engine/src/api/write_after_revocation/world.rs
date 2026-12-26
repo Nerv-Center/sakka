@@ -150,6 +150,7 @@ impl World {
         let firewall_pool = sakka_db::test_support::shared_database_firewall_pool().await;
         let mut state = Arc::try_unwrap(make_state_on(project, pool, firewall_pool))
             .unwrap_or_else(|_| panic!("fresh state has one owner"));
+        crate::api::media::destination::record_test_local_backend(&mut state, OTHER_BACKEND);
         add_other_backend(&mut state);
         let state = Arc::new(state);
         let mut seeded = Vec::new();
@@ -201,6 +202,16 @@ impl World {
         crate::mutation_store::recovery::recover(&state.project_dir, &state.pool)
             .await
             .expect("settle the mutation store");
+        {
+            let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+                .await
+                .expect("read saved media settings");
+            for name in ["local", OTHER_BACKEND] {
+                crate::api::media::destination::lease_named(&state, &gate, name)
+                    .await
+                    .expect("create the backend lock file before taking snapshots");
+            }
+        }
         let app = crate::api::local_router(state.clone());
         let mut accounts = Vec::new();
         for (actor, id, session) in seeded {
@@ -439,6 +450,8 @@ sidebar = true
 
 /// The second local backend, which `AppState` construction does not add.
 fn add_other_backend(state: &mut AppState) {
+    state.startup_media_backends =
+        crate::api::media::destination::test_local_backend_definitions(OTHER_BACKEND);
     let root = state.project_dir.join(OTHER_BACKEND);
     state.media_backends.insert(
         OTHER_BACKEND.into(),

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import PostTable from '@/components/content/PostTable.vue'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
+import FilterPill from '@/components/ui/FilterPill.vue'
 import { SignedOutError } from '@/api/http-error'
 import PostsPanel from './PostsPanel.vue'
 
@@ -14,8 +15,13 @@ const api = vi.hoisted(() => ({
   deletePost: vi.fn(), movePost: vi.fn(), updatePost: vi.fn(), getMySpacePermission: vi.fn(), getSettings: vi.fn(),
 }))
 vi.mock('@/api/client', () => api)
+const postLists = vi.hoisted(() => ({ listEveryBlockedPost: vi.fn() }))
+vi.mock('@/api/post-lists', () => postLists)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
+
+const isAdmin = ref(true)
 
 enableAutoUnmount(afterEach)
 
@@ -38,8 +44,11 @@ function post(slug: string, title: string): PostEntry {
   } as PostEntry
 }
 
-async function render() {
-  api.listReadablePosts.mockResolvedValue([post('a', 'A title'), post('b', 'B title'), post('c', 'C title')])
+async function render(
+  selectedTitles = ['A title', 'B title', 'C title'],
+  listed = [post('a', 'A title'), post('b', 'B title'), post('c', 'C title')],
+) {
+  api.listReadablePosts.mockResolvedValue(listed)
   api.listTags.mockResolvedValue([])
   api.listSpaces.mockResolvedValue([])
   api.getSettings.mockResolvedValue({ config: {} })
@@ -50,7 +59,7 @@ async function render() {
     },
   })
   await flushPromises()
-  for (const title of ['A title', 'B title', 'C title'])
+  for (const title of selectedTitles)
     await wrapper.get(`input[aria-label="Select ${title}"]`).setValue(true)
   return wrapper
 }
@@ -58,7 +67,26 @@ async function render() {
 const rowTitles = (wrapper: Awaited<ReturnType<typeof render>>) =>
   wrapper.findAll('tr.post-row .post-title').map(link => link.text())
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => {
+  vi.clearAllMocks()
+  isAdmin.value = true
+})
+
+describe('PostsPanel trash confirmation', () => {
+  it.each([
+    { role: 'admin', titles: ['A title'], message: "Move 'A title' to trash? You can restore it later." },
+    { role: 'admin', titles: ['A title', 'B title'], message: 'Move 2 posts to trash? You can restore them later.' },
+    { role: 'non-admin', titles: ['A title'], message: "Move 'A title' to trash? An admin can restore it." },
+    { role: 'non-admin', titles: ['A title', 'B title'], message: 'Move 2 posts to trash? An admin can restore them.' },
+  ])('tells a $role who can restore the selection ($message)', async ({ role, titles, message }) => {
+    isAdmin.value = role === 'admin'
+    const wrapper = await render(titles)
+    await wrapper.findAll('.post-selection button').find(button => button.text() === 'Trash')!.trigger('click')
+
+    expect(wrapper.text()).toContain(message)
+    expect(api.deletePost).not.toHaveBeenCalled()
+  })
+})
 
 describe('PostsPanel bulk actions', () => {
   it('deletes the other posts when one delete fails and lists the failure', async () => {
@@ -243,4 +271,116 @@ describe('PostsPanel empty and filter states', () => {
     expect(wrapper.findAll('button').some(b => b.text() === 'Retry')).toBe(true)
     expect(wrapper.text()).not.toContain('No posts yet.')
   })
+})
+
+describe('PostsPanel Schedule blocked filter', () => {
+  const blocked = (slug: string, title: string): PostEntry => ({ ...post(slug, title), draft: true, limited_editing: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })
+  type Panel = Awaited<ReturnType<typeof render>>
+  async function choose(wrapper: Panel, status: string) {
+    wrapper.getComponent(ContentFilterBar).vm.$emit('update:filterStatus', status)
+    await flushPromises()
+  }
+
+  it('lists every blocked post the server names, also one the first page does not hold', async () => {
+    postLists.listEveryBlockedPost.mockResolvedValue([blocked('a', 'A title'), blocked('z', 'Z title')])
+    const wrapper = await render([])
+    expect(wrapper.getComponent(ContentFilterBar).props('statusOptions')).toContainEqual({ name: 'Schedule blocked', slug: 'scheduleBlocked' })
+    expect(postLists.listEveryBlockedPost).not.toHaveBeenCalled()
+
+    await choose(wrapper, 'scheduleBlocked')
+    expect(postLists.listEveryBlockedPost.mock.calls).toEqual([[null]])
+    expect(rowTitles(wrapper).sort()).toEqual(['A title', 'Z title'])
+    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('2 of 2 posts')
+    const pill = wrapper.getComponent(FilterPill)
+    expect([pill.props('color'), pill.text()]).toEqual(['warning', expect.stringContaining('Schedule blocked')])
+    for (const [status, color] of [['invalidPublishAt', 'warning'], ['scheduled', 'scheduled'], ['draft', 'gray'], ['published', 'gray']]) {
+      await choose(wrapper, status!)
+      expect(wrapper.getComponent(FilterPill).props('color'), status).toBe(color)
+    }
+
+    await choose(wrapper, '')
+    expect(rowTitles(wrapper).sort()).toEqual(['A title', 'B title', 'C title'])
+  })
+
+  it('asks for the posts of its own space only', async () => {
+    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
+    api.listTags.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    postLists.listEveryBlockedPost.mockResolvedValue([])
+    const wrapper = mount(PostsPanel, {
+      props: { scope: { slug: 'news', name: 'News', space_type: 'blog' } as SpaceInfo },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    await choose(wrapper, 'scheduleBlocked')
+    expect(postLists.listEveryBlockedPost.mock.calls).toEqual([['news']])
+    expect(wrapper.get('[data-testid="kanri-posts-empty"]').text()).toBe('No matching posts.')
+  })
+
+  it('removes a deleted post from the filtered and the whole list', async () => {
+    postLists.listEveryBlockedPost.mockResolvedValue([{ ...blocked('a', 'A title'), limited_editing: undefined }])
+    api.deletePost.mockResolvedValue({ deleted: 'a' })
+    const wrapper = await render([])
+    await choose(wrapper, 'scheduleBlocked')
+    await wrapper.get('input[aria-label="Select A title"]').setValue(true)
+    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Trash')!.trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(rowTitles(wrapper)).toEqual([])
+    await choose(wrapper, '')
+    expect(rowTitles(wrapper).sort()).toEqual(['B title', 'C title'])
+  })
+
+  it('takes a post out of the list once a quick edit published it', async () => {
+    const published = { ...post('a', 'A title'), status: { ...blocked('a', 'A title').status!, state: 'published' as const, scheduledFor: null } }
+    postLists.listEveryBlockedPost.mockResolvedValueOnce([blocked('a', 'A title'), blocked('b', 'B title')]).mockResolvedValue([blocked('b', 'B title')])
+    const wrapper = await render([])
+    await choose(wrapper, 'scheduleBlocked')
+    api.updatePost.mockResolvedValue(post('a', 'A title'))
+    api.listReadablePosts.mockResolvedValue([published])
+    await wrapper.getComponent(PostTable).props('savePost')(blocked('a', 'A title'), { draft: false })
+    await flushPromises()
+    expect(rowTitles(wrapper)).toEqual(['B title'])
+    await choose(wrapper, '')
+    expect(wrapper.getComponent(PostTable).props('posts').find((p: PostEntry) => p.slug === 'a')?.status?.state).toBe('published')
+  })
+
+  it('shows the new state of a post after a quick edit ended its block, or removes a post that the edit hid', async () => {
+    const before = [blocked('a', 'A title'), blocked('b', 'B title'), post('c', 'C title')]
+    const wrapper = await render([], before)
+    const table = wrapper.getComponent(PostTable)
+    const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state, p.limited_editing]).sort()
+    api.updatePost.mockImplementation(async (_space, _category, slug: string) => post(slug, 'Edited'))
+
+    api.listReadablePosts.mockRejectedValueOnce(new Error('offline'))
+    await table.props('savePost')(before[0]!, { draft: false })
+    expect(states()).toEqual([['a', 'scheduleBlocked', true], ['b', 'scheduleBlocked', true], ['c', undefined, undefined]])
+
+    const scheduled = { ...post('b', 'B title'), status: { ...before[1]!.status!, state: 'scheduled' as const } }
+    api.listReadablePosts.mockResolvedValue([scheduled])
+    await table.props('savePost')(before[1]!, { draft: false })
+    await table.props('savePost')(before[0]!, { draft: false })
+    await table.props('savePost')(before[2]!, { title: 'Edited' })
+    expect(states()).toEqual([['b', 'scheduled', undefined], ['c', undefined, undefined]])
+  })
+
+  it('keeps the filter bar when the posts cannot be loaded, and loads them on Retry', async () => {
+    postLists.listEveryBlockedPost.mockRejectedValueOnce(new Error('Database is unavailable.')).mockResolvedValueOnce([blocked('a', 'A title')])
+    const wrapper = await render([])
+    await choose(wrapper, 'scheduleBlocked')
+    expect(wrapper.text()).toContain('Database is unavailable.')
+    expect(wrapper.text()).not.toContain('No matching posts.')
+    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(true)
+    await wrapper.findAll('button').find(b => b.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Database is unavailable.')
+    expect(rowTitles(wrapper)).toEqual(['A title'])
+    expect(api.listReadablePosts).toHaveBeenCalledOnce()
+  })
+})
+
+it('says Saved once when the editor closed a post after saving it', async () => {
+  history.replaceState({ ...history.state, saved: true }, '')
+  expect((await render([])).get('[data-testid="kanri-posts-saved"]').text()).toBe('Saved')
+  expect((await render([])).find('[data-testid="kanri-posts-saved"]').exists()).toBe(false)
 })

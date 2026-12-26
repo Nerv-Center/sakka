@@ -36,7 +36,7 @@ it('Discard changes saves unsaved text first and reloads the live text', async (
   expect(flights.map(flight => flight.mode?.kind)).toEqual(['explicit'])
   expect(flights[0]!.requested.document.metadata.summary).toBe('Typed just now')
   expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '2')
-  expect(wrapper.emitted('restored')).toEqual([[live]])
+  expect(wrapper.emitted('restored')).toEqual([[live, false]])
 })
 
 it('Discard changes on a saved draft sends only the discard', async () => {
@@ -48,7 +48,7 @@ it('Discard changes on a saved draft sends only the discard', async () => {
   await flushPromises()
   expect(hoisted.transport).not.toHaveBeenCalled()
   expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '1')
-  expect(wrapper.emitted('restored')).toEqual([[live]])
+  expect(wrapper.emitted('restored')).toEqual([[live, false]])
 })
 
 it('Publish changes is disabled when the published post has no changes', async () => {
@@ -157,7 +157,7 @@ it('text typed while the discard runs is dropped too: the page reopens on the li
   owner.editMetadata({ summary: 'Typed during the discard' }); await owner.flushRecovery()
   expect(await storage.read(postKey)).toBeDefined()
   held.resolve(live); await flushPromises()
-  expect(wrapper.emitted('restored')).toEqual([[live]])
+  expect(wrapper.emitted('restored')).toEqual([[live, false]])
   expect(await storage.read(postKey)).toBeUndefined()
   expect(hoisted.transport).not.toHaveBeenCalled()
 })
@@ -186,7 +186,7 @@ it('Discard changes waits for an automatic save in flight, then discards', async
   answer.resolve(publishedState(true, '', '2')); await vi.advanceTimersByTimeAsync(0); await flushPromises()
   expect(order).toEqual(['save', 'discard'])
   expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '2')
-  expect(wrapper.emitted('restored')).toEqual([[live]])
+  expect(wrapper.emitted('restored')).toEqual([[live, false]])
 })
 
 it('View changes waits for an automatic save in flight, then compares', async () => {
@@ -215,6 +215,7 @@ it('the status actions are disabled while another operation runs or the author i
 
 it.each([
   ['a conflict', new HttpError('Conflict', 409, 'conflict'), 'Review the newer saved version first.'],
+  ['a publication that runs', new HttpError('This post is being published. Try again in a moment.', 409, 'publishing_in_progress'), 'This post is being published. Try again in a moment.'],
   ['another failure', new Error('offline'), 'offline'],
 ])('a discard refused with %s closes the comparison and shows why', async (_, reason, text) => {
   hoisted.transport = vi.fn()

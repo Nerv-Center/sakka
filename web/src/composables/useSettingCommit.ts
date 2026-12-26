@@ -9,7 +9,9 @@ export type CommitState = 'idle' | 'saving' | 'saved' | 'error'
 
 export interface ConfirmRequest {
   title: string
-  message: string
+  message?: string
+  /** Sentences, each in its own paragraph. */
+  details?: string[]
   confirmLabel?: string
   variant?: 'danger' | 'primary'
 }
@@ -22,7 +24,9 @@ export interface SettingCommitOptions<T> {
   /** Keep Saved / Undo feedback for atomic controls that opt in. */
   undoable?: boolean
   commitFn?: (next: T) => Promise<void>
-  confirmWhen?: (next: T, current: T) => ConfirmRequest | null
+  /** A promise is for a question that needs a read first. When the read
+   *  fails, its error shows and nothing is saved. */
+  confirmWhen?: (next: T, current: T) => ConfirmRequest | null | Promise<ConfirmRequest | null>
   onSuccess?: (next: T) => void
   onFailure?: (cause: unknown) => void
   canCommit?: () => boolean
@@ -71,6 +75,8 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   let lastAttempt: T = opts.initial
   let pendingNext!: T
   let hasPendingNext = false
+  /** The last attempt failed before its question, so Retry asks again. */
+  let notAsked = false
   let tickTimer: ReturnType<typeof setTimeout> | null = null
   let dwellTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -103,6 +109,12 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     clear()
   }
 
+  function fail(cause: unknown) {
+    error.value = toErrorMessage(cause, opts.fallbackError ?? 'Could not save')
+    state.value = 'error'
+    opts.onFailure?.(cause)
+  }
+
   async function send(next: T): Promise<void> {
     if (opts.canCommit?.() === false) return
     clearTimers()
@@ -110,6 +122,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     error.value = ''
     state.value = 'saving'
     lastAttempt = next
+    notAsked = false
     const before = stored.value
     const visibleAtStart = value.value
     if (opts.mode === 'atomic') value.value = next
@@ -139,9 +152,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       }
     } catch (e: unknown) {
       if (opts.mode === 'atomic') value.value = before
-      error.value = toErrorMessage(e, opts.fallbackError ?? 'Could not save')
-      state.value = 'error'
-      opts.onFailure?.(e)
+      fail(e)
     }
     if (saved) opts.onSuccess?.(now)
   }
@@ -149,7 +160,23 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   async function commit(next: T): Promise<void> {
     if (busy.value || pendingConfirm.value || opts.canCommit?.() === false) return
     if (Object.is(next, stored.value)) { if (state.value !== 'saved') clear(); return }
-    const request = opts.confirmWhen?.(next, stored.value) ?? null
+    let request = opts.confirmWhen?.(next, stored.value) ?? null
+    if (request instanceof Promise) {
+      clearTimers()
+      tick.value = false
+      error.value = ''
+      state.value = 'saving'
+      try {
+        request = await request
+      } catch (e: unknown) {
+        lastAttempt = next
+        notAsked = true
+        fail(e)
+        return
+      }
+      state.value = 'idle'
+      if (opts.canCommit?.() === false) return
+    }
     if (request) {
       pendingNext = next
       hasPendingNext = true
@@ -181,7 +208,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
 
   async function retry(): Promise<void> {
     if (busy.value || pendingConfirm.value) return
-    await send(lastAttempt)
+    await (notAsked ? commit(lastAttempt) : send(lastAttempt))
   }
 
   return { value, stored, state, tick, error, busy, pendingConfirm, commit, undo, retry, revert, clear, confirmProceed, confirmCancel }

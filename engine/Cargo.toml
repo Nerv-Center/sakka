@@ -93,7 +93,7 @@ libc               = "0.2.186"
 
 [dev-dependencies]
 # The write-after-revocation Git scan reads indexes, history and remotes.
-git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
+git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2", "https"] }
 kiban = { workspace = true, features = ["http", "test-support"] }
 async-trait      = "0.1"
 tokio            = { workspace = true, features = ["test-util"] }

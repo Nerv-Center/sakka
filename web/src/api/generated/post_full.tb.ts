@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type PostFull = Static<typeof PostFull>;
-export const PostFull = /* @__PURE__ */ (() => (Type.Object(
+export const PostFull = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     body: Type.String(),
     byline: Type.Optional(
@@ -86,6 +86,12 @@ export const PostFull = /* @__PURE__ */ (() => (Type.Object(
       )
     ),
     license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    limited_editing: Type.Optional(
+      Type.Boolean({
+        description:
+          "The reader may change only the title, the text, the publication time and\nthe draft state. A site administrator edits a blocked post of another\nauthor this way.",
+      })
+    ),
     modified: Type.Optional(
       Type.Union([
         Type.Number({
@@ -103,6 +109,12 @@ export const PostFull = /* @__PURE__ */ (() => (Type.Object(
     parent_category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     parent_slug: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     publish_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    schedule_blocked: Type.Optional(
+      Type.Boolean({
+        description:
+          "`publish_at` does not publish the post. Its author is told, and a site\nadministrator who may write in its space.",
+      })
+    ),
     slug: Type.String(),
     sticky: Type.Boolean(),
     summary: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -173,4 +185,5 @@ export const PostFull = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "PostFull",
   }
-)))();
+))
+})();

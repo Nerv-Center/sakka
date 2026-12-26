@@ -111,6 +111,20 @@ describe('ConfirmModal', () => {
     expect(w.findAll('p').map(p => p.text())).toEqual(['First.', 'Second.', 'Third.'])
   })
 
+  it('puts the subject before the details, its name as code and its label as text', () => {
+    const w = mountModal({ message: undefined, subject: { name: 'wasabi', label: 'S3 storage' }, details: ['Only this.'] })
+    const subject = w.get('[data-testid="confirm-modal-subject"]')
+    expect(subject.get('code').text()).toBe('wasabi')
+    expect(subject.get('code').classes()).toEqual(expect.arrayContaining(['font-mono', '[overflow-wrap:anywhere]']))
+    expect(subject.get('span').text()).toBe('S3 storage')
+    expect(subject.element.nextElementSibling!.textContent).toBe('Only this.')
+  })
+
+  it('shows no subject line without a subject and no label without one', () => {
+    expect(mountModal({}).find('[data-testid="confirm-modal-subject"]').exists()).toBe(false)
+    expect(mountModal({ subject: { name: 'wasabi' } }).find('[data-testid="confirm-modal-subject"] span').exists()).toBe(false)
+  })
+
   it('needs no message when it has details', () => {
     const w = mountModal({ message: undefined, details: ['Only this.'] })
     expect(w.findAll('p').map(p => p.text())).toEqual(['Only this.'])

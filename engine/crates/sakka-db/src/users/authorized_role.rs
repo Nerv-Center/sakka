@@ -1,7 +1,7 @@
 //! Role changes serialize administrator authority, target protection, and
 //! credential revocation in one transaction.
 
-use super::{Role, is_last_admin, lock_admin_changes};
+use super::{Role, can_manage_target, is_last_admin, lock_admin_changes};
 use crate::{
     Db, Pool,
     grant_authority::{GrantActor, GrantStatus},
@@ -52,15 +52,7 @@ pub async fn update_role_authorized(
     // Operator assignment changes lock this row too. A target newly assigned
     // as an operator after preflight therefore cannot slip through the write.
     crate::grant_authority::lock_user(&mut tx, id).await?;
-    let assigned: bool = sqlx::query_scalar(sq(
-        "SELECT EXISTS (SELECT 1 FROM operator_permissions WHERE user_id=$1)",
-    ))
-    .bind(id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if assigned
-        && crate::grant_authority::current_operator(&mut tx, actor).await? != GrantStatus::Current
-    {
+    if !can_manage_target(&mut tx, id, actor).await? {
         return Ok(AuthorizedRoleUpdate::AuthorityRevoked);
     }
     if !apply_role_update(&mut tx, id, role, now).await? {
@@ -97,6 +89,12 @@ async fn apply_role_update(
     .bind(id)
     .execute(&mut **tx)
     .await?;
+    revoke_credentials(tx, id).await?;
+    Ok(true)
+}
+
+/// Revoke the locked user's sessions and its API tokens of every scope.
+pub(super) async fn revoke_credentials(tx: &mut sqlx::Transaction<'_, Db>, id: i64) -> Result<()> {
     sqlx::query(sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(id)
         .execute(&mut **tx)
@@ -105,7 +103,7 @@ async fn apply_role_update(
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

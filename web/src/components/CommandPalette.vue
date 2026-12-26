@@ -6,7 +6,7 @@ import { useAuth } from '@/composables/useAuth'
 import { listPostsLight } from '@/api/client'
 import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
-import { noteRoute } from '@/utils/note-paths'
+import { newNoteRoute, noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useModalDialog } from '@/composables/useModalDialog'
@@ -244,7 +244,7 @@ const todaysNoteItems = computed((): PaletteItem[] =>
       description: s.slug,
       icon: 'i-carbon-calendar',
       action: () => {
-        router.push(noteRoute(s.slug, 'daily', todayDateSlug()))
+        router.push(newNoteRoute(s.slug, 'daily', todayDateSlug()))
         emit('close')
       },
     })),

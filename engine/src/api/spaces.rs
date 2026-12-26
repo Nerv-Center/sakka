@@ -463,6 +463,18 @@ pub async fn update_authorized(
     inflight_update_tests::pause_after_auth(&space).await;
     let mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    if let Some(name) = payload
+        .backend_name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        let config = crate::site_config::load(&state.project_dir).await?;
+        if !config.media.resolved_backends().contains_key(name) {
+            return Err(ApiError::conflict(
+                "This storage is no longer configured. Choose another storage location.",
+            ));
+        }
+    }
     let changes_layout = payload.layout.is_some()
         || payload.sections.is_some()
         || payload
@@ -542,6 +554,7 @@ pub async fn update_authorized(
         },
         None => GrantActor::GlobalToken,
     };
+    let local = crate::api::media::destination::local_storages(&state.project_dir).await;
     let before = crate::builder::change_counters(&state.pool).await;
     let mut writer = match sakka_db::spaces::authorized_write::begin_authorized_write(
         &state.pool,
@@ -641,8 +654,11 @@ pub async fn update_authorized(
     if let Some(dl) = payload.default_license {
         row.default_license = if dl.is_empty() { None } else { Some(dl) };
     }
+    // A storage the request names stays, also for a space it makes private.
     if let Some(bn) = payload.backend_name {
         row.backend_name = if bn.is_empty() { None } else { Some(bn) };
+    } else {
+        writer.leave_remote_storage_when_made_private(&mut row, local)?;
     }
     if let Some(gr) = payload.git_remote {
         if gr.is_empty() {

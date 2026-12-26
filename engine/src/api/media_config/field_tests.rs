@@ -149,3 +149,49 @@ async fn a_new_s3_backend_with_every_setting_is_saved() {
         serde_json::Value::Null
     );
 }
+
+#[tokio::test]
+async fn storage_changes_are_logged_by_action_and_name_only() {
+    let toml = format!(
+        "{BASE}[media.backends.local]\ntype = 'local'\n[media.backends.archive]\ntype = 'local'\n"
+    );
+    let running = server(&toml).await;
+    let cold = serde_json::json!({
+        "name": "cold", "type": "s3", "endpoint": "https://logged-endpoint.example",
+        "bucket": "logged-bucket", "access_key": "logged-access-key",
+        "secret_key": "logged-secret-key", "public_url": "https://logged-url.example",
+    });
+    for (method, body) in [
+        ("PUT", cold),
+        ("DELETE", serde_json::json!({ "name": "cold" })),
+        ("PATCH", serde_json::json!({ "name": "archive" })),
+        ("PATCH", serde_json::json!({ "name": "archive" })),
+        ("PATCH", serde_json::json!({ "name": "missing" })),
+    ] {
+        let refused = body["name"] == "missing";
+        let (status, answer) = send(&running, method, Some(body)).await;
+        assert_eq!(status.is_success(), !refused, "{method}: {answer}");
+    }
+    let mut rows = sakka_db::audit::list(&running.state.pool, 50, 0)
+        .await
+        .unwrap();
+    rows.retain(|row| row.action.starts_with("storage."));
+    rows.reverse();
+    let logged: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            assert!(row.user_id.is_some());
+            assert_eq!(row.resource_type.as_deref(), Some("settings"));
+            assert_eq!(row.detail, None);
+            (row.action.as_str(), row.resource_id.as_deref().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            ("storage.save", "cold"),
+            ("storage.remove", "cold"),
+            ("storage.default", "archive"),
+        ]
+    );
+}

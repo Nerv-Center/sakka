@@ -40,6 +40,7 @@ fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
         &Default::default(),
         Some(&previous),
         &source,
+        &[],
     )
     .unwrap();
     finalize_plan(tmp.path(), skipped).unwrap();
@@ -51,6 +52,7 @@ fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
         &Default::default(),
         Some(&previous),
         &source,
+        &[],
     )
     .unwrap();
     finalize_plan(tmp.path(), prepared).unwrap();
@@ -67,6 +69,7 @@ fn mirror_detects_external_change_after_preflight() {
         &ids,
         None,
         &Default::default(),
+        &[],
     )
     .unwrap();
     let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
@@ -180,6 +183,7 @@ async fn private_unlisted_and_draft_marked_live_copies_are_exported() {
         &ids,
         None,
         &Default::default(),
+        &[],
     )
     .unwrap();
     finalize_plan(tmp.path(), prepared).unwrap();
@@ -250,6 +254,7 @@ fn mirror_case_only_move_keeps_identity_and_exact_new_source() {
         &exported,
         Some(&previous),
         &old,
+        &[],
     )
     .unwrap();
     finalize_plan(tmp.path(), prepared).unwrap();
@@ -285,6 +290,7 @@ fn mirror_accepts_valid_envelope_with_mixed_delimiter_endings() {
         &ids,
         None,
         &Default::default(),
+        &[],
     )
     .unwrap();
     finalize_plan(tmp.path(), prepared).unwrap();
@@ -320,6 +326,7 @@ fn captured_case_alias_routes_fail_before_output_activation() {
         spaces: Default::default(),
         categories: Default::default(),
         structure_by_theme: Default::default(),
+        refused_schedules: Default::default(),
         post_inputs: Some(std::sync::Arc::new(source)),
     };
     let output = tmp.path().join("public");
@@ -367,7 +374,7 @@ fn mirror_site_above_64_mib_prepares_without_copying_all_mirrors() {
     let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
     let source = Arc::new(source);
     // Existing exact mirrors total 68 MiB, below the 128 MiB scratch allowance.
-    let prepared = prepare(tmp.path(), Arc::clone(&source), &ids, None, &source).unwrap();
+    let prepared = prepare(tmp.path(), Arc::clone(&source), &ids, None, &source, &[]).unwrap();
     assert!(Arc::ptr_eq(&source, &prepared.overlay));
     assert!(prepared.mutations.is_empty());
     finalize_plan(tmp.path(), prepared).unwrap();
@@ -389,6 +396,7 @@ fn mirror_skips_one_file_over_document_limit() {
         &ids,
         None,
         &Default::default(),
+        &[],
     )
     .unwrap();
     assert!(prepared.mutations.is_empty());
@@ -434,6 +442,7 @@ fn mirror_stored_rejected_location_costs_only_that_post() {
         &ids,
         Some(&previous),
         &source,
+        &[],
     )
     .unwrap();
     assert_eq!(prepared.mutations.len(), 1);
@@ -462,6 +471,7 @@ fn mirror_category_equal_to_a_file_costs_only_that_post() {
         &ids,
         None,
         &Default::default(),
+        &[],
     )
     .unwrap();
     assert_eq!(prepared.mutations.len(), 1);
@@ -472,7 +482,15 @@ fn mirror_private_input_at_a_rejected_location_does_not_stop_a_later_build() {
     let tmp = tempfile::tempdir().unwrap();
     let (source, good) = with_rejected_location();
     let ids = BTreeSet::from([good.post_id.clone()]);
-    let prepared = prepare(tmp.path(), Arc::new(source.clone()), &ids, None, &source).unwrap();
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source.clone()),
+        &ids,
+        None,
+        &source,
+        &[],
+    )
+    .unwrap();
     assert_eq!(prepared.mutations.len(), 1);
 }
 #[test]
@@ -489,6 +507,7 @@ fn mirror_build_with_a_stored_rejected_location_publishes_the_other_posts() {
         spaces: Default::default(),
         categories: Default::default(),
         structure_by_theme: Default::default(),
+        refused_schedules: Default::default(),
         post_inputs: Some(std::sync::Arc::new(source)),
     };
     let output = tmp.path().join("public");
@@ -514,4 +533,38 @@ fn mirror_build_with_a_stored_rejected_location_publishes_the_other_posts() {
             .exists()
     );
     assert!(!snapshot.path().join("blogs/news/articles/con").exists());
+}
+
+/// Somebody can have put the file back, and finds it gone after the build.
+#[test]
+fn the_removal_of_the_file_of_a_withdrawn_post_is_logged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let post = input("public");
+    let path = checked_path(tmp.path(), &post.location, true).unwrap();
+    fs::write(&path, post.envelope.raw()).unwrap();
+    let withdrawn = WithdrawnFile {
+        location: post.location.clone(),
+        source_hash: sakka_db::post_documents::source_hash(post.envelope.raw()),
+    };
+    let log = crate::log_capture::LogCapture::start();
+    let prepared = prepare(
+        tmp.path(),
+        Arc::default(),
+        &Default::default(),
+        None,
+        &Default::default(),
+        &[withdrawn],
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), prepared).unwrap();
+    assert!(!path.exists());
+    let logged = log.text();
+    for text in [
+        "removes the file",
+        "space=news",
+        "category=articles",
+        "slug=entry",
+    ] {
+        assert!(logged.contains(text), "{text}: {logged}");
+    }
 }

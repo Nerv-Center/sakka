@@ -7,8 +7,8 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    PostFacts, VisiblePost, access_to, discoverable_post_keys_in_space, post_hidden,
-    require_space_read,
+    EditorPost, PostAccess, PostFacts, Purpose, RefusedPosts, access_to,
+    discoverable_post_keys_in_space, post_hidden, require_post_in_view, require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
@@ -28,14 +28,18 @@ pub(crate) mod managed;
 mod metadata;
 pub(crate) use metadata::post_info;
 pub use metadata::{
-    Contributor, CreatePost, PostAccessQuery, PostEntry, PostFull, PostInfo, UpdatePost,
+    Contributor, CreatePost, PostAccessQuery, PostCount, PostEntry, PostFull, PostInfo, UpdatePost,
 };
 mod management;
 pub(crate) use management::private_inventory_response;
 mod mutations;
 pub(crate) use mutations::record_contributor;
+mod publish_time;
+pub(crate) use publish_time::sets_time;
 mod record_edits;
 pub use mutations::{create, update};
+pub(crate) mod expected_state;
+pub use expected_state::{ExpectedState, SaveAnswer};
 mod lifecycle;
 pub(crate) use lifecycle::move_post_core;
 mod mirror_head;
@@ -62,10 +66,17 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
         .filter(|mtime| *mtime > 0)
 }
 
-pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
+/// Whether public lists show the post at `category/slug`, whose source has the
+/// settings `fm`.
+pub(crate) fn is_publicly_listed(
+    fm: &Frontmatter,
+    refused: &RefusedPosts,
+    category: &str,
+    slug: &str,
+) -> bool {
     !fm.draft
         && fm.visibility.is_listed()
-        && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref())
+        && !refused.hold_back(category, slug, fm.publish_at.as_deref())
 }
 
 /// Default page size for paginated list endpoints.
@@ -75,6 +86,23 @@ const DEFAULT_PAGE_SIZE: i64 = 100;
 pub struct PaginationParams {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+}
+
+/// The status the management lists can be narrowed to on the server.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusFilter {
+    ScheduleBlocked,
+}
+
+#[derive(Default, Deserialize)]
+pub struct InventoryFilter {
+    pub status: Option<StatusFilter>,
+}
+
+#[derive(Deserialize)]
+pub struct CountQuery {
+    pub status: StatusFilter,
 }
 
 pub async fn list_all(
@@ -87,7 +115,12 @@ pub async fn list_all(
     // listed here. Anonymous callers must never receive drafts or content from
     // private spaces.
     let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
-    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
+    // The feed leaves out a post whose time does not publish it.
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| PostEntry::from_row(row, false))
+            .collect(),
+    ))
 }
 
 /// GET /api/spaces/:space_slug/posts
@@ -107,26 +140,27 @@ pub async fn list_all(
 ///      private space the caller has no role in — no existence disclosure).
 ///   2. The SQL query applies per-post discovery before pagination, keeping
 ///      own-authored and share-granted posts without exposing hidden row
-///      positions through offsets.
+///      positions through offsets. A site administrator who may write in the
+///      space also gets its posts whose schedule is blocked.
 pub async fn list_in_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space_slug): Path<String>,
     Query(params): Query<PaginationParams>,
+    Query(filter): Query<InventoryFilter>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     validate_slug(&space_slug)?;
 
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::post_documents::list_management_posts(
-        &state.pool,
-        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
+    list_inventory(
+        &state,
+        &auth_user,
         Some(&space_slug),
-        limit,
-        offset,
+        filter,
+        (limit, offset),
     )
-    .await?;
-    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
+    .await
 }
 
 /// GET /api/posts/readable
@@ -142,7 +176,8 @@ pub async fn list_in_space(
 ///   1. Readable spaces = public spaces ∪ spaces where the caller holds a role.
 ///      Unlisted/private spaces are URL-only and only appear to a member, exactly
 ///      as in the `/spaces` directory (see [`crate::api::spaces::list`]).
-///      System-admin status alone grants no space access.
+///      System-admin status alone grants no space access. With a writing role
+///      in a space it adds the posts there whose schedule is blocked.
 ///   2. Legacy discovery and shares retain their existing policy. Managed current
 ///      metadata follows fresh document write membership and owner/admin policy.
 ///      The authorized union receives the global date order and requested page.
@@ -150,17 +185,46 @@ pub async fn list_readable(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
+    Query(filter): Query<InventoryFilter>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
-    let rows = sakka_db::post_documents::list_management_posts(
-        &state.pool,
-        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
-        None,
-        limit,
-        offset,
-    )
-    .await?;
+    list_inventory(&state, &auth_user, None, filter, (limit, offset)).await
+}
+
+/// GET /api/posts/readable/count
+///
+/// How many posts [`list_readable`] gives the caller for the same `status`.
+pub async fn count_readable(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Query(query): Query<CountQuery>,
+) -> Result<Json<PostCount>, ApiError> {
+    let reader = sakka_db::post_documents::DocumentReader::new(auth_user.id);
+    let count = match query.status {
+        StatusFilter::ScheduleBlocked => {
+            sakka_db::post_documents::count_blocked_posts(&state.pool, &reader).await?
+        }
+    };
+    Ok(Json(PostCount { count }))
+}
+
+/// One page of the management list of `user`, in `space` or in all spaces.
+async fn list_inventory(
+    state: &AppState,
+    user: &AuthUser,
+    space: Option<&str>,
+    filter: InventoryFilter,
+    (limit, offset): (i64, i64),
+) -> Result<Json<Vec<PostEntry>>, ApiError> {
+    use sakka_db::post_documents::{DocumentReader, list_blocked_posts, list_management_posts};
+    let (pool, reader) = (&state.pool, DocumentReader::new(user.id));
+    let rows = match filter.status {
+        None => list_management_posts(pool, &reader, space, limit, offset).await?,
+        Some(StatusFilter::ScheduleBlocked) => {
+            list_blocked_posts(pool, &reader, space, limit, offset).await?
+        }
+    };
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
@@ -188,18 +252,21 @@ pub async fn list(
     // there is handled client-side but noisy in the console.
     let frozen = managed::overlay(&state, &space, &category, None).await?;
     let suppressed_slugs = managed::suppressed_slugs(&frozen);
+    let refused = RefusedPosts::in_space(&state.pool, &space).await?;
     let mut posts = Vec::new();
     for input in &frozen.posts {
         if input.location.space == space && input.location.category == category {
             let (fm, _) = parse_frontmatter(input.envelope.raw())?;
-            if is_publicly_listed(&fm) {
+            if is_publicly_listed(&fm, &refused, &category, &input.location.slug) {
                 posts.push(post_info(input.location.slug.clone(), &fm));
             }
         }
     }
     posts.extend(
-        tokio::task::spawn_blocking(move || listed_legacy_posts(&cat_dir, &suppressed_slugs))
-            .await??,
+        tokio::task::spawn_blocking(move || {
+            listed_legacy_posts(&cat_dir, &category, &suppressed_slugs, &refused)
+        })
+        .await??,
     );
 
     posts.sort_by_cached_key(|post| {
@@ -208,10 +275,13 @@ pub async fn list(
     Ok(Json(posts))
 }
 
-/// Publicly listed posts stored as files in `cat_dir`, minus suppressed slugs.
+/// Publicly listed posts stored as files in `cat_dir`, the directory of
+/// `category`, minus suppressed slugs.
 fn listed_legacy_posts(
     cat_dir: &std::path::Path,
+    category: &str,
     suppressed_slugs: &std::collections::HashSet<String>,
+    refused: &RefusedPosts,
 ) -> std::io::Result<Vec<PostInfo>> {
     let mut posts = Vec::new();
     let entries = if cat_dir.exists() {
@@ -235,15 +305,10 @@ fn listed_legacy_posts(
             // Filter: only listed (public) posts, never drafts. Unlisted =
             // URL-only (reachable via get_one, omitted from feeds). Space is
             // already gated above; per-post visibility is the second layer.
-            if !is_publicly_listed(&fm) {
+            if !is_publicly_listed(&fm, refused, category, slug) {
                 continue;
             }
-            let slug = path
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            posts.push(post_info(slug, &fm));
+            posts.push(post_info(slug.to_string(), &fm));
         }
     }
     Ok(posts)
@@ -289,16 +354,21 @@ async fn populate_last_editor(
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
-    post: VisiblePost,
+    EditorPost(post): EditorPost,
 ) -> Result<Json<PostFull>, ApiError> {
     let mut info = post_info(slug.clone(), post.frontmatter());
     info.modified = match post.source() {
         PostSource::Published => None,
         PostSource::File(path) => read_post_mtime(path),
     };
-    populate_last_editor(&state, &space, &category, &slug, &mut info).await;
+    let limited_editing = post.access() == PostAccess::Blocked;
+    if !limited_editing {
+        populate_last_editor(&state, &space, &category, &slug, &mut info).await;
+    }
     Ok(Json(PostFull {
         info,
+        schedule_blocked: post.schedule_blocked(),
+        limited_editing,
         body: post.into_body(),
     }))
 }
@@ -313,7 +383,7 @@ pub(crate) async fn read_one(
     Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<PostFull>, ApiError> {
     let user = try_extract_auth(&state, origin.0, &headers).await;
-    let post = VisiblePost::resolve(
+    let post = crate::api::access::VisiblePost::resolve(
         &state,
         user.as_ref(),
         &space,
@@ -322,7 +392,12 @@ pub(crate) async fn read_one(
         query.token.as_deref(),
     )
     .await?;
-    get_one(State(state), Path((space, category, slug)), post).await
+    get_one(
+        State(state),
+        Path((space, category, slug)),
+        EditorPost(post),
+    )
+    .await
 }
 
 /// Where the reader takes a post's source from.
@@ -506,6 +581,7 @@ pub async fn list_backlinks(
         &post_slug,
     )
     .await?;
+    let refused = RefusedPosts::in_space(&state.pool, &space_slug).await?;
     let target_facts = PostFacts {
         space: &space_slug,
         category: &target_category.slug,
@@ -514,13 +590,26 @@ pub async fn list_backlinks(
         visibility: target.frontmatter.visibility,
         draft: target.frontmatter.draft,
         scheduled: !target.frontmatter.draft
-            && sakka_content::content::publish_at::hidden_by_publish_at(
+            && refused.hold_back(
+                &target_category.slug,
+                &post_slug,
                 target.frontmatter.publish_at.as_deref(),
             ),
     };
+    // The editor asks for the links of each page it opens, also of a blocked one.
     if access_to(&state, Some(&auth_user), &target_facts, None)
         .await?
         .is_none()
+        && require_post_in_view(
+            &state,
+            &auth_user,
+            &space_slug,
+            &target_category.slug,
+            &post_slug,
+            Purpose::Edit,
+        )
+        .await?
+            != Some(PostAccess::Blocked)
     {
         return Err(post_hidden());
     }
@@ -552,7 +641,9 @@ pub async fn list_backlinks(
                 src_data.slug.clone(),
                 src_data.frontmatter.visibility,
                 src_data.frontmatter.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
+                    || refused.hold_back(
+                        category_slug,
+                        &src_data.slug,
                         src_data.frontmatter.publish_at.as_deref(),
                     ),
             )
@@ -679,9 +770,10 @@ pub async fn list_lightweight(
         }
     }
 
-    // Resolve per-post read access in a single batched pass (two queries total
-    // for the whole space) rather than an author + post_shares lookup per
+    // Resolve per-post read access in a single batched pass (three queries
+    // total for the whole space) rather than an author + post_shares lookup per
     // restricted post — the former per-post N+1 on this editor hot path.
+    let refused = RefusedPosts::in_space(&state.pool, &space_slug).await?;
     let candidates: Vec<(String, String, PostVisibility, bool)> = all_content
         .iter()
         .map(|(cat_slug, cd)| {
@@ -690,9 +782,7 @@ pub async fn list_lightweight(
                 cd.slug.clone(),
                 cd.frontmatter.visibility,
                 cd.frontmatter.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
-                        cd.frontmatter.publish_at.as_deref(),
-                    ),
+                    || refused.hold_back(cat_slug, &cd.slug, cd.frontmatter.publish_at.as_deref()),
             )
         })
         .collect();

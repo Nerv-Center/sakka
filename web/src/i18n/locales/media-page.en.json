@@ -1,5 +1,18 @@
 {
   "mediaPage": {
-    "backendInstanceDefault": "Instance default ({value})"
+    "uploadBackend": "Backend",
+    "uploadDefault": "Default ({value})",
+    "s3Name": "{name} (S3)",
+    "uploadPrivateToS3": "These files can be opened by anyone on the internet with the link.",
+    "selectBackend": "Select backend",
+    "chooseFiles": "Choose files",
+    "uploadDefaultUnavailable": "Default storage is unavailable. Select a backend to upload files.",
+    "uploadSpaceStorageUnavailable": "The storage '{name}' of this space is not available. Choose another one on the space's page.",
+    "uploadStorageUnavailable": "Storage is unavailable. Contact an administrator.",
+    "uploadDefaultChanged": "Default storage changed. Check the backend and choose your files again.",
+    "refreshingUploadDestinations": "Refreshing upload destinations…",
+    "uploadDestinationsRefreshFailed": "Could not refresh upload destinations. Reload the page and try again.",
+    "uploadDestinationsLoadFailed": "Could not load upload destinations. Reload the page and try again.",
+    "uploadSpacesLoadFailed": "Could not load spaces. Reload the page and try again."
   }
 }

@@ -14,6 +14,7 @@ use tower::ServiceExt;
 const DEADLINE_MARGIN: i64 = 60;
 
 mod activity;
+mod author_access;
 mod concurrency;
 mod deadline;
 mod media;

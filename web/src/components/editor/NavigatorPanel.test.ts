@@ -674,7 +674,7 @@ describe('NavigatorPanel — Today\'s note button', () => {
     await flushPromises()
 
     // Should push to /write/notes/daily/YYYY-MM-DD
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/write\/notes\/daily\/\d{4}-\d{2}-\d{2}$/))
+    expect(mockPush).toHaveBeenCalledWith({ path: expect.stringMatching(/^\/write\/notes\/daily\/\d{4}-\d{2}-\d{2}$/), state: { newNote: true } })
   })
 
   it('creates the daily category if it does not exist', async () => {
@@ -712,7 +712,7 @@ describe('NavigatorPanel — Today\'s note button', () => {
     await flushPromises()
 
     // Still navigates
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/daily\/\d{4}-\d{2}-\d{2}$/))
+    expect(mockPush).toHaveBeenCalledWith({ path: expect.stringMatching(/\/daily\/\d{4}-\d{2}-\d{2}$/), state: { newNote: true } })
   })
 })
 

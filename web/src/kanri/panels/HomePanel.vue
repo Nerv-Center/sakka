@@ -10,6 +10,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listReadablePosts, listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts } from '@/api/post-lists'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
@@ -22,6 +23,8 @@ const { user } = useAuth()
 const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
+/** Null while the count is not known, also when only the count failed. */
+const blockedCount = ref<number | null>(null)
 const spaces = ref<SpaceInfo[]>([])
 const stats = ref<StatsResponse | null>(null)
 const loading = ref(true)
@@ -29,8 +32,9 @@ const isAdmin = computed(() => user.value?.role === 'admin')
 
 onMounted(async () => {
   try {
-    const [p, s] = await Promise.all([listReadablePosts(), listSpaces()])
+    const [p, blocked, s] = await Promise.all([listReadablePosts(), countBlockedPosts().catch(() => null), listSpaces()])
     posts.value = p
+    blockedCount.value = blocked
     spaces.value = s
     if (isAdmin.value) stats.value = await getStats().catch(() => null)
   } finally {
@@ -81,6 +85,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <!-- merged: the shared dashboard surface -->
     <DashboardBody
       :posts="posts"
+      :blocked-count="blockedCount"
       :spaces="spaces"
       :stats="stats"
       :loading="loading"

@@ -11,8 +11,22 @@
       }
     },
     "default_backend": {
-      "description": "The name of the default backend.",
+      "description": "The name of the default backend for media URLs.",
       "type": "string"
+    },
+    "private_upload_default": {
+      "description": "The usable default for uploads to private spaces, or null if there is none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "private_upload_default_with_s3": {
+      "description": "The default for uploads to private spaces while the upload default is an\nS3 storage, or null if there is none. It does not depend on the current default.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "restart_required": {
       "description": "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",
@@ -24,10 +38,25 @@
     "s3_available": {
       "description": "Whether S3 support is compiled in.",
       "type": "boolean"
+    },
+    "selected_upload_backend": {
+      "description": "The chosen upload backend, including when it is unavailable.",
+      "type": "string"
+    },
+    "upload_default": {
+      "description": "The usable default for uploads, or null if the selection is unavailable.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
     "default_backend",
+    "selected_upload_backend",
+    "upload_default",
+    "private_upload_default",
+    "private_upload_default_with_s3",
     "backends",
     "s3_available",
     "restart_required"
@@ -79,6 +108,10 @@
         },
         "type": {
           "type": "string"
+        },
+        "upload_available": {
+          "description": "Whether this saved definition matches a registered client.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -87,7 +120,8 @@
         "path_style",
         "has_access_key",
         "has_secret_key",
-        "loaded"
+        "loaded",
+        "upload_available"
       ]
     }
   }

@@ -18,6 +18,7 @@ use crate::compiler_process::{
 };
 use crate::serve::AppState;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
+use sakka_content::render::library_media::MediaAddresses;
 
 use super::{ApiError, require_any_space_writer};
 
@@ -56,6 +57,8 @@ pub struct PreviewRequest {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PreviewResult {
     pub html: String,
+    /// The address prefixes media files can have in `html`.
+    pub media_bases: Vec<String>,
 }
 
 pub async fn preview(
@@ -79,11 +82,11 @@ pub async fn preview(
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = preview_spoiler_labels(&state.pool).await;
     let project = state.project_dir.clone();
+    let config = crate::site_config::load(&project).await?;
+    let addresses = MediaAddresses::new(&config.base_url, &config.media);
+    let media_base = config.media.base_url();
     let html = run_preview_compile(state.compiler.clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
-        let media_base = sakka_content::config::SiteConfig::load(&project)
-            .map(|c| c.media.base_url())
-            .unwrap_or_else(|_| "/media".to_string());
         drop(sources);
         Ok(CompileRequest {
             data: vec![],
@@ -94,9 +97,13 @@ pub async fn preview(
         })
     })
     .await?;
-    let html =
-        crate::media_read::finish_rendered_html(&state.pool, &state.project_dir, &html).await;
-    Ok(Json(PreviewResult { html }))
+    let media_bases = addresses
+        .storage_prefixes()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let html = crate::media_read::finish_rendered_html(&state.pool, addresses, html, None).await?;
+    Ok(Json(PreviewResult { html, media_bases }))
 }
 
 /// Existing reveal labels shared by both article preview routes.

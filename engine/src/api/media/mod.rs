@@ -6,6 +6,7 @@ mod archive;
 mod batch;
 #[cfg(test)]
 mod batch_status_tests;
+pub(crate) mod destination;
 #[cfg(test)]
 mod dropped_request_tests;
 #[cfg(all(test, target_os = "linux"))]
@@ -28,7 +29,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,16 @@ pub struct MediaBackendsResponse {
     pub default_backend: String,
     /// The names of all configured backends, sorted.
     pub backends: Vec<String>,
+    /// Which of `backends` are S3 storages.
+    pub s3_backends: Vec<String>,
+    /// The storage of a file that is uploaded to a public space when nothing
+    /// names another. `None` when that storage is not available.
+    #[schemars(schema_with = "crate::api::media_config::upload_default_schema")]
+    pub upload_backend: Option<String>,
+    /// The storage of a file that is uploaded to a private space when nothing
+    /// names another. `None` when that storage is not available.
+    #[schemars(schema_with = "crate::api::media_config::upload_default_schema")]
+    pub private_upload_backend: Option<String>,
 }
 
 /// `GET /api/media/backends` — list available named media backends.
@@ -59,11 +70,21 @@ pub async fn list_backends(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<MediaBackendsResponse>, ApiError> {
     let config = crate::site_config::load(&state.project_dir).await?;
-    let mut names: Vec<String> = config.media.resolved_backends().keys().cloned().collect();
+    let backends = config.media.resolved_backends();
+    let mut names: Vec<String> = backends.keys().cloned().collect();
     names.sort();
+    let s3_backends = names
+        .iter()
+        .filter(|name| backends[name.as_str()].backend_type == "s3")
+        .cloned()
+        .collect();
+    let uploads = destination::UploadSelection::resolve(&state, &config.media);
     Ok(Json(MediaBackendsResponse {
         default_backend: config.media.default_backend_name().to_string(),
         backends: names,
+        s3_backends,
+        upload_backend: uploads.effective,
+        private_upload_backend: uploads.private_effective,
     }))
 }
 
@@ -356,26 +377,37 @@ mod enqueue_policy_tests {
     }
 }
 
-/// Derive the default `is_private` flag for a newly-uploaded file from the
-/// home space's `visibility`.
+/// What the space of a file name gives an upload to it.
+struct HomeSpace {
+    is_private: bool,
+    /// The storage chosen on the space's page.
+    storage: Option<String>,
+}
+
+/// Reads the space a new file belongs to.
 ///
-/// - Scoped path `"{space}/file.png"` → `true` iff the space's visibility is
-///   `"private"`. Spaces that don't exist or fail to load default to public
-///   (matches the rest of the visibility model — unknown spaces are public).
-/// - Unscoped (`"logo.png"`) or `_meta/` paths → always `false` (public).
+/// - A scoped name `"{space}/file.png"` is private when the space's visibility
+///   is `"private"`. Spaces that don't exist default to public (matches the
+///   rest of the visibility model: unknown spaces are public).
+/// - An unscoped name (`"logo.png"`) or a `_meta/` path is public and has no
+///   storage of its own.
 ///
-/// Returns the derived flag synchronously; never errors. This is the default
-/// applied at upload time; admins can later flip the flag via `set_visibility`.
-async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> bool {
-    match media::scoped_prefix(filename) {
-        Some(space_slug) => sakka_db::spaces::get(pool, space_slug)
-            .await
-            .ok()
-            .flatten()
-            .map(|s| !s.visibility.is_readable_without_role())
-            .unwrap_or(false),
-        None => false,
-    }
+/// A space that cannot be read is an error, never a public file. This is the
+/// default applied at upload time; admins can later flip the flag via
+/// `set_visibility`.
+async fn home_space(pool: &sakka_db::Pool, filename: &str) -> anyhow::Result<HomeSpace> {
+    let space = match media::scoped_prefix(filename) {
+        Some(slug) => sakka_db::spaces::get(pool, slug).await?,
+        None => None,
+    };
+    Ok(HomeSpace {
+        is_private: space
+            .as_ref()
+            .is_some_and(|space| !space.visibility.is_readable_without_role()),
+        storage: space
+            .and_then(|space| space.backend_name)
+            .filter(|name| !name.is_empty()),
+    })
 }
 
 /// Insert fixture metadata after deriving the upload's initial privacy.
@@ -437,12 +469,9 @@ async fn delete_owned(
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
 
     // Determine which backend holds this file
-    let backend_name = db_row
-        .as_ref()
-        .map(|r| r.backend.as_str())
-        .unwrap_or(&state.default_backend);
+    let backend_name = operations::storage_name(&state, &filename, db_row.as_ref()).await?;
     let media_backend = state
-        .backend(backend_name)
+        .backend(&backend_name)
         .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
 
     media_backend.delete(&filename).await?;
@@ -505,11 +534,16 @@ async fn bulk_delete_owned(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
     let mut diverged = 0;
+    let mut stopped = operations::Stopped::default();
     let mut rebuild = crate::builder::RebuildOnChange::new(&state.build_queue);
 
     // Read each backend only after claiming its filename, so a stale batch
     // snapshot cannot delete another operation's newly published metadata.
     for filename in &body.filenames {
+        if stopped.has_file(&state, filename).await? {
+            failed.push(batch::not_tried(filename));
+            continue;
+        }
         let _lease = operations::lease(&state).await?;
         let mut claim = match operations::claim_current(
             &state,
@@ -532,10 +566,7 @@ async fn bulk_delete_owned(
         };
         let current = sakka_db::media::find(&state.pool, filename).await?;
         // Look up which backend holds this file
-        let backend_name = current
-            .as_ref()
-            .map(|r| r.backend.clone())
-            .unwrap_or_else(|| state.default_backend.clone());
+        let backend_name = operations::storage_name(&state, filename, current.as_ref()).await?;
         let Some(media_backend) = state.backend(&backend_name) else {
             failed.push(BulkDeleteFailure::new(
                 filename.clone(),
@@ -549,10 +580,12 @@ async fn bulk_delete_owned(
                 if let Err(error) =
                     operations::delete_variants(media_backend.as_ref(), filename).await
                 {
+                    let message = format!("variant cleanup failed: {error}");
+                    stopped.note(&backend_name, !sakka_media::is_unanswered(&error));
                     failed.push(BulkDeleteFailure::new(
                         filename.clone(),
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("variant cleanup failed: {error}"),
+                        message,
                     ));
                     diverged += 1;
                     continue;
@@ -614,6 +647,7 @@ async fn bulk_delete_owned(
                 .await;
             }
             Err(e) => {
+                stopped.note(&backend_name, !sakka_media::is_unanswered(&e));
                 failed.push(BulkDeleteFailure::new(
                     filename.clone(),
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -796,8 +830,8 @@ async fn set_visibility_owned(
         sakka_db::media::uploads::MutationPurpose::Visibility,
     )
     .await?;
-    if !payload.is_private && claim.retained() {
-        claim.finish().await?;
+    if !payload.is_private && claim.fully_retained() {
+        claim.finish_unchanged().await?;
         return Err(ApiError::conflict(
             "file has an uncertain storage history; use another filename to make it public",
         ));
@@ -824,11 +858,12 @@ async fn set_visibility_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;
     sakka_db::media::set_visibility(&mut **tx, &path, payload.is_private).await?;
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();
@@ -856,6 +891,7 @@ pub(crate) async fn test_session_headers(pool: &sakka_db::Pool, user_id: i64) ->
     headers
 }
 
+pub(crate) use listing::PRESIGNED_URL_EXPIRY_SECS;
 #[cfg(test)]
 use listing::apply_presigned_url;
 #[cfg(all(test, feature = "s3"))]
@@ -870,6 +906,7 @@ pub use metadata::{get_metadata, set_metadata};
 pub use tags::{MediaTagOptionsResponse, MediaTagsResponse};
 pub use tags::{get_media_tags, media_tag_options, set_media_tags};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
+pub(crate) use upload::remove_unfinished_uploads;
 pub use upload::upload;
 #[allow(
     unused_imports,

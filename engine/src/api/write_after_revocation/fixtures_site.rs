@@ -4,7 +4,9 @@
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
 use super::fixtures_operations::init_bare_repository;
-use super::world::{Actor, CATEGORY, DEFAULT_THEME, PUBLIC_POST, PUBLIC_SPACE, World};
+use super::world::{
+    Actor, CATEGORY, DEFAULT_THEME, OTHER_BACKEND, PUBLIC_POST, PUBLIC_SPACE, World,
+};
 use axum::http::Method;
 use sakka_content::config::SiteConfig;
 use serde_json::{Value, json};
@@ -186,6 +188,16 @@ fn media_config_update() -> Fixture {
     })
 }
 
+fn media_config_set_default() -> Fixture {
+    fixture(
+        Method::PATCH,
+        "/media/config",
+        Actor::Operator,
+        None,
+        |_| body("/media/config", json!({"name": OTHER_BACKEND})),
+    )
+}
+
 fn media_config_delete() -> Fixture {
     fixture(
         Method::DELETE,
@@ -303,6 +315,7 @@ pub(super) fn all() -> Vec<Fixture> {
         library_delete(),
         bundle_freeze(),
         media_config_update(),
+        media_config_set_default(),
         media_config_delete(),
         theme_assignment_set(),
         theme_assignment_delete(),
@@ -325,6 +338,7 @@ refuses! {
     library_delete_refuses_after_revocation => library_delete,
     bundle_freeze_refuses_after_revocation => bundle_freeze,
     media_config_update_refuses_after_revocation => media_config_update,
+    media_config_set_default_refuses_after_revocation => media_config_set_default,
     media_config_delete_refuses_after_revocation => media_config_delete,
     theme_assignment_set_refuses_after_revocation => theme_assignment_set,
     theme_assignment_delete_refuses_after_revocation => theme_assignment_delete,

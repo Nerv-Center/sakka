@@ -127,11 +127,7 @@ async fn posts(world: &World, actor: Actor, failures: &mut Vec<String>) {
             .expect("post metadata")
             .remove(&key)
             .expect("seeded post row");
-            let unpublished = meta.draft
-                || sakka_content::content::publish_at::hidden_by_publish_at(
-                    meta.publish_at.as_deref(),
-                );
-            candidates.push((kind, slug, meta.visibility, unpublished, from));
+            candidates.push((kind, slug, meta.visibility, meta.is_unpublished(), from));
         }
         if SpaceScope::lookup(&world.state.pool, user.as_ref(), &space.slug())
             .await

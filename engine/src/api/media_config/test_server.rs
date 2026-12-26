@@ -41,10 +41,20 @@ pub(super) async fn server(toml: &str) -> Server {
     .unwrap();
     std::fs::write(tmp.path().join("sakka.toml"), toml).unwrap();
     let loaded = sakka_content::config::SiteConfig::load(tmp.path()).unwrap();
+    let base = crate::serve::test_app_state(tmp.path(), pool).await;
+    let media_backends = loaded
+        .media
+        .resolved_backends()
+        .into_iter()
+        .filter(|(_, definition)| definition.backend_type == "local")
+        .map(|(name, _)| (name, base.backend("local").unwrap().clone()))
+        .collect();
     let state = Arc::new(crate::serve::AppState {
+        media_backends,
+        default_backend: loaded.media.default_backend_name().to_owned(),
         api_token_hash: Some(crate::api::auth::hash_password("separate-global-token").unwrap()),
         startup_media_backends: super::MediaBackendDefinitions::read(&loaded.media),
-        ..crate::serve::test_app_state(tmp.path(), pool).await
+        ..base
     });
     Server { state, token, tmp }
 }
@@ -55,9 +65,18 @@ pub(super) async fn send(
     method: &str,
     body: Option<serde_json::Value>,
 ) -> (StatusCode, serde_json::Value) {
+    send_to(server, method, URI, body).await
+}
+
+pub(super) async fn send_to(
+    server: &Server,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
     let request = Request::builder()
         .method(method)
-        .uri(URI)
+        .uri(uri)
         .header("authorization", format!("Bearer {}", server.token));
     let request = match body {
         Some(body) => request

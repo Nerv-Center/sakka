@@ -683,3 +683,95 @@ async fn tag_change_and_search_limits_at_the_boundary() {
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer, json!({"options": []}));
 }
+
+#[tokio::test]
+async fn a_video_keeps_its_encodes_when_its_tags_change() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "s", "public").await;
+    let (author, token) = create_test_user(&state.pool, "tags-film", Role::User).await;
+    grant_space_role(&state.pool, author, "s", "author").await;
+    seed_file(&state, "s/clip.mov", Some(author), false).await;
+    let list = instance_list_in(&state, "Topics", "s").await;
+    let cat = general_tag(&state, list, "cat").await;
+    sakka_db::test_support::baitai_jobs::finish_video(&state.pool, "s/clip.mov", "local")
+        .await
+        .unwrap();
+
+    for change in [json!({"add": [cat.0]}), json!({"remove": [cat.0]})] {
+        let (status, body) = put_tags(&state, "s/clip.mov", &token, change.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{change}: {body}");
+        let encode = sakka_db::baitai_jobs::video_variant(&state.pool, "s/clip.mov")
+            .await
+            .unwrap();
+        assert_eq!(encode, Some(true), "{change}");
+    }
+}
+
+#[tokio::test]
+async fn a_video_keeps_its_encodes_when_a_tag_change_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (uploader, token) = create_test_user(&state.pool, "tags-film", Role::User).await;
+    seed_file(&state, "clip.mov", Some(uploader), false).await;
+    sakka_db::test_support::baitai_jobs::finish_video(&state.pool, "clip.mov", "local")
+        .await
+        .unwrap();
+
+    let deleted_tag = i64::from(i32::MAX);
+    let (status, body) = put_tags(&state, "clip.mov", &token, json!({"add": [deleted_tag]})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let encode = sakka_db::baitai_jobs::video_variant(&state.pool, "clip.mov")
+        .await
+        .unwrap();
+    assert_eq!(encode, Some(true));
+}
+
+#[tokio::test]
+async fn a_database_error_in_a_tag_change_leaves_the_file_readable() {
+    use sakka_db::media::uploads;
+    for used_before in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let pool = &state.pool;
+        seed_space(pool, tmp.path(), "s", "public").await;
+        let (author, token) = create_test_user(pool, "tags-author", Role::User).await;
+        grant_space_role(pool, author, "s", "author").await;
+        seed_file(&state, "s/a.mov", Some(author), false).await;
+        sakka_db::test_support::baitai_jobs::finish_video(pool, "s/a.mov", "local")
+            .await
+            .unwrap();
+        let list = instance_list_in(&state, "Topics", "s").await;
+        let cat = general_tag(&state, list, "cat").await;
+        if used_before {
+            // The record a move to another storage leaves on the name.
+            sqlx::query(
+                "INSERT INTO media_uploads
+                 (filename, token, uploaded_by, pending, verified, retain_authority)
+                 VALUES ('s/a.mov', 'earlier', $1, FALSE, TRUE, TRUE)",
+            )
+            .bind(author)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+        let encodes = "automatic_video_variants";
+        sakka_db::test_support::reject_write(pool, encodes, "UPDATE").await;
+        let change = json!({"add": [cat.0]});
+        let (status, body) = put_tags(&state, "s/a.mov", &token, change.clone()).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert!(stored_tags(pool, "s/a.mov").await.is_empty());
+
+        // The claim is ended in a task of its own.
+        tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+            while uploads::read_blocked(pool, "s/a.mov").await.unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the file stays blocked, used before: {used_before}"));
+        sakka_db::test_support::allow_write(pool, encodes, "UPDATE").await;
+        let (status, body) = put_tags(&state, "s/a.mov", &token, change).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}

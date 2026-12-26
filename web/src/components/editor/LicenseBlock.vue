@@ -9,7 +9,7 @@ const { t } = useI18n()
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
-const { license, selectedSpace, allSpaces, siteConfig } = useEditorState()
+const { license, selectedSpace, allSpaces, siteConfig, limitedEditing } = useEditorState()
 
 const resolved = computed(() => {
   const space = allSpaces.value.find(s => s.slug === selectedSpace.value)
@@ -43,6 +43,7 @@ function handleUpdate(val: string) {
       <LicensePicker
         :model-value="license ?? ''"
         size="medium"
+        :disabled="limitedEditing"
         :placeholder="t('editor.licenseBlock.siteDefaultPlaceholder', { value: resolved.name })"
         @update:model-value="handleUpdate"
       />

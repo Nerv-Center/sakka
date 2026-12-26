@@ -29,6 +29,11 @@ pub(super) async fn setup(
     filename: &'static str,
 ) -> Setup {
     let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title='Media test'\nbase_url='http://localhost'\n",
+    )
+    .unwrap();
     let state = crate::api::posts::tests::make_state(tmp.path()).await;
     let id = sakka_db::users::create(&state.pool, username, "*", role)
         .await

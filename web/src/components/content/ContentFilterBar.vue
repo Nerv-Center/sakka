@@ -133,7 +133,7 @@ function clearAllFilters() {
         >-{{ tag }}</FilterPill>
         <FilterPill
           v-if="filterStatus"
-          :color="filterStatus === 'draft' ? 'draft' : filterStatus === 'scheduled' ? 'scheduled' : 'published'"
+          :color="filterStatus === 'scheduled' ? 'scheduled' : filterStatus === 'scheduleBlocked' || filterStatus === 'invalidPublishAt' ? 'warning' : 'gray'"
           @remove="clearFilter('status')"
         >{{ statusOptions.find(option => option.slug === filterStatus)?.name ?? filterStatus }}</FilterPill>
         <FilterPill v-if="showType && filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>

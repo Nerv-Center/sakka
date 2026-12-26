@@ -3,8 +3,13 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use tempfile::TempDir;
 
+mod left_version;
+mod other_owner;
 mod read_boundary;
+mod remote_redirect;
 mod scoped_legacy;
+mod stored_parts;
+mod video_files;
 
 fn anon_request() -> axum::http::Request<axum::body::Body> {
     axum::http::Request::builder()
@@ -30,6 +35,7 @@ async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
             &temporary.path().join("archive"),
         )),
     );
+    crate::api::media::destination::record_test_local_backend(&mut application, "archive");
     let state = std::sync::Arc::new(application);
     let source = b"%PDF-1.4 private original";
     state

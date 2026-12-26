@@ -228,11 +228,13 @@ it('retries the pending save when the same user signs in again', async () => {
 
 it('saves the text at once when the same user signs in after the automatic retry found the session ended', async () => {
   const { wrapper, owner, flights } = await signedOutAfterRetry()
-  expect(owner.pendingSave.value).toBeFalsy()
+  expect(owner.pendingSave.value).toBeTruthy()
   signInAs('7')
   await flushPromises()
   expect(owner.failure.value).toBeNull()
   expect(flights).toHaveLength(3)
+  // The first attempt may have reached the server, which knows the request by its id.
+  expect(flights[2]!.requestId).toBe(flights[0]!.requestId)
   expect(flights[2]!.requested.document.metadata.title).toBe('Night market')
   expect(owner.saved.value?.document.metadata.title).toBe('Night market')
   expect(wrapper.find('.save-status').text()).toBe('Saved')
@@ -241,12 +243,13 @@ it('saves the text at once when the same user signs in after the automatic retry
 it('saves the text when the same user signs in after a manual Retry found the session ended', async () => {
   const flights = answers('lost', 'signed_out')
   const { wrapper, owner } = await signedOut(flights, async wrapper => { await named(wrapper, 'Retry')!.trigger('click'); await flushPromises() })
-  expect(owner.pendingSave.value).toBeFalsy()
+  expect(owner.pendingSave.value).toBeTruthy()
   expect(owner.dirty.value).toBe(true)
   signInAs('7')
   await flushPromises()
-  expect(flights).toHaveLength(3)
-  expect(flights[2]!.requestId).not.toBe(flights[0]!.requestId)
+  // The automatic save, its retry, the retry again, and the save that the author asked for with Retry.
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic', 'automatic', 'automatic', 'explicit'])
+  expect(flights[2]!.requestId).toBe(flights[0]!.requestId)
   expect(flights[2]!.requested.document.metadata.title).toBe('Night market')
   expect(wrapper.find('.save-status').text()).toBe('Saved')
 })

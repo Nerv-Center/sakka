@@ -25,6 +25,11 @@ async fn original_named(
     directory: &std::path::Path,
     filename: &str,
 ) -> (Arc<AppState>, AuthUser, sakka_db::media::MediaRow) {
+    std::fs::write(
+        directory.join("sakka.toml"),
+        "title = 'Worker test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let id = sakka_db::users::create(&pool, "owner", "*", sakka_db::users::Role::Admin)
         .await

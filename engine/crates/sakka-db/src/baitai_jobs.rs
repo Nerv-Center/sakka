@@ -48,7 +48,7 @@ mod admit;
 mod fence;
 mod hub;
 mod live_claim;
-mod video_variants;
+pub(crate) mod video_variants;
 
 pub use live_claim::{Failure, LiveClaim, Presented, claim_digest};
 
@@ -61,7 +61,8 @@ pub use hub::{HubEnd, end_hub_record, find_by_hub_job_id, prove_hub_record, set_
 /// The authority a job was queued under, read back from its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobAuthority {
-    /// A site administrator's manual encode, render or retry.
+    /// A site administrator's manual encode, render or retry, or the encode of
+    /// a video they moved.
     Admin(i64),
     /// The follow-up encode of a user's upload.
     Uploader(i64),
@@ -218,6 +219,11 @@ pub async fn video_variant_manifest(
     pool: &Pool,
 ) -> Result<std::collections::HashMap<String, bool>> {
     video_variants::manifest(pool).await
+}
+
+/// The entry of [`video_variant_manifest`] for the video `filename`.
+pub async fn video_variant(pool: &Pool, filename: &str) -> Result<Option<bool>> {
+    video_variants::of_video(pool, filename).await
 }
 
 /// Insert a pending job with no attribution, bypassing [`admit`]. Fixtures only.

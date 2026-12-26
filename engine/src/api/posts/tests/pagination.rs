@@ -46,6 +46,7 @@ async fn list_in_space_paginates_after_excluding_hidden_posts() {
                 limit: Some(1),
                 offset: Some(offset),
             }),
+            Query(InventoryFilter::default()),
         )
     };
     let Json(first) = page(0).await.unwrap();
@@ -96,6 +97,7 @@ async fn list_readable_reaches_posts_beyond_first_500_in_a_space() {
             limit: Some(500),
             offset: Some(0),
         }),
+        Query(InventoryFilter::default()),
     )
     .await
     .unwrap();
@@ -108,6 +110,7 @@ async fn list_readable_reaches_posts_beyond_first_500_in_a_space() {
             limit: Some(500),
             offset: Some(500),
         }),
+        Query(InventoryFilter::default()),
     )
     .await
     .unwrap();
@@ -328,6 +331,7 @@ async fn list_readable_applies_access_before_global_date_pagination() {
                 limit: Some(3),
                 offset: Some(offset),
             }),
+            Query(InventoryFilter::default()),
         )
         .await
         .unwrap();

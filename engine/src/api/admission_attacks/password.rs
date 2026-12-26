@@ -5,6 +5,53 @@ use crate::api::auth::credential_race_tests::install;
 use sakka_db::users::Role;
 
 #[tokio::test]
+async fn account_access_password_login_requires_a_fresh_request_after_enable() {
+    use sakka_db::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let h = Harness::new().await;
+    let username = "access-password";
+    let id = h.user(username, Role::User).await;
+    let login = || {
+        request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(login_body(username)),
+        )
+    };
+    let (started, resume) = install("login-session", username);
+    let pending = h.spawn(login());
+    reached(started).await;
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, true, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    let disabled = h.send(login()).await;
+    assert_eq!(disabled.status, StatusCode::UNAUTHORIZED);
+    assert!(disabled.session_cookie.is_none());
+    assert_eq!(
+        set_disabled_authorized(h.pool(), id, false, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    resume.send(()).unwrap();
+    let stale = joined(pending).await;
+    assert_eq!(stale.status, StatusCode::UNAUTHORIZED);
+    assert!(stale.session_cookie.is_none());
+    assert_eq!(h.sessions_of(id).await, 0);
+    let fresh = h.send(login()).await;
+    assert_eq!(fresh.status, StatusCode::OK);
+    assert!(fresh.session_cookie.is_some());
+}
+
+#[tokio::test]
 pub(super) async fn password_session_refused_when_wan_deny_lands_after_policy_check() {
     let h = Harness::new().await;
     let id = h.user("pw-deny-race", Role::User).await;

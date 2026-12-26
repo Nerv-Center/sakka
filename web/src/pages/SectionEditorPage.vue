@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { getSection, putSection, sectionPreview, POST_SOURCES } from '@/api/client'
+import { getSection } from '@/api/section-payload'
+import { putSection, sectionPreview, POST_SOURCES } from '@/api/client'
 import type { SectionSpec, SectionSlot } from '@/api/client'
 import { useStyleEditor, type StyleCssModel } from '@/composables/useStyleEditor'
 import CardStructureEditor from '@/components/cards/CardStructureEditor.vue'

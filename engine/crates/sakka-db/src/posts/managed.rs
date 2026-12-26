@@ -634,13 +634,14 @@ pub async fn active_heads_in_category_page_in(
         .await
 }
 
-/// Exact active-head file state; the caller holds current content-write authority.
+/// Whether the live copy of the active head is a draft (`None` without one) and
+/// whether its file was removed; the caller holds current content-write authority.
 pub async fn read_move_file_state_in(
     conn: &mut Connection,
     from: &PostLocation,
-) -> Result<Option<(Option<i64>, bool)>, sqlx::Error> {
+) -> Result<Option<(Option<bool>, bool)>, sqlx::Error> {
     sqlx::query_as(sq(
-        "SELECT live_version,file_removed FROM post_document_heads WHERE space=$1 AND category=$2 AND slug=$3 AND deleted_at IS NULL",
+        "SELECT v.draft,h.file_removed FROM post_document_heads h LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version WHERE h.space=$1 AND h.category=$2 AND h.slug=$3 AND h.deleted_at IS NULL",
     )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_optional(conn).await
 }
 
@@ -726,15 +727,17 @@ pub async fn read_move_draft_source_in(
     )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_one(conn).await
 }
 
+/// The refusal of a change to a category while a post in it is published.
+pub(crate) const CATEGORY_IS_PUBLISHING: &str =
+    "A post in this category is being published. Try again in a moment.";
+
 pub(crate) async fn guard_category_in(
     conn: &mut Connection,
     space: &str,
     category: &str,
 ) -> Result<(), sqlx::Error> {
     if category_publishing_in(conn, space, category).await? {
-        return Err(sqlx::Error::Protocol(
-            "A post in this category is being published. Try again in a moment.".into(),
-        ));
+        return Err(sqlx::Error::Protocol(CATEGORY_IS_PUBLISHING.into()));
     }
     Ok(())
 }

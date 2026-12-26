@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type SidebarPreviewRoute = Static<typeof SidebarPreviewRoute>;
-export const SidebarPreviewRoute = /* @__PURE__ */ (() => (OneOf(
+export const SidebarPreviewRoute = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (OneOf(
   [
     Type.Object(
       { kind: Type.Literal("page"), slug: Type.String() },
@@ -57,4 +57,5 @@ export const SidebarPreviewRoute = /* @__PURE__ */ (() => (OneOf(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "SidebarPreviewRoute",
   }
-)))();
+))
+})();

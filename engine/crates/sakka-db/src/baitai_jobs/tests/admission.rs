@@ -196,6 +196,29 @@ async fn key_without_owner_is_hidden_and_revoked_key_is_refused() {
 }
 
 #[tokio::test]
+async fn a_key_whose_owner_is_disabled_is_refused() {
+    let pool = test_database().await;
+    let owner = user(&pool, "key-owner", false).await;
+    media(&pool, "loose.png", None, false).await;
+    let (key, hash) = submit_key(&pool, owner, &[], true).await;
+    let submit = || avif(JobAuthority::SubmitKey(key), Some(&hash), "loose.png");
+    assert!(matches!(
+        admit(&pool, submit()).await.unwrap(),
+        Admit::Admitted(_)
+    ));
+
+    sqlx::query("UPDATE users SET disabled = TRUE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        admit(&pool, submit()).await.unwrap(),
+        Admit::Revoked(Revocation::Credential)
+    );
+    assert_eq!(jobs(&pool).await, 1);
+}
+
+#[tokio::test]
 async fn retry_requeues_only_a_failed_job_and_attributes_it_to_the_retrier() {
     let pool = test_database().await;
     let admin = user(&pool, "retrier", true).await;

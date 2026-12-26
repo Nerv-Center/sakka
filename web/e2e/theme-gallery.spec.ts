@@ -205,11 +205,10 @@ test('a card opens its theme from anywhere outside its footer links and buttons'
   const opened = new RegExp(`/admin/themes/${slug}$`)
   await defaultCard.locator('.theme-footer').scrollIntoViewIfNeeded()
   const usage = (await defaultCard.locator('.theme-usage').boundingBox())!
-  const actions = (await defaultCard.locator('.theme-actions').boundingBox())!
   const footer = (await defaultCard.locator('.theme-footer').boundingBox())!
 
-  // The footer's empty space and its spaces label open the theme.
-  await page.mouse.click((usage.x + usage.width + actions.x) / 2, footer.y + footer.height / 2)
+  // Click the footer's left padding because the gap beside the buttons can collapse.
+  await page.mouse.click((footer.x + usage.x) / 2, footer.y + footer.height / 2)
   await expect(page).toHaveURL(opened)
   await page.goBack()
   // A click on the label lands on the card's link, which covers it.

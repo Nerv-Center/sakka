@@ -253,6 +253,16 @@ it('counts a single draft in the singular', async () => {
   expect(group(wrapper, 'Versions').find('.row-value').text()).toBe('1 published, 1 draft')
 })
 
+it('says that the schedule of a post opened from its file is blocked, until it has a new time', async () => {
+  const status: PostStatus = { ...published, state: 'scheduleBlocked', scheduledFor: waiting.dueAt, live: null }
+  const row = group(await mountSettings({ status }), 'Schedule')
+  expect(row.get('.row-value').text()).toBe(`Schedule blocked: ${formatDateTime(waiting.dueAt, 'en')}`)
+  expect(row.get('.row-value').classes()).not.toContain('muted')
+  expect(row.findAll('button').map(item => item.text())).toEqual(['Change'])
+  expect(group(await mountSettings({ status, schedule: waiting }), 'Schedule').get('.row-value').text()).toBe(formatDateTime(waiting.dueAt, 'en'))
+  expect(group(await mountSettings({ status, schedule: { ...waiting, state: 'cancelled' } }), 'Schedule').get('.row-value').text()).toContain('Schedule blocked')
+})
+
 it('says when a schedule is blocked or already queued', async () => {
   const blocked = await mountSettings({ schedule: { ...waiting, state: 'blocked' } })
   const row = group(blocked, 'Schedule')

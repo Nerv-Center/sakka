@@ -25,7 +25,9 @@ use axum::http::{HeaderValue, header};
 type ApiState = Arc<AppState>;
 
 mod provision;
+mod validation;
 use provision::{AccountResolution, find_or_create_user};
+use validation::validate_id_token;
 
 // ---------------------------------------------------------------------------
 // Browser binding for the OIDC exchange step (login-CSRF / session swap)
@@ -50,6 +52,7 @@ pub(crate) const OIDC_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 /// that redeems it, so an unredeemed code leaves no session behind.
 pub struct OidcExchange {
     pub user_id: i64,
+    pub access_revision: i64,
     pub provider: String,
     pub subject: String,
     pub created_at: Instant,
@@ -216,70 +219,6 @@ fn base64url_encode(input: &[u8]) -> String {
     out // no padding
 }
 
-/// Decode a JWT payload (middle segment) without signature verification.
-///
-/// Signature verification is unnecessary for the authorization code flow:
-/// the token comes directly from the provider's token endpoint via a TLS
-/// connection we initiated — not through the browser.
-fn decode_jwt_claims(jwt: &str) -> Option<serde_json::Value> {
-    let payload = jwt.split('.').nth(1)?;
-    let bytes = base64url_decode(payload)?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-/// Validate id_token claims (iss, aud, exp, nonce, sub).
-///
-/// Returns the validated subject, or a descriptive error string.
-/// Skips issuer check if `expected_issuer` is None (manual OAuth2 providers
-/// that don't have a configured issuer URL).
-fn validate_id_token(
-    id_token: &str,
-    expected_issuer: Option<&str>,
-    expected_audience: &str,
-    expected_nonce: &str,
-) -> Result<String, String> {
-    let claims = decode_jwt_claims(id_token).ok_or("failed to decode id_token JWT payload")?;
-
-    // iss: must match the provider's issuer URL (if known)
-    if let Some(expected_iss) = expected_issuer {
-        let iss = claims["iss"].as_str().ok_or("id_token missing iss")?;
-        let expected_trimmed = expected_iss.trim_end_matches('/');
-        let iss_trimmed = iss.trim_end_matches('/');
-        if iss_trimmed != expected_trimmed {
-            return Err(format!(
-                "id_token iss mismatch: expected {expected_trimmed}, got {iss_trimmed}"
-            ));
-        }
-    }
-
-    // aud: must contain our client_id
-    match &claims["aud"] {
-        serde_json::Value::String(s) if s == expected_audience => {}
-        serde_json::Value::Array(arr)
-            if arr.iter().any(|v| v.as_str() == Some(expected_audience)) => {}
-        _ => return Err(format!("id_token aud does not contain {expected_audience}")),
-    }
-
-    // exp: must be in the future (with 60s clock skew tolerance)
-    let exp = claims["exp"].as_u64().ok_or("id_token missing exp")?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| format!("system clock is set before 1970: {e}"))?
-        .as_secs();
-    if exp.saturating_add(60) < now {
-        return Err(format!("id_token expired: exp={exp}, now={now}"));
-    }
-
-    // nonce: must match what we sent in the auth request
-    let nonce = claims["nonce"].as_str().ok_or("id_token missing nonce")?;
-    if nonce != expected_nonce {
-        return Err("id_token nonce mismatch".to_string());
-    }
-
-    let sub = claims["sub"].as_str().ok_or("id_token missing sub")?;
-    Ok(sub.to_owned())
-}
-
 // ---------------------------------------------------------------------------
 // Response types
 // ---------------------------------------------------------------------------
@@ -394,6 +333,7 @@ pub async fn start(
     if binding_count >= MAX_BROWSER_FLOWS {
         return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests").into_response());
     }
+    let access_revision = sakka_db::admission::access_revision(&state.pool).await?;
 
     // --- PKCE ---
     let mut verifier_bytes = [0u8; 32];
@@ -443,6 +383,7 @@ pub async fn start(
     {
         let flow = OidcFlowState {
             provider_name: meta.name.clone(),
+            access_revision,
             source_ip: source_ip.clone(),
             pkce_verifier,
             redirect_uri,
@@ -562,6 +503,7 @@ async fn required_mfa_redirect(
     user: &sakka_db::users::UserRow,
     provider: &str,
     subject: &str,
+    access_revision: i64,
 ) -> Redirect {
     let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
         .await
@@ -579,6 +521,7 @@ async fn required_mfa_redirect(
             provider: provider.to_owned(),
             subject: subject.to_owned(),
         },
+        access_revision,
     )
     .await;
     let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
@@ -794,6 +737,10 @@ async fn complete_callback(
     let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {
         return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
     };
+    let access_revision = flow.access_revision;
+    if user_row.disabled || user_row.access_revision > access_revision {
+        return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+    }
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without
     // this, OIDC is an MFA-free side door to an admin session over the WAN — the
@@ -808,7 +755,9 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
         }
         MacDecision::Allow(MfaRequirement::Required) => {
-            return Err(required_mfa_redirect(state, &user_row, &meta.name, &sub).await);
+            return Err(
+                required_mfa_redirect(state, &user_row, &meta.name, &sub, access_revision).await,
+            );
         }
         _ => {}
     }
@@ -827,13 +776,22 @@ async fn complete_callback(
                 subject: &sub,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision,
         },
     )
     .await;
     match checked {
         Ok(None) => {}
         Ok(Some(refusal)) => {
-            return Err(oidc_refusal_redirect(state, &user_row, &meta.name, &sub, refusal).await);
+            return Err(oidc_refusal_redirect(
+                state,
+                &user_row,
+                &meta.name,
+                &sub,
+                refusal,
+                access_revision,
+            )
+            .await);
         }
         Err(error) => {
             tracing::error!("OIDC session check failed: {error:#}");
@@ -880,6 +838,7 @@ async fn complete_callback(
             exchange_code.clone(),
             OidcExchange {
                 user_id,
+                access_revision,
                 provider: meta.name.clone(),
                 subject: sub,
                 created_at: now,
@@ -898,10 +857,13 @@ async fn oidc_refusal_redirect(
     provider: &str,
     subject: &str,
     refusal: sakka_db::admission::Refusal,
+    access_revision: i64,
 ) -> Redirect {
     use sakka_db::admission::Refusal;
     match refusal {
-        Refusal::MfaRequired => required_mfa_redirect(state, user, provider, subject).await,
+        Refusal::MfaRequired => {
+            required_mfa_redirect(state, user, provider, subject, access_revision).await
+        }
         Refusal::Blocked => Redirect::to("/_kanri/login?oidc_error=blocked"),
         Refusal::ZoneDenied => Redirect::to("/_kanri/login?oidc_error=zone_denied"),
         _ => Redirect::to("/_kanri/login?oidc_error=user_error"),
@@ -963,6 +925,7 @@ pub async fn exchange(
                 subject: &pending.subject,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision: pending.access_revision,
         },
     )
     .await?;

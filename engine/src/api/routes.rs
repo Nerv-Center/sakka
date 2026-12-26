@@ -356,6 +356,11 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             get(posts::list_readable)
                 .layer(middleware::map_response(posts::private_inventory_response)),
         )
+        .route(
+            "/posts/readable/count",
+            get(posts::count_readable)
+                .layer(middleware::map_response(posts::private_inventory_response)),
+        )
         .route("/media", get(media::list).post(media::upload))
         .route("/media/upload-usage", get(media::upload_usage))
         // DELETE takes any file path, so no route may put a fixed segment
@@ -544,6 +549,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             "/media/config",
             get(media_config::get_config)
                 .put(media_config::update_config)
+                .patch(media_config::set_default_upload_backend)
                 .delete(media_config::delete_backend),
         )
         .route(
@@ -747,6 +753,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/admin/users/{id}/role",
             axum::routing::patch(users_handler::update_role),
+        )
+        .route(
+            "/admin/users/{id}/access",
+            axum::routing::patch(users_handler::update_access),
         )
         .route(
             "/admin/users/{id}/upload-allowance",

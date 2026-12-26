@@ -85,6 +85,11 @@ async fn public_media(state: &AppState, filename: &str, backend: &str) {
 }
 
 async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, String) {
+    std::fs::write(
+        tmp.join("sakka.toml"),
+        "title = 'Baitai test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await);
     // Owner user + a baitai-scoped token.
@@ -113,4 +118,5 @@ mod authorization;
 mod blender;
 mod diagnostics;
 mod image;
+mod refused_output;
 mod video;

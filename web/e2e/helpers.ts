@@ -6,15 +6,14 @@ import { expect, type Page } from '@playwright/test'
  * opens it, types to filter, then clicks the matching option.
  */
 export async function pickSearchSelect(page: Page, triggerText: string, optionText: string) {
-  const trigger = page.locator('button', { hasText: triggerText }).first()
-  const wrapper = trigger.locator('..')
+  const trigger = page.locator('button[aria-haspopup="listbox"]', { hasText: triggerText }).first()
   await trigger.click()
 
-  // The SearchSelect dropdown opens inside the same wrapper as the trigger
-  const searchInput = wrapper.locator('input[placeholder="Search..."]')
-  await expect(searchInput).toBeVisible({ timeout: 3000 })
-  await searchInput.fill(optionText)
+  await expect(trigger).toHaveAttribute('aria-controls', /^\S+$/)
+  const listboxId = JSON.stringify(await trigger.getAttribute('aria-controls'))
+  const search = page.getByRole('combobox').and(page.locator(`[aria-controls=${listboxId}]`))
+  await search.fill(optionText)
 
-  const option = wrapper.locator('.max-h-48 > div').filter({ hasText: optionText }).first()
-  await option.click()
+  const listbox = page.getByRole('listbox').and(page.locator(`[id=${listboxId}]`))
+  await listbox.getByRole('option', { name: optionText, exact: true }).click()
 }

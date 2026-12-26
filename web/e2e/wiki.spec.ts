@@ -290,6 +290,10 @@ test.describe('Wiki phase 2 — hierarchy', () => {
         parent_category: 'general', parent_slug: 'parent',
       }),
     })
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Sibling', slug: 'sibling', body: '', draft: false }),
+    })
 
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/parent`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
@@ -300,6 +304,16 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     // Parent + child nodes visible
     await expect(page.locator('[data-testid="nav-tree-node-parent"]')).toBeVisible()
     await expect(page.locator('[data-testid="nav-tree-node-child"]')).toBeVisible()
+
+    // The child is indented under its parent, and the open page is marked.
+    const row = (slug: string) => page.locator(`[data-testid="nav-tree-node-${slug}"] > .nav-tree-row`)
+    const left = async (slug: string) => (await row(slug).locator('.nav-tree-label').boundingBox())!.x
+    expect(await left('child')).toBeGreaterThan(await left('parent'))
+    await expect(row('sibling')).toBeVisible()
+    expect(await left('sibling')).toBe(await left('parent'))
+    const unmarked = 'rgba(0, 0, 0, 0)'
+    await expect(row('parent')).not.toHaveCSS('border-left-color', unmarked)
+    await expect(row('child')).toHaveCSS('border-left-color', unmarked)
   })
 
   // BLOCKED on an app bug in the live-autosave payload. Clearing the parent

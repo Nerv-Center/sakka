@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import type { DecorationLayer } from '@/types/decoration'
 import { createWallpaperLayer, createFloatingLayer } from '@/types/decoration'
 import FixturePreview from './FixturePreview.vue'
+import { rememberMediaUrls } from '@/composables/useMediaUrls'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 
@@ -135,6 +136,15 @@ describe('FixturePreview in-preview theme toggle', () => {
     await new Promise(r => setTimeout(r, 0))
     await flushPromises()
   }
+
+  it('shows decoration layers with the listed address of their files', async () => {
+    const url = 'https://s3.example/bucket/leaf.png?X-Amz-Signature=abc'
+    rememberMediaUrls([{ name: 'leaf.png', url }])
+    const w = mount(FixturePreview, { global, props: { theme: 'vanilla-base', decoLayers: [createFloatingLayer('leaf', '/media/leaf.png', 'leaf.png')] } })
+    await settle()
+    expect(bodies.at(-1)).toContain(`<img src="${url}"`)
+    w.unmount()
+  })
 
   it('gives the header theme toggle an id so theme.js (getElementById) binds it', async () => {
     const w = mount(FixturePreview, { global, props: { theme: 'vanilla-base' } })

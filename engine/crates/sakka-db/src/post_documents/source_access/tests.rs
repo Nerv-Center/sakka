@@ -141,6 +141,7 @@ async fn managed_address_returns_canonical_saved_source() {
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: location.space.clone(),
             category: location.category.clone(),
@@ -176,6 +177,7 @@ async fn portable_alias_of_managed_address_reads_saved_bytes() {
             mode: crate::post_documents::SaveMode {
                 kind: crate::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: location.space.clone(),
             category: location.category.clone(),

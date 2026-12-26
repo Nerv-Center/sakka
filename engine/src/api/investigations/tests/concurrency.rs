@@ -146,3 +146,40 @@ async fn a_view_claim_fences_updates_and_the_following_update_ends_access() {
         1
     );
 }
+
+#[tokio::test]
+async fn a_read_whose_request_ends_leaves_the_file_as_it_was() {
+    let (f, paused, id) = paused_fixture().await;
+    let read = start_read(&f, &id);
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        paused.started.notified(),
+    )
+    .await
+    .unwrap();
+    read.abort();
+    assert!(read.await.unwrap_err().is_cancelled());
+
+    // The claim of the read ends in a task of its own.
+    let pool = &f.state.pool;
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        while sqlx::query_scalar::<_, bool>("SELECT pending FROM media_uploads WHERE filename = $1")
+            .bind("vault/file.txt")
+            .fetch_optional(pool)
+            .await
+            .unwrap()
+            == Some(true)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the claim ends");
+    let blocked = sakka_db::media::uploads::read_blocked(pool, "vault/file.txt")
+        .await
+        .unwrap();
+    assert!(!blocked);
+    paused.release.notify_one();
+    let response = start_read(&f, &id).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}

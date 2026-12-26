@@ -213,3 +213,14 @@ fn generated_fonts_preserve_leading_css_imports() {
         "imports must precede font-face rules"
     );
 }
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn sidebars_render_as_a_preview_only_when_asked_to() {
+    for preview in [true, false] {
+        let sidebars = crate::builder::shared_sidebars(vec![], vec![], false, preview, None)
+            .await
+            .unwrap();
+        assert_eq!(sidebars.preview, preview);
+    }
+}

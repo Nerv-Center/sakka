@@ -36,14 +36,38 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           public_url: Type.Optional(Type.Union([Type.String(), Type.Null()])),
           region: Type.Optional(Type.Union([Type.String(), Type.Null()])),
           type: Type.String(),
+          upload_available: Type.Boolean({
+            description:
+              "Whether this saved definition matches a registered client.",
+          }),
         },
         { description: "Response for a single named backend's configuration." }
       ),
       { description: "All configured backends." }
     ),
     default_backend: Type.String({
-      description: "The name of the default backend.",
+      description: "The name of the default backend for media URLs.",
     }),
+    private_upload_default: Type.Union([
+      Type.String({
+        description:
+          "The usable default for uploads to private spaces, or null if there is none.",
+      }),
+      Type.Null({
+        description:
+          "The usable default for uploads to private spaces, or null if there is none.",
+      }),
+    ]),
+    private_upload_default_with_s3: Type.Union([
+      Type.String({
+        description:
+          "The default for uploads to private spaces while the upload default is an\nS3 storage, or null if there is none. It does not depend on the current default.",
+      }),
+      Type.Null({
+        description:
+          "The default for uploads to private spaces while the upload default is an\nS3 storage, or null if there is none. It does not depend on the current default.",
+      }),
+    ]),
     restart_required: Type.Array(Type.String(), {
       description:
         "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",
@@ -51,6 +75,20 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
     s3_available: Type.Boolean({
       description: "Whether S3 support is compiled in.",
     }),
+    selected_upload_backend: Type.String({
+      description:
+        "The chosen upload backend, including when it is unavailable.",
+    }),
+    upload_default: Type.Union([
+      Type.String({
+        description:
+          "The usable default for uploads, or null if the selection is unavailable.",
+      }),
+      Type.Null({
+        description:
+          "The usable default for uploads, or null if the selection is unavailable.",
+      }),
+    ]),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -73,6 +111,11 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           public_url: { type: ["string", "null"] },
           region: { type: ["string", "null"] },
           type: { type: "string" },
+          upload_available: {
+            description:
+              "Whether this saved definition matches a registered client.",
+            type: "boolean",
+          },
         },
         required: [
           "name",
@@ -81,6 +124,7 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
           "has_access_key",
           "has_secret_key",
           "loaded",
+          "upload_available",
         ],
       },
     },

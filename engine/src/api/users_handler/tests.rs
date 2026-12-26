@@ -1,3 +1,5 @@
+mod access;
+
 use super::*;
 use crate::api::upload_allowance_handler::{UploadAllowance, UploadAllowanceKind};
 use axum::http::StatusCode;
@@ -587,6 +589,7 @@ async fn test_list_returns_users_with_providers() {
 
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationQuery {
             limit: None,
             offset: None,
@@ -679,6 +682,7 @@ async fn users_list_includes_upload_usage_and_allowance() {
 
     let Json(response) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationQuery {
             limit: None,
             offset: None,
@@ -741,6 +745,7 @@ async fn test_list_clamps_negative_limit() {
 
     let Json(resp) = list(
         State(state),
+        Extension(admin_user(0)),
         Query(PaginationQuery {
             limit: Some(-1),
             offset: Some(-1),

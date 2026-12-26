@@ -1,7 +1,13 @@
 import { request } from './http-request'
 import { noContent } from './validate'
-import type { UploadAllowance, UserEntry, UserListResponse } from './types'
-import { UserListResponse as UserListResponseSchema, UserEntry as UserEntrySchema, DeletedId as DeletedIdSchema, UploadAllowance as UploadAllowanceSchema } from './generated'
+import type { UploadAllowance, UserAccess, UserEntry, UserListResponse } from './types'
+import {
+  UserListResponse as UserListResponseSchema,
+  UserEntry as UserEntrySchema,
+  UserAccess as UserAccessSchema,
+  DeletedId as DeletedIdSchema,
+  UploadAllowance as UploadAllowanceSchema,
+} from './generated'
 
 // --- Users ---
 
@@ -21,6 +27,13 @@ export function updateUserRole(id: number, role: string): Promise<UserEntry> {
     method: 'PATCH',
     body: JSON.stringify({ role }),
   }, UserEntrySchema)
+}
+
+export function setUserDisabled(id: number, disabled: boolean): Promise<UserAccess> {
+  return request(`/admin/users/${id}/access`, {
+    method: 'PATCH',
+    body: JSON.stringify({ disabled }),
+  }, UserAccessSchema)
 }
 
 /** Sets an account's upload allowance: `'default'` follows the site default,

@@ -1,12 +1,58 @@
 //! Compose the shared outer runtime around Sakka's publishing surface.
 //! API routes carry their shared classification; public and self-gating reader
 //! routes remain pinned by the top-level route inventory tests.
-use crate::{api::web_host::SakkaWebHost, serve::AppState};
+use crate::{
+    api::{
+        ApiError, REQUEST_TIMEOUT, ROUTE_TIMEOUT, STORAGE_ROUTE_TIMEOUT, UPLOAD_ROUTE_TIMEOUT,
+        route_timeout, web_host::SakkaWebHost,
+    },
+    serve::AppState,
+};
 use kiban::{
-    axum::{Router, http::HeaderMap},
+    axum::{
+        Router,
+        extract::{Request, State},
+        http::{HeaderMap, StatusCode},
+        middleware::{Next, from_fn_with_state},
+        response::{IntoResponse, Response},
+    },
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, wrap_outer},
 };
 use std::sync::Arc;
+
+/// The shared limit leaves room for uploads and work on stored files, which
+/// their own routes end. Every other request, public pages included, ends after
+/// [`ROUTE_TIMEOUT`]. A shutdown waits for open requests, so from then on work
+/// on stored files has that time to answer too. An upload ends by itself.
+async fn end_slow_requests(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let limit = match request.uri().path().strip_prefix("/api") {
+        Some(path) => route_timeout(request.method(), path),
+        None => ROUTE_TIMEOUT,
+    };
+    if limit == UPLOAD_ROUTE_TIMEOUT {
+        return next.run(request).await;
+    }
+    let late = async {
+        if limit == STORAGE_ROUTE_TIMEOUT {
+            let _ = state.upload_stop.subscribe().wait_for(|stop| *stop).await;
+        }
+        tokio::time::sleep(ROUTE_TIMEOUT).await;
+    };
+    tokio::select! {
+        biased;
+        response = next.run(request) => response,
+        () = late => if limit == STORAGE_ROUTE_TIMEOUT {
+            ApiError::service_unavailable("The server is shutting down. Try again.").into_response()
+        } else {
+            StatusCode::GATEWAY_TIMEOUT.into_response()
+        },
+    }
+}
+
 pub(crate) fn outer(
     routes: Router,
     state: Arc<AppState>,
@@ -17,9 +63,11 @@ pub(crate) fn outer(
     let limit = crate::api::general_limit(&state);
     let config = WebConfig {
         security_headers,
+        request_timeout: REQUEST_TIMEOUT,
         ..WebConfig::default()
     };
     let trusted = state.trusted_proxies.clone();
+    let routes = routes.layer(from_fn_with_state(state.clone(), end_slow_requests));
     let mut services = WebServices::new(Arc::new(SakkaWebHost::new(state)), config);
     services.trusted_proxies = trusted;
     services.global_limit = Some(limit);

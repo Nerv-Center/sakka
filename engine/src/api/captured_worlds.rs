@@ -7,9 +7,9 @@
 pub(super) const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Copy every directory and file under `source` to `destination`. The
-/// mutation store's directories are created private, as the store creates
-/// them, so its permission check accepts the copy. Anything else, such as a
-/// symlink, panics: a world's project holds only directories and files.
+/// mutation store and media locks need private directories in the copy
+/// just as in the source. Reject anything other than directories and
+/// regular files, including symlinks.
 pub(super) fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
     copy_directory(source, destination, false);
 }
@@ -25,7 +25,10 @@ fn copy_directory(source: &std::path::Path, destination: &std::path::Path, priva
         let target = destination.join(entry.file_name());
         let kind = entry.file_type().expect("entry type");
         if kind.is_dir() {
-            let private = private || entry.file_name() == crate::project_lock::STORE;
+            let name = entry.file_name();
+            let private = private
+                || name == crate::project_lock::STORE
+                || name == crate::api::media::destination::lease::LOCK_DIRECTORY;
             copy_directory(&entry.path(), &target, private);
         } else if kind.is_file() {
             std::fs::copy(entry.path(), &target).expect("copy file");
@@ -70,4 +73,22 @@ pub(super) fn check_capture_age(age: std::time::Duration, limit: std::time::Dura
         age.as_secs(),
         limit.as_secs()
     );
+}
+
+#[tokio::test]
+async fn copied_media_lock_directory_accepts_a_writer() {
+    use crate::api::media::destination::lease::{DestinationLease, LOCK_DIRECTORY};
+
+    let original = tempfile::tempdir().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    drop(
+        DestinationLease::shared(original.path(), "local")
+            .await
+            .unwrap(),
+    );
+    copy_tree(original.path(), copy.path());
+    assert!(copy.path().join(LOCK_DIRECTORY).is_dir());
+    let _writer = DestinationLease::shared(copy.path(), "local")
+        .await
+        .unwrap();
 }

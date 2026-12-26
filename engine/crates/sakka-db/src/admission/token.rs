@@ -109,6 +109,7 @@ async fn presenting_credential(
             WHERE token_hash = $1 AND user_id = $2 AND scope = 'user'
               AND (expires_at IS NULL OR expires_at > $3)
          ) c ON c.user_id = u.id
+         WHERE u.disabled = FALSE
          LIMIT 1"))
         .bind(presenting_hash)
         .bind(user_id)

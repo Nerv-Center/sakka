@@ -1,7 +1,7 @@
 //! Explicit operator assignments for trusted instance code and identity control.
 //!
-//! Assignment alone is insufficient: every capability check also requires the
-//! account's current admin role. These permissions confer no space membership.
+//! Operator capabilities require an explicit assignment and an enabled admin
+//! account. These permissions confer no space membership.
 
 use crate::Pool;
 use anyhow::{Result, anyhow};
@@ -26,11 +26,12 @@ pub async fn assigned(pool: &Pool, user_id: i64) -> Result<bool> {
     .await?)
 }
 
-/// Check both explicit assignment and the account's current admin role.
+/// Check whether an enabled admin account has an explicit operator assignment.
 pub async fn has(pool: &Pool, user_id: i64) -> Result<bool> {
     Ok(sqlx::query_scalar(crate::sq(
         "SELECT EXISTS (SELECT 1 FROM operator_permissions o
-         JOIN users u ON u.id = o.user_id WHERE o.user_id = $1 AND u.role = 'admin')",
+         JOIN users u ON u.id = o.user_id
+         WHERE o.user_id = $1 AND u.role = 'admin' AND u.disabled = FALSE)",
     ))
     .bind(user_id)
     .fetch_one(pool)

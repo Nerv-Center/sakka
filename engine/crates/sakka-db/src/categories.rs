@@ -187,6 +187,11 @@ pub fn rename_conflict_message(error: &sqlx::Error) -> Option<&str> {
     }
 }
 
+/// Whether `rename_in` refused because a publication in the category waits.
+pub fn rename_waits_for_publication(error: &sqlx::Error) -> bool {
+    rename_conflict_message(error) == Some(crate::posts::CATEGORY_IS_PUBLISHING)
+}
+
 pub async fn rename_in(
     conn: &mut crate::content_references::Connection,
     space: &str,

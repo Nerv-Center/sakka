@@ -3,6 +3,8 @@ import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import { countWords } from '@/utils/word-count'
+import type { PostStatus } from '@/api/generated'
+import PostStatusPill from '@/components/content/PostStatusPill.vue'
 
 interface Contributor {
   username: string
@@ -21,6 +23,10 @@ const props = withDefaults(defineProps<{
   body: string
   /** ISO-8601 string; null/empty when never saved. */
   updatedAt: string | null
+  /** The user may not change the tags. */
+  limited?: boolean
+  /** The state of a page that a publish time hides from readers. */
+  publishTime?: PostStatus | null
   /** Last editor (identity + display name); null when not yet tracked. */
   editedBy?: Contributor | null
   /** Hierarchy crumbs ordered root → current. */
@@ -217,6 +223,7 @@ function onAuthorClick() {
         </span>
       </template>
       <span class="words">{{ t('editor.wikihead.words', { n: wordCount }) }}</span>
+      <PostStatusPill v-if="publishTime" class="publish-time" :status="publishTime" />
       <span class="tags" data-testid="wikihead-tags">
         <span
           v-for="tag in tags"
@@ -229,6 +236,7 @@ function onAuthorClick() {
           <button
             :data-testid="`wikihead-tag-remove-${tag}`"
             class="tag-remove"
+            :disabled="limited"
             :aria-label="t('editor.head.removeTag', { tag })"
             @click.stop="removeTag(tag)"
           >×</button>
@@ -249,6 +257,7 @@ function onAuthorClick() {
           v-else
           data-testid="wikihead-tag-add"
           class="tag tag-add"
+          :disabled="limited"
           :aria-label="t('editor.head.addTag')"
           @click="startAddTag"
         ><span class="i-carbon-add" aria-hidden="true" />{{ t('editor.head.addTag') }}</button>
@@ -405,6 +414,7 @@ button.contrib:hover, button.contrib:focus-visible {
 }
 .edited-by:hover { text-decoration: underline; }
 
+.publish-time { margin-left: 6px; }
 .tags {
   display: inline-flex;
   align-items: center;
@@ -438,7 +448,7 @@ button.contrib:hover, button.contrib:focus-visible {
   line-height: 1;
   padding: 0;
 }
-.tag-remove:hover { color: var(--admin-danger-text); }
+.tag-remove:hover:not(:disabled) { color: var(--admin-danger-text); }
 .tag-add {
   display: inline-flex; align-items: center; gap: 3px;
   background: transparent;
@@ -447,7 +457,8 @@ button.contrib:hover, button.contrib:focus-visible {
   font-size: 10.5px;
   padding: 1px 8px;
 }
-.tag-add:hover { color: var(--admin-accent); border-color: var(--admin-accent); }
+.tag-add:hover:not(:disabled) { color: var(--admin-accent); border-color: var(--admin-accent); }
+.tag-remove:disabled, .tag-add:disabled { opacity: .5; cursor: default; }
 .tag-input {
   background: var(--admin-surface);
   border: 1px solid var(--admin-border);

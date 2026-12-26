@@ -4,6 +4,7 @@ use anyhow::{Context, Result, ensure};
 use sakka_content::content::published_inputs::{
     PostLocation, PublishedInputOverlay, PublishedPostInput,
 };
+use sakka_db::post_documents::WithdrawnFile;
 use sakka_db::post_exports::PostExportReceipt;
 use sha2::{Digest, Sha256};
 use std::{
@@ -33,12 +34,19 @@ pub(in crate::builder) async fn exported_ids(
     }
     Ok(selected)
 }
+/// What the files may hold: the last finalized exports, the published sources
+/// and the files of posts that were taken off the site.
 async fn previous(
     pool: &sakka_db::Pool,
-) -> Result<(Option<PostExportReceipt>, PublishedInputOverlay)> {
+) -> Result<(
+    Option<PostExportReceipt>,
+    PublishedInputOverlay,
+    Vec<WithdrawnFile>,
+)> {
     let receipt = sakka_db::post_exports::active_receipt(pool).await?;
     let sources = sakka_db::publications::posts::list_published_inputs(pool, None).await?;
-    Ok((receipt, sources))
+    let withdrawn = sakka_db::post_documents::withdrawn_files(pool).await?;
+    Ok((receipt, sources, withdrawn))
 }
 pub(in crate::builder) async fn plan(
     pool: &sakka_db::Pool,
@@ -46,11 +54,18 @@ pub(in crate::builder) async fn plan(
     overlay: Arc<PublishedInputOverlay>,
     exported: &BTreeSet<String>,
 ) -> Result<Prepared> {
-    let (previous, sources) = previous(pool).await?;
+    let (previous, sources, withdrawn) = previous(pool).await?;
     let project = project.to_owned();
     let exported = exported.clone();
     tokio::task::spawn_blocking(move || {
-        prepare(&project, overlay, &exported, previous.as_ref(), &sources)
+        prepare(
+            &project,
+            overlay,
+            &exported,
+            previous.as_ref(),
+            &sources,
+            &withdrawn,
+        )
     })
     .await?
 }
@@ -65,7 +80,7 @@ pub(super) async fn recovery_plan(
     if receipt.finalized {
         return Ok(None);
     }
-    let (previous, sources) = previous(pool).await?;
+    let (previous, sources, withdrawn) = previous(pool).await?;
     let project_path = project.to_owned();
     let prepared = tokio::task::spawn_blocking(move || {
         prepare(
@@ -74,6 +89,7 @@ pub(super) async fn recovery_plan(
             &receipt.exported_post_ids,
             previous.as_ref(),
             &sources,
+            &withdrawn,
         )
     })
     .await??;
@@ -132,6 +148,7 @@ fn prepare(
     exported: &BTreeSet<String>,
     previous: Option<&PostExportReceipt>,
     sources: &PublishedInputOverlay,
+    withdrawn: &[WithdrawnFile],
 ) -> Result<Prepared> {
     overlay.validate()?;
     sources.validate()?;
@@ -169,6 +186,13 @@ fn prepare(
             if previous.exported_post_ids.contains(&input.post_id) && remember(&mut known, input) {
                 paths.insert(input.location.clone());
             }
+        }
+    }
+    // Readers no longer get these posts, so their public text goes at the
+    // address they have now, which the last exports need not name.
+    for file in withdrawn {
+        if exportable_key(&file.location).is_some() {
+            paths.insert(file.location.clone());
         }
     }
     let mut mutations = vec![];
@@ -212,10 +236,18 @@ fn prepare(
         if let Some(hash) = &existing
             && target_hash.as_ref() != Some(hash)
             && !known.get(&key).is_some_and(|old| old.contains(hash))
+            && !holds_withdrawn_text(project, &location, withdrawn)?
         {
             tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
                 "Post export skipped: its file has changes that were not recorded");
             continue;
+        }
+        if existing.is_some()
+            && target.is_none()
+            && withdrawn.iter().any(|file| file.location == location)
+        {
+            tracing::info!(space = %location.space, category = %location.category, slug = %location.slug,
+                "Post export removes the file of a post that was taken off the site");
         }
         if existing != target_hash {
             mutations.push(Mutation {
@@ -226,6 +258,22 @@ fn prepare(
         }
     }
     Ok(Prepared { overlay, mutations })
+}
+/// Whether the file at `location` holds recorded text of a post that was taken
+/// off the site.
+fn holds_withdrawn_text(
+    project: &Path,
+    location: &PostLocation,
+    withdrawn: &[WithdrawnFile],
+) -> Result<bool> {
+    let Some(file) = withdrawn.iter().find(|file| file.location == *location) else {
+        return Ok(false);
+    };
+    // Text that cannot be read as a post is nobody's recorded edit.
+    Ok(super::file_edits::read_file(project, location)
+        .ok()
+        .flatten()
+        .is_some_and(|raw| file.is_recorded(&raw)))
 }
 fn source_hash(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()

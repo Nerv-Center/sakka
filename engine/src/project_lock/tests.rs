@@ -35,3 +35,27 @@ fn the_source_lock_gives_up_after_its_wait_with_todays_message() {
     assert!(started.elapsed() >= Duration::from_millis(200));
     assert!(started.elapsed() < Duration::from_secs(2));
 }
+
+/// The competing call does not wait, so it reports the held lock at once.
+#[cfg(target_os = "linux")]
+#[test]
+fn source_releases_lock_with_inherited_descriptor_open() {
+    let project = tempfile::tempdir().unwrap();
+    let writer = source(project.path()).unwrap();
+    let inherited = writer.try_clone_file().unwrap();
+
+    let Err(competing_writer) = source_within(project.path(), Duration::ZERO) else {
+        panic!("writer holds lock");
+    };
+    assert_eq!(
+        competing_writer
+            .downcast_ref::<std::io::Error>()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    drop(writer);
+    let _next_writer = source(project.path()).expect("dropped writer released lock");
+    drop(inherited);
+}

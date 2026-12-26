@@ -4,6 +4,9 @@ import { createI18n } from 'vue-i18n'
 import { listCategories, listSpaces, listTrash } from '@/api/client'
 import { destroyTrashedPost, restoreTrashedPost } from '@/api/trash-actions'
 import en from '@/i18n/locales/en.json'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import TrashPage from './TrashPage.vue'
 
@@ -43,15 +46,62 @@ beforeEach(() => {
   vi.mocked(destroyTrashedPost).mockResolvedValue({})
 })
 
-async function render() {
+async function render(errorHandler?: (error: unknown) => void) {
   const wrapper = mount(TrashPage, {
     attachTo: document.body,
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+    global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      ...(errorHandler ? { config: { errorHandler } } : {}),
+    },
   })
   await settle()
   return wrapper
 }
 const rowOf = (w: Awaited<ReturnType<typeof render>>, slug: string) => w.findAll('tbody tr').find(r => r.text().includes(`Title ${slug}`))!
+
+describe('Trash list states', () => {
+  it('shows loading without a count or filters before the request completes', async () => {
+    vi.mocked(listTrash).mockReturnValueOnce(new Promise(() => {}))
+    const w = await render()
+
+    expect(w.text()).toContain('Loading trash...')
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+    expect(w.findComponent(OptionSelect).exists()).toBe(false)
+    expect(w.text()).not.toContain('Trash is empty.')
+  })
+
+  it('shows the request error without a count, filters, or empty message', async () => {
+    vi.mocked(listTrash).mockRejectedValueOnce(new Error('Could not load trash.'))
+    const w = await render()
+
+    expect(w.getComponent(ErrorBanner).text()).toContain('Could not load trash.')
+    expect(w.find('[data-testid="page-header-count"]').exists()).toBe(false)
+    expect(w.findComponent(OptionSelect).exists()).toBe(false)
+    expect(w.text()).not.toContain('Trash is empty.')
+    expect(w.text()).not.toContain('Loading trash...')
+  })
+
+  it('shows a zero count and the empty message after a successful empty request', async () => {
+    vi.mocked(listTrash).mockResolvedValueOnce([])
+    const w = await render()
+
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('0 items')
+    expect(w.text()).toContain('Trash is empty.')
+    expect(w.findComponent(ErrorBanner).exists()).toBe(false)
+  })
+
+  it('keeps the count and rows when a restore fails after loading', async () => {
+    vi.mocked(restoreTrashedPost).mockRejectedValueOnce(new Error('Could not restore this post.'))
+    const w = await render()
+    await rowOf(w, 'one').findAll('button').find(b => b.text() === 'Restore')!.trigger('click')
+    await settle()
+
+    expect(w.getComponent(ErrorBanner).text()).toContain('Could not restore this post.')
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('2 items')
+    expect(w.findAll('tbody tr')).toHaveLength(2)
+    expect(w.findComponent(OptionSelect).exists()).toBe(true)
+  })
+})
 
 describe('Trash row actions', () => {
   it('labels Restore on the row and restores that row', async () => {
@@ -97,6 +147,59 @@ describe('Trash row actions', () => {
     expect(destroyTrashedPost).toHaveBeenCalledTimes(1)
     expect(vi.mocked(destroyTrashedPost).mock.calls[0]![0]).toMatchObject({ slug: 'two' })
     expect(w.text()).not.toContain('Title two')
+  })
+})
+
+describe('Trash bulk actions', () => {
+  it.each([
+    { label: 'Restore', action: restoreTrashedPost, needsConfirmation: false },
+    { label: 'Delete permanently', action: destroyTrashedPost, needsConfirmation: true },
+  ])('$label keeps only failed and unprocessed posts selected for retry', async ({ label, action, needsConfirmation }) => {
+    vi.mocked(listTrash).mockResolvedValueOnce([...trash, post('three', 'blog', 'tech')])
+    const failure = new Error('Could not process the second post.')
+    vi.mocked(action).mockResolvedValueOnce({}).mockRejectedValueOnce(failure)
+    const errorHandler = vi.fn()
+    const w = await render(errorHandler)
+
+    async function clickBulkAction() {
+      const buttons = [...document.body.querySelectorAll<HTMLButtonElement>('.fixed.bottom-6 button')]
+      buttons.find(button => button.textContent?.trim() === label)!.click()
+      await settle()
+    }
+
+    async function confirmDelete() {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="confirm-modal-confirm"]')!.click()
+      await settle()
+    }
+
+    await w.get('thead input[type="checkbox"]').setValue(true)
+    await clickBulkAction()
+    if (needsConfirmation) {
+      expect(w.getComponent(ConfirmModal).props('title')).toBe('Delete 3 posts permanently')
+      await confirmDelete()
+    }
+
+    expect(vi.mocked(action).mock.calls.map(([post]) => post.slug)).toEqual(['one', 'two'])
+    expect(w.getComponent(ErrorBanner).text()).toContain(failure.message)
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('2 items')
+    expect(w.text()).not.toContain('Title one')
+    expect(rowOf(w, 'two').get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true)
+    expect(rowOf(w, 'three').get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true)
+    expect(w.getComponent(DataTableToolbar).props('selectedCount')).toBe(2)
+
+    if (needsConfirmation) {
+      expect(w.getComponent(ConfirmModal).props('title')).toBe('Delete 2 posts permanently')
+      await confirmDelete()
+    } else {
+      await clickBulkAction()
+    }
+
+    expect(vi.mocked(action).mock.calls.map(([post]) => post.slug)).toEqual(['one', 'two', 'two', 'three'])
+    expect(w.get('[data-testid="page-header-count"]').text()).toBe('0 items')
+    expect(w.getComponent(DataTableToolbar).props('selectedCount')).toBe(0)
+    expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+    expect(w.findComponent(ErrorBanner).exists()).toBe(false)
+    expect(errorHandler).not.toHaveBeenCalled()
   })
 })
 

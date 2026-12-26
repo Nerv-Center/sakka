@@ -151,12 +151,21 @@ pub(crate) async fn capture_for_owner(
                 .transpose()?
             }
             "post" => {
-                let row:Option<(bool,String,Option<String>)>=sqlx::query_as(sq("SELECT draft,visibility,publish_at FROM posts WHERE space=$1 AND category=$2 AND slug=$3"))
-                    .bind(&owner.slug).bind(&target.category).bind(&target.slug).fetch_optional(&mut *conn).await?;
-                let (draft, visibility, publish_at) =
+                let sql = format!(
+                    "SELECT p.draft,p.visibility,p.publish_at,{} FROM posts p WHERE p.space=$1 AND p.category=$2 AND p.slug=$3",
+                    crate::reach::refused_schedule("p")
+                );
+                let row: Option<(bool, String, Option<String>, bool)> = sqlx::query_as(sq(&sql))
+                    .bind(&owner.slug)
+                    .bind(&target.category)
+                    .bind(&target.slug)
+                    .fetch_optional(&mut *conn)
+                    .await?;
+                let (draft, visibility, publish_at, refused) =
                     row.ok_or_else(|| anyhow::anyhow!("Destination article is unavailable"))?;
                 ensure!(
                     !draft
+                        && !refused
                         && sakka_content::content::post_visibility::PostVisibility::from_stored(
                             &visibility
                         )

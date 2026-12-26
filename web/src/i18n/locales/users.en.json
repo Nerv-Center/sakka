@@ -1,4 +1,19 @@
 {
   "role": "Role",
-  "deleteUser": "Delete {username}"
+  "deleteUser": "Delete {username}",
+  "access": {
+    "disabled": "Disabled",
+    "disable": "Disable",
+    "enable": "Enable",
+    "disableTitle": "Disable account",
+    "enableTitle": "Enable account",
+    "disableUser": "Disable account {username}",
+    "enableUser": "Enable account {username}",
+    "disableSignOut": "This signs them out.",
+    "disableRevoke": "Their API tokens are revoked and their scheduled posts are blocked.",
+    "enableSignIn": "They can sign in again.",
+    "enableTokens": "Revoked API tokens stay revoked.",
+    "disableError": "Could not disable this account. Try again.",
+    "enableError": "Could not enable this account. Try again."
+  }
 }

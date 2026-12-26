@@ -5,6 +5,7 @@ import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import type { EditorMediaOperations, MediaItem } from '../../editor/visual/editor-host'
 import type { PostSchedule } from '../../editor/visual/save-flight'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
+import { useScheduleBlockedLabel } from '../../composables/useScheduleBlockedLabel'
 import { useSpaceNotesCache } from '../../composables/useSpaceNotesCache'
 import type { AddressInput } from '../../composables/visual-post/address'
 import { formatDateTime } from '../../utils/time-format'
@@ -20,7 +21,9 @@ import ToggleSwitch from '../ui/ToggleSwitch.vue'
 const props = defineProps<{ metadata: PostEditableMetadata; slug: string; category: string; categories: { slug: string; name: string }[]; schedule?: PostSchedule | null; saved: boolean; busy?: boolean
   addressInUse?: boolean; status: PostStatus | null; versionCounts: { published: number; drafts: number } | null; media: EditorMediaOperations; defaultLicense: string; space: string }>()
 const emit = defineEmits<{ close: []; apply: [value: { location: AddressInput; metadata: Partial<PostEditableMetadata> }]; addressEdited: []; schedule: []; cancelSchedule: []; versions: []; unpublish: []; delete: [] }>()
-const { t, dateLocale } = usePostPageI18n()
+const i18n = usePostPageI18n()
+const { t, dateLocale } = i18n
+const scheduleBlockedLabel = useScheduleBlockedLabel(i18n)
 const addressErrorId = useId(), coverId = useId(), licenceId = useId(), parentId = useId(), scheduleId = useId(), versionsId = useId()
 const slug = ref(props.slug), category = ref(props.category), tags = ref(props.metadata.tags.join(', ')), visibility = ref(props.metadata.visibility), byline = ref(props.metadata.byline), date = ref(props.metadata.date)
 /** The old editor stored covers as `/media/<name>`; the library and the engine use `<name>`. */
@@ -65,12 +68,15 @@ async function closeParentList() { choosingParent.value = false; await nextTick(
 function chooseParent(value: { category: string | null; slug: string | null }) { parent.value = value; void closeParentList() }
 
 const scheduled = computed(() => props.schedule && props.schedule.state !== 'cancelled' ? props.schedule : null)
+/** A post opened from its file has no schedule here, only a status. */
+const blocked = computed(() => scheduled.value ? scheduled.value.state === 'blocked' : props.status?.state === 'scheduleBlocked')
 /** A schedule that will not publish on its own says so; a waiting one shows its time only. */
 const scheduleText = computed(() => {
   const value = scheduled.value
+  if (blocked.value) return scheduleBlockedLabel(value?.dueAt ?? props.status?.scheduledFor)
   if (!value) return t('settings.notScheduled')
   const dueAt = formatDateTime(value.dueAt, dateLocale.value)
-  return value.state === 'waiting' ? dueAt : t('settings.scheduleLine', { state: value.state === 'blocked' ? t('settings.scheduleBlocked') : t('settings.scheduleQueued'), dueAt })
+  return value.state === 'waiting' ? dueAt : t('settings.scheduleLine', { state: t('settings.scheduleQueued'), dueAt })
 })
 const versionText = computed(() => props.versionCounts
   ? t('settings.versionCounts', { published: props.versionCounts.published, drafts: t('settings.drafts', { n: props.versionCounts.drafts }, props.versionCounts.drafts) }) : '')
@@ -133,8 +139,8 @@ function apply() {
       <div class="setting" role="group" :aria-labelledby="scheduleId">
         <span :id="scheduleId" class="field-name">{{ t('settings.schedule') }}</span>
         <div class="action-row">
-          <span class="row-value" :class="{ muted: !scheduled }">{{ scheduleText }}</span>
-          <button type="button" class="small" :disabled="busy" @click="emit('schedule')"><span class="i-carbon-calendar" aria-hidden="true"></span>{{ scheduled ? t('settings.change') : t('settings.schedule') }}</button>
+          <span class="row-value" :class="{ muted: !scheduled && !blocked }">{{ scheduleText }}</span>
+          <button type="button" class="small" :disabled="busy" @click="emit('schedule')"><span class="i-carbon-calendar" aria-hidden="true"></span>{{ scheduled || blocked ? t('settings.change') : t('settings.schedule') }}</button>
           <button v-if="scheduled?.state === 'waiting' || scheduled?.state === 'blocked'" type="button" class="small" :disabled="busy" @click="emit('cancelSchedule')"><span class="i-carbon-close" aria-hidden="true"></span>{{ t('settings.cancel') }}</button>
         </div>
       </div>

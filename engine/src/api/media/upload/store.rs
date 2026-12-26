@@ -1,33 +1,28 @@
 //! Keep filename authority and buffered-upload admission through cancellation.
+//! The task that stores a file also starts its follow-up work, so a client
+//! that leaves early cannot skip it.
 
-use crate::api::media::upload::names;
+use crate::api::media::upload::{NewFile, followup, names, queue_encodes};
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
-use axum::body::Bytes;
-use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
+use sakka_db::media::{MediaRow, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
 /// Finish storage in an owned task even when its HTTP request disappears.
+/// The storage itself limits how long a write may take.
 pub(super) async fn store_upload(
     state: Arc<AppState>,
-    original: MediaRow,
-    data: Bytes,
-    permit: OwnedSemaphorePermit,
+    file: NewFile,
     user: &AuthUser,
     presenting_hash: Option<String>,
-    limits: UploadLimits,
-) -> Result<
-    (
-        MediaEntry,
-        MediaRow,
-        Bytes,
-        OwnedSemaphorePermit,
-        uploads::Claim,
-    ),
-    ApiError,
-> {
+) -> Result<MediaEntry, ApiError> {
+    let NewFile {
+        row: original,
+        data,
+        admission,
+        limits,
+    } = file;
     let user_id = user.id;
     let requester = user.account_id();
     let site_totals = super::limits::sees_site_totals(user);
@@ -81,10 +76,29 @@ pub(super) async fn store_upload(
                     return Err(ApiError::not_found("Space not found"));
                 }
             };
+            // The space can turn private after the handler chose the storage.
+            if row.is_private && !original.is_private && backend.local_directory().is_none() {
+                uploads::reject(claim, previous.as_ref(), &row.filename).await?;
+                return Err(ApiError::conflict(
+                    "The space became private during the upload. Upload the file again.",
+                ));
+            }
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
                     let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
-                    return Ok((entry, row, data, permit, claim));
+                    let options =
+                        queue_encodes(&state, user_id, presenting_hash.as_deref(), &row).await;
+                    followup::schedule(
+                        admission,
+                        data,
+                        backend,
+                        row.filename,
+                        options,
+                        claim,
+                        state.raster_uploads.clone(),
+                    )
+                    .await?;
+                    return Ok(entry);
                 }
                 Err(UploadNewError::Conflict) => {
                     uploads::reject(claim, previous.as_ref(), &row.filename).await?;
@@ -92,21 +106,24 @@ pub(super) async fn store_upload(
                 Err(UploadNewError::Rejected(error)) => {
                     uploads::reject(claim, previous.as_ref(), &row.filename).await?;
                     tracing::error!(filename = %row.filename, %error, "media upload rejected");
-                    return Err(ApiError::internal("media upload failed"));
+                    return Err(ApiError::internal("The upload failed. Try again."));
                 }
                 Err(UploadNewError::Unknown(error)) => {
                     // Dropping the claim retains ownership/privacy even if bytes
                     // committed remotely before this error reached us.
                     claim.uncertain().await?;
                     tracing::error!(filename = %row.filename, %error, "media upload outcome is unknown");
-                    return Err(ApiError::internal("media upload failed; retry or delete the file"));
+                    return Err(ApiError::internal(
+                        "The upload failed. Try again, or delete the file.",
+                    ));
                 }
             }
         }
+        // The block editor recognizes a taken name by this text.
         Err(ApiError::conflict("file already exists"))
     }).await.map_err(|error| {
         tracing::error!(%error, "upload task failed");
-        ApiError::internal("media upload failed")
+        ApiError::internal("The upload failed. Try again.")
     })?
 }
 

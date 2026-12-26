@@ -3,7 +3,7 @@ import type { PostEntry } from '@/api/types'
 import { parseRfc3339 } from '@/utils/rfc3339'
 
 /** Wake only at the next scheduled publication, with no per-row intervals. */
-export function usePublicationClock(posts: () => PostEntry[]) {
+export function usePublicationClock(posts: () => Pick<PostEntry, 'draft' | 'publish_at'>[]) {
   const now = ref(Date.now())
   let timer: ReturnType<typeof setTimeout> | undefined
   function schedule() {

@@ -289,6 +289,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
+        path: "/posts/readable/count",
+        auth: HandlerGated("inline per-space + per-post RBAC filtering"),
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/media/backends",
         auth: Admin,
     },

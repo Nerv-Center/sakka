@@ -1,9 +1,18 @@
 //! Owned storage completion preserves admission and authority after cancellation.
 
 use super::*;
+use crate::api::media::destination::lease::DestinationLease;
+use crate::api::media::destination::lease_named;
+use crate::api::media::upload::UploadAdmission;
+use axum::body::Bytes;
 use tokio::sync::Semaphore;
 
 async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, String) {
+    std::fs::write(
+        root.join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let id = sakka_db::users::create(&pool, "uploader", "*", sakka_db::users::Role::User)
         .await
@@ -43,27 +52,45 @@ async fn fixture(root: &std::path::Path) -> (Arc<AppState>, AuthUser, MediaRow, 
     )
 }
 
+async fn admit(state: &AppState, row: &MediaRow) -> UploadAdmission {
+    let gate = crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+        .await
+        .unwrap();
+    UploadAdmission {
+        destination: lease_named(state, &gate, &row.backend).await.unwrap(),
+        permit: state
+            .conversion_semaphore
+            .clone()
+            .try_acquire_owned()
+            .unwrap(),
+    }
+}
+
+fn new_file(row: &MediaRow, admission: UploadAdmission) -> NewFile {
+    NewFile {
+        row: row.clone(),
+        data: Bytes::from_static(b"original"),
+        admission,
+        limits: Default::default(),
+    }
+}
+
 #[tokio::test]
-#[cfg(feature = "sqlite")]
-async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() {
+async fn cancelled_request_keeps_admission_and_destination_until_owned_storage_completes() {
     let temporary = tempfile::TempDir::new().unwrap();
     let (state, user, row, hash) = fixture(temporary.path()).await;
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
-    // The single SQLite connection pauses the detached task before reservation.
+    let admission = admit(&state, &row).await;
+    // Occupy this fixture's connections to pause the detached task before reservation.
     // Polling the request once still spawns that task and transfers its permit.
-    let transaction = state.pool.begin().await.unwrap();
+    let mut connections = Vec::new();
+    for _ in 0..state.pool.options().get_max_connections() {
+        connections.push(state.pool.acquire().await.unwrap());
+    }
     let mut request = Box::pin(store_upload(
         state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        permit,
+        new_file(&row, admission),
         &user,
         Some(hash),
-        UploadLimits::default(),
     ));
     tokio::select! {
         biased;
@@ -72,7 +99,11 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
     }
     drop(request);
     assert_eq!(state.conversion_semaphore.available_permits(), 0);
-    transaction.commit().await.unwrap();
+    assert!(matches!(
+        DestinationLease::exclusive(temporary.path(), &row.backend).await,
+        Err(error) if error.status() == axum::http::StatusCode::CONFLICT
+    ));
+    drop(connections);
 
     tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
         loop {
@@ -92,6 +123,11 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
     })
     .await
     .expect("owned upload must complete after HTTP cancellation");
+    assert!(
+        DestinationLease::exclusive(temporary.path(), &row.backend)
+            .await
+            .is_ok()
+    );
     assert_eq!(
         state
             .default_media_backend()
@@ -107,21 +143,8 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
     let temporary = tempfile::TempDir::new().unwrap();
     let (state, user, row, hash) = fixture(temporary.path()).await;
     sakka_db::test_support::reject_write(&state.pool, "media", "INSERT").await;
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
-    let result = store_upload(
-        state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        permit,
-        &user,
-        Some(hash),
-        UploadLimits::default(),
-    )
-    .await;
+    let admission = admit(&state, &row).await;
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
     assert!(result.is_err());
     assert!(!temporary.path().join("media/original.pdf").exists());
     assert!(
@@ -140,23 +163,10 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
     let (state, user, mut row, hash) = fixture(temporary.path()).await;
     std::fs::create_dir_all(temporary.path().join("media/Vault")).unwrap();
     row.filename = "vault/new.pdf".into();
-    let permit = state
-        .conversion_semaphore
-        .clone()
-        .try_acquire_owned()
-        .unwrap();
-    let result = store_upload(
-        state.clone(),
-        row.clone(),
-        Bytes::from_static(b"original"),
-        permit,
-        &user,
-        Some(hash),
-        UploadLimits::default(),
-    )
-    .await;
+    let admission = admit(&state, &row).await;
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
     assert_eq!(
-        result.err().expect("parent alias must be rejected").0,
+        result.expect_err("parent alias must be rejected").0,
         axum::http::StatusCode::BAD_REQUEST
     );
     assert!(!temporary.path().join("media/Vault/new.pdf").exists());
@@ -180,25 +190,17 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
     let (state, user, mut row, hash) = fixture(temporary.path()).await;
     for filename in ["newspace/first.pdf", "newspace/second.pdf"] {
         row.filename = filename.into();
-        let permit = state
-            .conversion_semaphore
-            .clone()
-            .try_acquire_owned()
-            .unwrap();
-        let (_, actual, _, permit, claim) = store_upload(
+        let admission = admit(&state, &row).await;
+        let entry = store_upload(
             state.clone(),
-            row.clone(),
-            Bytes::from_static(b"original"),
-            permit,
+            new_file(&row, admission),
             &user,
             Some(hash.clone()),
-            UploadLimits::default(),
         )
         .await
         .unwrap();
-        claim.finish().await.unwrap();
-        drop(permit);
-        assert_eq!(actual.filename, filename);
+        assert_eq!(entry.name, filename);
+        assert_eq!(state.conversion_semaphore.available_permits(), 1);
         assert_eq!(
             state.default_media_backend().get(filename).await.unwrap(),
             b"original"
@@ -207,11 +209,6 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
 }
 
 async fn http_fixture(root: &std::path::Path) -> Arc<AppState> {
-    std::fs::write(
-        root.join("sakka.toml"),
-        "title = 'Upload test'\nbase_url = ''\n",
-    )
-    .unwrap();
     let (state, _, _, _) = fixture(root).await;
     sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
         .await
@@ -432,6 +429,64 @@ async fn retrying_an_uncertain_upload_keeps_its_name() {
     assert_eq!(uploaded[0]["name"], "vault/photo.png");
     assert!(
         sakka_db::media::find(&state.pool, "vault/photo-2.png")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Storage outside the project folder, as S3 is.
+struct RemoteStorage(Arc<dyn sakka_media::MediaBackend>);
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for RemoteStorage {
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.0.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        self.0.upload_new(name, data, mime).await
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.0.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.0.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.0.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        self.0.rename(from, to).await
+    }
+}
+
+#[tokio::test]
+async fn a_space_turned_private_during_an_upload_keeps_the_file_off_remote_storage() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let (mut state, user, mut row, hash) = fixture(temporary.path()).await;
+    let shared = Arc::get_mut(&mut state).unwrap();
+    let local = shared.backend("local").unwrap().clone();
+    shared
+        .media_backends
+        .insert("local".into(), Arc::new(RemoteStorage(local)));
+    row.filename = "vault/late.pdf".into();
+    row.is_private = false;
+    let admission = admit(&state, &row).await;
+    sqlx::query("UPDATE spaces SET visibility = 'private' WHERE slug = 'vault'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let result = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
+    let refused = result.expect_err("the upload must be sent again");
+    assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
+    assert!(!temporary.path().join("media/vault/late.pdf").exists());
+    assert!(
+        sakka_db::media::find(&state.pool, &row.filename)
             .await
             .unwrap()
             .is_none()

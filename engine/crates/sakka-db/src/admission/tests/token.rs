@@ -3,6 +3,93 @@
 use super::*;
 use crate::users::Role;
 
+#[tokio::test]
+async fn account_access_disabled_account_cannot_use_presenting_credentials() {
+    use crate::{
+        grant_authority::GrantActor,
+        users::{AccessUpdate, set_disabled_authorized},
+    };
+
+    let pool = test_database().await;
+    let rules = Rules::new().await;
+    let id = user(&pool, "disabled-token-owner", Role::User).await;
+    let origin = from(LOCAL);
+    let old_session = "active-before-disable";
+    crate::test_support::create_session(&pool, old_session, id, 3600)
+        .await
+        .unwrap();
+    let old_hash = sakka_auth::sha256_hex(old_session);
+    let old_token = mint(&pool, &rules, origin, id, &old_hash)
+        .await
+        .unwrap()
+        .token()
+        .unwrap();
+
+    assert_eq!(
+        set_disabled_authorized(&pool, id, true, GrantActor::GlobalToken)
+            .await
+            .unwrap(),
+        AccessUpdate::Applied
+    );
+    assert!(
+        current(&pool, Presented::Session(old_session))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        current(&pool, Presented::PersonalToken(old_token.token()))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Both checks must require an enabled account even when a personal
+    // credential row is still present.
+    let session = "disabled-session-fixture";
+    let token = "disabled-personal-token-fixture";
+    let session_hash = sakka_auth::sha256_hex(session);
+    let token_hash = sakka_auth::sha256_hex(token);
+    crate::test_support::create_session(&pool, session, id, 3600)
+        .await
+        .unwrap();
+    crate::test_support::create_api_token(&pool, id, "fixture", &token_hash, "user", None)
+        .await
+        .unwrap();
+    for presented in [
+        Presented::Session(session),
+        Presented::PersonalToken(token),
+        Presented::BoundTo {
+            user_id: id,
+            credential_hash: &session_hash,
+        },
+        Presented::BoundTo {
+            user_id: id,
+            credential_hash: &token_hash,
+        },
+    ] {
+        assert_eq!(
+            super::super::access(&pool, origin, presented)
+                .await
+                .unwrap(),
+            Access::Unknown
+        );
+        assert!(current(&pool, presented).await.unwrap().is_none());
+    }
+    for hash in [&session_hash, &token_hash] {
+        assert_eq!(
+            refused(mint(&pool, &rules, origin, id, hash).await),
+            Refusal::CredentialsChanged
+        );
+    }
+    assert!(matches!(
+        super::super::access(&pool, origin, Presented::Instance)
+            .await
+            .unwrap(),
+        Access::Granted(_)
+    ));
+}
+
 /// A session for `user_id` recording `factor`, inserted as a fixture.
 async fn presenting_session(pool: &Pool, user_id: i64, factor: Option<SecondFactor>) -> String {
     let raw = sakka_auth::generate_token();

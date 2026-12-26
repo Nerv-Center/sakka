@@ -1,6 +1,6 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { readEditorForm } from '@/editor/editor-form'
+import { readEditorForm, storedForm, type EditorForm } from '@/editor/editor-form'
 import {
   getPost, listSpaces, listCategories, listTags,
   getPostHistory, getSettings, createCategory,
@@ -8,6 +8,7 @@ import {
 } from '@/api/client'
 import { destinationCategories } from '@/api/categories'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
+import { createsMissingNote, forgetMissingNote } from '@/utils/note-paths'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import { useLocale } from '@/composables/useLocale'
@@ -31,6 +32,7 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { resolveAutosaveInterval } from '@/utils/autosave-interval'
 import { applyChromeToggle } from '@/utils/editor-chrome-toggle'
 import { countWords } from '@/utils/word-count'
+import { localTimeValue } from '@/utils/publication-date'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
@@ -42,8 +44,8 @@ import { useAuth as _useAuthForBack } from '@/composables/useAuth'
 import { useEditorCommands } from './useEditorCommands'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
-/** Owns the post editor's document state and lifecycle. */
-export function usePostEditor() {
+/** Owns the post editor's document state and lifecycle. `onMissing` gets the message when the post of the route is not found. */
+export function usePostEditor(onMissing: (message: string) => void) {
   const { t } = useI18n()
   const { setSiteConfig } = useLocale()
   const { relative } = useUiDates()
@@ -54,17 +56,19 @@ export function usePostEditor() {
     postId,
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, unconfirmed, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
-    isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime, init: initState, loadPost, reset: resetState, savesItself,
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
-  const { isDirty, takeSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
+  const compared = (form: EditorForm) => [...Object.values(storedForm(form, isEditing.value)), selectedSpace.value, selectedCategory.value]
+  const { isDirty: formChanged, takeSnapshot, editSnapshot } = useFormSnapshot(() => compared(readEditorForm(es)))
   const formLoaded = ref(false)
   let active = true
   onBeforeUnmount(() => { active = false })
 
+  const createsMissing = createsMissingNote()
   const route = useRoute()
   const router = useRouter()
   const _auth = _useAuthForBack()
@@ -313,7 +317,7 @@ export function usePostEditor() {
       schedulePreview()
     },
     onSave() {
-      if (!isEditing.value || isDirty.value) {
+      if (!isEditing.value || needsSave.value) {
         if (postStatus.value === 'draft') saveDraft()
         else updatePublished()
       }
@@ -370,16 +374,20 @@ export function usePostEditor() {
 
   // --- Save ---
   const {
-    saving, saveState, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
-    saveDraft, publish, schedule, updatePublished, duplicate: handleDuplicate, handleDelete, prepareToLeave,
+    saving, isUnsure, endingBlock, saveState, postChanged, refusedByChange, autosaveError, saveStatus, lastSavedAt, canSave, missingReason, hasScheduledDate,
+    saveDraft, publish, schedule, publishNow, scheduleFor, updatePublished, saveAutomatically, renameSlug, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
     title, summary, byline, tags, body, draft, date, versionNote,
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, isDirty, error,
-    takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
+    isEditing, postStatus, blockedTime, stored, unconfirmed, limitedEditing, savesItself, isDirty: formChanged, error,
+    takeSnapshot: saved => takeSnapshot(compared(saved)), resetBaseline,
+    snapshotState(state) {
+      const fields = Object.keys(readEditorForm(es))
+      editSnapshot((value, index) => fields[index]! in state ? state[fields[index] as keyof typeof state] : value)
+    },
     draftAutosave,
     reloadHistory() {
       loadHistory()
@@ -389,6 +397,29 @@ export function usePostEditor() {
       // new row (or refreshed last_seen / edit_count).
       if (isWikiMode.value && effectiveSlug.value) refreshContributors()
     },
+  })
+  const errors = computed(() => [...new Set([error.value, autosaveError.value])].filter(message => message !== ''))
+  function dismissError(message: string) {
+    if (error.value === message) error.value = ''
+    if (autosaveError.value === message) autosaveError.value = ''
+  }
+  // After a save without an answer it is not known whether the server has what the form shows.
+  const isDirty = computed(() => formChanged.value || isUnsure.value)
+
+  const needsSave = computed(() => isDirty.value || saveState.value === 'error')
+
+  /** What the head of an article says. A state of the form that was refused is not shown in place of an article that is published by now. */
+  const head = computed(() => refusedByChange.value && es.isPublic()
+    ? { status: 'published' as const, publishedAt: stored.value?.publishAt || date.value }
+    : { status: postStatus.value, publishedAt: publishAt.value || date.value })
+
+  // The page takes no input while the block ends, which also takes the focus from it.
+  let typedIn: Element | null = null
+  watch(endingBlock, async ending => {
+    if (ending) { typedIn = document.activeElement; return }
+    await nextTick()
+    if (document.activeElement === document.body && typedIn instanceof HTMLElement) typedIn.focus({ preventScroll: true })
+    typedIn = null
   })
 
   // Live-mode backend autosave: in notes/wiki the user can't click "Save draft"
@@ -400,9 +431,7 @@ export function usePostEditor() {
     isLiveMode,
     isDirty,
     saving,
-    postStatus,
-    saveDraft,
-    updatePublished,
+    save: saveAutomatically,
     intervalMs: autosaveIntervalMs,
   })
 
@@ -486,21 +515,31 @@ export function usePostEditor() {
     return refs.size
   })
 
-  function handleSlugRename(newSlug: string) {
+  async function handleSlugRename(newSlug: string) {
+    if (isEditing.value) {
+      slugEditing.value = false
+      if (newSlug) await renameSlug(newSlug)
+      return
+    }
     customSlug.value = newSlug
     slugManuallyEdited.value = true
     if (postStatus.value === 'draft') saveDraft()
     else updatePublished()
   }
 
-  /**
-   * Triggered from the Note info section in EditorMetaRail (notes mode only).
-   * Uses a simple prompt. Not done yet: a dedicated rename dialog.
-   */
-  function handleRenameSlugFromRail() {
+  let renamingFromRail = false
+  async function handleRenameSlugFromRail() {
+    if (renamingFromRail) return
     const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)
-    if (newSlug && newSlug !== slug.value) {
-      handleSlugRename(newSlug)
+    if (!newSlug || newSlug === slug.value) return
+    if (!isEditing.value) return handleSlugRename(newSlug)
+
+    // Keep a rejected prompt answer out of the form and subsequent autosaves.
+    renamingFromRail = true
+    try {
+      await renameSlug(newSlug)
+    } finally {
+      renamingFromRail = false
     }
   }
 
@@ -510,14 +549,8 @@ export function usePostEditor() {
     if (tab === 'versions') loadHistory()
   })
 
-  async function confirmDelete() {
-    if (window.confirm(t('pages.editorPage.deleteConfirm'))) {
-      handleDelete()
-    }
-  }
-
   // --- Dialogs (from ··· menu) ---
-  const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+  const openDialog = ref<'license' | 'cover' | null>(null)
 
   // --- Quick settings popover (left rail gear button) ---
   const quickSettingsOpen = ref(false)
@@ -537,12 +570,30 @@ export function usePostEditor() {
   // "review what you're committing to" step. Cancel/Escape dismisses without
   // affecting state; confirm calls the real publish() / schedule().
   const publishConfirmMode = ref<null | 'publish' | 'schedule'>(null)
-  function requestPublish() { publishConfirmMode.value = 'publish' }
-  function requestSchedule() { publishConfirmMode.value = 'schedule' }
+  /** Whether a publish time hides the post and the user may publish it now. */
+  const canRelease = computed(() => canWriteSpace.value &&
+    (isLiveMode.value ? publishTime.value !== null : scheduleBlocked.value && postStatus.value !== 'draft'))
+  /** The time in the schedule dialog of a note or wiki page; null while it is closed. */
+  const scheduleTime = ref<string | null>(null)
+  const spaceName = computed(() => allSpaces.value.find(space => space.slug === selectedSpace.value)?.name ?? selectedSpace.value)
+  function requestPublish() {
+    if (isLiveMode.value) publishNow()
+    else publishConfirmMode.value = 'publish'
+  }
+  function requestSchedule() {
+    if (!isLiveMode.value) { publishConfirmMode.value = 'schedule'; return }
+    const time = publishTime.value?.scheduledFor ?? null
+    scheduleTime.value = time !== null && new Date(time) > new Date() ? localTimeValue(time) : ''
+  }
+  function confirmSchedule() {
+    const time = new Date(scheduleTime.value ?? '')
+    scheduleTime.value = null
+    if (!Number.isNaN(time.getTime())) scheduleFor(time.toISOString())
+  }
   function confirmPublish() {
     const mode = publishConfirmMode.value
     publishConfirmMode.value = null
-    if (mode === 'publish') publish()
+    if (mode === 'publish') { if (canRelease.value) publishNow(); else publish() }
     else if (mode === 'schedule') schedule()
   }
   function cancelPublish() { publishConfirmMode.value = null }
@@ -603,7 +654,7 @@ export function usePostEditor() {
 
   // --- Keyboard shortcuts ---
   useEditorKeybindings({
-    isEditing, isDirty, postStatus,
+    isEditing, isDirty: needsSave, postStatus,
     showPreview, focusMode,
     saveDraft, updatePublished,
   })
@@ -703,6 +754,7 @@ export function usePostEditor() {
         try {
           const post = await getPost(paramSpace, paramCategory, paramSlug)
           if (!active) return
+          if (createsMissing) forgetMissingNote()
           loadPost(post, paramSlug)
           postModified.value = post.modified ?? null
           draftAutosave.setServerHash(post.title, post.body, readEditorForm(es))
@@ -710,6 +762,10 @@ export function usePostEditor() {
         } catch (fetchErr: unknown) {
           if (!active) return
           if (isNotFoundError(fetchErr)) {
+            if (!createsMissing) {
+              onMissing(toErrorMessage(fetchErr))
+              return
+            }
             // Note doesn't exist yet — enter new-post mode with the slug pre-filled.
             // For daily notes, also ensure the 'daily' category exists.
             if (paramCategory === 'daily') {
@@ -799,7 +855,8 @@ export function usePostEditor() {
   })
 
   function preserveDraft() {
-    if (!formLoaded.value || !isDirty.value) return true
+    if (!formLoaded.value) return true
+    if (!isDirty.value) { draftAutosave.dropOwnCopy(); return true }
     const persisted = draftAutosave.persistDraft()
     if (!persisted) error.value = 'Local recovery failed. Save before leaving.'
     return persisted
@@ -840,7 +897,7 @@ export function usePostEditor() {
   // live-mode backend autosave both ride the same debounce — typing a title
   // or editing tags should flush to the backend in live mode, not just the
   // body changes.
-  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, byline, customSlug, slugEditing, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
+  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, byline, () => isEditing.value ? '' : customSlug.value, () => !isEditing.value && slugEditing.value, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
     if (!formLoaded.value || !active) return
     scheduleAutosave()
     liveBackendAutosave.schedule()
@@ -871,23 +928,23 @@ export function usePostEditor() {
 
   return {
     selectedSpace, selectedCategory, slug, formattedLastSaved,
-    router, backTarget, isLiveMode, saveState,
+    router, backTarget, isLiveMode, saveState, postChanged,
     showPreview, showRightRail, activeTab, userInitial,
     navigatorOpen, goBack, toggleOutlineRail,
     toggleNavigator, enterFocus, toggleQuickSettings, hasLeftNavigator,
     focusMode, effectiveSlug, navigatorSearch, isWikiMode,
     outlinePlacement, outlineSide, body, cursorLine,
     license, es, slugInfoMap, onMetaRailNavigate,
-    handleRenameSlugFromRail, openDialog, confirmDelete, handleJumpToLine,
+    handleRenameSlugFromRail, openDialog, handleJumpToLine,
     loading, t, isNotesMode, title,
     tags, noteUpdatedAt, onNavigateToTag, breadcrumbsForCurrent,
     wikiLastEditor, wikiContributors, onNavigateToCrumb, onNavigateToAuthor,
-    postId, summary, publishAt, date,
-    wordCount, postStatus, handleDuplicate, attachmentsCount,
-    historyEntries, canSave, missingReason, isDirty, saving,
+    postId, summary, publishAt, head,
+    wordCount, postStatus, scheduleBlocked, handleDuplicate, attachmentsCount,
+    historyEntries, canSave, missingReason, isDirty, saving, endingBlock, limitedEditing, blockedTime,
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
-    handleSelectionFormat, error, pendingDraft,
+    handleSelectionFormat, error, errors, dismissError, pendingDraft,
     draftAutosave, compilePreview, exitFocus, previewLayout, isCompactEditor,
     previewTabActive, splitRatio, onEditorDragEnter, onEditorDragLeave,
     onEditorDragOver, onEditorDrop, splitDragging, draggingFile,
@@ -900,7 +957,7 @@ export function usePostEditor() {
     handleMediaInsert, handleMediaFind, handleMediaChanged, historyLoading,
     editorView, errorRef, handleSlugRename, handleDelete,
     publishConfirmMode, visibility, cover, confirmPublish,
-    cancelPublish, saveStatus, cursorPos, lastSavedAt,
+    cancelPublish, publishTime, canRelease, scheduleTime, confirmSchedule, spaceName, saveStatus, cursorPos, lastSavedAt,
     editorRef, editorTabRef,
   }
 }

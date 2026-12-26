@@ -3,7 +3,7 @@ import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
-import { deleteBackendConfig, getMediaConfig, getUploadUsage, upsertBackendConfig } from '@/api/media'
+import { deleteBackendConfig, getMediaConfig, getUploadUsage, migrateMedia, setDefaultUploadBackend, upsertBackendConfig } from '@/api/media'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -21,16 +21,19 @@ vi.mock('@/api/client', () => ({
   getEncodingCatalog: vi.fn(), updateEncodingDefault: vi.fn(),
 }))
 vi.mock('@/api/media', () => ({
-  getMediaConfig: vi.fn(), getUploadUsage: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
+  getMediaConfig: vi.fn(), getUploadUsage: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(), setDefaultUploadBackend: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
-const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false, loaded: true }], default_backend: 'local', s3_available: false, restart_required: [] as string[] }
+const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false, loaded: true, upload_available: true, has_access_key: false, has_secret_key: false }], default_backend: 'local', selected_upload_backend: 'local', upload_default: 'local' as string | null, private_upload_default: 'local' as string | null, private_upload_default_with_s3: 'local' as string | null, s3_available: false, restart_required: [] as string[] }
 const GB = 1073741824
 const UPLOAD_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes']
 const USAGE = { used_bytes: 0, allowance_bytes: null, site_used_bytes: 19756849562, site_cap_bytes: null, free_space_floor_bytes: null }
 const ENCODING = { presets: [{ id: 7, name: 'Web video', revision: 1, recipe: { version: 1, kind: 'video', quality: 80, video: { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 }, blender: null }, created_at: 1, updated_at: 1 }], templates: [], defaults: {}, limits: { image_quality_min: 1, image_quality_max: 100, video_crf_min: 0, video_crf_max: 51, video_max_height: 8192, blender_max_frame: 10000, batch_max_files: 25 }, input_extensions: { avif: ['jpg'], jxl: ['jpg'], video: ['mp4'], blender: ['blend'] } }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(upsertBackendConfig).mockReset()
+  vi.mocked(deleteBackendConfig).mockReset()
+  vi.mocked(setDefaultUploadBackend).mockReset()
   vi.spyOn(console, 'warn')
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
   vi.mocked(getMediaConfig).mockResolvedValue(MEDIA as never)
@@ -395,6 +398,149 @@ describe('MediaSettings', () => {
     })
   })
 
+  describe('default storage for uploads', () => {
+    const local = MEDIA.backends[0]!
+    const archive = {
+      ...local, name: 'archive', type: 's3', endpoint: 'https://storage.example.com', bucket: 'media',
+      public_url: 'https://cdn.example.com', has_access_key: true, has_secret_key: true,
+    }
+    const studio = { ...local, name: 'studio' }
+    const storage = { ...MEDIA, backends: [local, archive, studio], s3_available: true }
+    const card = (w: ReturnType<typeof mount>, name: string) => w.get(`[data-backend="${name}"]`)
+    const action = (w: ReturnType<typeof mount>, name: string, label: string) =>
+      card(w, name).findAll('button').find(button => button.text() === label)
+    const bucket = (w: ReturnType<typeof mount>) => w.findAllComponents(FormField).find(f => f.props('label') === 'Bucket')!.get('input')
+
+    it('saves the default while keeping a sibling draft and disabling competing changes', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      let finish!: (value: typeof storage) => void
+      vi.mocked(setDefaultUploadBackend).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const w = mount(MediaSettings); await flushPromises()
+      expect(card(w, 'local').text()).toContain('Default for uploads')
+      expect(action(w, 'local', 'Remove')).toBeUndefined()
+      expect(action(w, 'archive', 'Make default')).toBeDefined()
+      await bucket(w).setValue('draft-bucket')
+      expect(action(w, 'archive', 'Make default')).toBeUndefined()
+      await action(w, 'studio', 'Make default')!.trigger('click')
+      expect(setDefaultUploadBackend).toHaveBeenCalledWith('studio')
+      expect(action(w, 'studio', 'Make default')!.attributes('disabled')).toBeDefined()
+      expect(action(w, 'archive', 'Save')!.attributes('disabled')).toBeDefined()
+      expect(action(w, 'archive', 'Remove')!.attributes('disabled')).toBeDefined()
+      finish({ ...storage, upload_default: 'studio', selected_upload_backend: 'studio' })
+      await flushPromises()
+      expect(card(w, 'studio').text()).toContain('Default for uploads')
+      expect(action(w, 'studio', 'Remove')).toBeUndefined()
+      expect(action(w, 'local', 'Remove')).toBeDefined()
+      expect((bucket(w).element as HTMLInputElement).value).toBe('draft-bucket')
+    })
+
+    it('warns before saving a change to the sole default and marks it for restart after saving', async () => {
+      const only = { ...storage, backends: [archive], selected_upload_backend: 'archive', upload_default: 'archive' }
+      vi.mocked(getMediaConfig).mockResolvedValue(only)
+      vi.mocked(upsertBackendConfig).mockResolvedValueOnce({
+        ...only, upload_default: null, restart_required: ['archive'],
+        backends: [{ ...archive, bucket: 'replacement', upload_available: false }],
+      })
+      const w = mount(MediaSettings); await flushPromises()
+      await bucket(w).setValue('replacement')
+      expect(card(w, 'archive').text()).toContain('Saving will pause uploads to archive until Sakka restarts.')
+      await action(w, 'archive', 'Save')!.trigger('click'); await flushPromises()
+      expect(upsertBackendConfig).toHaveBeenCalledWith(expect.objectContaining({ name: 'archive', bucket: 'replacement' }))
+      expect(card(w, 'archive').get('[data-badge="restart"]').text()).toBe('restart')
+      expect(card(w, 'archive').text()).toContain('Default for uploads')
+      expect(action(w, 'archive', 'Remove')).toBeUndefined()
+    })
+
+    it('requires an explicit available replacement and keeps the selected backend after a refusal', async () => {
+      const missing = { ...storage, backends: [archive, { ...studio, upload_available: false }], upload_default: null, restart_required: ['studio'] }
+      vi.mocked(getMediaConfig).mockResolvedValue(missing)
+      vi.mocked(setDefaultUploadBackend).mockRejectedValueOnce(new Error('archive changed. Restore it and restart Sakka.'))
+        .mockResolvedValueOnce({ ...missing, upload_default: 'archive', selected_upload_backend: 'archive' })
+      const w = mount(MediaSettings); await flushPromises()
+      expect(setDefaultUploadBackend).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Default storage is unavailable.')
+      expect(action(w, 'studio', 'Make default')).toBeUndefined()
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect(w.getComponent(ErrorBanner).text()).toContain('archive changed. Restore it and restart Sakka.')
+      expect(card(w, 'archive').text()).not.toContain('Default for uploads')
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(card(w, 'archive').text()).toContain('Default for uploads')
+      expect(w.text()).not.toContain('Default storage is unavailable.')
+    })
+
+    it.each([
+      { privateDefault: 'studio', lines: ['New uploads can be opened by anyone on the internet with the link.', 'Private spaces are not affected.'] },
+      { privateDefault: null, lines: ['New uploads can be opened by anyone on the internet with the link.', "Private spaces can't upload without local storage."] },
+    ])('asks before making an S3 storage the default (private uploads: $privateDefault)', async ({ privateDefault, lines }) => {
+      // The current default does not say where private files go after the switch.
+      const current = privateDefault ? null : 'local'
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...storage, private_upload_default: current, private_upload_default_with_s3: privateDefault })
+      vi.mocked(setDefaultUploadBackend).mockResolvedValue({ ...storage, upload_default: 'archive', selected_upload_backend: 'archive' })
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      const dialog = w.getComponent(ConfirmModal)
+      expect(dialog.props()).toMatchObject({
+        title: 'Change default storage', subject: { name: 'archive', label: 'S3 storage' }, details: lines,
+        confirmLabel: 'Make default', variant: 'primary',
+      })
+      dialog.vm.$emit('cancel'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect(setDefaultUploadBackend).not.toHaveBeenCalled()
+
+      await action(w, 'archive', 'Make default')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(setDefaultUploadBackend).toHaveBeenCalledExactlyOnceWith('archive')
+    })
+
+    it('makes a local storage the default without asking', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      vi.mocked(setDefaultUploadBackend).mockResolvedValue({ ...storage, upload_default: 'studio', selected_upload_backend: 'studio' })
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, 'studio', 'Make default')!.trigger('click'); await flushPromises()
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect(setDefaultUploadBackend).toHaveBeenCalledExactlyOnceWith('studio')
+    })
+
+    it.each([
+      { name: 'archive', label: 'S3 storage' },
+      { name: 'studio', label: 'Local storage' },
+    ])('names $name and its type in the removal dialog, without a sentence', async ({ name, label }) => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      const w = mount(MediaSettings); await flushPromises()
+      await action(w, name, 'Remove')!.trigger('click')
+      const { title, subject, message, details } = w.getComponent(ConfirmModal).props()
+      expect({ title, subject, message, details }).toEqual({
+        title: 'Remove backend', subject: { name, label }, message: undefined, details: undefined,
+      })
+    })
+
+    it('keeps the backend and explains a refused removal', async () => {
+      vi.mocked(getMediaConfig).mockResolvedValue(storage)
+      vi.mocked(deleteBackendConfig).mockRejectedValueOnce(new Error('Cannot remove archive. Move its files to another backend first.'))
+      const w = mount(MediaSettings); await flushPromises()
+      await bucket(w).setValue('draft-bucket')
+      await action(w, 'archive', 'Remove')!.trigger('click')
+      w.getComponent(ConfirmModal).vm.$emit('confirm'); await flushPromises()
+      expect(deleteBackendConfig).toHaveBeenCalledWith({ name: 'archive' })
+      expect(w.getComponent(ErrorBanner).text()).toContain('Cannot remove archive. Move its files to another backend first.')
+      expect(w.findComponent(ConfirmModal).exists()).toBe(false)
+      expect((bucket(w).element as HTMLInputElement).value).toBe('draft-bucket')
+    })
+  })
+
+  it('does not let Add overwrite an existing backend', async () => {
+    const w = mount(MediaSettings); await flushPromises()
+    await w.findAll('button').find(b => b.text() === 'Add backend')!.trigger('click')
+    await w.get('input[placeholder="wasabi"]').setValue(' local ')
+    const add = w.findAll('button').find(b => b.text() === 'Add')!
+    expect(add.attributes('disabled')).toBeDefined()
+    await add.trigger('click')
+    expect(upsertBackendConfig).not.toHaveBeenCalled()
+  })
+
   describe('backends waiting for a restart', () => {
     const ARCHIVE = { name: 'archive', type: 'local', path_style: false, has_access_key: false, has_secret_key: false, loaded: true }
     const config = (restart_required: string[], backends = [MEDIA.backends[0], ARCHIVE]) =>
@@ -471,6 +617,52 @@ describe('MediaSettings', () => {
   })
 
   describe('migration', () => {
+    it('labels S3 storages, warns when files go to one and sends the bare names', async () => {
+      const cold = { ...MEDIA.backends[0]!, name: 'cold', type: 's3' }
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [cold, MEDIA.backends[0]!] })
+      vi.mocked(migrateMedia).mockResolvedValue({ migrated: 0, failed: [] } as never)
+      const w = mount(MediaSettings); await flushPromises()
+      const picker = (label: string) => w.findAllComponents(FormField).find(f => f.props('label') === label)!
+      const pick = async (label: string, option: string) => {
+        await picker(label).get('.select-trigger').trigger('click')
+        const options = picker(label).findAll('[role="option"]')
+        expect(options.map(o => o.text())).toEqual(['cold (S3)', 'local'])
+        await options.find(o => o.text() === option)!.trigger('click')
+      }
+      const warning = 'Private files can be opened by anyone on the internet with the link.'
+      await pick('From', 'cold (S3)')
+      await pick('To', 'local')
+      expect(w.text()).not.toContain(warning)
+      await pick('From', 'local')
+      await pick('To', 'cold (S3)')
+      expect(w.text()).toContain(warning)
+      await w.findAll('button').find(b => b.text() === 'Preview')!.trigger('click'); await flushPromises()
+      expect(migrateMedia).toHaveBeenCalledWith('local', 'cold', { dryRun: true })
+    })
+
+    it('lists the files that were not moved below the buttons', async () => {
+      const archive = { ...MEDIA.backends[0]!, name: 'archive' }
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] })
+      vi.mocked(migrateMedia).mockResolvedValue({ migrated: 0, skipped: 0, failed: [
+        { filename: 'a.mov', error: 'The file could not be read. The reason is in the server log.', status: 500 },
+        { filename: 'b.mov', error: 'Not tried. The storage stopped answering.', status: 500 },
+      ] })
+      const w = mount(MediaSettings); await flushPromises()
+      const pickers = w.findAllComponents(FormField).filter(f => ['From', 'To'].includes(f.props('label') as string))
+      for (const [index, name] of ['archive', 'local'].entries()) {
+        pickers[index]!.findComponent(SearchSelect).vm.$emit('update:modelValue', name)
+      }
+      await flushPromises()
+      const start = w.findAll('button').find(b => b.text() === 'Migrate')!
+      await start.trigger('click'); await flushPromises()
+      const lines = w.findAll('li').filter(line => line.text().includes('.mov'))
+      expect(lines.map(line => line.text())).toEqual([
+        'a.mov — The file could not be read. The reason is in the server log.',
+        'b.mov — Not tried. The storage stopped answering.',
+      ])
+      expect(start.element.compareDocumentPosition(lines[0]!.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('names the From and To pickers by their labels', async () => {
       const archive = { name: 'archive', type: 'local', path_style: false, loaded: true }
       vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] } as never)

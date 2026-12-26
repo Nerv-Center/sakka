@@ -120,7 +120,7 @@ async fn a_bulk_move_that_moves_nothing_answers_the_failure_status() {
         body["error"]
             .as_str()
             .unwrap()
-            .starts_with("1 file(s) could not be moved: ")
+            .starts_with("1 file could not be moved: ")
     );
     assert!(body["moved"].as_array().unwrap().is_empty());
     assert_eq!(failed(&body, 0)["status"], 409);
@@ -173,7 +173,7 @@ async fn a_bulk_move_whose_rows_fail_answers_500() {
 }
 
 #[tokio::test]
-async fn a_bulk_move_whose_variant_cleanup_fails_answers_500() {
+async fn a_bulk_move_whose_variant_cleanup_fails_answers_ok() {
     let (tmp, state, _owner, session) = setup().await;
     upload(&state, "a.png", b"a").await;
     let variant_dir = tmp
@@ -191,11 +191,9 @@ async fn a_bulk_move_whose_variant_cleanup_fails_answers_500() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(
-        body["error"],
-        "1 file(s) were moved in storage but the media database could not be updated. Run a media resync to reconcile."
-    );
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["moved"], json!([{"from":"a.png","to":"news/a.png"}]));
+    assert_eq!(body["failed"], json!([]));
 }
 
 #[tokio::test]
@@ -271,7 +269,7 @@ async fn a_bulk_delete_that_deletes_nothing_answers_500() {
         body["error"]
             .as_str()
             .unwrap()
-            .starts_with("1 file(s) could not be deleted: ")
+            .starts_with("1 file could not be deleted: ")
     );
     assert_eq!(failed(&body, 0)["status"], 500);
 }
@@ -298,7 +296,7 @@ async fn a_bulk_delete_whose_variant_cleanup_fails_answers_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body["error"],
-        "1 file(s) were deleted in storage but the media database could not be updated. Run a media resync to reconcile."
+        "1 file was deleted in storage but the media database could not be updated. Run a media resync to reconcile."
     );
 }
 
@@ -321,21 +319,20 @@ async fn a_bulk_delete_whose_row_delete_fails_answers_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body["error"],
-        "1 file(s) were deleted in storage but the media database could not be updated. Run a media resync to reconcile."
+        "1 file was deleted in storage but the media database could not be updated. Run a media resync to reconcile."
     );
 }
 
 async fn migration_setup() -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
     let (tmp, mut state, owner, session) = operator().await;
-    Arc::get_mut(&mut state)
-        .expect("state not shared yet")
-        .media_backends
-        .insert(
-            "destination".into(),
-            Arc::new(sakka_media::local::LocalBackend::new(
-                &tmp.path().join("destination"),
-            )),
-        );
+    let state_mut = Arc::get_mut(&mut state).expect("state not shared yet");
+    super::destination::record_test_local_backend(state_mut, "destination");
+    state_mut.media_backends.insert(
+        "destination".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("destination"),
+        )),
+    );
     (tmp, state, owner, session)
 }
 
@@ -406,10 +403,9 @@ async fn a_migration_that_moves_nothing_answers_500() {
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(
-        body["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("1 file(s) could not be migrated: checksum mismatch")
+        body["error"].as_str().unwrap().starts_with(
+            "1 file could not be migrated: The file has changed since it was uploaded."
+        )
     );
     assert_eq!(failed(&body, 0)["status"], 500);
 }

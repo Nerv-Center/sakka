@@ -319,8 +319,33 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
         tags: Vec::new(),
         draft: true,
     })?;
+    let heading = if title.trim() == title
+        && !title.contains("  ")
+        && title
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | ',' | '!' | '?'))
+    {
+        title.to_owned()
+    } else {
+        let mut heading = String::from("#text(\"");
+        for ch in title.chars() {
+            match ch {
+                '"' => heading.push_str(r#"\""#),
+                '\\' => heading.push_str(r"\\"),
+                // Wikilinks are expanded before Typst parses string literals.
+                '[' => heading.push_str(r"\u{5b}"),
+                ' ' => heading.push(ch),
+                ch if ch.is_control() || ch.is_whitespace() => {
+                    heading.push_str(&format!(r"\u{{{:x}}}", u32::from(ch)));
+                }
+                ch => heading.push(ch),
+            }
+        }
+        heading.push_str("\")");
+        heading
+    };
     let content = format!(
-        "---\n{frontmatter}# type = \"page\"\n# series = \"series-slug\"\n# episode = 1\n# refs = [\"{space_slug}/{category_slug}/some-post\"]\n---\n\n= {title}\n\nWrite your content here.\n"
+        "---\n{frontmatter}# type = \"page\"\n# series = \"series-slug\"\n# episode = 1\n# refs = [\"{space_slug}/{category_slug}/some-post\"]\n---\n\n= {heading}\n\nWrite your content here.\n"
     );
 
     std::fs::write(&post_path, content)?;

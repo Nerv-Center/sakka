@@ -28,6 +28,8 @@ pub struct SpaceWrite {
     row: SpaceRow,
     is_system_admin: bool,
     is_space_admin: bool,
+    /// The storage this write takes off the space, for its audit row.
+    removed_storage: Option<String>,
 }
 
 /// Begin a write only while the presenting credential and space authority are
@@ -80,6 +82,7 @@ pub async fn begin_authorized_write(
         row,
         is_system_admin,
         is_space_admin,
+        removed_storage: None,
     }))
 }
 
@@ -87,6 +90,28 @@ impl SpaceWrite {
     /// The latest committed row, loaded after acquiring the authority lock.
     pub fn row(&self) -> &SpaceRow {
         &self.row
+    }
+
+    /// Take the storage off `row` when this write makes the space private,
+    /// unless it is one of `local`: its private files then go where a private
+    /// space without a choice keeps them. A remote storage that is not
+    /// configured now counts too, as it may be configured again.
+    ///
+    /// `local` is the outcome of reading the local storages, needed only when
+    /// this write takes a space with a storage out of public reach.
+    pub fn leave_remote_storage_when_made_private<E>(
+        &mut self,
+        row: &mut SpaceRow,
+        local: std::result::Result<Vec<String>, E>,
+    ) -> std::result::Result<(), E> {
+        if self.row.visibility.is_readable_without_role()
+            && !row.visibility.is_readable_without_role()
+            && row.backend_name.is_some()
+        {
+            let local = local?;
+            self.removed_storage = row.backend_name.take_if(|name| !local.contains(name));
+        }
+        Ok(())
     }
 
     /// Check the current presentation policy without releasing the write lock.
@@ -283,13 +308,16 @@ impl SpaceWrite {
                     .await?;
             }
         }
+        let detail = self
+            .removed_storage
+            .map(|name| format!("Removed the storage {name}, because the space was made private"));
         crate::audit::log_in(
             &mut self.tx,
             actor,
             crate::audit::actions::SPACE_UPDATE,
             Some("space"),
             Some(&self.row.slug),
-            None,
+            detail.as_deref(),
             None,
         )
         .await?;

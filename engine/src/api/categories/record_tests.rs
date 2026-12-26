@@ -774,3 +774,33 @@ async fn deleting_a_category_while_a_publication_waits_requests_its_build() {
     let body = json(response).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+#[tokio::test]
+async fn a_rename_that_waits_for_a_publication_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, false).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            "PUT",
+            &token,
+            serde_json::json!({"name":"Stories"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json(response).await["error"],
+        "A post in this category is being published. Try again in a moment."
+    );
+    assert_eq!(state.build_queue.requested(), 1);
+}

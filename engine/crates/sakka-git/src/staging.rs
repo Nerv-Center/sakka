@@ -1,14 +1,18 @@
-//! Exclude recovery metadata before staging and remove stale private index entries.
+//! Exclude recovery metadata, media locks and unfinished uploads before staging, including stale
+//! index entries.
 //! Existing history is never rewritten and recovery artifacts stay on disk.
 
 use anyhow::{Context, Result, ensure};
 use git2::{Index, Repository};
 use std::{fs, io::Write, path::Path};
 
-const RULE: &str = "/.sakka-mutations/";
+const PRIVATE_DIRS: [&str; 3] = [".sakka-mutations", ".sakka-media-locks", ".sakka-receiving"];
 
 pub(crate) fn protect(repo: &Repository) -> Result<()> {
-    repo.add_ignore_rule(RULE)?;
+    let rules = PRIVATE_DIRS.map(|dir| format!("/{dir}/"));
+    for rule in &rules {
+        repo.add_ignore_rule(rule)?;
+    }
     let project = repo
         .workdir()
         .context("Recovery exclusion needs a working directory")?;
@@ -32,7 +36,11 @@ pub(crate) fn protect(repo: &Repository) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.into()),
     };
-    if !existing.lines().any(|line| line.trim() == RULE) {
+    let mut missing = rules
+        .iter()
+        .filter(|rule| !existing.lines().any(|line| line.trim() == *rule))
+        .peekable();
+    if missing.peek().is_some() {
         let mut file = fs::OpenOptions::new()
             .append(true)
             .create(true)
@@ -40,7 +48,9 @@ pub(crate) fn protect(repo: &Repository) -> Result<()> {
         if !existing.is_empty() && !existing.ends_with('\n') {
             file.write_all(b"\n")?;
         }
-        writeln!(file, "{RULE}")?;
+        for rule in missing {
+            writeln!(file, "{rule}")?;
+        }
     }
     Ok(())
 }
@@ -49,11 +59,11 @@ pub(crate) fn strip_private(index: &mut Index) -> Result<()> {
     let paths = index
         .iter()
         .filter(|entry| {
-            entry
-                .path
-                .split(|b| *b == b'/')
-                .next()
-                .is_some_and(|part| part.eq_ignore_ascii_case(b".sakka-mutations"))
+            entry.path.split(|b| *b == b'/').next().is_some_and(|part| {
+                PRIVATE_DIRS
+                    .iter()
+                    .any(|dir| part.eq_ignore_ascii_case(dir.as_bytes()))
+            })
         })
         .map(|entry| String::from_utf8(entry.path).context("Invalid recovery index path"))
         .collect::<Result<Vec<_>>>()?;

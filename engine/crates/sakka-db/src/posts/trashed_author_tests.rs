@@ -44,10 +44,12 @@ async fn trashed_post() -> (crate::Pool, crate::posts::PostRow, i64) {
 }
 
 async fn kept_authors(pool: &crate::Pool) -> i64 {
-    sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM trashed_post_authors"))
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(author_id) FROM trashed_post_authors",
+    ))
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

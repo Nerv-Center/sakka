@@ -3,6 +3,7 @@
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::http::{HeaderMap, StatusCode};
+use std::collections::HashSet;
 
 /// A shared project gate lease for one step of media work: a claim's
 /// credential check and the storage work under it, or the metadata commit
@@ -19,44 +20,44 @@ pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::Rea
         .map_err(ApiError::internal_fault)
 }
 
+/// Where the files made from `filename` can be stored.
+fn variant_paths(filename: &str) -> Vec<String> {
+    let images = sakka_media::variants::image_variant_paths(filename);
+    let mut paths: Vec<_> = images.all().into_iter().map(str::to_owned).collect();
+    paths.push(sakka_media::variants::thumbnail_path(filename));
+    if baitai_media::is_video_convertible(filename) {
+        for format in ["mp4", "av1"] {
+            paths.push(sakka_content::video_paths::video_variant_path(
+                filename, format,
+            ));
+        }
+    }
+    paths
+}
+
 pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,
 ) -> anyhow::Result<()> {
-    for path in sakka_media::variants::image_variant_paths(filename).all() {
-        backend.delete(path).await?;
+    for path in variant_paths(filename) {
+        backend.delete(&path).await?;
     }
-    backend
-        .delete(&sakka_media::variants::thumbnail_path(filename))
-        .await?;
     Ok(())
 }
 
-pub(super) async fn copy_variants(
-    source: &dyn sakka_media::MediaBackend,
-    destination: &dyn sakka_media::MediaBackend,
+/// Delete `filename` and what was made from it except `kept`, the file itself
+/// last.
+pub(super) async fn delete_with_variants(
+    backend: &dyn sakka_media::MediaBackend,
     filename: &str,
+    kept: &[String],
 ) -> anyhow::Result<()> {
-    let mut paths = Vec::new();
-    if baitai_media::is_image_convertible(filename) {
-        let variants = sakka_media::variants::image_variant_paths(filename);
-        paths.extend(variants.all().into_iter().map(str::to_owned));
+    for path in variant_paths(filename) {
+        if !kept.contains(&path) {
+            backend.delete(&path).await?;
+        }
     }
-    if baitai_media::is_video_convertible(filename) {
-        paths.push(sakka_media::variants::thumbnail_path(filename));
-    }
-    for path in paths {
-        // Derivatives are optional and regenerable; missing source outputs do
-        // not block migration. A destination write must have a known outcome.
-        let Ok(data) = source.get(&path).await else {
-            continue;
-        };
-        let content_type = mime_guess::from_path(&path)
-            .first_or_octet_stream()
-            .to_string();
-        destination.upload_new(&path, &data, &content_type).await?;
-    }
-    Ok(())
+    backend.delete(filename).await
 }
 
 /// The credential hash a media mutation rechecks: `None` for the global
@@ -137,25 +138,163 @@ pub(super) fn is_refusal(error: &ApiError) -> bool {
 
 /// Put a renamed file back after its metadata write was refused. When the
 /// rename back fails, the claim keeps authority over both names as an
-/// uncertain storage outcome and the request fails.
+/// uncertain storage outcome and the request fails. Where a rename copies, the
+/// original never left, so only the copy is deleted, and a failure blocks no
+/// more than the new name. That deletion is not tried on a storage that
+/// `stopped`. The log names each file that stays blocked and its `storage`.
 pub(super) async fn rename_back(
+    stopped: &mut Stopped,
+    storage: &str,
     backend: &dyn sakka_media::MediaBackend,
     claim: sakka_db::media::uploads::Claim,
     from: &str,
     to: &str,
 ) -> Result<(), ApiError> {
+    if backend.rename_copies() {
+        let deleted = if stopped.contains(storage) {
+            Err(anyhow::anyhow!("the storage stopped answering"))
+        } else {
+            backend.delete(to).await
+        };
+        match deleted {
+            Ok(()) => claim.finish_unchanged().await?,
+            Err(error) => {
+                stopped.note(storage, !sakka_media::is_unanswered(&error));
+                tracing::warn!(
+                    %from,
+                    %to,
+                    %storage,
+                    error = %format!("{error:#}"),
+                    "Media move was refused but its copy could not be deleted; the new name stays blocked"
+                );
+                claim.finish_unchanged_except(to).await?;
+            }
+        }
+        return Ok(());
+    }
     match backend.rename(to, from).await {
         Ok(_) => {
-            claim.finish().await?;
+            claim.finish_unchanged().await?;
             Ok(())
         }
         Err(error) => {
+            tracing::error!(
+                %from,
+                %to,
+                %storage,
+                error = %format!("{error:#}"),
+                "Media move was refused and the file could not be moved back; both names stay blocked"
+            );
             claim.uncertain().await?;
-            Err(ApiError::internal_logged(
+            Err(ApiError::internal(
                 "Media move was refused and the file could not be moved back",
-                error,
             ))
         }
+    }
+}
+
+/// End the claim of a move whose rename to `to` failed with `error`. A storage
+/// that refused moved nothing, and a file that was there before the move is not
+/// this move's to delete, so both names are as before. When the result is
+/// unknown, a storage where a rename copies still has the original, and only
+/// the new name stays blocked, because it may hold a copy. Elsewhere the file
+/// can be under either name, so dropping the claim blocks both.
+pub(super) async fn rename_failed(
+    backend: &dyn sakka_media::MediaBackend,
+    claim: sakka_db::media::uploads::Claim,
+    to: &str,
+    error: &anyhow::Error,
+) -> anyhow::Result<()> {
+    use sakka_media::UploadNewError;
+    match error.downcast_ref::<UploadNewError>() {
+        Some(UploadNewError::Conflict | UploadNewError::Rejected(_)) => {
+            claim.finish_unchanged().await
+        }
+        _ if backend.rename_copies() => claim.finish_unchanged_except(to).await,
+        _ => Ok(()),
+    }
+}
+
+/// End the claim of a move to `to` that the database did not record, before
+/// its commit was sent. Where a rename copies, the original is still in use
+/// and only the new name stays blocked, because it holds the copy. Elsewhere
+/// the file is under its new name, so dropping the claim blocks both.
+pub(super) async fn move_not_recorded(
+    backend: &dyn sakka_media::MediaBackend,
+    claim: sakka_db::media::uploads::Claim,
+    to: &str,
+) {
+    if backend.rename_copies()
+        && let Err(error) = claim.finish_unchanged_except(to).await
+    {
+        tracing::warn!(
+            filename = %to,
+            error = %format!("{error:#}"),
+            "Media was not moved and its original stays blocked"
+        );
+    }
+}
+
+/// End the claim of a move to another storage that the database did not
+/// record, before its commit was sent. The source still holds the file in use,
+/// and the name keeps a record of the copy at the destination.
+pub(super) async fn storage_move_not_recorded(
+    mut claim: sakka_db::media::uploads::Claim,
+    filename: &str,
+) {
+    let ended = async {
+        claim.record_replica().await?;
+        claim.finish_unchanged().await
+    }
+    .await;
+    if let Err(error) = ended {
+        tracing::warn!(
+            filename = %filename,
+            error = %format!("{error:#}"),
+            "Media was not moved to the other storage and its claim could not be ended"
+        );
+    }
+}
+
+/// The storage a delete of `filename` works on: the one in its `row`, else the
+/// one noted for a name whose files may remain, else the default.
+pub(super) async fn storage_name(
+    state: &AppState,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> anyhow::Result<String> {
+    if let Some(row) = row {
+        return Ok(row.backend.clone());
+    }
+    let noted = sakka_db::media::uploads::storage_of_closed_name(&state.pool, filename).await?;
+    Ok(noted.unwrap_or_else(|| state.default_backend.clone()))
+}
+
+/// The storages that stopped answering during a batch. The next request to one
+/// would wait as long as the one that was cut off, so its other files are not
+/// tried. Files on other storages are.
+#[derive(Default)]
+pub(super) struct Stopped(HashSet<String>);
+
+impl Stopped {
+    /// Note how a request to `storage` ended.
+    pub(super) fn note(&mut self, storage: &str, answered: bool) {
+        if !answered {
+            self.0.insert(storage.to_owned());
+        }
+    }
+
+    pub(super) fn contains(&self, storage: &str) -> bool {
+        self.0.contains(storage)
+    }
+
+    /// Whether `filename` is on one of them.
+    pub(super) async fn has_file(&self, state: &AppState, filename: &str) -> anyhow::Result<bool> {
+        if self.0.is_empty() {
+            return Ok(false);
+        }
+        let row = sakka_db::media::find(&state.pool, filename).await?;
+        Ok(self.contains(&storage_name(state, filename, row.as_ref()).await?))
     }
 }
 
@@ -183,16 +322,25 @@ pub(super) async fn claim_current(
             source_backend = row.backend.clone();
         }
         // A move destination without a row is written by its source backend.
-        let backend_name = row
-            .as_ref()
-            .map(|row| row.backend.as_str())
-            .unwrap_or(&source_backend);
+        let backend_name = if recovery {
+            storage_name(state, name, row.as_ref()).await?
+        } else {
+            row.map_or_else(|| source_backend.clone(), |row| row.backend)
+        };
         let backend = state
-            .backend(backend_name)
-            .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
+            .backend(&backend_name)
+            .ok_or_else(|| ApiError::internal(format!("Backend '{backend_name}' not found")))?;
         sakka_media::local_identity::validate(backend.as_ref(), name)
             .await
-            .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
+            .map_err(|error| {
+                tracing::warn!(
+                    filename = %name,
+                    backend = %backend_name,
+                    error = %format!("{error:#}"),
+                    "The media name could not be checked"
+                );
+                ApiError::bad_request("invalid local media filename")
+            })?;
     }
     use sakka_db::media::uploads::AuthorizedMutation;
     let claim = match sakka_db::media::uploads::acquire_mutation_authorized(

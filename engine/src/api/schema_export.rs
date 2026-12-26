@@ -66,7 +66,8 @@ mod export {
     use crate::api::permissions_handler::{PermissionEntry, SpaceMemberEntry};
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::post_shares_handler::SharedUser;
-    use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
+    use crate::api::posts::expected_state::SavedPost;
+    use crate::api::posts::{BacklinkRef, PostCount, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::preview_handler::StorePreviewResponse;
     use crate::api::profile_handler::UpdateProfileResponse;
     use crate::api::remix_handler::RemixUsage;
@@ -95,7 +96,7 @@ mod export {
     use crate::api::trash::TrashedPost;
     use crate::api::upload_allowance_handler::UploadAllowance;
     use crate::api::user_profile_handler::UserProfileResponse;
-    use crate::api::users_handler::{UserEntry, UserListResponse};
+    use crate::api::users_handler::{UserAccess, UserEntry, UserListResponse};
     use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use baitai_types::BaitaiJobsResponse;
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
@@ -238,7 +239,9 @@ mod export {
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),
             ("post_info", schema_for_root::<PostInfo>()),
+            ("saved_post", schema_for_root::<SavedPost>()),
             ("post_entry", serialized_schema::<PostEntry>()),
+            ("post_count", schema_for_root::<PostCount>()),
             ("backlink_ref", schema_for_root::<BacklinkRef>()),
             (
                 "contributors_response",
@@ -257,6 +260,7 @@ mod export {
             ("trashed_post", schema_for_root::<TrashedPost>()),
             ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),
+            ("user_access", schema_for_root::<UserAccess>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
             (
                 "upload_usage_response",

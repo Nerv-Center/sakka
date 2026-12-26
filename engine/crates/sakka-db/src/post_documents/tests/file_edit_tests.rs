@@ -552,3 +552,212 @@ async fn a_file_matching_a_queued_capture_is_unchanged() {
     assert_eq!(versions(&p, &first.post_id).await, 1);
     cleanup(p).await;
 }
+
+/// The queued version replaces the edit, or a build that fails leaves it public
+/// after the post was withdrawn. The text that is live now, or that is queued, is
+/// no exception: its sender would be told that readers get it.
+#[tokio::test]
+async fn a_requested_edit_waits_until_a_publication_is_over() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let old = live(&p, &first.post_id).await;
+    let mut next = first.document.clone();
+    next.body = "Newer".into();
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", next, None)
+        .await
+        .unwrap();
+    let request = uuid::Uuid::new_v4().to_string();
+    let queued = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &saved.draft_revision,
+        &request,
+    )
+    .await
+    .unwrap();
+    let queued: PublishedPostInput = serde_json::from_str(&queued.snapshot_json).unwrap();
+    let edit = changed(&old, "Edited");
+    for (raw, source, expected) in [
+        (edit.as_str(), FileEditSource::Request, None),
+        (old.envelope.raw(), FileEditSource::Request, None),
+        (queued.envelope.raw(), FileEditSource::Request, None),
+        (
+            old.envelope.raw(),
+            FileEditSource::Watcher,
+            Some(FileEditOutcome::Unchanged),
+        ),
+        (
+            queued.envelope.raw(),
+            FileEditSource::Watcher,
+            Some(FileEditOutcome::Unchanged),
+        ),
+        (
+            edit.as_str(),
+            FileEditSource::Watcher,
+            Some(FileEditOutcome::Recorded {
+                version: 2,
+                draft_followed: false,
+            }),
+        ),
+    ] {
+        let mut tx = crate::begin_write(&p).await.unwrap();
+        let now = sakka_content::dates::now_seconds();
+        let outcome = record_file_edit_in(&mut tx, &old.location, raw, None, now, source).await;
+        match expected {
+            Some(expected) => assert_eq!(outcome.unwrap(), expected),
+            None => assert!(
+                matches!(outcome, Err(DocumentError::PublishingInProgress)),
+                "got {outcome:?}"
+            ),
+        }
+    }
+    cleanup(p).await;
+}
+
+/// Its live copy still has the public text, which nobody may bring back this way.
+#[tokio::test]
+async fn a_requested_edit_of_a_withdrawn_post_is_refused_with_its_live_text_too() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let old = live(&p, &first.post_id).await;
+    let request = uuid::Uuid::new_v4().to_string();
+    let operation =
+        crate::publications::posts::enqueue_unpublish(&p, a.grant(), &first.post_id, 1, &request)
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &operation.id, "failed", "test")
+        .await
+        .unwrap();
+    let edit = changed(&old, "Edited");
+    for raw in [old.envelope.raw(), edit.as_str()] {
+        let mut tx = crate::begin_write(&p).await.unwrap();
+        let now = sakka_content::dates::now_seconds();
+        let outcome = record_file_edit_in(
+            &mut tx,
+            &old.location,
+            raw,
+            None,
+            now,
+            FileEditSource::Request,
+        )
+        .await;
+        assert!(
+            matches!(outcome, Err(DocumentError::Withdrawn)),
+            "got {outcome:?}"
+        );
+    }
+    cleanup(p).await;
+}
+
+/// The text is kept as a draft. Its file still says that the post is public, so
+/// the post stays withdrawn, and reading the file again records nothing.
+#[tokio::test]
+async fn an_outside_edit_of_a_withdrawn_post_is_recorded_as_a_draft() {
+    for edited_while_queued in [false, true] {
+        let (p, a) = fixture().await;
+        let first = published(&p, &a).await;
+        let old = live(&p, &first.post_id).await;
+        let request = uuid::Uuid::new_v4().to_string();
+        let operation = crate::publications::posts::enqueue_unpublish(
+            &p,
+            a.grant(),
+            &first.post_id,
+            1,
+            &request,
+        )
+        .await
+        .unwrap();
+        let fail = || crate::publications::terminal(&p, &operation.id, "failed", "test");
+        if !edited_while_queued {
+            fail().await.unwrap();
+        }
+        let edit = changed(&old, "Edited outside");
+        let outcome = record_file_edit(&p, &old.location, &edit, None)
+            .await
+            .unwrap();
+        assert!(
+            matches!(outcome, FileEditOutcome::Recorded { version: 2, .. }),
+            "{outcome:?}"
+        );
+        if edited_while_queued {
+            fail().await.unwrap();
+        }
+        let outcome = record_file_edit(&p, &old.location, &edit, None)
+            .await
+            .unwrap();
+        assert_eq!(outcome, FileEditOutcome::Unchanged);
+
+        let version: (String, bool) = sqlx::query_as(
+            "SELECT raw_post,draft FROM post_document_versions ORDER BY version DESC LIMIT 1",
+        )
+        .fetch_one(&p)
+        .await
+        .unwrap();
+        assert!(version.0.contains("Edited outside"));
+        assert!(version.1);
+        let rows: Vec<bool> = sqlx::query_scalar("SELECT draft FROM posts")
+            .fetch_all(&p)
+            .await
+            .unwrap();
+        assert_eq!(rows, [true]);
+        let withdrawn = crate::post_documents::withdrawn_files(&p).await.unwrap();
+        assert_eq!(withdrawn.len(), 1);
+        assert!(withdrawn[0].is_recorded(&edit));
+        assert!(!withdrawn[0].is_recorded(&changed(&old, "Of somebody else")));
+        cleanup(p).await;
+    }
+}
+
+/// The restored post has its unpublished form, which leaves out the time that
+/// the text in the file still names.
+#[tokio::test]
+async fn the_file_of_a_restored_post_that_was_off_the_site_is_not_an_outside_edit() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let post = &first.post_id;
+    let old = live(&p, post).await;
+    let edit = old
+        .envelope
+        .raw()
+        .replacen("---", "---\npublish_at = \"2020-01-01T00:00:00Z\"", 1);
+    let outcome = record_file_edit(&p, &old.location, &edit, None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, FileEditOutcome::Recorded { version: 2, .. }),
+        "{outcome:?}"
+    );
+    let request = || uuid::Uuid::new_v4().to_string();
+    let withdrawal =
+        crate::publications::posts::enqueue_unpublish(&p, a.grant(), post, 2, &request())
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &withdrawal.id, "failed", "test")
+        .await
+        .unwrap();
+    let head = get_document(&p, &a.reader(), post).await.unwrap();
+    let revision = &head.draft_revision;
+    let removal =
+        crate::publications::posts::enqueue_post_removal(&p, a.grant(), post, revision, &request())
+            .await
+            .unwrap();
+    crate::publications::terminal(&p, &removal.id, "failed", "test")
+        .await
+        .unwrap();
+    let (_, operation) = restore_revision(&p, a.grant(), post, revision, revision)
+        .await
+        .unwrap();
+    assert!(operation.is_none(), "{operation:?}");
+
+    let outcome = record_file_edit(&p, &old.location, &edit, None)
+        .await
+        .unwrap();
+    assert_eq!(outcome, FileEditOutcome::Unchanged);
+    let rows: Vec<bool> = sqlx::query_scalar("SELECT draft FROM posts")
+        .fetch_all(&p)
+        .await
+        .unwrap();
+    assert_eq!(rows, [true]);
+    cleanup(p).await;
+}

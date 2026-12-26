@@ -215,6 +215,7 @@ pub async fn login(
     // Registration caps usernames at 64 bytes. Reject impossible identities
     // before a failed login can retain them in the backoff map or audit log.
     validate_username(&body.username)?;
+    let access_revision = sakka_db::admission::access_revision(&state.pool).await?;
 
     // Delay failed responses, never a correct login. Otherwise anyone who
     // knows a username can slow that account's sign-in with wrong passwords.
@@ -243,7 +244,7 @@ pub async fn login(
     .await
     .unwrap_or(false);
 
-    let (Some(user), true) = (user, password_ok) else {
+    let (Some(user), true) = (user.filter(|user| !user.disabled), password_ok) else {
         state.login_backoff.record_failure(&body.username);
         if !failure_delay.is_zero() {
             tokio::time::sleep(failure_delay).await;
@@ -271,6 +272,12 @@ pub async fn login(
     #[cfg(test)]
     credential_race_tests::pause("login", &user.username).await;
 
+    if user.access_revision > access_revision {
+        return Err(sign_in_refusal(
+            sakka_db::admission::Refusal::CredentialsChanged,
+        ));
+    }
+
     state.login_backoff.record_success(&body.username);
 
     // --- MAC enforcement ---
@@ -295,7 +302,7 @@ pub async fn login(
         }
         _ if has_totp => {
             // MFA enrolled and not exempt — require TOTP verification.
-            return Ok(totp_challenge(&state, &user).await);
+            return Ok(totp_challenge(&state, &user, access_revision).await);
         }
         _ => {
             // No MFA enrolled, not required — proceed to session creation.
@@ -316,6 +323,7 @@ pub async fn login(
                 role: &user.role,
             },
             ttl_secs: SESSION_TTL_SECS,
+            access_revision,
         },
     )
     .await?;
@@ -327,7 +335,7 @@ pub async fn login(
                 sakka_db::admission::Refusal::MfaRequired
                     if sakka_db::totp::has_totp(&state.pool, user.id).await? =>
                 {
-                    Ok(totp_challenge(&state, &user).await)
+                    Ok(totp_challenge(&state, &user, access_revision).await)
                 }
                 refusal => Err(sign_in_refusal(refusal)),
             };
@@ -349,12 +357,14 @@ pub async fn login(
 async fn totp_challenge(
     state: &AppState,
     user: &sakka_db::users::UserRow,
+    access_revision: i64,
 ) -> axum::response::Response {
     let mfa_token = issue_mfa_challenge(
         state,
         user.id,
         user.password_hash.clone(),
         sakka_db::admission::FirstFactor::Password,
+        access_revision,
     )
     .await;
     (

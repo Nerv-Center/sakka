@@ -20,7 +20,8 @@ import { useUsersI18n } from '@/composables/useUsersI18n'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { updateUserRole, deleteUser } from '@/api/client'
-import { getUserList } from '@/api/users'
+import { HttpError, SignedOutError } from '@/api/http-error'
+import { getUserList, setUserDisabled } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
@@ -113,6 +114,10 @@ const table = useDataTable<UserEntry>({
 const pendingDelete = ref<UserEntry | null>(null)
 const deleting = ref(false)
 
+const pendingAccess = ref<UserEntry | null>(null)
+const savingAccess = ref(false)
+const accessError = ref('')
+
 const allowanceFor = ref<UserEntry | null>(null)
 
 function handleAllowanceSaved(allowance: UploadAllowance) {
@@ -127,10 +132,44 @@ async function handleRoleChange(user: UserEntry, newRole: string) {
   if (newRole === user.role) return
   try {
     const updated = await updateUserRole(user.id, newRole)
-    const idx = users.value.findIndex(u => u.id === updated.id)
-    if (idx !== -1) users.value[idx] = updated
+    const row = users.value.find(u => u.id === updated.id)
+    if (row) {
+      row.role = updated.role
+      row.can_change_access = updated.can_change_access
+      row.updated_at = updated.updated_at
+    }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not update role. Try again.')
+  }
+}
+
+function openAccessConfirmation(user: UserEntry) {
+  accessError.value = ''
+  pendingAccess.value = user
+}
+
+function cancelAccessConfirmation() {
+  if (!savingAccess.value) pendingAccess.value = null
+}
+
+async function confirmAccessChange() {
+  const user = pendingAccess.value
+  if (!user || savingAccess.value) return
+
+  const disabled = !user.disabled
+  savingAccess.value = true
+  accessError.value = ''
+  try {
+    const updated = await setUserDisabled(user.id, disabled)
+    const row = users.value.find(u => u.id === user.id)
+    if (updated.id !== user.id) throw new Error('Unexpected account in access response')
+    if (row) row.disabled = updated.disabled
+    pendingAccess.value = null
+  } catch (e: unknown) {
+    const refusal = e instanceof HttpError || e instanceof SignedOutError ? e : null
+    accessError.value = toErrorMessage(refusal, lt(disabled ? 'access.disableError' : 'access.enableError'))
+  } finally {
+    savingAccess.value = false
   }
 }
 
@@ -192,7 +231,10 @@ async function confirmDelete() {
 
         <template #row="{ row }">
           <td class="px-4 py-2.5">
-            <div class="font-medium text-admin-fg max-w-[200px] [overflow-wrap:anywhere]">{{ row.username }}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="font-medium text-admin-fg max-w-[200px] [overflow-wrap:anywhere]">{{ row.username }}</div>
+              <Badge v-if="row.disabled" class="shrink-0" variant="warning" size="xs">{{ lt('access.disabled') }}</Badge>
+            </div>
             <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
@@ -231,6 +273,13 @@ async function confirmDelete() {
                 @click="allowanceFor = row"
               />
               <IconButton
+                v-if="row.can_change_access"
+                :icon="row.disabled ? 'i-carbon-unlocked' : 'i-carbon-locked'"
+                :label="lt(row.disabled ? 'access.enableUser' : 'access.disableUser', { username: row.username })"
+                :title="lt(row.disabled ? 'access.enableTitle' : 'access.disableTitle')"
+                @click="openAccessConfirmation(row)"
+              />
+              <IconButton
                 icon="i-carbon-trash-can"
                 :label="lt('deleteUser', { username: row.username })"
                 variant="danger"
@@ -243,7 +292,10 @@ async function confirmDelete() {
         <template #card="{ row }">
           <div class="flex items-center justify-between gap-2 mb-1.5">
             <div class="min-w-0">
-              <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="font-medium text-sm text-admin-fg truncate">{{ row.username }}</div>
+                <Badge v-if="row.disabled" class="shrink-0" variant="warning" size="xs">{{ lt('access.disabled') }}</Badge>
+              </div>
               <div v-if="row.display_name" class="text-xs text-admin-muted truncate">{{ row.display_name }}</div>
             </div>
             <Badge class="shrink-0" :variant="systemRoleBadgeVariant(row.role)" size="xs">{{ roleLabel(row.role) }}</Badge>
@@ -287,6 +339,16 @@ async function confirmDelete() {
                 @click.stop="allowanceFor = row"
               >{{ t('pages.usersPage.uploads.action') }}</button>
               <button
+                v-if="row.can_change_access"
+                type="button"
+                class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
+                :aria-label="lt(row.disabled ? 'access.enableUser' : 'access.disableUser', { username: row.username })"
+                @click.stop="openAccessConfirmation(row)"
+              >
+                <span :class="row.disabled ? 'i-carbon-unlocked' : 'i-carbon-locked'" class="text-sm" aria-hidden="true" />
+                {{ lt(row.disabled ? 'access.enable' : 'access.disable') }}
+              </button>
+              <button
                 class="px-2.5 py-1 text-xs rounded-md bg-admin-danger-soft text-admin-danger-text border-none cursor-pointer hover:ring-1 hover:ring-inset hover:ring-current"
                 @click.stop="pendingDelete = row"
               >{{ t('common.delete') }}</button>
@@ -310,6 +372,27 @@ async function confirmDelete() {
     @saved="handleAllowanceSaved"
     @close="allowanceFor = null"
   />
+
+  <ConfirmModal
+    v-if="pendingAccess"
+    :title="lt(pendingAccess.disabled ? 'access.enableTitle' : 'access.disableTitle')"
+    :subject="{ name: pendingAccess.username }"
+    :details="pendingAccess.disabled
+      ? [lt('access.enableSignIn'), lt('access.enableTokens')]
+      : [lt('access.disableSignOut'), lt('access.disableRevoke')]"
+    :confirm-label="lt(pendingAccess.disabled ? 'access.enable' : 'access.disable')"
+    :variant="pendingAccess.disabled ? 'primary' : 'danger'"
+    :loading="savingAccess"
+    :dismissible="!savingAccess"
+    @confirm="confirmAccessChange"
+    @cancel="cancelAccessConfirmation"
+  >
+    <template #content>
+      <div v-if="accessError" role="alert" class="mt-3 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm">
+        {{ accessError }}
+      </div>
+    </template>
+  </ConfirmModal>
 
   <ConfirmModal
     v-if="pendingDelete"

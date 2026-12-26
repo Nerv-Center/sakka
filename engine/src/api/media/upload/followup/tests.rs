@@ -1,6 +1,7 @@
 //! Pause a derivative write to exercise filename mutation and uncertain outcomes.
 
 use super::*;
+use crate::api::media::destination::{lease::DestinationLease, lease_named};
 use crate::compiler_process::supervisor::CompilerService;
 use crate::compiler_process::tests::support::test_png;
 use crate::compiler_process::{MAX_RASTER_INPUT_BYTES, ProcessLimits};
@@ -151,8 +152,9 @@ async fn derivative_write_blocks_delete_and_filename_reuse_until_completion() {
 }
 
 #[tokio::test]
-async fn uncertain_derivative_write_retains_private_original_authority() {
-    let (pool, row, mut claim) = original().await;
+async fn a_variant_whose_write_got_no_answer_leaves_the_original_in_use() {
+    let project = tempfile::tempdir().unwrap();
+    let (pool, row, claim) = original().await;
     let (started, ready) = tokio::sync::oneshot::channel();
     let backend = Arc::new(PausedBackend {
         started: std::sync::Mutex::new(Some(started)),
@@ -160,44 +162,43 @@ async fn uncertain_derivative_write_retains_private_original_authority() {
         wrote: AtomicBool::new(false),
         unknown: true,
     });
-    let worker_backend = backend.clone();
-    let name = row.filename.clone();
-    let worker = tokio::spawn(async move {
-        assert!(
-            write_outputs(
-                &mut claim,
-                worker_backend.as_ref(),
-                &name,
-                Some(vec![1, 2, 3]),
-                None
-            )
-            .await
-            .is_err()
-        );
-        claim.uncertain().await.unwrap();
-    });
-    ready.await.unwrap();
+    schedule(
+        admit_followup(project.path(), &pool, &row).await,
+        Bytes::from(test_png(256, 256)),
+        backend.clone(),
+        row.filename.clone(),
+        webp_options(),
+        claim,
+        CompilerService::standalone_raster_uploads(),
+    )
+    .await
+    .unwrap();
+    let timeout = sakka_db::test_support::HANG_LIMIT;
+    tokio::time::timeout(timeout, ready).await.unwrap().unwrap();
     backend.release.notify_one();
-    worker.await.unwrap();
-    assert!(uploads::read_blocked(&pool, &row.filename).await.unwrap());
+    destination_released(project.path(), &row).await;
+
+    assert!(!uploads::read_blocked(&pool, &row.filename).await.unwrap());
     assert_eq!(
         uploads::owner(&pool, &row.filename).await.unwrap(),
         row.uploaded_by
     );
-    assert!(
-        uploads::acquire(
-            &pool,
-            std::slice::from_ref(&row.filename),
-            row.uploaded_by,
-            false,
-            false,
-            false
-        )
-        .await
-        .unwrap()
-        .is_none(),
-        "uncertain derivative authority must prevent ordinary visibility changes"
-    );
+    let claim = uploads::acquire(
+        &pool,
+        std::slice::from_ref(&row.filename),
+        row.uploaded_by,
+        false,
+        false,
+        false,
+    )
+    .await
+    .unwrap()
+    .expect("the owner can change the file");
+    // The variant may still arrive, so a later file of this name is private.
+    // This one is in order.
+    assert!(claim.retained());
+    assert!(!claim.fully_retained());
+    claim.finish_unchanged().await.unwrap();
 }
 
 struct RecordingBackend {
@@ -250,19 +251,41 @@ fn webp_options() -> Options {
     }
 }
 
+async fn admit_followup(
+    project: &std::path::Path,
+    pool: &sakka_db::Pool,
+    row: &MediaRow,
+) -> UploadAdmission {
+    std::fs::write(
+        project.join("sakka.toml"),
+        "title = 'Follow-up'\nbase_url = ''\n",
+    )
+    .unwrap();
+    let state = crate::serve::test_app_state(project, pool.clone()).await;
+    let gate = crate::mutation_store::recovery::read(project, pool)
+        .await
+        .unwrap();
+    UploadAdmission {
+        permit: state
+            .conversion_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .unwrap(),
+        destination: lease_named(&state, &gate, &row.backend).await.unwrap(),
+    }
+}
+
 /// Schedules a follow-up for `source` and returns the names written once the
 /// claim has finished, which a delete can acquire only after that.
 async fn run_followup(source: Vec<u8>, raster: CompilerService) -> Vec<String> {
+    let project = tempfile::tempdir().unwrap();
     let (pool, row, claim) = original().await;
     let backend = Arc::new(RecordingBackend {
         written: std::sync::Mutex::new(Vec::new()),
     });
-    let permit = Arc::new(tokio::sync::Semaphore::new(1))
-        .acquire_owned()
-        .await
-        .unwrap();
     schedule(
-        permit,
+        admit_followup(project.path(), &pool, &row).await,
         Bytes::from(source),
         backend.clone(),
         row.filename.clone(),
@@ -290,6 +313,54 @@ async fn run_followup(source: Vec<u8>, raster: CompilerService) -> Vec<String> {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the follow-up never finished its claim");
+}
+
+/// Waits for the end of the variant task, which holds its destination until then.
+async fn destination_released(project: &std::path::Path, row: &MediaRow) {
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        loop {
+            match DestinationLease::exclusive(project, &row.backend).await {
+                Ok(_) => break,
+                Err(error) => assert_eq!(error.status(), axum::http::StatusCode::CONFLICT),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the variant task must release its destination");
+}
+
+#[tokio::test]
+async fn scheduled_variant_holds_its_destination_until_the_write_finishes() {
+    let project = tempfile::tempdir().unwrap();
+    let (pool, row, claim) = original().await;
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let backend = Arc::new(PausedBackend {
+        started: std::sync::Mutex::new(Some(started)),
+        release: tokio::sync::Notify::new(),
+        wrote: AtomicBool::new(false),
+        unknown: false,
+    });
+    schedule(
+        admit_followup(project.path(), &pool, &row).await,
+        Bytes::from(test_png(256, 256)),
+        backend.clone(),
+        row.filename.clone(),
+        webp_options(),
+        claim,
+        CompilerService::standalone_raster_uploads(),
+    )
+    .await
+    .unwrap();
+    let timeout = sakka_db::test_support::HANG_LIMIT;
+    tokio::time::timeout(timeout, ready).await.unwrap().unwrap();
+    assert!(matches!(
+        DestinationLease::exclusive(project.path(), &row.backend).await,
+        Err(error) if error.status() == axum::http::StatusCode::CONFLICT
+    ));
+    backend.release.notify_one();
+    destination_released(project.path(), &row).await;
+    assert!(backend.wrote.load(Ordering::SeqCst));
 }
 
 #[tokio::test]

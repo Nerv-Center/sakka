@@ -14,7 +14,30 @@ use std::{
     sync::Arc,
 };
 
+/// Write the new names into the posts that name the moved files. The files are
+/// already moved, so only a refusal of the caller fails the request.
 pub(super) async fn update(
+    state: Arc<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+    renames: Vec<BulkMoveEntry>,
+) -> Result<(), ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "media-reference-admission",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
+    match update_all(state, user, headers, renames).await {
+        Err(error) if !crate::api::media::operations::is_refusal(&error) => {
+            tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
+            Ok(())
+        }
+        updated => updated,
+    }
+}
+
+async fn update_all(
     state: Arc<AppState>,
     user: AuthUser,
     headers: HeaderMap,

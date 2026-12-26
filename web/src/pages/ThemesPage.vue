@@ -288,7 +288,7 @@ const themeFromOptions = computed(() => [
               <div class="theme-badges">
                 <Badge v-if="building.has(thm.slug)" class="theme-badge" variant="warning" size="xs">{{ t('pages.themesPage.building') }}</Badge>
                 <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
-                <Badge v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :variant="chip === 'Homepage' ? 'published' : 'warning'" size="xs">{{ chip }}</Badge>
+                <Badge v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :variant="chip === 'Homepage' ? 'success' : 'warning'" size="xs">{{ chip }}</Badge>
               </div>
             </div>
 

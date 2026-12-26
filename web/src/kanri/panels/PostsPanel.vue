@@ -17,8 +17,10 @@ import {
   listReadablePosts, listSpacePosts, listSpaces, listTags, getSettings,
   deletePost, movePost, updatePost,
 } from '@/api/client'
+import { listEveryBlockedPost } from '@/api/post-lists'
 import type { PostEntry, TagInfo, SpaceInfo, SiteConfig, UpdatePost } from '@/api/types'
 import { resolveLicense } from '@/editor/resolveLicense'
+import { useAuth } from '@/composables/useAuth'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useSpaceRole } from '@/composables/useSpaceRole'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
@@ -28,6 +30,7 @@ import PostColumns from '@/components/content/PostColumns.vue'
 import { usePostColumns } from '@/components/content/post-columns'
 import { postStatus } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import NotesList from '@/components/content/NotesList.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -44,6 +47,11 @@ const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: bo
 })
 
 const { t } = useI18n()
+/** The editor closed the post after it was saved. A reload does not say so again. */
+const saved = history.state?.saved === true
+if (saved) history.replaceState({ ...history.state, saved: undefined }, '')
+const { isAdmin } = useAuth()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
@@ -115,6 +123,33 @@ const showTagFilter = ref(false)
 watch(filterSpace, () => { filterCategory.value = [] })
 
 const scopeSlug = computed(() => props.scope?.slug ?? null)
+
+// `posts` can stop before the last blocked post, so the Schedule blocked filter asks the server for all of them.
+const blockedPosts = ref<PostEntry[]>([])
+const blockedLoading = ref(false)
+const blockedError = ref('')
+const showsBlocked = computed(() => filterStatus.value === 'scheduleBlocked')
+let blockedRequest = 0
+async function loadBlocked() {
+  const current = ++blockedRequest
+  blockedLoading.value = true
+  blockedError.value = ''
+  try {
+    const found = await listEveryBlockedPost(scopeSlug.value)
+    if (current === blockedRequest) blockedPosts.value = found
+  } catch (e) {
+    if (current === blockedRequest) blockedError.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
+  } finally {
+    if (current === blockedRequest) blockedLoading.value = false
+  }
+}
+watch(showsBlocked, shown => { if (shown) void loadBlocked() })
+const listedPosts = computed(() => showsBlocked.value ? blockedPosts.value : posts.value)
+const everyPost = computed(() => [...posts.value, ...blockedPosts.value])
+const listLoading = computed(() => loading.value || (showsBlocked.value && blockedLoading.value))
+const listError = computed(() => error.value || (showsBlocked.value ? blockedError.value : ''))
+const retry = () => error.value ? load() : loadBlocked()
+
 // The "active" space for categories/role: the scope, or (house) the selected
 // Space filter.
 const targetSpaceSlug = computed(() => scopeSlug.value ?? (filterSpace.value || null))
@@ -137,7 +172,7 @@ const isWiki = computed(() => activeSpaceType.value === 'wiki')
 const isNotes = computed(() => activeSpaceType.value === 'notes')
 
 // --- Filter-bar options ---
-const uniqueSpaces = computed(() => [...new Set(posts.value.map(p => p.space))].sort())
+const uniqueSpaces = computed(() => [...new Set(everyPost.value.map(p => p.space))].sort())
 const spaceOptions = computed(() => [
   { name: t('kanri.panels.postsPanel.allSpaces'), slug: '' },
   ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
@@ -145,7 +180,7 @@ const spaceOptions = computed(() => [
 const categoryOptions = computed(() => {
   const target = targetSpaceSlug.value
   if (!target) return []
-  const set = new Set(posts.value.filter(p => p.space === target).map(p => p.category))
+  const set = new Set(everyPost.value.filter(p => p.space === target).map(p => p.category))
   return [...set].sort().map(c => ({ name: c, slug: c }))
 })
 const statusOptions = computed(() => [
@@ -153,19 +188,20 @@ const statusOptions = computed(() => [
   { name: t('kanri.panels.postsPanel.published'), slug: 'published' },
   { name: t('kanri.panels.postsPanel.draft'), slug: 'draft' },
   { name: t('content.postTable.statusScheduled'), slug: 'scheduled' },
+  { name: scheduleBlockedLabel(), slug: 'scheduleBlocked' },
 ])
 
-// Tag list for the modal (name + count over the loaded posts).
+// Tag list for the modal (name + count over the listed posts).
 const tagOptions = computed(() => {
   const counts = new Map<string, number>()
-  for (const post of posts.value)
+  for (const post of listedPosts.value)
     for (const tag of post.tags) counts.set(tag, (counts.get(tag) || 0) + 1)
   return [...counts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([name, count]) => ({ name, count }))
 })
 
-const filteredPosts = computed(() => posts.value.filter(p => {
+const filteredPosts = computed(() => listedPosts.value.filter(p => {
   if (scopeSlug.value) { if (p.space !== scopeSlug.value) return false }
   else if (filterSpace.value && p.space !== filterSpace.value) return false
   if (search.value) {
@@ -190,7 +226,7 @@ const hasActiveFilters = computed(() =>
     || filterType.value || includeTags.value.length || excludeTags.value.length))
 
 const countLabel = computed(() => hasActiveFilters.value
-  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: posts.value.length })
+  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: listedPosts.value.length })
   : t('kanri.panels.postsPanel.count', { n: posts.value.length }))
 
 // --- Write affordance ---
@@ -252,7 +288,7 @@ const deleteAction = useConfirmAction<PostEntry[]>()
 async function executeDelete() {
   await deleteAction.execute(async (items) => {
     const gone = await runEach(items, 'delete', p => deletePost(p.space, p.category, p.slug))
-    posts.value = posts.value.filter(p => !gone.has(postKey(p)))
+    for (const list of [posts, blockedPosts]) list.value = list.value.filter(p => !gone.has(postKey(p)))
   })
 }
 
@@ -264,7 +300,7 @@ async function executeMove(targetSpace: string, targetCategory: string) {
   try {
     const moved = await runEach(movingPosts.value, 'move', p =>
       movePost(p.space, p.category, p.slug, { target_space: targetSpace, target_category: targetCategory }))
-    for (const p of posts.value) if (moved.has(postKey(p))) { p.space = targetSpace; p.category = targetCategory }
+    for (const p of everyPost.value) if (moved.has(postKey(p))) { p.space = targetSpace; p.category = targetCategory }
     movingPosts.value = null
   } finally { moveLoading.value = false }
 }
@@ -278,12 +314,39 @@ const bulkFailureLines = computed(() => bulkFailures.value.map(({ post, reason }
 
 async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<void> {
   const updated = await updatePost(post.space, post.category, post.slug, data)
-  const idx = posts.value.findIndex(p => postKey(p) === postKey(post))
-  if (idx !== -1) {
+  const key = postKey(post)
+  for (const list of [posts, blockedPosts]) {
+    const idx = list.value.findIndex(p => postKey(p) === key)
     // Single-post responses use Unix seconds; list responses use DB milliseconds.
     // Preserve the list's unit when merging the update response.
-    posts.value[idx] = { ...posts.value[idx]!, ...updated }
+    // The answer can have the visibility of an old public version, and a quick edit does not change it.
+    if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated, visibility: list.value[idx]!.visibility }
   }
+  await refreshStatus(key, data.draft === false)
+}
+
+/**
+ * Shows the state and the visibility of a saved post, which only the lists give. The save stands when they cannot be read.
+ * A post that was just published is a draft in the lists until the site is built.
+ */
+async function refreshStatus(key: string, isPublished: boolean) {
+  const request = blockedRequest
+  try {
+    const [listed, blocked] = await Promise.all([
+      props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts(),
+      showsBlocked.value ? listEveryBlockedPost(scopeSlug.value) : null,
+    ])
+    if (blocked && request === blockedRequest) blockedPosts.value = blocked
+    const fresh = [...listed, ...(blocked ?? [])].find(p => postKey(p) === key)
+    const row = posts.value.find(p => postKey(p) === key)
+    if (row && fresh) {
+      const isWaiting = isPublished && fresh.status?.state === 'draft'
+      row.status = isWaiting ? { ...fresh.status!, state: 'published', draftDiffers: false } : fresh.status
+      row.visibility = fresh.visibility
+      row.limited_editing = fresh.limited_editing
+    // The user could see the post only while it was blocked.
+    } else if (row?.status?.state === 'scheduleBlocked') posts.value = posts.value.filter(p => postKey(p) !== key)
+  } catch { /* The row keeps the state it had. */ }
 }
 </script>
 
@@ -291,6 +354,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
   <div ref="postsRoot" class="posts">
     <PageHeader :title="t('kanri.shell.nav.views.posts')" :count="countLabel">
       <template #actions>
+        <span v-if="saved" role="status" class="text-xs text-admin-success-text" data-testid="kanri-posts-saved">{{ t('editor.editorStatusBar.saved') }}</span>
         <button
           v-if="canWriteHere && newTargetSpace"
           type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" data-testid="kanri-posts-new"
@@ -323,9 +387,9 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         <template v-if="!isNotes && !compact" #actions><PostColumns v-model="columns" :hide-space="!!scope" /></template>
       </ContentFilterBar>
 
-      <div v-if="error" class="posts-error">
-        <ErrorBanner :message="error" :dismissible="false" />
-        <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
+      <div v-if="listError" class="posts-error">
+        <ErrorBanner :message="listError" :dismissible="false" />
+        <button class="btn-secondary" type="button" @click="retry">{{ t('content.quickEditRow.retry') }}</button>
       </div>
       <ErrorBanner
         v-if="bulkFailures.length"
@@ -334,14 +398,14 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         :details="bulkFailureLines"
         @dismiss="bulkFailures = []"
       />
-      <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
-      <EmptyState v-else-if="!filteredPosts.length && !error" compact data-testid="kanri-posts-empty">
+      <LoadingPlaceholder v-if="listLoading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
+      <EmptyState v-else-if="!filteredPosts.length && !listError" compact data-testid="kanri-posts-empty">
         <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
         <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
       </EmptyState>
 
       <NotesList
-        v-else-if="isNotes"
+        v-else-if="isNotes && !listError"
         :posts="filteredPosts"
         :all-tags="allTags"
         :quick-edit-saving="false"
@@ -350,7 +414,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         @delete="deleteAction.request($event)"
       />
       <PostTable
-        v-else-if="filteredPosts.length"
+        v-else-if="filteredPosts.length && !listError"
         :posts="filteredPosts"
         :tree="isWiki"
         :include-tags="includeTags"
@@ -379,8 +443,8 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
         v-if="deleteAction.pending.value"
         :title="deleteAction.pending.value.length === 1 ? t('kanri.panels.postsPanel.moveToTrash') : t('kanri.panels.postsPanel.trashNPosts', { n: deleteAction.pending.value.length })"
         :message="deleteAction.pending.value.length === 1
-          ? t('kanri.panels.postsPanel.moveToTrashConfirmOne', { title: deleteAction.pending.value[0]!.title })
-          : t('kanri.panels.postsPanel.moveToTrashConfirmMany', { n: deleteAction.pending.value.length })"
+          ? t(isAdmin ? 'kanri.panels.postsPanel.moveToTrashConfirmOne' : 'kanri.panels.postsPanel.moveToTrashConfirmOneNonAdmin', { title: deleteAction.pending.value[0]!.title })
+          : t(isAdmin ? 'kanri.panels.postsPanel.moveToTrashConfirmMany' : 'kanri.panels.postsPanel.moveToTrashConfirmManyNonAdmin', { n: deleteAction.pending.value.length })"
         :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
         :loading="deleteAction.loading.value"
         @confirm="executeDelete"

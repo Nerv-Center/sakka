@@ -1,4 +1,4 @@
-import { test, expect, type Page } from './fixtures'
+import { test as base, expect, type Page } from './fixtures'
 import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/space-permissions'
@@ -9,9 +9,36 @@ async function selectExampleSpace(page: Page) {
   await selector.getByRole('option', { name: 'Example', exact: true }).click()
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.put('/api/admin/spaces/example/invite-policy', { data: { role_ceiling: 'editor' } })).ok()).toBe(true)
-  expect((await request.put('/api/admin/spaces/example/customization-policy', { data: { allow_space_admins: true } })).ok()).toBe(true)
+const invitePolicyUrl = '/api/admin/spaces/example/invite-policy'
+const customizationPolicyUrl = '/api/admin/spaces/example/customization-policy'
+
+const test = base.extend<{ exampleSpacePolicies: void }>({
+  exampleSpacePolicies: [async ({ request }, use) => {
+    const invitePolicy = await request.get(invitePolicyUrl)
+    const customizationPolicy = await request.get(customizationPolicyUrl)
+    await expect(invitePolicy).toBeOK()
+    await expect(customizationPolicy).toBeOK()
+    const { role_ceiling } = await invitePolicy.json()
+    const { allow_space_admins } = await customizationPolicy.json()
+
+    try {
+      await expect(await request.put(invitePolicyUrl, { data: { role_ceiling: 'editor' } })).toBeOK()
+      await expect(await request.put(customizationPolicyUrl, { data: { allow_space_admins: true } })).toBeOK()
+      await use()
+    } finally {
+      try {
+        await expect(await request.put(invitePolicyUrl, { data: { role_ceiling } })).toBeOK()
+        const restoredInvitePolicy = await request.get(invitePolicyUrl)
+        await expect(restoredInvitePolicy).toBeOK()
+        expect(await restoredInvitePolicy.json()).toMatchObject({ role_ceiling })
+      } finally {
+        await expect(await request.put(customizationPolicyUrl, { data: { allow_space_admins } })).toBeOK()
+        const restoredCustomizationPolicy = await request.get(customizationPolicyUrl)
+        await expect(restoredCustomizationPolicy).toBeOK()
+        expect(await restoredCustomizationPolicy.json()).toMatchObject({ allow_space_admins })
+      }
+    }
+  }, { auto: true }],
 })
 
 for (const theme of ['dark', 'light'] as const) {

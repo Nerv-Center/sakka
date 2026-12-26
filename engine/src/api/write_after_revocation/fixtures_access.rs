@@ -284,6 +284,21 @@ fn user_role_change() -> Fixture {
     )
 }
 
+fn user_access_change() -> Fixture {
+    fixture(
+        Method::PATCH,
+        "/admin/users/{id}/access",
+        Actor::Admin,
+        None,
+        |world| {
+            body(
+                format!("/admin/users/{}/access", world.account(Actor::Target).id),
+                json!({"disabled": true}),
+            )
+        },
+    )
+}
+
 fn user_upload_allowance_set() -> Fixture {
     fixture(
         Method::PUT,
@@ -537,6 +552,7 @@ pub(super) fn all() -> Vec<Fixture> {
         invitation_update(),
         invitation_delete(),
         user_role_change(),
+        user_access_change(),
         user_upload_allowance_set(),
         user_delete(),
         space_permission_set(),
@@ -570,6 +586,7 @@ refuses! {
     invitation_update_refuses_after_revocation => invitation_update,
     invitation_delete_refuses_after_revocation => invitation_delete,
     user_role_change_refuses_after_revocation => user_role_change,
+    user_access_change_refuses_after_revocation => user_access_change,
     user_delete_refuses_after_revocation => user_delete,
     space_permission_set_refuses_after_revocation => space_permission_set,
     space_permission_delete_refuses_after_revocation => space_permission_delete,

@@ -223,6 +223,9 @@ async fn set_metadata_owned(
     )
     .await?;
     claim.storage_confirmed();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-metadata-final", &auth_user.username)
+        .await;
     let mut tx = sakka_db::begin_write(&state.pool).await?;
     let rejection = super::operations::refusal(
         sakka_db::media::uploads::authorize_mutation(
@@ -238,12 +241,13 @@ async fn set_metadata_owned(
     );
     if let Some(error) = rejection {
         drop(tx);
-        claim.finish().await?;
+        claim.finish_unchanged().await?;
         return Err(error);
     }
     claim.verify(&mut tx).await?;
     let stored =
         sakka_db::media::metadata::apply_in(&mut tx, &path, &patch, Some(auth_user.id)).await?;
+    claim.keep_encodes(&mut tx).await?;
     claim.release(&mut tx, true).await?;
     tx.commit().await?;
     claim.committed();

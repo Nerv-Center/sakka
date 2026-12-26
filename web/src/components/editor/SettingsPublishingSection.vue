@@ -4,7 +4,7 @@ import FormField from '@/components/ui/FormField.vue'
 import { useEditorState } from '@/composables/useEditorState'
 import { useI18n } from 'vue-i18n'
 
-const { title, summary } = useEditorState()
+const { title, summary, limitedEditing } = useEditorState()
 const { t } = useI18n()
 </script>
 
@@ -15,7 +15,7 @@ const { t } = useI18n()
         <textarea :id="id" v-model="title" data-testid="settings-article-title" rows="3" />
       </FormField>
       <FormField v-slot="{ id }" :label="t('editor.summaryBlock.label')">
-        <textarea :id="id" v-model="summary" data-testid="settings-article-summary" rows="5" />
+        <textarea :id="id" v-model="summary" :disabled="limitedEditing" data-testid="settings-article-summary" rows="5" />
       </FormField>
     </div>
     <PublishingBlock zone="panel" />

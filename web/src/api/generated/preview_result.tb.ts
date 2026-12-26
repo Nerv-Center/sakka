@@ -19,7 +19,12 @@ import { Value } from "@sinclair/typebox/value";
 
 export type PreviewResult = Static<typeof PreviewResult>;
 export const PreviewResult = /* @__PURE__ */ (() => (Type.Object(
-  { html: Type.String() },
+  {
+    html: Type.String(),
+    media_bases: Type.Array(Type.String(), {
+      description: "The address prefixes media files can have in `html`.",
+    }),
+  },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "PreviewResult",

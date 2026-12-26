@@ -302,6 +302,7 @@ function onNoteInfoDelete() {
           :slug="postSlug"
           :license="license ?? null"
           :default-license="defaultLicense ?? null"
+          :limited="es.limitedEditing.value"
           @rename-slug="onNoteInfoRenameSlug"
           @change-license="onNoteInfoChangeLicense"
           @delete="onNoteInfoDelete"

@@ -684,9 +684,9 @@ async fn child_process_takes_the_project_lock() {
         return;
     };
     let started = Instant::now();
-    let file = crate::project_lock::source(Path::new(&dir)).expect("the project lock");
+    let lease = crate::project_lock::source(Path::new(&dir)).expect("the project lock");
     eprintln!("lock after {:?}", started.elapsed());
-    drop(file);
+    drop(lease);
 }
 
 #[tokio::test]

@@ -74,6 +74,7 @@ pub(super) async fn session_through(
         Grant::Session {
             proof,
             ttl_secs: 3600,
+            access_revision: access_revision(pool).await?,
         },
     )
     .await

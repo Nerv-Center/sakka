@@ -6,7 +6,7 @@
 // of truth - do not re-declare these shapes by hand. Nested shapes that have
 // no standalone schema root are derived structurally from their parent.
 export type {
-  UserInfo, PostLight, SpaceInfo, PostFull, UserEntry,
+  UserInfo, PostLight, SpaceInfo, PostFull, UserAccess, UserEntry,
   UserListResponse, UserProfileResponse, InvitationListResponse,
   CrawlerObservation, CrawlerObservationStatus,
   EncodingCatalog, EncodingPreset, EncodingBatchResponse,
@@ -155,10 +155,18 @@ export interface ContributorsResponse {
   last_editor:  Contributor | null
 }
 
+/** A post as a save left it. */
+export interface SavedPost extends PostInfo {
+  /** As in `PostFull`. */
+  schedule_blocked?: boolean
+}
+
 export interface PostEntry extends PostInfo {
   space: string
   category: string
   status?: PostStatus
+  /** The user may change only the title, the text, the publish time and the draft state. */
+  limited_editing?: boolean
 }
 
 // NOTE: PostFull is re-exported from ./generated (the flat generated type).
@@ -206,12 +214,16 @@ export interface UpdatePost {
   note?: string
   date?: string
   publish_at?: string
+  /** Schedules the post for `publish_at`, also when that is the time it already has. */
+  reschedule?: boolean
   visibility?: string
   sticky?: boolean
   parent_category?: string | null
   parent_slug?: string | null
   license?: string
   cover?: string
+  /** What the post is as far as the sender knows. When it is something else, nothing is stored. */
+  expected_state?: { draft: boolean; publish_at: string; visibility: string; schedule_blocked: boolean }
 }
 
 // --- Trash ---
@@ -485,6 +497,8 @@ export interface PreviewRequest {
 
 export interface PreviewResult {
   html: string
+  /** The address prefixes media files can have in `html`. */
+  media_bases: string[]
 }
 
 /** `POST /api/preview/html` response — a short-lived token for the theme
@@ -576,47 +590,12 @@ export interface GitRemoteSyncResponse {
   message: string
 }
 
-// --- Media Config ---
-
-export interface BackendConfigResponse {
-  name: string
-  type: string
-  endpoint?: string | null
-  bucket?: string | null
-  region?: string | null
-  public_url?: string | null
-  path_style: boolean
-  has_access_key: boolean
-  has_secret_key: boolean
-  /** Whether the running server loaded this backend at startup. False for a
-   *  backend added since; a restart loads it. */
-  loaded: boolean
-}
-
-export interface MediaConfigResponse {
-  default_backend: string
-  backends: BackendConfigResponse[]
-  s3_available: boolean
-  /** Backends saved since the server started: added or changed ones, then
-   *  removed ones the server still uses. Empty after a restart. */
-  restart_required: string[]
-}
-
-export interface UpsertBackendConfig {
-  name: string
-  type: string
-  endpoint?: string
-  bucket?: string
-  region?: string
-  access_key?: string
-  secret_key?: string
-  public_url?: string
-  path_style?: boolean
-}
-
-export interface DeleteBackendRequest {
-  name: string
-}
+export type {
+  BackendConfigResponse,
+  MediaConfigResponse,
+  UpsertBackendConfig,
+  DeleteBackendRequest,
+} from './media-config-types'
 
 // --- Library ---
 

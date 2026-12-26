@@ -13,6 +13,33 @@ fn publish(root: &std::path::Path, content: &str) -> std::path::PathBuf {
     build.publish().unwrap()
 }
 
+/// Make `link` lead to the directory `target`.
+fn link_directory(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Junction creation needs no developer-mode symlink privilege.
+        let plain = |path: &Path| {
+            path.to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_owned()
+        };
+        let status = std::process::Command::new("cmd")
+            .args(["/D", "/C"])
+            .raw_arg(format!(
+                r#"mklink /J "{}" "{}""#,
+                plain(link),
+                plain(&std::fs::canonicalize(target).unwrap())
+            ))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "create test junction");
+    }
+}
+
 #[test]
 fn incomplete_build_does_not_replace_active_generation() {
     let tmp = tempfile::tempdir().unwrap();
@@ -96,6 +123,32 @@ fn imports_legacy_output_without_deleting_the_original() {
         "legacy"
     );
     drop(build);
+}
+
+/// A build that could not start is repeated every minute.
+#[test]
+fn a_failed_import_of_legacy_output_leaves_one_copy_at_most() {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = tmp.path().join("public");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(&output).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(output.join("index.html"), "legacy").unwrap();
+    // The copy stops at a link.
+    link_directory(&outside, &output.join("linked"));
+    let staging = output.join(".sakka-public/staging");
+    let mut copies = Vec::new();
+    for _ in 0..3 {
+        assert!(BuildGeneration::begin(&output).is_err());
+        copies.push(std::fs::read_dir(&staging).unwrap().count());
+    }
+    // Unlink the fixture before its tempfile is recursively removed.
+    #[cfg(windows)]
+    std::fs::remove_dir(output.join("linked")).unwrap();
+    #[cfg(unix)]
+    std::fs::remove_file(output.join("linked")).unwrap();
+    assert_eq!(copies, [1, 1, 1]);
+    BuildGeneration::begin(&output).unwrap();
 }
 
 #[test]
@@ -403,42 +456,13 @@ fn linked_assets_cannot_be_published() {
     let build = BuildGeneration::begin(&output).unwrap();
     std::fs::write(build.path().join("index.html"), "new").unwrap();
     let stage = build.path().to_owned();
-    #[cfg(unix)]
-    let link = stage.join("assets");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, &link).unwrap();
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Junction creation needs no developer-mode symlink privilege.
-        let outside = std::fs::canonicalize(&outside).unwrap();
-        let outside = outside
-            .to_string_lossy()
-            .trim_start_matches(r"\\?\")
-            .to_owned();
-        let stage = build
-            .path()
-            .to_string_lossy()
-            .trim_start_matches(r"\\?\")
-            .to_owned();
-        let status = std::process::Command::new("cmd")
-            .args(["/D", "/C"])
-            .raw_arg(format!(
-                r#"mklink /J "{}" "{}""#,
-                Path::new(&stage).join("assets").display(),
-                outside
-            ))
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "create test junction");
-    }
+    link_directory(&outside, &stage.join("assets"));
     let result = build.publish();
     // Unlink the fixture before its tempfile is recursively removed.
     #[cfg(windows)]
     std::fs::remove_dir(result.as_ref().unwrap_or(&stage).join("assets")).ok();
     #[cfg(unix)]
-    std::fs::remove_file(result.as_ref().map(|p| p.join("assets")).unwrap_or(link)).ok();
+    std::fs::remove_file(result.as_ref().unwrap_or(&stage).join("assets")).ok();
     assert!(
         result.is_err(),
         "a staged link must not expose files outside the generation"

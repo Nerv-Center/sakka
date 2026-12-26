@@ -58,7 +58,7 @@ describe('space overview recent posts', () => {
       post('published'),
       post('went-live', { publish_at: '2020-01-01T00:00:00Z' }),
     ])
-    expect(wrapper.findAllComponents(Badge).every(badge => badge.props('dot') === true)).toBe(true)
+    expect(wrapper.findAllComponents({ name: 'StatCard' }).find(card => card.props('label') === 'Drafts')!.get('.text-2xl').classes()).toContain('text-admin-fg')
     expect(wrapper.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([
       ['draft', 'Draft'],
       ['scheduled', 'Scheduled'],
@@ -73,6 +73,15 @@ describe('space overview invalid publish time', () => {
     const badge = (await render([post('bad', { publish_at: 'soon' })])).getComponent(Badge)
     expect([badge.props('variant'), badge.text(), badge.attributes('title')])
       .toEqual(['warning', 'Invalid publish time', 'Stored value: soon'])
+  })
+})
+
+describe('space overview blocked schedule', () => {
+  it('labels the draft Schedule blocked and still counts it as a draft', async () => {
+    const wrapper = await render([post('blocked', { draft: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })])
+    const badge = wrapper.getComponent(Badge)
+    expect([badge.props('variant'), badge.text(), badge.attributes('title')]).toEqual(['warning', 'Schedule blocked', undefined])
+    expect(wrapper.findAllComponents(StatCard).map(card => card.props('value')).slice(0, 2)).toEqual([1, 1])
   })
 })
 

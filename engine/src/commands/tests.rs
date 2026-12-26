@@ -610,6 +610,32 @@ fn new_writes_names_with_quotes_and_backslashes_as_toml_that_reads_back() {
     assert!(frontmatter.tags.is_empty(), "{raw}");
 }
 
+#[test]
+fn new_post_renders_typst_punctuation_literally_in_the_heading() {
+    let project = tempfile::tempdir().unwrap();
+    let category = project.path().join("content/news/general");
+    std::fs::create_dir_all(&category).unwrap();
+    let title = r#"Writing *notes* about #draft, $x$, [[entry]], "quotes" \ back -- C++"#;
+
+    new(
+        project.path(),
+        NewKind::Post {
+            path: "news/general".to_owned(),
+            title: title.to_owned(),
+        },
+    )
+    .unwrap();
+
+    let slug = name_slug(title).unwrap();
+    let raw = std::fs::read_to_string(category.join(format!("{slug}.typ"))).unwrap();
+    let (frontmatter, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+    assert_eq!(frontmatter.title, title);
+    let html =
+        sakka_content::compiler::typst_compiler::compile_typst(&body, &[], "", "/media").unwrap();
+    assert!(html.contains(&format!("<h2>{title}</h2>")), "{html}");
+    assert!(html.contains("<p>Write your content here.</p>"), "{html}");
+}
+
 /// The post template names its space and category in a TOML comment, so a
 /// directory name that breaks the identifier rule is refused before anything
 /// is written; the site build would leave such a post out anyway.

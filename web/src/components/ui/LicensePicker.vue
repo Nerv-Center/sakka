@@ -86,15 +86,17 @@ function handleSelect(val: string) {
         <input
           type="text"
           :value="modelValue"
+          :disabled="disabled"
           :placeholder="t('ui.licensePicker.customLicensePlaceholder')"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted disabled:bg-admin-bg disabled:text-admin-muted"
           @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
         />
       </div>
 
       <button
         v-if="modelValue && !isCustom"
-        class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 mt-1.5"
+        class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 mt-1.5 disabled:opacity-50 disabled:cursor-default"
+        :disabled="disabled"
         @click="emit('update:modelValue', 'custom')"
       >
         {{ t('ui.licensePicker.useCustom') }}

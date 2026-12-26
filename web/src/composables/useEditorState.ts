@@ -1,6 +1,15 @@
-import { ref, computed, shallowRef } from 'vue'
+import { ref, computed, effectScope, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
+import type { PostStatus } from '@/api/generated'
+import type { EditorForm } from '@/editor/editor-form'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
+import { editorKindOf } from '@/utils/editor-kind'
+import { postStatus as postStateOf, type PostState } from '@/utils/post-status'
+import { usePublicationClock } from './usePublicationClock'
+
+export type StoredState = Pick<EditorForm, 'draft' | 'publishAt' | 'visibility'>
+/** The states of a post in the editor. A blocked schedule is told apart by `scheduleBlocked`. */
+export type EditorPostStatus = Exclude<PostState, 'scheduleBlocked'>
 
 // Module-level singleton state (same pattern as useLocale)
 const postId = ref<number | null>(null)
@@ -19,6 +28,14 @@ const draft = ref(true)
 const body = ref('')
 const versionNote = ref('')
 const publishAt = ref<string | null>(null)
+/** The stored publish time that does not publish the post, or null. */
+const blockedTime = ref<string | null>(null)
+/** Draft state, publish time and visibility as this editor loaded or last saved them, or null for a new post. */
+const stored = ref<StoredState | null>(null)
+/** What the form had in each save since then that got no answer. */
+const unconfirmed = ref<StoredState[]>([])
+/** Whether the user may change only the title, the text, the publish time and the draft state. */
+const limitedEditing = ref(false)
 const visibility = ref('public')
 const sticky = ref(false)
 const parentCategory = ref<string | null>(null)
@@ -38,14 +55,40 @@ const editorView = shallowRef<EditorView | null>(null)
 const isNew = ref(true)
 const isEditing = computed(() => !!slug.value)
 
-/** Derived post status: draft | scheduled | published */
-const postStatus = computed<'draft' | 'scheduled' | 'published'>(() => {
-  if (draft.value) return 'draft'
-  if (publishAt.value) {
-    const dt = new Date(publishAt.value)
-    if (dt > new Date()) return 'scheduled'
+/** Whether the space holds notes or wiki pages, which save without a button. */
+function savesItself(): boolean {
+  return editorKindOf(selectedSpace.value, allSpaces.value) !== 'blog'
+}
+
+/** Moves on at the stored publish time and at the one in the form. It lives as long as the state above. */
+const publicationNow = effectScope(true).run(() => usePublicationClock(() => [
+  { draft: draft.value, publish_at: publishAt.value },
+  ...(stored.value === null ? [] : [{ draft: stored.value.draft, publish_at: stored.value.publishAt }]),
+]))!
+
+function stateOf(post: Omit<StoredState, 'visibility'>): EditorPostStatus {
+  return postStateOf({ draft: post.draft, publish_at: post.publishAt }, Math.max(publicationNow.value, Date.now())) as EditorPostStatus
+}
+
+/** Whether readers see the post now, as the server has it. A stored time that cannot be read hides it too. */
+function isPublic(): boolean {
+  return stored.value !== null && blockedTime.value === null && stateOf(stored.value) === 'published'
+}
+
+const postStatus = computed<EditorPostStatus>(() => stateOf({ draft: draft.value, publishAt: publishAt.value }))
+
+/** Whether the schedule is blocked: true until the form has another time, or none, which an administrator cannot save. */
+const scheduleBlocked = computed(() => blockedTime.value !== null &&
+  (publishAt.value === blockedTime.value || (!publishAt.value && limitedEditing.value)))
+
+/** The state of a post that its stored publish time hides from readers now, or null for every other post. */
+const publishTime = computed<PostStatus | null>(() => {
+  const scheduled = stored.value !== null && stateOf(stored.value) === 'scheduled'
+  if (blockedTime.value === null && !scheduled) return null
+  return {
+    state: blockedTime.value === null ? 'scheduled' : 'scheduleBlocked', scheduledFor: blockedTime.value ?? stored.value!.publishAt,
+    invalidPublishAt: null, draftDiffers: false, liveChanged: false, draftSavedAt: null, live: null,
   }
-  return 'published'
 })
 
 // Slug helpers
@@ -57,8 +100,9 @@ function clientSlugify(s: string): string {
     .replace(/-{2,}/g, '-')
 }
 
+/** The slug of the post, or the one a new post is to get. What an open rename field has is not a slug yet. */
 const effectiveSlug = computed(() => {
-  if (isEditing.value) return slugEditing.value ? customSlug.value : slug.value
+  if (isEditing.value) return slug.value
   return slugManuallyEdited.value ? customSlug.value : clientSlugify(title.value ?? '')
 })
 
@@ -85,7 +129,11 @@ export function useEditorState() {
     body.value = post.body
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
+    blockedTime.value = post.schedule_blocked ? publishAt.value : null
+    limitedEditing.value = post.limited_editing === true
     visibility.value = post.visibility ?? 'public'
+    stored.value = { draft: post.draft, publishAt: publishAt.value, visibility: visibility.value }
+    unconfirmed.value = []
     sticky.value = post.sticky ?? false
     parentCategory.value = post.parent_category ?? null
     parentSlug.value = post.parent_slug ?? null
@@ -111,6 +159,10 @@ export function useEditorState() {
     body.value = ''
     versionNote.value = ''
     publishAt.value = null
+    blockedTime.value = null
+    stored.value = null
+    unconfirmed.value = []
+    limitedEditing.value = false
     visibility.value = 'public'
     sticky.value = false
     parentCategory.value = null
@@ -129,14 +181,14 @@ export function useEditorState() {
     // Form state
     title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
+    draft, body, versionNote, publishAt, blockedTime, stored, unconfirmed, limitedEditing, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed
-    isNew, isEditing, effectiveSlug, postStatus,
+    isNew, isEditing, effectiveSlug, postStatus, scheduleBlocked, publishTime,
     // Methods
-    clientSlugify, init, loadPost, reset,
+    clientSlugify, init, loadPost, reset, isPublic, savesItself,
   }
 }

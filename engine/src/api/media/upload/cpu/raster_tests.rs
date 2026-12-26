@@ -64,6 +64,11 @@ async fn state_with(
     project: &tempfile::TempDir,
     raster: CompilerService,
 ) -> crate::serve::AppState {
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
     let pool = sakka_db::test_support::pool().await;
     let mut state = crate::serve::test_app_state(project.path(), pool).await;
     sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
@@ -131,6 +136,20 @@ async fn an_avif_is_cleaned_by_the_worker() {
         .unwrap();
     assert_eq!(&data[..], &expected[..]);
     assert_ne!(raster.last_pid(), 0);
+}
+
+#[tokio::test]
+async fn a_valid_avif_reaches_storage_through_the_upload_route() {
+    let project = tempfile::TempDir::new().unwrap();
+    let state = Arc::new(state_with(&project, CompilerService::standalone_raster_uploads()).await);
+    let (status, body) = upload(router(state.clone()), "sample.avif", AVIF).await;
+    assert_eq!(status, StatusCode::OK, "{body:?}");
+    let row = sakka_db::media::find(&state.pool, "sample.avif")
+        .await
+        .unwrap()
+        .expect("the cleaned file should have a media entry");
+    assert_eq!(row.content_type, "image/avif");
+    assert!(project.path().join("media").join("sample.avif").is_file());
 }
 
 /// The published rav1d 1.1.0 panics inside its C API on an AV1 frame that
@@ -365,11 +384,7 @@ fn zero_png(side: u32) -> Vec<u8> {
 async fn cleaning_a_large_image_leaves_server_memory_flat() {
     const MIB: u64 = 1024 * 1024;
     let project = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::test_support::pool().await;
-    let state = Arc::new(crate::serve::test_app_state(project.path(), pool).await);
-    sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
-        .await
-        .unwrap();
+    let state = Arc::new(state_with(&project, CompilerService::standalone_raster_uploads()).await);
     let app = router(state);
 
     let written = Instant::now();

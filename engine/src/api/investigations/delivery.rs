@@ -186,7 +186,7 @@ async fn read_media(
         backend_name,
     )
     .await?;
-    let Some(claim) = claim else {
+    let Some(mut claim) = claim else {
         let mut tx = sakka_db::content_references::begin_hold(&state.pool).await?;
         let grant = owned(store::get_in(&mut tx, &hint.id).await?, &user)?;
         let unchanged = match content::media_snapshot(
@@ -217,14 +217,19 @@ async fn read_media(
         tx.commit().await.map_err(audit_error)?;
         return Err(gone());
     };
+    // This only reads, so a request that ends early leaves nothing in doubt.
+    claim.storage_confirmed();
     let result = async {
         let backend = state
             .backend(backend_name)
             .ok_or_else(|| ApiError::service_unavailable("The original file is unavailable"))?;
-        let bytes = backend.get(&filename).await.map_err(|error| {
-            tracing::warn!(%error, "Investigation original could not be read");
-            ApiError::service_unavailable("Could not read the original file. Try again.")
-        })?;
+        let bytes = backend
+            .get_sized(&filename, identity.size.map(|size| size as u64))
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "Investigation original could not be read");
+                ApiError::service_unavailable("Could not read the original file. Try again.")
+            })?;
         if bytes.len() > crate::api::media::MAX_FILE_SIZE {
             return Err(ApiError::payload_too_large("Original file exceeds 50 MB"));
         }

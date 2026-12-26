@@ -4,8 +4,9 @@ import type { PageSection } from '@/api/page-editor'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
-const props = defineProps<{ modelValue: PageSection['band']; theme: string }>()
+const props = defineProps<{ modelValue: PageSection['band']; theme: string; uploadSpace?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [PageSection['band']] }>()
 const { t } = usePageEditorI18n()
 const picking = ref(false)
@@ -40,11 +41,11 @@ function commitColor(value: string) {
       <p v-if="colorInvalid" :id="colorErrorId" role="alert" class="field-error">{{ t('invalidColor') }}</p>
     </div>
     <div class="background-image"><span>{{ t('backgroundImage') }}</span><div>
-      <img v-if="modelValue.background_image" :src="modelValue.background_image.startsWith('/') ? modelValue.background_image : `/media/${modelValue.background_image}`" alt="">
+      <MediaImage v-if="modelValue.background_image" :src="modelValue.background_image" alt="" />
       <button type="button" @click="picking = true">{{ t('chooseImage') }}</button>
       <button v-if="modelValue.background_image" type="button" @click="update('background_image', '')">{{ t('removeImage') }}</button>
     </div></div>
-    <MediaPickerModal v-if="picking" @close="picking = false" @select="update('background_image', $event.replace(/^\/?media\//, '')); picking = false" />
+    <MediaPickerModal v-if="picking" :upload-space="uploadSpace" @close="picking = false" @select="update('background_image', $event.replace(/^\/?media\//, '')); picking = false" />
   </details>
 </template>
 <style scoped>
@@ -55,5 +56,9 @@ input { width: 100%; min-width: 0; font: inherit; padding: 9px 10px; border: 1px
 .background-image > div { display: flex; flex-wrap: wrap; gap: 6px; }.field-error { margin: 0; color: var(--admin-danger, #b91c1c); }img { width: 44px; height: 44px; object-fit: cover; }
 button { min-height: 36px; padding: 6px 9px; border: 1px solid var(--admin-border); border-radius: 5px; background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
 :is(input,button,summary):focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-@container page-editor (max-width:800px) { .band > :deep(.field) { min-height: 44px; } button { min-height: 44px; }input { font-size: 16px; } }
+@container page-editor (max-width:800px) {
+  .band > :deep(.field), button, .color-field :deep(.swatch) { min-height: 44px; }
+  .color-field :deep(.swatch) { min-width: 44px; }
+  input, .color-field :deep(.hex-input) { min-height: 44px; font-size: 16px; }
+}
 </style>

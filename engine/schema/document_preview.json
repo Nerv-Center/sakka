@@ -26,6 +26,10 @@
       "format": "uint64",
       "minimum": 0
     },
+    "pageBusy": {
+      "description": "The page was left out because no preview slot was free.",
+      "type": "boolean"
+    },
     "pageUrl": {
       "type": [
         "string",
@@ -39,6 +43,7 @@
     "dependencyKey",
     "html",
     "pageUrl",
+    "pageBusy",
     "diagnostics"
   ],
   "$defs": {

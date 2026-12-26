@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::Extension;
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
 use crate::api::upload_allowance_handler::UploadAllowance;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_db::media::upload_limits::Allowance;
 
@@ -20,6 +22,8 @@ pub struct UserEntry {
     pub id: i64,
     pub username: String,
     pub role: String,
+    pub disabled: bool,
+    pub can_change_access: bool,
     pub display_name: Option<String>,
     pub email: Option<String>,
     pub created_at: i64,
@@ -36,11 +40,14 @@ impl UserEntry {
         providers: Vec<String>,
         upload_used_bytes: u64,
         upload_allowance: UploadAllowance,
+        can_change_access: bool,
     ) -> Self {
         UserEntry {
             id: r.id,
             username: r.username,
             role: r.role,
+            disabled: r.disabled,
+            can_change_access,
             display_name: r.display_name,
             email: r.email,
             created_at: r.created_at,
@@ -49,6 +56,35 @@ impl UserEntry {
             upload_used_bytes,
             upload_allowance,
         }
+    }
+}
+
+struct AccessCapabilities {
+    actor_id: i64,
+    operator_ids: HashSet<i64>,
+    enabled_admins: i64,
+}
+
+impl AccessCapabilities {
+    async fn load(pool: &sakka_db::Pool, actor_id: i64) -> Result<Self, ApiError> {
+        let operator_ids = sakka_db::operators::list(pool)
+            .await?
+            .into_iter()
+            .map(|operator| operator.user_id)
+            .collect();
+        let enabled_admins = sakka_db::users::count_admins(pool).await?;
+        Ok(Self {
+            actor_id,
+            operator_ids,
+            enabled_admins,
+        })
+    }
+
+    fn can_change(&self, user: &sakka_db::users::UserRow) -> bool {
+        user.id != self.actor_id
+            && (!self.operator_ids.contains(&user.id)
+                || (self.actor_id != 0 && self.operator_ids.contains(&self.actor_id)))
+            && (user.disabled || user.role != "admin" || self.enabled_admins > 1)
     }
 }
 
@@ -68,11 +104,13 @@ pub struct UserListResponse {
 /// `GET /api/admin/users[?limit=100&offset=0]`
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<UserListResponse>, ApiError> {
     let (limit, offset) = clamp_page(query.limit, query.offset, 100, 500);
     let rows = sakka_db::users::list_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::users::count(&state.pool).await?;
+    let access = AccessCapabilities::load(&state.pool, auth_user.id).await?;
     let user_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut providers_map = sakka_db::oidc::providers_for_users(&state.pool, &user_ids).await?;
     let used_map = sakka_db::media::upload_limits::used_by(&state.pool, &user_ids).await?;
@@ -85,6 +123,7 @@ pub async fn list(
         users: rows
             .into_iter()
             .map(|r| {
+                let can_change_access = access.can_change(&r);
                 let providers = providers_map.remove(&r.id).unwrap_or_default();
                 let upload_used_bytes = used_map.get(&r.id).copied().unwrap_or_default();
                 let upload_allowance = allowance_map
@@ -96,6 +135,7 @@ pub async fn list(
                     providers,
                     upload_used_bytes,
                     UploadAllowance::from(upload_allowance),
+                    can_change_access,
                 )
             })
             .collect(),
@@ -182,13 +222,66 @@ pub async fn update_role(
         .collect();
     let upload_used_bytes = sakka_db::media::upload_limits::used_by_user(&state.pool, id).await?;
     let upload_allowance = sakka_db::media::upload_limits::allowance(&state.pool, id).await?;
+    let can_change_access = AccessCapabilities::load(&state.pool, actor_id)
+        .await?
+        .can_change(&user);
 
     Ok(Json(UserEntry::from_row(
         user,
         providers,
         upload_used_bytes,
         UploadAllowance::from(upload_allowance),
+        can_change_access,
     )))
+}
+
+// An untagged struct variant restricts Serde to object input for this request.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum UpdateAccess {
+    Object { disabled: bool },
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct UserAccess {
+    pub id: i64,
+    pub disabled: bool,
+}
+
+/// `PATCH /api/admin/users/{id}/access`
+pub async fn update_access(
+    State(state): State<Arc<AppState>>,
+    authority: WriteAuthority,
+    Path(id): Path<i64>,
+    Json(UpdateAccess::Object { disabled }): Json<UpdateAccess>,
+) -> Result<Json<UserAccess>, ApiError> {
+    use sakka_db::users::AccessUpdate;
+
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    crate::api::operator_access::protect_account(&state.pool, authority.user(), id).await?;
+
+    let pool = state.pool.clone();
+    let outcome = state
+        .session_cache
+        .revoke_user_after(id, async move {
+            sakka_db::users::set_disabled_authorized(&pool, id, disabled, authority.actor()).await
+        })
+        .await?;
+
+    match outcome {
+        AccessUpdate::Applied | AccessUpdate::Unchanged => Ok(Json(UserAccess { id, disabled })),
+        AccessUpdate::NotFound => Err(ApiError::not_found(format!("User {id} not found"))),
+        AccessUpdate::SelfDisable => Err(ApiError::bad_request("Cannot disable your own account")),
+        AccessUpdate::LastAdmin => Err(ApiError::bad_request("Cannot disable the last admin")),
+        AccessUpdate::CredentialRevoked => Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        AccessUpdate::AuthorityRevoked => {
+            Err(ApiError::forbidden("Administrator permission required"))
+        }
+    }
 }
 
 /// `DELETE /api/admin/users/:id`
@@ -257,8 +350,6 @@ pub async fn delete(
             return Err(ApiError::forbidden("Administrator permission required"));
         }
     }
-    // Cascade: remove any space-level permissions for the deleted user.
-    let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
     Ok(Json(DeletedId { deleted: id }))
 }

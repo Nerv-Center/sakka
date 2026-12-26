@@ -20,7 +20,7 @@ beforeEach(() => {
   api.publishSpaceNavigation.mockResolvedValue({ id: 'job', revision: 2, status: 'succeeded' })
   api.previewSpaceNavigation.mockResolvedValue({ token: 'preview' })
 })
-afterEach(() => vi.clearAllMocks())
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 const render = () => mount(SpaceNavigationSurface, { props: { scope, canCustomize: true }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { DestinationField: true, DestinationPicker: true } } })
 it('saves and publishes scoped navigation independently of later edits', async () => {
   const wrapper = render()
@@ -46,5 +46,26 @@ it('retains edits after a permission denial and locks the workspace', async () =
     await wrapper.setProps({ canCustomize: false })
     expect(wrapper.get('input').element.value).toBe('Keep this label')
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
+  } finally { wrapper.unmount() }
+})
+it('keeps one preview in flight and then sends only the newest menu', async () => {
+  vi.useFakeTimers()
+  const answers: ((value: { token: string }) => void)[] = []
+  api.previewSpaceNavigation.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+  const wrapper = render()
+  try {
+    await vi.advanceTimersByTimeAsync(450)
+    expect(api.previewSpaceNavigation).toHaveBeenCalledTimes(1)
+    for (const label of ['Second', 'Third']) {
+      await wrapper.get('input').setValue(label)
+      await vi.advanceTimersByTimeAsync(450)
+    }
+    expect(api.previewSpaceNavigation).toHaveBeenCalledTimes(1)
+    answers[0]!({ token: 'stale' }); await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(api.previewSpaceNavigation).toHaveBeenCalledTimes(2)
+    expect(api.previewSpaceNavigation.mock.calls[1]![1].menus.header[0].label).toBe('Third')
+    answers[1]!({ token: 'current' }); await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.get('iframe').attributes('src')).toBe('/api/preview/html/current')
   } finally { wrapper.unmount() }
 })

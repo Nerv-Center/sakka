@@ -2,7 +2,7 @@ import { API_BASE, request } from './http-request'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   MovePost,
-  PostInfo, CreatePost, UpdatePost, BacklinkRef,
+  PostInfo, SavedPost, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
   TrashedPost,
   TagInfo,
@@ -73,6 +73,7 @@ import {
   DeletedId as DeletedIdSchema,
   PostEntry as PostEntrySchema, type PostEntry,
   PostInfo as PostInfoSchema,
+  SavedPost as SavedPostSchema,
   BacklinkRef as BacklinkRefSchema,
   ContributorsResponse as ContributorsResponseSchema,
   TrashedPost as TrashedPostSchema,
@@ -81,7 +82,6 @@ import {
   ThemeInfo as ThemeInfoSchema,
   ThemeFile as ThemeFileSchema,
   ThemeFileContent as ThemeFileContentSchema,
-  ThemeManifest as ThemeManifestSchema,
   ThemeTokens as ThemeTokensSchema,
   ThemeStructure as ThemeStructureSchema,
   ThemeOverrides as ThemeOverridesSchema,
@@ -91,8 +91,6 @@ import {
   ScopedValueResponse as ScopedValueResponseSchema,
   SavedPath as SavedPathSchema,
   CardStyleInfo as CardStyleInfoSchema,
-  CardPayload as CardPayloadSchema,
-  SectionPayload as SectionPayloadSchema,
   OkKeyResponse as OkKeyResponseSchema,
   ComponentInfo as ComponentInfoSchema,
   ComponentConfigState as ComponentConfigStateSchema,
@@ -383,11 +381,11 @@ export function updatePost(
   category: string,
   slug: string,
   data: UpdatePost,
-): Promise<PostInfo> {
+): Promise<SavedPost> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  }, PostInfoSchema)
+  }, SavedPostSchema)
 }
 
 export function deletePost(
@@ -670,10 +668,6 @@ export interface ThemeTokens {
 /** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
 export type ThemeScope = 'default' | 'homepage' | `space.${string}`
 
-export function getThemeManifest(theme: string): Promise<ThemeManifest> {
-  return request(`/themes/${e(theme)}/manifest`, {}, ThemeManifestSchema)
-}
-
 export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {}, ThemeTokensSchema)
 }
@@ -819,6 +813,12 @@ export function getSettings(): Promise<SettingsResponse> {
 export interface ScopeSettings {
   values: unknown
   secrets_set?: Record<string, boolean> | null
+  /** Space settings reads only: what making the space private would change. */
+  private_change?: {
+    leaves_s3: boolean
+    private_uploads_refused: boolean
+    s3_files: number
+  } | null
 }
 
 /** A scoped PATCH response, and GET /settings/instance: the re-read scope,
@@ -1559,9 +1559,6 @@ export interface OkKeyResponse {
   key: string
 }
 
-export const getCard = (theme: string, key: string): Promise<CardPayload> =>
-  request(`/themes/${e(theme)}/cards/${e(key)}`, {}, CardPayloadSchema)
-
 export const putCard = (theme: string, key: string, body: CardPayload): Promise<OkKeyResponse> =>
   request(
     `/themes/${e(theme)}/cards/${e(key)}`,
@@ -1608,9 +1605,6 @@ export async function cardPreview(
 }
 
 // --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
-
-export const getSection = (theme: string, key: string): Promise<SectionPayload> =>
-  request(`/themes/${e(theme)}/sections/${e(key)}`, {}, SectionPayloadSchema)
 
 export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
   request(

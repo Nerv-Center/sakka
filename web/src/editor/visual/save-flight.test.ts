@@ -478,3 +478,51 @@ it('maps an ended session to signed_out, not an unknown transport outcome, and k
   expect(handler.state().pending).toBeUndefined()
   expect((await recovery.readRecovery(key)).record).toEqual({ version: 1, baseRevision: '11', snapshot: session.snapshot() })
 })
+
+/** A server that answers each attempt in turn: `lost` gives no answer, `ended` finds the session ended, `stored` confirms. */
+function answering(options: ReturnType<typeof setup>['options'], ...replies: ('lost' | 'ended' | 'stored')[]) {
+  const sent: string[] = []
+  const transport = async (flight: SaveFlight) => {
+    const reply = replies[sent.push(flight.requestId) - 1]
+    if (reply === 'lost') throw new TypeError('Failed to fetch')
+    if (reply === 'ended') throw Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 })
+    return response(flight)
+  }
+  return { sent, options: { ...options, transport } }
+}
+
+it('keeps a request that may have been stored when its retry finds the session ended', async () => {
+  const { sent, options } = answering(setup().options, 'lost', 'ended', 'stored')
+  const handler = createSaveFlightHandler(options)
+  expect(await handler.save(firstId)).toMatchObject({ code: 'transport', saved: 'unknown' })
+  expect(await handler.retry()).toMatchObject({ code: 'signed_out', saved: 'unknown' })
+  expect(handler.state().pending?.requestId).toBe(firstId)
+  expect(await handler.retry()).toMatchObject({ kind: 'saved' })
+  expect(sent).toEqual([firstId, firstId, firstId])
+})
+
+it('keeps a request left by an earlier visit when the session has ended', async () => {
+  const { sent, options } = answering(setup().options, 'lost', 'ended', 'stored')
+  await createSaveFlightHandler(options).save(firstId)
+  const later = createSaveFlightHandler(options)
+  expect(await later.resume()).toMatchObject({ code: 'signed_out', saved: 'unknown' })
+  expect(await later.retry()).toMatchObject({ kind: 'saved' })
+  expect(sent).toEqual([firstId, firstId, firstId])
+})
+
+it('releases a new request that finds the session ended after an earlier one was stored', async () => {
+  const { options } = answering(setup().options, 'lost', 'stored', 'ended')
+  const handler = createSaveFlightHandler(options)
+  await handler.save(firstId); await handler.retry(); edit(options.session)
+  expect(await handler.save(secondId)).toMatchObject({ code: 'signed_out', saved: false })
+  expect(handler.state().pending).toBeUndefined()
+})
+
+it('sends the text of the moment of the save, not text typed while it reads the browser copy', async () => {
+  const { handler, calls, next, session } = setup()
+  const pending = handler.save(firstId); edit(session)
+  const flight = await posted(calls)
+  expect(flight.requested).toMatchObject({ revision: 0, document: { body: 'a\r\n😀b' } })
+  next.resolve(response(flight))
+  expect(await pending).toMatchObject({ kind: 'saved', ack: { localRevision: 0, dirty: true } })
+})

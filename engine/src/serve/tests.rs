@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn cms_policy_allows_blob_previews_without_allowing_blob_scripts_or_frames() {
     let mut response = axum::response::Html("<main>Admin</main>").into_response();
-    crate::serve::policy::apply_cms_headers(&mut response);
+    crate::serve::policy::apply_cms_headers(&mut response, "");
     apply_security_headers(&mut response, &site_default_headers());
     let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
         .to_str()
@@ -24,7 +24,7 @@ fn cms_policy_allows_blob_previews_without_allowing_blob_scripts_or_frames() {
         "// asset",
     )
         .into_response();
-    crate::serve::policy::apply_cms_headers(&mut asset);
+    crate::serve::policy::apply_cms_headers(&mut asset, "");
     assert!(
         !asset
             .headers()
@@ -321,7 +321,7 @@ fn cms_parser_worker_can_compile_wasm_without_relaxing_document_or_javascript_ev
         );
     }
     let mut fallback = axum::response::Html("<main>Admin</main>").into_response();
-    crate::serve::policy::apply_cms_headers(&mut fallback);
+    crate::serve::policy::apply_cms_headers(&mut fallback, "");
     crate::serve::policy::apply_parser_worker_headers(
         "assets/syntax-worker-missing.js",
         &mut fallback,

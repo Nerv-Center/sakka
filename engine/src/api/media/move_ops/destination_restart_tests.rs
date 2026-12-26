@@ -108,6 +108,159 @@ async fn a_saved_destination_the_server_has_not_loaded_answers_409() {
 }
 
 #[tokio::test]
+async fn migration_refuses_a_running_client_removed_from_the_saved_config() {
+    assert_archive_migration_refused(false).await;
+}
+
+#[tokio::test]
+async fn migration_recovers_an_uncommitted_archive_addition_before_copying() {
+    assert_archive_migration_refused(true).await;
+}
+
+async fn assert_archive_migration_refused(pending: bool) {
+    let (tmp, pool, state, admin) = setup_loaded_archive().await;
+    let path = tmp.path().join("sakka.toml");
+    let both = std::fs::read(&path).unwrap();
+    std::fs::write(
+        &path,
+        "title = 'Test'\nbase_url = 'http://localhost'\n[media.backends.local]\ntype = 'local'\n",
+    )
+    .unwrap();
+    let committed = std::fs::read(&path).unwrap();
+    if pending {
+        crate::mutation_store::test_support::leave_pending_settings(tmp.path(), &both);
+        assert_eq!(std::fs::read(&path).unwrap(), both);
+    }
+
+    let result = migrate(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: admin,
+            username: "restart-migration-admin".into(),
+            role: "admin".into(),
+        }),
+        crate::api::media::test_session_headers(&pool, admin).await,
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "archive".into(),
+            filenames: vec!["restart-canary.png".into()],
+            delete_source: true,
+            dry_run: false,
+        }),
+    )
+    .await;
+    assert!(matches!(result, Err(error) if error.status() == StatusCode::CONFLICT));
+    assert_eq!(std::fs::read(&path).unwrap(), committed);
+    assert_eq!(
+        state
+            .backend("local")
+            .unwrap()
+            .get("restart-canary.png")
+            .await
+            .unwrap(),
+        b"restart canary"
+    );
+    assert!(
+        state
+            .backend("archive")
+            .unwrap()
+            .get("restart-canary.png")
+            .await
+            .is_err()
+    );
+    let row = sakka_db::media::find(&pool, "restart-canary.png")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.backend, "local");
+}
+
+async fn setup_loaded_archive() -> (tempfile::TempDir, sakka_db::Pool, Arc<AppState>, i64) {
+    let (tmp, pool, mut state, admin) = setup().await;
+    let state_mut = Arc::get_mut(&mut state).unwrap();
+    let loaded = crate::site_config::load(tmp.path()).await.unwrap();
+    state_mut.startup_media_backends = MediaBackendDefinitions::read(&loaded.media);
+    state_mut.media_backends.insert(
+        "archive".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("archive"),
+        )),
+    );
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        "0",
+    )
+    .await
+    .unwrap();
+    (tmp, pool, state, admin)
+}
+
+#[tokio::test]
+async fn migration_holds_both_backends_before_metadata_publication() {
+    let (tmp, pool, state, admin) = setup_loaded_archive().await;
+    let username = "restart-migration-admin";
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("media-migrate-metadata", username);
+    let request = tokio::spawn(migrate(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: admin,
+            username: username.into(),
+            role: "admin".into(),
+        }),
+        crate::api::media::test_session_headers(&pool, admin).await,
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "archive".into(),
+            filenames: vec!["restart-canary.png".into()],
+            delete_source: true,
+            dry_run: false,
+        }),
+    ));
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, started)
+        .await
+        .expect("migration must reach the metadata pause")
+        .unwrap();
+    let row = sakka_db::media::find(&pool, "restart-canary.png")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.backend, "local");
+    assert_eq!(
+        state
+            .backend("archive")
+            .unwrap()
+            .get("restart-canary.png")
+            .await
+            .unwrap(),
+        b"restart canary"
+    );
+    for name in ["archive", "local"] {
+        assert!(
+            matches!(
+                DestinationLease::exclusive(tmp.path(), name).await,
+                Err(error) if error.status() == StatusCode::CONFLICT
+            ),
+            "{name}"
+        );
+    }
+    resume.send(()).unwrap();
+    let reply = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, request)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(reply.body.migrated, 1);
+    for name in ["archive", "local"] {
+        assert!(
+            DestinationLease::exclusive(tmp.path(), name).await.is_ok(),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_unknown_destination_keeps_the_not_found_answer() {
     let (_tmp, pool, state, admin) = setup().await;
     let Err(error) = migrate(
