@@ -4,7 +4,7 @@ import { createPost, updatePost, deletePost, getPost } from '@/api/client'
 import { HttpError, SignedOutError } from '@/api/http-error'
 import i18n from '@/i18n'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
-import { hasMoreReaders, isSamePublication, mayRepeatAutomatically, maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
+import { isSamePublication, mayRepeatAutomatically, maySendAgain, prepare, refusal, type PostState, type SaveRequest } from '@/editor/post-state'
 import { toErrorMessage } from '@/utils/error'
 import { isPublicationDateValid } from '@/utils/publication-date'
 import { useAuth } from './useAuth'
@@ -92,8 +92,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   let unsavedReason: { shown: string, rest: string } | null = null
   /** What a button that got no answer asked for, and the error it left in `error`. */
   let unanswered: { asked: PostState, shown: string } | null = null
-  /** A save was refused because more people can read the post by now. No automatic save gives them the text before a button does. */
-  let waitsForButton = false
+  /**
+   * What the post was before a change after which an automatic save would give the text to more people, or null. While it is set,
+   * only a button saves: no automatic save, and no new address takes unsaved text along.
+   */
+  let stateBeforeWait: PostState | null = null
   /** A save got no answer since the last one that was stored, so the server may have another text than the form. */
   const isUnsure = ref(false)
   /** The form of a save without an answer that may have closed the post to this administrator, or null. */
@@ -176,6 +179,23 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
 
   const prepared = (request: SaveRequest) => prepare(readEditorForm(opts), request, opts.blockedTime.value, opts.limitedEditing.value)
 
+  /** Says what the request did not do because the post had changed from `from` to `to`. */
+  function showRefusal(request: SaveRequest, from: PostState | null, to: PostState | null) {
+    const reasons = refusal(request, from, to, opts.savesItself(), opts.isDirty.value || isUnsure.value).map(key => i18n.global.t(`editor.${key}`))
+    const message = reasons.join(' ')
+    autosaveError.value = request.isAutomatic ? message : ''
+    if (request.isAutomatic) return
+    opts.error.value = message
+    unsavedReason = { shown: message, rest: reasons[0]! }
+  }
+
+  /** Says that an automatic save did not run, in addition to an error that does not say so. */
+  function showUnsaved(before: PostState) {
+    const unsaved = i18n.global.t('editor.changesNotSaved')
+    if (!opts.error.value) showRefusal({ isAutomatic: true }, before, storedState())
+    else if (!opts.error.value.includes(unsaved)) autosaveError.value = unsaved
+  }
+
   /**
    * Saves the post, which must have the state this editor knows. When it has another one by now, the save is carried out
    * all the same if that changes nothing the user has not seen; otherwise it fails, and the form shows the new state.
@@ -196,7 +216,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     opts.draftAutosave.persistDraft()
     let known: PostState | null = null, now: PostState | null = null
     try {
-      const first = prepared(request)
+      const first = prepared(request), automatic = prepared({ isAutomatic: true })
       try { return await send(first, request) } catch (e: unknown) {
         if (!hasChanged(e) || !stillCurrent()) throw e
         const choseVisibility = isChanged('visibility')
@@ -205,33 +225,27 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         if (!stillCurrent()) return
         known = before
         now = storedState()
-        if (!known || !now || missingReason.value !== null) throw e
-        const next = prepared(request)
-        const mayRepeat = request.isAutomatic
-          ? mayRepeatAutomatically(first, known, next, now, unanswered?.asked ?? null)
-          : maySendAgain(request, first, known, now, choseVisibility)
-        if (!mayRepeat) {
-          waitsForButton = request.isAutomatic || hasMoreReaders(now, known)
+        if (!known || !now) throw e
+        const maySaveItself = mayRepeatAutomatically(automatic, known, prepared({ isAutomatic: true }), now, unanswered?.asked ?? null)
+        const mayRepeat = request.isAutomatic ? maySaveItself : maySendAgain(request, first, known, now, choseVisibility)
+        if (missingReason.value !== null || !mayRepeat) {
+          if (!maySaveItself) stateBeforeWait ??= known
           throw e
         }
         known = now = null
-        return await send(next, request)
+        return await send(prepared(request), request)
       }
     } catch (e: unknown) {
       if (stillCurrent()) {
         saveFailed.value = true
-        postChanged.value = hasChanged(e)
-        if (postChanged.value) refusedByChange.value = true
-        const reasons = hasChanged(e)
-          ? refusal(request, known, now, opts.savesItself(), opts.isDirty.value || isUnsure.value).map(key => i18n.global.t(`editor.${key}`))
-          : [toErrorMessage(e, 'Save failed')]
-        const message = reasons.join(' ')
-        if (request.isAutomatic) autosaveError.value = message
+        if (hasChanged(e)) {
+          postChanged.value = refusedByChange.value = true
+          showRefusal(request, known, now)
+        } else if (request.isAutomatic) autosaveError.value = toErrorMessage(e, 'Save failed')
         else {
-          opts.error.value = message
+          opts.error.value = toErrorMessage(e, 'Save failed')
           const onlySaves = !request.asked && !request.renameTo && (!request.action || request.action === 'draft')
-          if (hasChanged(e)) unsavedReason = { shown: message, rest: reasons[0]! }
-          else if (onlySaves) unsavedReason = { shown: message, rest: '' }
+          if (onlySaves) unsavedReason = { shown: opts.error.value, rest: '' }
         }
       }
     } finally {
@@ -298,7 +312,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
     const saved: StoredState = { draft: result.draft, publishAt: result.publish_at ?? null, visibility: result.visibility }
     // Never overwrite later edits.
     takeState(saved, key => opts[key].value === before[key])
-    isUnsure.value = refusedByChange.value = waitsForButton = false
+    isUnsure.value = refusedByChange.value = false
+    stateBeforeWait = null
     if (unsavedReason?.shown === opts.error.value) opts.error.value = unsavedReason.rest
     unsavedReason = unanswered = null
     Object.assign(sent, saved)
@@ -340,7 +355,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   async function save(request?: SaveRequest) {
-    if (pendingSave || pendingRelease || (request?.isAutomatic && waitsForButton)) return
+    if (pendingSave || pendingRelease) return
+    if (request?.isAutomatic && stateBeforeWait) return showUnsaved(stateBeforeWait)
     leaving = false
     try {
       const target = await run(request)
@@ -355,15 +371,19 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
 
   /**
    * Publishes a post that a publish time hides, or gives it another time. Text that is not saved yet is saved first;
-   * when that fails, the post stays as it is.
+   * when that fails, the post stays as it is. It also stays when a save that was still running finds that the post has
+   * changed: the button asked for what the form showed.
    */
   async function release(action: 'publish' | 'schedule', time?: string) {
     if ((!canSave.value && !pendingSave) || pendingRelease) return
     leaving = false
     releasing.value = true
     let target: RouteLocationRaw | undefined
+    const shown = storedState(), visibility = opts.visibility.value, waits = pendingSave !== null
     pendingRelease = (async () => {
       while (pendingSave) await pendingSave
+      if (disposed) return
+      if (waits && (postChanged.value || opts.visibility.value !== visibility)) return showRefusal({ action }, shown, storedState())
       const space = opts.selectedSpace.value, category = opts.selectedCategory.value, slug = opts.slug.value
       if (opts.isDirty.value) {
         target = await run({ asked: { action, draft: false, publishAt: time ?? null, visibility: opts.visibility.value } })
@@ -393,7 +413,9 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       opts.error.value = i18n.global.t(`editor.tabStrip.missing.${missingReason.value}`)
       return
     }
-    await save({ ...draftSave(), renameTo: newSlug })
+    const request = { ...draftSave(), renameTo: newSlug }
+    if (stateBeforeWait && opts.isDirty.value) return showRefusal(request, stateBeforeWait, storedState())
+    await save(request)
   }
 
   async function prepareToLeave() {

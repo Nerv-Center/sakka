@@ -76,6 +76,18 @@ function loseAnswer() {
 }
 /** The next request does not reach the server. */
 const loseRequest = () => { updatePost.mockRejectedValueOnce(new TypeError('Failed to fetch')) }
+/** Starts the automatic save of the title, which gets its answer when the returned function is called. */
+async function holdSave(title: string) {
+  let answer!: () => void
+  updatePost.mockImplementationOnce(async (...request: Parameters<PostServer['update']>) => {
+    await new Promise<void>(resolve => { answer = resolve })
+    return server.update(...request)
+  })
+  state.title.value = title
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(500)
+  return async () => { answer(); await flushPromises() }
+}
 const form = () => ({ draft: state.draft.value, publish_at: state.publishAt.value, visibility: state.visibility.value })
 const onServer = () => ({ draft: server.post.draft, publish_at: server.post.publish_at ?? null, visibility: server.post.visibility })
 const UNSAVED = 'Your changes are not saved yet.'
@@ -515,10 +527,12 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     expect([server.post.title, server.post.visibility, editor.saveState.value]).toEqual(['One', 'public', 'saved'])
   })
 
-  it('does not make a page public that somebody published as private while the user chose public for the draft', async () => {
+  it.each([['the automatic save', () => {}], ['Ctrl+S', press]])('does not make a page public after %s that somebody published as private while the user chose public for the draft', async (_, act) => {
     await open(space, { draft: true, visibility: 'private' })
     server.post.draft = false
     state.visibility.value = 'public'
+    await flushPromises()
+    act()
     await flushPromises()
     await save(space)
     expect([onServer(), editor.saveState.value]).toEqual([{ draft: false, publish_at: null, visibility: 'private' }, 'error'])
@@ -526,6 +540,78 @@ describe.each(['notes', 'wiki'])('a page in %s, which saves by itself,', space =
     await flushPromises()
     expect([onServer().visibility, editor.saveState.value]).toEqual(['public', 'saved'])
   })
+
+  it('waits for a press although the title was empty when the save was refused', async () => {
+    await open(space, { draft: true })
+    const answer = await holdSave('One')
+    server.post.draft = false
+    state.title.value = ''
+    await answer()
+    expect([updatePost.mock.calls.length, editor.errors.value]).toEqual([1, [CHANGED]])
+    await type('Two', space)
+    expect([updatePost.mock.calls.length, server.post.title, editor.errors.value]).toEqual([1, 'Due', [CHANGED]])
+  })
+
+  const schedule = () => { editor.scheduleTime.value = '2099-05-05T10:00'; editor.confirmSchedule() }
+  it.each<[string, Record<string, unknown>, Partial<PostFull>, () => unknown, string, string]>([
+    ['a new slug', { draft: true }, { draft: false }, () => editor.handleSlugRename('due-soon'), 'Due', `${NOT_RENAMED} ${UNSAVED}`],
+    ['Publish now', { publish_at: later, visibility: 'private' }, { publish_at: undefined, visibility: 'public' }, () => editor.requestPublish(), 'Due', CHANGED],
+    ['Publish now on a page that is still scheduled', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, () => editor.requestPublish(), 'One', NOT_PUBLISHED],
+    ['Schedule', { publish_at: later, visibility: 'private' }, { visibility: 'public' }, schedule, 'One', NOT_SCHEDULED],
+  ])('does not do %s that was pressed during the save which found more readers', async (_, before, now, act, title, message) => {
+    await open(space, before)
+    const answer = await holdSave('One')
+    Object.assign(server.post, now)
+    const changed = onServer()
+    void act()
+    await answer()
+    expect([server.post.title, server.post.slug, onServer(), editor.errors.value]).toEqual([title, 'due', changed, [message]])
+  })
+
+  it.each([['a new slug', () => editor.handleSlugRename('due-soon'), NOT_RENAMED], ['Schedule', schedule, NOT_SCHEDULED]])('says that text is not saved which was typed after %s was refused', async (_, act, message) => {
+    await open(space, { publish_at: later })
+    delete server.post.publish_at
+    await act()
+    await flushPromises()
+    expect(editor.errors.value).toEqual([message])
+    await type('One', space)
+    expect([server.post.title, editor.errors.value]).toEqual(['Due', [message, UNSAVED]])
+    for (const shown of [message, UNSAVED]) editor.dismissError(shown)
+    await type('Two', space)
+    expect([server.post.title, editor.errors.value]).toEqual(['Due', [CHANGED]])
+    press()
+    await flushPromises()
+    expect([server.post.title, editor.errors.value]).toEqual(['Two', []])
+  })
+
+  it('forgets what a Publish now without an answer asked for once a later save is stored', async () => {
+    await open(space, { publish_at: later })
+    loseRequest()
+    editor.requestPublish()
+    await flushPromises()
+    await type('One', space)
+    delete server.post.publish_at
+    await type('Two', space)
+    expect([server.post.title, editor.errors.value.at(-1)]).toEqual(['One', UNSAVED])
+  })
+})
+
+it.each([['blog', 'This article has been published in the meantime and its slug was not renamed.'], ['notes', NOT_RENAMED], ['wiki', NOT_RENAMED]])('gives a page in %s that was published meanwhile a new slug only once its text is saved', async (space, message) => {
+  await open(space, { draft: true })
+  server.post.draft = false
+  state.title.value = 'One'
+  await flushPromises()
+  for (let time = 0; time < 2; time++) {
+    await editor.handleSlugRename('due-soon')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect([server.post.title, server.post.slug, editor.errors.value]).toEqual(['Due', 'due', [`${message} ${UNSAVED}`]])
+  }
+  press()
+  await flushPromises()
+  await editor.handleSlugRename('due-soon')
+  await flushPromises()
+  expect([server.post.title, server.post.slug, editor.errors.value]).toEqual(['One', 'due-soon', []])
 })
 
 it('takes a page that somebody else scheduled for the same time as scheduled', async () => {

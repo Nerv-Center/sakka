@@ -58,20 +58,20 @@ export function prepare(before: EditorForm, { action, newTime }: SaveRequest, bl
 
 type Prepared = Pick<ReturnType<typeof prepare>, 'endsBlock'> & { sent: StoredState }
 
-const VISIBILITIES = ['private', 'unlisted', 'public']
+const VISIBILITIES = ['private', 'unlisted', 'public'], EVERYBODY = VISIBILITIES.indexOf('public')
 
 /** Whether the post `now` is no draft, and is or will be readable by more people than with the visibility that was `known`. */
 function isMoreVisible(now: PostState, known: PostState): boolean {
   return !now.draft && VISIBILITIES.indexOf(now.visibility) > VISIBILITIES.indexOf(known.visibility)
 }
 
-/** Who can read the post: 0 as long as it is not published, or private, 1 everybody with its link, 2 everybody. */
+/** How far the post reaches, as an index of `VISIBILITIES`. One that is not published reaches nobody, as a private one. */
 function readership(state: PostState): number {
   return state.draft || state.isBlocked || dueTime(state) !== null ? 0 : VISIBILITIES.indexOf(state.visibility)
 }
 
 /** Whether more people can read the post `now` than when it was `known`. */
-export function hasMoreReaders(now: PostState, known: PostState): boolean {
+function hasMoreReaders(now: PostState, known: PostState): boolean {
   return readership(now) > readership(known)
 }
 
@@ -81,9 +81,9 @@ function outcome({ sent, endsBlock }: Prepared, state: PostState): PostState {
 }
 
 /**
- * Whether an automatic save that was refused because the post had changed from `known` to `now` may go out again as `next`.
- * It may not give the text to more people than the refused one would have, or than `asked`, which is what the last button
- * asked for when it got no answer.
+ * Whether the automatic save may go out as `next` after the post had changed from `known` to `now`. It may not give the text to
+ * more people than `first`, the automatic save before that, would have, or than `asked`, which is what the last button asked for
+ * when it got no answer.
  */
 export function mayRepeatAutomatically(first: Prepared, known: PostState, next: Prepared, now: PostState, asked: PostState | null): boolean {
   const result = outcome(next, now)
@@ -104,7 +104,7 @@ export function maySendAgain(request: SaveRequest, { sent, endsBlock }: Prepared
 }
 
 function isPublic(state: PostState): boolean {
-  return readership(state) === 2
+  return readership(state) === EVERYBODY
 }
 
 export type Refusal = 'publishedMeanwhile' | 'publishedNotScheduled' | 'publishedNotRenamed' |
