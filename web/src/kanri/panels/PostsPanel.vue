@@ -319,7 +319,8 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
     const idx = list.value.findIndex(p => postKey(p) === key)
     // Single-post responses use Unix seconds; list responses use DB milliseconds.
     // Preserve the list's unit when merging the update response.
-    if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated }
+    // The answer can have the visibility of an old public version, and a quick edit does not change it.
+    if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated, visibility: list.value[idx]!.visibility }
   }
   await refreshStatus(key, data.draft === false)
 }

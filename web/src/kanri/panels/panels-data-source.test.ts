@@ -249,6 +249,18 @@ describe('PostsPanel row state after a quick edit', () => {
     expect([row.draft, row.visibility, row.status.state]).toEqual([true, 'public', 'draft'])
   })
 
+  it('keeps the visibility of a row when the lists cannot be read', async () => {
+    const listed = { ...post('edited', true), visibility: 'public', status: status('draft') }
+    vi.mocked(listSpacePosts).mockResolvedValueOnce([listed] as never).mockRejectedValue(new Error('Offline'))
+    vi.mocked(updatePost).mockResolvedValue({ ...post('edited', true), visibility: 'private' } as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const table = w.findComponent({ name: 'PostTable' })
+    await table.props('savePost')(listed, { title: 'Edited' })
+    await flushPromises()
+    expect(table.props('posts')[0].visibility).toBe('public')
+  })
+
   it.each([
     ['published while the lists still have it as a draft', { draft: false }, 'published', false],
     ['a draft after an edit that did not publish it', { title: 'Edited' }, 'draft', true],
