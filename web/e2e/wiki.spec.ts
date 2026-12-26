@@ -128,9 +128,8 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('wiki space loads WikiPageHead and suppresses publish chrome', async ({ page }) => {
     await cleanupWikiPosts()
 
-    // Navigate to a new wiki page URL — slug doesn't exist yet, the Typst editor
-    // drops into new-post mode.
-    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/intro`)
+    // The address of a category opens a new page in it.
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general`)
 
     // WikiPageHead renders, not NoteHead or ManuscriptHead.
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
@@ -157,7 +156,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('typing and autosave round-trips with draft=false', async ({ page }) => {
     await cleanupWikiPosts()
 
-    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/sessions`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
 
     // Click the title and set it.
@@ -188,9 +187,19 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
     expect(post.draft).toBe(false)
 
     // Reload and confirm UI reflects the saved state.
+    await expect(page).toHaveURL(new RegExp(`/_kanri/write/${SPACE_SLUG}/general/sessions$`))
     await page.reload()
     await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Sessions', { timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('sakka_session', { timeout: 5_000 })
+  })
+
+  test('the address of a missing page says so and creates nothing', async ({ page }) => {
+    await cleanupWikiPosts()
+
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/sessions`)
+    await expect(page.getByRole('alert')).toHaveText('Post not found', { timeout: 15_000 })
+    await expect(page.locator('[data-testid="wikihead-title"]')).toHaveCount(0)
+    expect((await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/sessions`)).status).toBe(404)
   })
 
   // ── NavigatorPanel + EditorMetaRail also work in wiki mode (1.7) ───────────
@@ -290,6 +299,10 @@ test.describe('Wiki phase 2 — hierarchy', () => {
         parent_category: 'general', parent_slug: 'parent',
       }),
     })
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Sibling', slug: 'sibling', body: '', draft: false }),
+    })
 
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/parent`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
@@ -300,6 +313,16 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     // Parent + child nodes visible
     await expect(page.locator('[data-testid="nav-tree-node-parent"]')).toBeVisible()
     await expect(page.locator('[data-testid="nav-tree-node-child"]')).toBeVisible()
+
+    // The child is indented under its parent, and the open page is marked.
+    const row = (slug: string) => page.locator(`[data-testid="nav-tree-node-${slug}"] > .nav-tree-row`)
+    const left = async (slug: string) => (await row(slug).locator('.nav-tree-label').boundingBox())!.x
+    expect(await left('child')).toBeGreaterThan(await left('parent'))
+    await expect(row('sibling')).toBeVisible()
+    expect(await left('sibling')).toBe(await left('parent'))
+    const unmarked = 'rgba(0, 0, 0, 0)'
+    await expect(row('parent')).not.toHaveCSS('border-left-color', unmarked)
+    await expect(row('child')).toHaveCSS('border-left-color', unmarked)
   })
 
   // BLOCKED on an app bug in the live-autosave payload. Clearing the parent

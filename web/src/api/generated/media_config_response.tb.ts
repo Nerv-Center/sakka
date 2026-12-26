@@ -48,6 +48,26 @@ export const MediaConfigResponse = /* @__PURE__ */ (() => (Type.Object(
     default_backend: Type.String({
       description: "The name of the default backend for media URLs.",
     }),
+    private_upload_default: Type.Union([
+      Type.String({
+        description:
+          "The usable default for uploads to private spaces, or null if there is none.",
+      }),
+      Type.Null({
+        description:
+          "The usable default for uploads to private spaces, or null if there is none.",
+      }),
+    ]),
+    private_upload_default_with_s3: Type.Union([
+      Type.String({
+        description:
+          "The default for uploads to private spaces while the upload default is an\nS3 storage, or null if there is none. It does not depend on the current default.",
+      }),
+      Type.Null({
+        description:
+          "The default for uploads to private spaces while the upload default is an\nS3 storage, or null if there is none. It does not depend on the current default.",
+      }),
+    ]),
     restart_required: Type.Array(Type.String(), {
       description:
         "Backends whose saved definition the running server has not loaded:\nadded or changed ones, then removed ones. A restart clears the list.",

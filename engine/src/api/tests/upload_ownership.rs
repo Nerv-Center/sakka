@@ -135,7 +135,7 @@ async fn uncertain_filename_cannot_be_made_public_after_a_successful_retry() {
         .await
         .unwrap();
     let state = Arc::new(crate::serve::test_app_state(temporary.path(), pool.clone()).await);
-    let row = sakka_db::media::MediaRow {
+    let mut row = sakka_db::media::MediaRow {
         filename: "uncertain.pdf".into(),
         content_type: "application/pdf".into(),
         size: 8,
@@ -143,7 +143,7 @@ async fn uncertain_filename_cannot_be_made_public_after_a_successful_retry() {
         uploaded_at: 1,
         uploaded_by: Some(id),
         backend: "local".into(),
-        is_private: false,
+        is_private: true,
         probe_json: None,
     };
     let (claim, _) = sakka_db::media::uploads::reserve(&pool, &row, Some(id), false)
@@ -151,6 +151,7 @@ async fn uncertain_filename_cannot_be_made_public_after_a_successful_retry() {
         .unwrap()
         .unwrap();
     claim.uncertain().await.unwrap();
+    row.is_private = false;
     let (retry, _) = sakka_db::media::uploads::reserve(&pool, &row, Some(id), false)
         .await
         .unwrap()

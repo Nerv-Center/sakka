@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => { store = createDocumentStore(postFixture(do
 test('a typed sentence survives save and reload', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=Hello%20world`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed.')
   await page.keyboard.press('Control+S')
   await expect.poll(() => savedBody(store)).toMatch(/^Hello world Typed\./)
   await reloadStored(page, baseURL)

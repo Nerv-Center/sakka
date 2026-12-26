@@ -176,3 +176,18 @@ async fn job_routes_refuse_another_workers_job_even_with_its_claim_token() {
     assert_eq!(row.status, "processing");
     assert_eq!(row.claim_token, job.claim_token);
 }
+
+#[tokio::test]
+async fn disabling_the_token_owner_ends_its_worker_access() {
+    let p = private_job().await;
+    let (_, worker) = p.h.worker_token(&p.owner.1, "encoder").await;
+    let job = p.h.claim_job(&worker, p.job).await;
+
+    p.h.set_disabled(&p.other_admin.1, p.owner.0, true).await;
+    assert_eq!(p.h.claim(&worker).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(p.h.complete(&worker, &job).await, StatusCode::UNAUTHORIZED);
+
+    p.h.set_disabled(&p.other_admin.1, p.owner.0, false).await;
+    assert_eq!(p.h.claim(&worker).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(p.h.job(p.job).await.status, "processing");
+}

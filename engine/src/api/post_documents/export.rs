@@ -135,6 +135,7 @@ pub(crate) async fn restore_bundle(
                 mode: sakka_db::post_documents::SaveMode {
                     kind: sakka_db::post_documents::SaveKind::Explicit,
                     edit_session: None,
+                    schedule_version: None,
                 },
                 space,
                 request_id: query.request_id,

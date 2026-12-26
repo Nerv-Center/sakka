@@ -34,7 +34,7 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   commitMode?: CommitMode
   undoable?: boolean
-  confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null
+  confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null | Promise<ConfirmRequest | null>
   commitFn?: (next: unknown) => Promise<void>
   inheritsFrom?: string
   instanceDefault?: unknown
@@ -372,6 +372,7 @@ function onRowEscape(e: KeyboardEvent) {
       v-if="c.pendingConfirm.value"
       :title="c.pendingConfirm.value.title"
       :message="c.pendingConfirm.value.message"
+      :details="c.pendingConfirm.value.details"
       :confirm-label="c.pendingConfirm.value.confirmLabel"
       :variant="c.pendingConfirm.value.variant ?? 'danger'"
       :loading="c.busy.value"

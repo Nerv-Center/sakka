@@ -262,6 +262,13 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
     unsafe { succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes)) }
 }
 
+/// The file can be deleted while it is open.
+#[cfg(feature = "serve")]
+pub(super) fn private_file(path: &Path) -> Result<File> {
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    Ok(create_file(path, &Descriptor::private()?, share)?)
+}
+
 /// Existing files retain their descriptor; new ones derive it from the final parent.
 #[cfg(feature = "serve")]
 pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
@@ -276,7 +283,7 @@ pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
             .ok_or_else(|| anyhow::anyhow!("Staged destination has no parent directory"))?;
         Descriptor::child(parent, false)?
     };
-    let file = create_file(stage, &descriptor)?;
+    let file = create_staged(stage, &descriptor)?;
     // CopyFile preserves alternate streams and attributes. The open handle
     // denies deletion, so this cannot silently recreate an unsecured object.
     if destination.try_exists()? {
@@ -286,27 +293,35 @@ pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
 }
 
 #[cfg(feature = "serve")]
-fn create_file(stage: &Path, descriptor: &Descriptor) -> Result<File> {
+fn create_staged(stage: &Path, descriptor: &Descriptor) -> Result<File> {
+    create_file(stage, descriptor, FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .map_err(|error| anyhow::anyhow!("Cannot securely create staged source: {error}"))
+}
+
+#[cfg(feature = "serve")]
+fn create_file(
+    path: &Path,
+    descriptor: &Descriptor,
+    share: FILE_SHARE_MODE,
+) -> std::io::Result<File> {
     let attributes = descriptor.attributes();
-    let stage_path = wide(stage);
-    // SAFETY: stage_path is NUL terminated, attributes and its descriptor are
+    let path = wide(path);
+    // SAFETY: path is NUL terminated, attributes and its descriptor are
     // borrowed for the whole call, and the template handle may be null.
     let handle = unsafe {
         CreateFileW(
-            stage_path.as_ptr(),
+            path.as_ptr(),
             FILE_GENERIC_WRITE | FILE_READ_DATA | READ_CONTROL,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            share,
             &raw const attributes,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL,
             null_mut(),
         )
     };
-    ensure!(
-        handle != INVALID_HANDLE_VALUE,
-        "Cannot securely create staged source: {}",
-        std::io::Error::last_os_error()
-    );
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
     // SAFETY: CreateFileW succeeded, so handle is an open file handle that
     // nothing else owns; the File closes it exactly once.
     Ok(unsafe { File::from_raw_handle(handle) })
@@ -355,7 +370,7 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
                 succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes))?;
             }
         } else {
-            let file = create_file(&staged, &descriptor)?;
+            let file = create_staged(&staged, &descriptor)?;
             std::fs::copy(entry.path(), &staged)?;
             file.sync_all()?;
         }

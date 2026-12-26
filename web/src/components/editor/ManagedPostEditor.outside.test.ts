@@ -91,7 +91,7 @@ it('Use the published version discards the draft, and Cancel changes nothing', a
   await click(wrapper, 'Show changes')
   comparisonDialog(wrapper).vm.$emit('discard'); await flushPromises()
   expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '1')
-  expect(wrapper.emitted('restored')).toEqual([[changedState(4, false)]])
+  expect(wrapper.emitted('restored')).toEqual([[changedState(4, false), false]])
 })
 
 /** Publishes from the Publish dialog with `note`; the publish is refused because the live copy changed. */
@@ -106,7 +106,7 @@ it('Publish my draft from the Publish button sends no note from an earlier refus
   hoisted.transport = vi.fn()
   vi.mocked(publishPostDocument).mockRejectedValueOnce(new HttpError('Live copy changed', 409, 'live_changed'))
   vi.mocked(getLiveComparison).mockResolvedValue(comparison)
-  vi.mocked(getPostDocument).mockResolvedValueOnce(changedState())
+  vi.mocked(getPostDocument).mockResolvedValueOnce(changedState(3, false)).mockResolvedValueOnce(changedState())
   const { wrapper } = await mountEditor(markRaw(changedState(3, false)))
   await refusedPublish(wrapper, 'Fixed the night shift times')
   comparisonDialog(wrapper).vm.$emit('close'); await flushPromises()
@@ -134,7 +134,7 @@ it('a note from a refused publish does not reach a later comparison', async () =
   hoisted.transport = vi.fn()
   vi.mocked(publishPostDocument).mockRejectedValueOnce(new HttpError('Live copy changed', 409, 'live_changed'))
   vi.mocked(getLiveComparison).mockResolvedValue(comparison)
-  vi.mocked(getPostDocument).mockResolvedValueOnce(changedState())
+  vi.mocked(getPostDocument).mockResolvedValueOnce(changedState(3, false)).mockResolvedValueOnce(changedState())
   const { wrapper } = await mountEditor(markRaw(changedState(3, false)))
   await refusedPublish(wrapper, 'Fixed the night shift times')
   expect(comparisonDialog(wrapper).props('mode')).toBe('outside')

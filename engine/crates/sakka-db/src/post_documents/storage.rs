@@ -130,14 +130,15 @@ pub(super) fn valid_id(id: &str) -> Result<(), DocumentError> {
     }
     Ok(())
 }
-pub(super) fn revision(value: &str) -> Result<i64, DocumentError> {
-    let n = value
-        .parse::<i64>()
-        .map_err(|_| DocumentError::Invalid("Invalid saved revision".into()))?;
-    if n <= 0 || n.to_string() != value {
-        return Err(DocumentError::Invalid("Invalid saved revision".into()));
-    }
-    Ok(n)
+fn positive_number(value: &str) -> Option<i64> {
+    let number = value.parse::<i64>().ok()?;
+    (number > 0 && number.to_string() == value).then_some(number)
+}
+pub(crate) fn revision(value: &str) -> Result<i64, DocumentError> {
+    positive_number(value).ok_or_else(|| DocumentError::Invalid("Invalid saved revision".into()))
+}
+pub(crate) fn schedule_version(value: &str) -> Result<i64, DocumentError> {
+    positive_number(value).ok_or_else(|| DocumentError::Invalid("Invalid schedule version".into()))
 }
 /// The location every write must pass. A stored row can predate this check.
 pub(super) fn valid_location(l: &PostLocation) -> Result<(), DocumentError> {

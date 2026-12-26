@@ -44,3 +44,11 @@ export function publicationDateValue(date: string, time: string): string | null 
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date}T${seconds}${offset >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`
 }
+
+/** The value of a local date and time field for `time`: its minute in this browser's timezone, or '' when it cannot be read. */
+export function localTimeValue(time: string | null): string {
+  const date = new Date(time ?? '')
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number, digits = 2) => String(n).padStart(digits, '0')
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}

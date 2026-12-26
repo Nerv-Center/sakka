@@ -350,8 +350,6 @@ pub async fn delete(
             return Err(ApiError::forbidden("Administrator permission required"));
         }
     }
-    // Cascade: remove any space-level permissions for the deleted user.
-    let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
     Ok(Json(DeletedId { deleted: id }))
 }

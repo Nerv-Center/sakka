@@ -14,11 +14,14 @@ import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useUiDates } from '@/composables/useUiDates'
 import { usePublicationClock } from '@/composables/usePublicationClock'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
 import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
+  /** How many posts have a blocked schedule, null when that is not known. `posts` can hold fewer of them. */
+  blockedCount: number | null
   spaces: SpaceInfo[]
   stats: StatsResponse | null
   loading: boolean
@@ -30,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [post: PostEntry]; viewAll: [] }>()
 const { date: formatDate } = useUiDates()
 const { t } = useI18n()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 
 const publicationNow = usePublicationClock(() => props.posts)
 const totalPosts = computed(() => props.posts.length)
@@ -38,6 +42,7 @@ const statusLabels = computed<Record<PostState, string>>(() => ({
   scheduled: t('dashboard.dashboardBody.scheduled'),
   draft: t('dashboard.dashboardBody.draft'),
   invalidPublishAt: t('dashboard.dashboardBody.invalidPublishAt'),
+  scheduleBlocked: scheduleBlockedLabel(),
 }))
 /** The post's state when this page knows it. A post in any other state counts in the total only and shows no badge. */
 function knownState(post: PostEntry): PostState | undefined {
@@ -45,7 +50,7 @@ function knownState(post: PostEntry): PostState | undefined {
   return Object.hasOwn(statusLabels.value, state) ? state : undefined
 }
 const statusCounts = computed(() => {
-  const counts: Record<PostState, number> = { published: 0, scheduled: 0, draft: 0, invalidPublishAt: 0 }
+  const counts: Record<PostState, number> = { published: 0, scheduled: 0, draft: 0, invalidPublishAt: 0, scheduleBlocked: 0 }
   for (const post of props.posts) {
     const state = knownState(post)
     if (state) counts[state]++
@@ -55,6 +60,8 @@ const statusCounts = computed(() => {
 function statusTitle(post: PostEntry): string | undefined {
   return knownState(post) === 'invalidPublishAt' ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' }) : undefined
 }
+/** Five cards always show; an invalid publish time and a blocked schedule add one each while there are any. */
+const cardColumns = computed(() => ['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][Number(statusCounts.value.invalidPublishAt > 0) + Number(props.blockedCount !== null && props.blockedCount > 0)])
 const spaceCount = computed(() => props.spaces.length)
 const recentPosts = computed(() => props.posts.slice(0, 5))
 </script>
@@ -63,12 +70,13 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
   <LoadingPlaceholder v-if="loading" :text="t('dashboard.dashboardBody.loading')" />
   <template v-else>
     <!-- Stats -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8" :class="statusCounts.invalidPublishAt > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'">
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8" :class="cardColumns">
       <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
-      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" value-class="text-admin-success-text" />
+      <StatCard :label="t('dashboard.dashboardBody.published')" :value="statusCounts.published" />
       <StatCard :label="t('dashboard.dashboardBody.scheduled')" :value="statusCounts.scheduled" value-class="text-admin-accent" />
-      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" value-class="text-admin-warning-text" />
+      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="statusCounts.draft" />
       <StatCard v-if="statusCounts.invalidPublishAt > 0" :label="t('dashboard.dashboardBody.invalidPublishAt')" :value="statusCounts.invalidPublishAt" value-class="text-admin-warning-text" />
+      <StatCard v-if="blockedCount !== null && blockedCount > 0" :label="scheduleBlockedLabel()" :value="blockedCount" value-class="text-admin-warning-text" />
       <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 
@@ -99,7 +107,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
                 <div class="text-sm font-medium text-admin-fg truncate">{{ post.title }}</div>
                 <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
               </div>
-              <Badge v-if="knownState(post)" dot :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
+              <Badge v-if="knownState(post)" :variant="statusVariant(knownState(post)!)" :title="statusTitle(post)" class="shrink-0 hidden sm:inline-flex">
                 {{ statusLabels[knownState(post)!] }}
               </Badge>
               <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>

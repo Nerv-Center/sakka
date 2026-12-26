@@ -13,14 +13,6 @@
 export type { BgEffect } from './BgEffectControls.vue'
 export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
 
-/** Reconstruct a displayable URL for a stored backdrop media value. Mirrors
- * the coverUrl.ts convention: absolute/rooted values pass through unchanged
- * (e.g. an S3-backed media backend emits a full URL), bare relative
- * filenames (the local media backend's stored form) get /media/ prefixed. */
-export function backdropSrc(value: string): string {
-  return /^(https?:|\/)/.test(value) ? value : `/media/${value}`
-}
-
 /** Height grammar the reader honors: 1-4 digit integer or decimal, unit
  * vh/px/rem, lowercase, non-zero. */
 const BACKDROP_HEIGHT_RE = /^\d{1,4}(\.\d+)?(vh|px|rem)$/
@@ -39,11 +31,13 @@ import { colorToHex } from '@/utils/css-vars'
 import GradientEditor from './GradientEditor.vue'
 import type { GradientStop } from './GradientEditor.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 import { mediaFilename } from '@/utils/mediaPath'
+import { mediaStylesheetUrl } from '@/composables/useMediaUrls'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
 import { BG_POSITIONS, BLEND_MODES } from '@/types/decoration'
@@ -272,7 +266,7 @@ function onMediaPicked(url: string) {
   mediaPickTarget.value = null
   if (target === 'wallpaper') {
     clearOthers('image')
-    emit('update:bgImage', `url(${url})`)
+    emit('update:bgImage', `url(${mediaStylesheetUrl(url)})`)
   } else if (target === 'backdrop-image') {
     // Stored values are media-relative (the reader prefixes /media/).
     patchBackdrop({ image: mediaFilename(url) })
@@ -424,7 +418,7 @@ const MODES = computed(() =>
     <div v-if="activeMode === 'image'" class="bg-section">
       <label class="bg-label">{{ t('theme.backgroundPanel.bgImage') }}</label>
       <div v-if="wallpaperUrl" class="bg-image-preview">
-        <img :src="wallpaperUrl" class="bg-image-thumb" :alt="t('theme.backgroundPanel.bgImageAlt')">
+        <MediaImage :src="wallpaperUrl" class="bg-image-thumb" :alt="t('theme.backgroundPanel.bgImageAlt')" />
       </div>
       <div v-else class="bg-image-empty">
         <div class="i-carbon-image text-lg text-admin-muted"></div>
@@ -583,7 +577,7 @@ const MODES = computed(() =>
         <div class="flex items-center gap-2 mb-2">
           <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropImage') }}</span>
           <span class="backdrop-thumb">
-            <img v-if="backdrop?.image" :src="backdropSrc(backdrop.image)" alt="">
+            <MediaImage v-if="backdrop?.image" :src="backdrop.image" alt="" />
             <span v-else class="backdrop-none">{{ t('components.fieldRenderer.noImage') }}</span>
           </span>
           <button type="button" class="bg-btn text-xs" :disabled="readOnly" data-testid="backdrop-pick-image"

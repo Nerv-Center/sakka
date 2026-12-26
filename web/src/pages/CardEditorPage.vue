@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { getCard, putCard, cardPreview } from '@/api/client'
+import { getCard } from '@/api/card-payload'
+import { putCard, cardPreview } from '@/api/client'
 import type { CardSpec, CardSlot } from '@/api/client'
 import { useStyleEditor, type StyleCssModel } from '@/composables/useStyleEditor'
 import CardStructureEditor from '@/components/cards/CardStructureEditor.vue'

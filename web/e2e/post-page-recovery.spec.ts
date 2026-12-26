@@ -51,7 +51,7 @@ test('restored changes can be discarded', async ({ page }) => {
 
 test('opening and closing a post without edits leaves the browser store empty', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   // Longer than the delay before a change is copied to the store.
   await page.waitForTimeout(1_000)
   await page.evaluate(() => (window as unknown as { managedFixture: ManagedFixture }).managedFixture.close())

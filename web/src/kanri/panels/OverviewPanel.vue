@@ -12,7 +12,8 @@ import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
-import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
+import { useScheduleBlockedLabel } from '@/composables/useScheduleBlockedLabel'
+import { isDraft, postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -26,6 +27,7 @@ const router = useRouter()
 const { date: formatDate } = useUiDates()
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
+const scheduleBlockedLabel = useScheduleBlockedLabel()
 
 const posts = ref<PostEntry[]>([])
 const loading = ref(true)
@@ -42,6 +44,7 @@ const statusLabels = computed<Record<PostState, string>>(() => ({
   scheduled: t('content.postTable.statusScheduled'),
   published: t('kanri.panels.overviewPanel.published'),
   invalidPublishAt: t('content.postTable.statusInvalidPublishAt'),
+  scheduleBlocked: scheduleBlockedLabel(),
 }))
 const statusOf = (post: PostEntry) => postStatus(post, publicationNow.value)
 const statusTitle = (post: PostEntry) => statusOf(post) === 'invalidPublishAt'
@@ -49,7 +52,7 @@ const statusTitle = (post: PostEntry) => statusOf(post) === 'invalidPublishAt'
   : undefined
 
 const postCount = computed(() => posts.value.length)
-const draftCount = computed(() => posts.value.filter(p => statusOf(p) === 'draft').length)
+const draftCount = computed(() => posts.value.filter(p => isDraft(p, publicationNow.value)).length)
 const recent = computed(() => posts.value.slice(0, 6))
 
 const showNewPost = ref(false)
@@ -73,7 +76,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <div class="ov">
       <div class="stats">
         <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
-        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-admin-warning-text" />
+        <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" />
         <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role ? roleLabel(role) : '—'" value-class="text-admin-fg !text-xl" />
       </div>
 
@@ -92,7 +95,7 @@ function handleNewPostConfirm(space: string, category: string) {
             <span class="row-title">{{ p.title || p.slug }}</span>
             <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
           </span>
-          <Badge dot :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
+          <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
         </button>
       </section>
 

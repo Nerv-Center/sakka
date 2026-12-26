@@ -98,7 +98,20 @@ def tree_workflows(repo: Path, tree: str) -> dict[str, dict]:
         raise RuntimeError('The candidate has no Woodpecker workflow')
     if git(repo, 'ls-tree', '--full-tree', '--name-only', tree, '--', RELEASE_CHECK_PATH).strip():
         paths.append(RELEASE_CHECK_PATH)
-    return {workflow_name(path): yaml.safe_load(git(repo, 'show', f'{tree}:{path}')) for path in paths}
+    # safe_load normally keeps the last copy of a repeated key. Check explicit
+    # entries before SafeLoader expands the shared environment mappings.
+    class WorkflowLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key, _ in node.value:
+                if isinstance(key, yaml.ScalarNode):
+                    if key.value in seen:
+                        raise ValueError(f'Duplicate workflow key {key.value} at line {key.start_mark.line + 1}')
+                    seen.add(key.value)
+            return super().construct_mapping(node, deep=deep)
+
+    return {workflow_name(path): yaml.load(git(repo, 'show', f'{tree}:{path}'), Loader=WorkflowLoader)
+            for path in paths}
 
 
 def check_candidate(repo: Path, tree: str, archive: Path) -> None:

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { triggerBuild, waitForBuild } from './build'
+import { preview, triggerBuild, waitForBuild } from './build'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -64,4 +64,10 @@ it('waits for a build the server already started without submitting another', as
   await vi.runAllTimersAsync()
   await result
   expect(paths).toEqual(['GET /api/build/job-three', 'GET /api/build/job-three'])
+})
+
+it('keeps every field of a preview the server sends', async () => {
+  const result = { html: '<p>Hello</p>', media_bases: ['https://cdn.example/files', '/media'] }
+  server([result])
+  await expect(preview({ body: 'Hello' })).resolves.toEqual(result)
 })

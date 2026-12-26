@@ -213,6 +213,26 @@ pub async fn hold_publication_queue(pool: &crate::Pool) -> crate::WriteTransacti
     tx
 }
 
+/// Wait until a transaction on this test's pool is blocked by `holder`.
+#[cfg(all(test, feature = "postgres"))]
+pub(crate) async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
+    tokio::time::timeout(HANG_LIMIT, async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")
+                .bind(holder)
+                .fetch_one(p)
+                .await
+                .unwrap();
+            if blocked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("The writer never waited for the holder's row lock");
+}
+
 /// Open the database behind `pool` again, as a second or restarted server
 /// process does: the migrations and startup data upgrades run over the rows
 /// already stored.
@@ -357,6 +377,39 @@ pub async fn allow_write(pool: &crate::Pool, table: &str, event: &str) {
         .unwrap();
 }
 
+/// Let a transaction that inserts into `table` run and fail when it commits.
+pub async fn reject_commit(pool: &crate::Pool, table: &str) {
+    check_rejection_target(table, "INSERT");
+    let mut statements = vec![
+        "CREATE TABLE rejected_commit_parent (id BIGINT PRIMARY KEY)".to_owned(),
+        "CREATE TABLE rejected_commit (id BIGINT REFERENCES rejected_commit_parent(id)
+         DEFERRABLE INITIALLY DEFERRED)"
+            .to_owned(),
+    ];
+    #[cfg(feature = "postgres")]
+    statements.extend([
+        "CREATE FUNCTION reject_test_commit() RETURNS trigger AS $$
+         BEGIN INSERT INTO rejected_commit VALUES (1); RETURN NEW; END;
+         $$ LANGUAGE plpgsql"
+            .to_owned(),
+        format!(
+            "CREATE TRIGGER reject_{table}_commit AFTER INSERT ON {table}
+             FOR EACH ROW EXECUTE FUNCTION reject_test_commit()"
+        ),
+    ]);
+    #[cfg(feature = "sqlite")]
+    statements.push(format!(
+        "CREATE TRIGGER reject_{table}_commit AFTER INSERT ON {table}
+         BEGIN INSERT INTO rejected_commit VALUES (1); END"
+    ));
+    for statement in statements {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
 fn check_rejection_target(table: &str, event: &str) {
     assert!(!table.is_empty() && table.bytes().all(|c| c.is_ascii_lowercase() || c == b'_'));
     assert!(matches!(event, "INSERT" | "UPDATE" | "DELETE"));
@@ -462,6 +515,39 @@ pub async fn post_from_file(
         },
     )
     .await
+}
+
+/// Run `loss`, which takes an author's access, as if every publication time were
+/// still ahead, and then let the times pass: the loss lies before all of them.
+/// Panics if no post records it.
+pub async fn lose_access_before_due(pool: &crate::Pool, loss: impl Future<Output = ()>) {
+    let times: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT space,category,slug,publish_at FROM posts WHERE publish_at<>''")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE posts SET publish_at='2999-01-01T00:00:00Z' WHERE publish_at<>''")
+        .execute(pool)
+        .await
+        .unwrap();
+    loss.await;
+    for (space, category, slug, publish_at) in times {
+        sqlx::query(crate::sq(
+            "UPDATE posts SET publish_at=$1 WHERE space=$2 AND category=$3 AND slug=$4",
+        ))
+        .bind(publish_at)
+        .bind(space)
+        .bind(category)
+        .bind(slug)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let moved = sqlx::query("UPDATE posts SET access_lost_at=0 WHERE access_lost_at IS NOT NULL")
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_ne!(moved.rows_affected(), 0, "no post records a loss of access");
 }
 
 /// Seed pre-existing baseline storage, keeping ownership separate from attribution.

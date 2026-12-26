@@ -1,10 +1,17 @@
 //! Stable authoring errors preserve HTTP status without disclosing storage details.
+use crate::builder::BuildQueue;
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use sakka_db::post_documents::DocumentError;
+use std::sync::Arc;
+/// Only the document editor can go on with the post.
+pub(crate) const OPEN_IN_EDITOR: &str = "Open this post in the editor to publish or schedule it.";
+/// A publication of the post waits for its build or is built.
+pub(crate) const PUBLISHING: &str = "This post is being published. Try again in a moment.";
+
 #[derive(Debug)]
 pub(crate) struct AuthoringError {
     pub status: StatusCode,
@@ -54,10 +61,15 @@ impl From<DocumentError> for AuthoringError {
             DocumentError::Missing => {
                 Self::new(StatusCode::NOT_FOUND, "missing", "Document not found")
             }
-            DocumentError::Conflict => Self::new(
+            DocumentError::Conflict | DocumentError::PublicationChanged => Self::new(
                 StatusCode::CONFLICT,
                 "conflict",
                 "Document changed. Reload before saving.",
+            ),
+            DocumentError::QueueFull => Self::new(
+                StatusCode::CONFLICT,
+                "publication_queue_full",
+                "Too many posts are waiting to be published. Try again in a moment.",
             ),
             DocumentError::AddressInUse => Self::new(
                 StatusCode::CONFLICT,
@@ -101,11 +113,17 @@ impl From<DocumentError> for AuthoringError {
                 "not_published",
                 "Post is not published",
             ),
-            DocumentError::PublishingInProgress => Self::new(
+            DocumentError::PublishingInProgress => {
+                Self::new(StatusCode::CONFLICT, "publishing_in_progress", PUBLISHING)
+            }
+            DocumentError::FileBeingRenamed => Self::new(
                 StatusCode::CONFLICT,
-                "publishing_in_progress",
-                "Publication is in progress",
+                "file_being_renamed",
+                "A file in this post is being renamed. Try again in a moment.",
             ),
+            DocumentError::Withdrawn => {
+                Self::new(StatusCode::CONFLICT, "withdrawn", OPEN_IN_EDITOR)
+            }
             DocumentError::CrossSpaceMove => Self::new(
                 StatusCode::CONFLICT,
                 "cross_space_move",
@@ -124,6 +142,30 @@ impl From<DocumentError> for AuthoringError {
         }
     }
 }
+
+/// Request the build of the publications that a write was refused for, and say
+/// whether it was refused for any. They can wait without a build: the worker
+/// stops when it cannot open the output, and the refused write requests none.
+/// A build that runs goes on to what waits, so none is requested then.
+/// Pass only a refusal that somebody who may write the post gets.
+pub(crate) fn request_awaited_build(queue: &Arc<BuildQueue>, refusal: &DocumentError) -> bool {
+    let awaited = matches!(
+        refusal,
+        DocumentError::PublishingInProgress | DocumentError::QueueFull
+    );
+    if awaited && !queue.is_running() {
+        queue.build_background();
+    }
+    awaited
+}
+
+/// The answer to a refused write of the document editor, see
+/// [`request_awaited_build`].
+pub(crate) fn refuse_action(queue: &Arc<BuildQueue>, error: DocumentError) -> AuthoringError {
+    request_awaited_build(queue, &error);
+    error.into()
+}
+
 impl From<crate::api::ApiError> for AuthoringError {
     fn from(error: crate::api::ApiError) -> Self {
         let mut mapped = match error.status() {
@@ -132,6 +174,7 @@ impl From<crate::api::ApiError> for AuthoringError {
             StatusCode::NOT_FOUND => Self::new(StatusCode::NOT_FOUND, "missing", ""),
             StatusCode::CONFLICT => Self::new(StatusCode::CONFLICT, "conflict", ""),
             StatusCode::BAD_REQUEST => Self::invalid(""),
+            StatusCode::PAYLOAD_TOO_LARGE => Self::new(StatusCode::PAYLOAD_TOO_LARGE, "limit", ""),
             _ => Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", ""),
         };
         mapped.message = error.1;

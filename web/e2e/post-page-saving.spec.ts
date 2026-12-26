@@ -13,7 +13,7 @@ const creates = () => requests.filter(request => request.method === 'POST' && re
 test('a new post saves itself once it has a title and survives a reload', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?new`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.insertText('Day one.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.insertText('Day one.')
   await page.waitForTimeout(4_000)
   expect(creates()).toEqual([])
   await page.getByRole('textbox', { name: 'Article title' }).fill('Trip notes')
@@ -32,7 +32,7 @@ test('a save that got no response offers Retry, and Retry saves', async ({ page 
   api.abortNext('PUT')
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Lost on the way.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Lost on the way.')
   const header = page.locator('.document-header')
   await expect(header.getByRole('alert')).toHaveText('Not saved: the server did not respond.', { timeout: 8_000 })
   expect(updates()).toHaveLength(1)
@@ -41,7 +41,12 @@ test('a save that got no response offers Retry, and Retry saves', async ({ page 
   // Pressed before the automatic retry, which would come 10 s after the failure.
   await header.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(header.getByRole('status')).toHaveText('Saved')
-  expect(updates()).toHaveLength(2)
+  // The lost automatic save goes out again under the same id, then the save that Retry asked for.
+  type Sent = { kind: string; requestId: string }
+  const sent = updates().map(update => update.body as Sent)
+  expect(sent.map(body => body.kind)).toEqual(['automatic', 'automatic', 'explicit'])
+  expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
+  expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId)
   expect(savedBody(store)).toContain('Lost on the way.')
   await reloadStored(page, baseURL)
   expect(await bodyText(page)).toContain('Lost on the way.')

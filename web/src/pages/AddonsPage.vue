@@ -120,7 +120,7 @@ function scanState(p: AddonPlacement): 'ok' | 'warn' | 'rej' {
   return p.scan.findings.some(f => f.severity === 'warn') ? 'warn' : 'ok'
 }
 const warnCount = (p: AddonPlacement) => p.scan.findings.filter(f => f.severity === 'warn').length
-const SCAN_BADGE = { ok: 'published', warn: 'warning', rej: 'block' } as const
+const SCAN_BADGE = { ok: 'success', warn: 'warning', rej: 'block' } as const
 
 // ── live preview wiring ──────────────────────────────────────────────────────
 function effectiveParams(p: AddonPlacement): Record<string, unknown> {

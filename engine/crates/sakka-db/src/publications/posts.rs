@@ -1,7 +1,9 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_visible_head};
+use crate::post_documents::{
+    DocumentError, HeadScope, PostLocation, lock_visible_head, refuse_during_rename_in,
+};
 use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
@@ -15,10 +17,14 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(any(test, feature = "test-support"), derive(Default))]
 pub struct PublishOptions<'a> {
     pub expected_live_version: Option<i64>,
     pub note: Option<&'a str>,
+    /// The media files that are being renamed. A version that names one, or whose
+    /// live copy does, is refused with [`DocumentError::FileBeingRenamed`].
+    pub renaming: &'a [String],
     /// An audit row committed with a newly admitted publication, by the
     /// checked actor, on the post's address. A request that replays an
     /// admission or joins a queued publication of the same revision writes
@@ -56,10 +62,12 @@ pub(crate) enum CaptureForm {
     AsIs,
 }
 
-pub(crate) struct Admission {
+pub(crate) struct Admission<'a> {
     pub form: CaptureForm,
     pub expected_live_version: Option<i64>,
     pub note: Option<String>,
+    /// See [`PublishOptions::renaming`]; a draft form is never refused for it.
+    pub renaming: &'a [String],
 }
 fn id(value: &str) -> Result<(), DocumentError> {
     if uuid::Uuid::parse_str(value)
@@ -111,22 +119,46 @@ pub(crate) async fn authorize(
     }
     Ok(())
 }
-pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
+/// Whether `frontmatter` needs no grant to read, by its own fields alone.
+pub fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
         && !hidden_by_publish_at(frontmatter.publish_at.as_deref())
 }
-/// Whether the source readers get for this post today needs no grant.
+/// Whether the source readers get for this post today needs no grant. A post
+/// whose publication time is refused is not public.
 pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
     let published: Option<String> = sqlx::query_scalar(sq("SELECT s.input_json FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id AND h.published_revision=s.revision WHERE s.post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
     if let Some(json) = published {
-        return Ok(publicly_readable(&decode(&json)?.envelope.frontmatter()?));
+        let input = decode(&json)?;
+        return released_in(tx, &input.location, &input.envelope.frontmatter()?).await;
     }
-    let baseline: Option<String> = sqlx::query_scalar(sq("SELECT r.raw_post FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1 AND h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
-    Ok(match baseline {
-        Some(raw) => publicly_readable(&SourceEnvelope::parse(raw)?.frontmatter()?),
-        None => false,
-    })
+    let baseline: Option<(String, String, String, String)> = sqlx::query_as(sq("SELECT r.raw_post,h.space,h.category,h.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1 AND h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
+    let Some((raw, space, category, slug)) = baseline else {
+        return Ok(false);
+    };
+    let location = PostLocation {
+        space,
+        category,
+        slug,
+    };
+    released_in(tx, &location, &SourceEnvelope::parse(raw)?.frontmatter()?).await
+}
+/// Whether `frontmatter`, the source readers get for the post at `location`,
+/// needs no grant and its publication time is not refused. Call it before the
+/// post changes: a new time takes the refusal away.
+pub async fn released_in(
+    tx: &mut Tx<'_>,
+    location: &PostLocation,
+    frontmatter: &Frontmatter,
+) -> Result<bool, DocumentError> {
+    if !publicly_readable(frontmatter) {
+        return Ok(false);
+    }
+    let refused = crate::post_schedules::refused_schedule_at(&mut **tx, location)
+        .await
+        .map_err(DocumentError::Storage)?;
+    Ok(!refused.refuses(location, frontmatter.publish_at.as_deref()))
 }
 /// Readers and later generations stop getting this post's source, and the active
 /// generation stays closed until a newer one has activated. A failed build leaves
@@ -143,7 +175,8 @@ fn valid_admission(post: &str, expected: &str, request: &str) -> Result<i64, Doc
     id(request)?;
     revision(expected)
 }
-/// A request explicitly selects a retained revision, independently of the current draft.
+/// [`enqueue_post_with`] for tests, with no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn enqueue_post(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -162,6 +195,7 @@ pub async fn enqueue_post(
     .await
 }
 
+/// A request explicitly selects a retained revision, independently of the current draft.
 pub async fn enqueue_post_with(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -186,6 +220,7 @@ pub async fn enqueue_post_with(
             form: CaptureForm::Publish,
             expected_live_version: options.expected_live_version,
             note,
+            renaming: options.renaming,
         },
     )
     .await?;
@@ -206,18 +241,19 @@ pub async fn enqueue_post_with(
 }
 /// Admit a schedule inside the caller's write transaction, for the requester it
 /// stored. Dispatch presents no credential: the requester's session may be long
-/// gone, and the current grant and owner checks still apply. `true` means a new
-/// queue row.
+/// gone. The account must not be disabled, and the current grant and owner checks
+/// still apply. `true` means a new queue row.
 pub(crate) async fn enqueue_scheduled_in(
     tx: &mut Tx<'_>,
     requested_by: i64,
     post: &str,
     expected: &str,
     request: &str,
+    renaming: &[String],
 ) -> Result<(Operation, bool), DocumentError> {
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(tx).await?;
-    let actor = WriteActor::stored_requester(requested_by);
+    let actor = WriteActor::enabled_requester(tx, requested_by).await?;
     admit_in(
         tx,
         &actor,
@@ -229,6 +265,7 @@ pub(crate) async fn enqueue_scheduled_in(
             form: CaptureForm::Publish,
             expected_live_version: None,
             note: None,
+            renaming,
         },
     )
     .await
@@ -238,6 +275,7 @@ pub(crate) async fn republish_in(
     actor: &WriteActor,
     post: &str,
     revision: i64,
+    renaming: &[String],
 ) -> Result<Operation, DocumentError> {
     let now = crate::sidebars::lock_queue(tx).await?;
     let (operation, _) = admit_in(
@@ -251,6 +289,7 @@ pub(crate) async fn republish_in(
             form: CaptureForm::Publish,
             expected_live_version: None,
             note: None,
+            renaming,
         },
     )
     .await?;
@@ -268,7 +307,8 @@ pub(crate) fn publishable(space: &str, category: &str, slug: &str) -> Result<(),
 }
 
 /// Record `envelope` as the post's live version, as a finished publication
-/// does: a draft envelope records an unpublish, any other a publish.
+/// does: a draft envelope records an unpublish, any other a publish. A publish
+/// ends a blocked schedule.
 pub(crate) async fn record_live_version_in(
     tx: &mut Tx<'_>,
     post: &str,
@@ -278,6 +318,14 @@ pub(crate) async fn record_live_version_in(
     note: Option<&str>,
 ) -> Result<i64, DocumentError> {
     let draft = envelope.metadata().draft;
+    if !draft {
+        sqlx::query(sq(
+            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state='blocked'",
+        ))
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
+    }
     crate::post_documents::versions::record_version_in(
         tx,
         crate::post_documents::NewVersion {
@@ -299,6 +347,26 @@ pub(crate) async fn record_live_version_in(
     .await
 }
 
+/// The version of the waiting schedule that publishing `revision` replaces, which
+/// would publish the post a second time: one of the same or older text. A renamed
+/// file gives the scheduled text a new number, which can be above the draft's.
+///
+/// Decided when the publication is requested: text saved while it is built moves
+/// the schedule, but nobody chose to publish that text.
+async fn replaced_schedule_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    revision: i64,
+) -> Result<Option<i64>, DocumentError> {
+    Ok(sqlx::query_scalar(sq(
+        "SELECT s.version FROM post_document_schedules s JOIN post_document_heads h ON h.post_id=s.post_id WHERE s.post_id=$1 AND s.state='waiting' AND (s.saved_revision<=$2 OR h.draft_revision=$2)",
+    ))
+    .bind(post)
+    .bind(revision)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 async fn admit_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
@@ -306,7 +374,7 @@ async fn admit_in(
     post: &str,
     expected: i64,
     request: &str,
-    admission: Admission,
+    admission: Admission<'_>,
 ) -> Result<(Operation, bool), DocumentError> {
     authorize(tx, actor, post).await?;
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
@@ -353,7 +421,18 @@ async fn admit_in(
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
     if let Some(op) = pending {
         if op.revision != expected {
-            return Err(DocumentError::Conflict);
+            let draft: i64 = sqlx::query_scalar(sq(
+                "SELECT draft_revision FROM post_document_heads WHERE post_id=$1",
+            ))
+            .bind(post)
+            .fetch_one(&mut **tx)
+            .await?;
+            // Waiting does not help somebody whose working draft is not the newest.
+            return Err(if draft > expected {
+                DocumentError::Conflict
+            } else {
+                DocumentError::PublishingInProgress
+            });
         }
         sqlx::query(sq(
             "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
@@ -369,7 +448,7 @@ async fn admit_in(
     .fetch_one(&mut **tx)
     .await?;
     if count >= 64 {
-        return Err(DocumentError::Conflict);
+        return Err(DocumentError::QueueFull);
     }
     let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT r.raw_post,r.source_hash,h.space,h.category,h.slug FROM post_document_revisions r JOIN post_document_heads h ON h.post_id=r.post_id WHERE r.post_id=$1 AND r.revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
     let (raw, source_hash, space, category, slug) = source.ok_or(DocumentError::Missing)?;
@@ -385,6 +464,7 @@ async fn admit_in(
     // post the build leaves out stays allowed.
     if !envelope.metadata().draft {
         publishable(&space, &category, &slug)?;
+        refuse_during_rename_in(tx, post, envelope.raw(), admission.renaming).await?;
     }
     let input = PublishedPostInput::new(
         post.into(),
@@ -409,7 +489,11 @@ async fn admit_in(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug,note) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).bind(admission.note).execute(&mut **tx).await?;
+    let replaces = match admission.form {
+        CaptureForm::Publish => replaced_schedule_in(tx, post, expected).await?,
+        CaptureForm::AsIs => None,
+    };
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug,note,replaces_schedule) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).bind(admission.note).bind(replaces).execute(&mut **tx).await?;
     if currently_public(tx, post).await? && !publicly_readable(&input.envelope.frontmatter()?) {
         crate::posts::index_published_in(tx, &input)
             .await
@@ -632,8 +716,8 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         })
         .filter(|location| location != &input.location);
     sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
-    let (by, note): (i64, Option<String>) = sqlx::query_as(sq(
-        "SELECT requested_by,note FROM post_publication_claims WHERE operation_id=$1",
+    let (by, note, replaces): (i64, Option<String>, Option<i64>) = sqlx::query_as(sq(
+        "SELECT requested_by,note,replaces_schedule FROM post_publication_claims WHERE operation_id=$1",
     ))
     .bind(&op.id)
     .fetch_one(&mut **tx)
@@ -648,6 +732,16 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         note.as_deref(),
     )
     .await?;
+    // The upgrade that added the column filled it for unpublishes as well.
+    if let Some(version) = replaces.filter(|_| !draft) {
+        sqlx::query(sq(
+            "UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND version=$2 AND state='waiting'",
+        ))
+        .bind(&input.post_id)
+        .bind(version)
+        .execute(&mut **tx)
+        .await?;
+    }
     let changed = sqlx::query(sq(
         "UPDATE post_document_heads SET published_revision=$1,file_removed=FALSE WHERE post_id=$2",
     ))
@@ -688,8 +782,8 @@ pub use removal::{
     PostRemovalInput, PostRemovalKind, enqueue_post_removal, enqueue_post_removal_audited,
     operation_for_actor, removal_input,
 };
-pub(crate) use unpublish::unpublished_form;
 pub use unpublish::{enqueue_unpublish, enqueue_unpublish_audited};
+pub(crate) use unpublish::{record_unpublished_in, unpublished_form};
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

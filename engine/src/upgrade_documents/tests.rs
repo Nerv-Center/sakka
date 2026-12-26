@@ -55,6 +55,7 @@ async fn create(
             mode: SaveMode {
                 kind: SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             category: "articles".into(),

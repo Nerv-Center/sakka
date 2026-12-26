@@ -1,12 +1,14 @@
 use super::Pool;
 use anyhow::Result;
 
-/// Private spaces that need local ownership repair; never grants permissions.
+/// Private spaces with no enabled administrator, which need local ownership
+/// repair; never grants permissions.
 pub async fn private_spaces_without_admins(pool: &Pool) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(crate::sq(
         "SELECT s.slug FROM spaces s WHERE s.visibility NOT IN ('public','unlisted')
          AND NOT EXISTS (SELECT 1 FROM space_permissions p JOIN users u ON u.id=p.user_id
-                         WHERE p.space_slug=s.slug AND p.role IN ('space-admin','admin'))
+                         WHERE p.space_slug=s.slug AND p.role IN ('space-admin','admin')
+                           AND u.disabled = FALSE)
          ORDER BY s.slug",
     ))
     .fetch_all(pool)
@@ -20,9 +22,11 @@ pub struct SpacePermission {
     pub role: String,
 }
 
-/// Insert or replace a user's role in a specific space.
+/// Insert or replace a user's role in a specific space. A role that may not
+/// write blocks the user's scheduled posts there.
 pub async fn set(pool: &Pool, user_id: i64, space_slug: &str, role: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     crate::grant_authority::lock_space(&mut tx, space_slug).await?;
     set_in(&mut tx, user_id, space_slug, role).await?;
     tx.commit().await?;
@@ -35,6 +39,9 @@ pub(crate) async fn set_in(
     space_slug: &str,
     role: &str,
 ) -> Result<()> {
+    if !is_write_role(role) {
+        crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
+    }
     sqlx::query(crate::sq(
         "INSERT INTO space_permissions (user_id, space_slug, role)
          VALUES ($1, $2, $3)
@@ -58,6 +65,7 @@ pub async fn set_authorized(
     role: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
         != crate::grant_authority::GrantStatus::Current
     {
@@ -123,8 +131,10 @@ pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMemb
     Ok(rows)
 }
 
+/// Remove a user's role in a space, which blocks their scheduled posts there.
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     crate::grant_authority::lock_space(&mut tx, space_slug).await?;
     delete_in(&mut tx, user_id, space_slug).await?;
     tx.commit().await?;
@@ -136,6 +146,7 @@ async fn delete_in(
     user_id: i64,
     space_slug: &str,
 ) -> Result<()> {
+    crate::post_schedules::block_scheduled_in(tx, user_id, Some(space_slug)).await?;
     sqlx::query(crate::sq(
         "DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
     ))
@@ -155,6 +166,7 @@ pub async fn delete_authorized(
     space_slug: &str,
 ) -> Result<bool> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     if crate::grant_authority::current(&mut tx, actor, Some(space_slug)).await?
         != crate::grant_authority::GrantStatus::Current
     {
@@ -163,16 +175,6 @@ pub async fn delete_authorized(
     delete_in(&mut tx, user_id, space_slug).await?;
     tx.commit().await?;
     Ok(true)
-}
-
-pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
-    sqlx::query(crate::sq(
-        "DELETE FROM space_permissions WHERE user_id = $1",
-    ))
-    .bind(user_id)
-    .execute(pool)
-    .await?;
-    Ok(())
 }
 
 /// The per-space write threshold: `author` or above. Centralized so the
@@ -494,13 +496,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_delete_all_for_user() {
+    async fn deleting_an_account_removes_its_roles() {
         let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         set(&pool, uid, "tech", "author").await.unwrap();
-        set(&pool, uid, "cooking", "author").await.unwrap();
+        set(&pool, uid, "cooking", "reader").await.unwrap();
 
-        delete_all_for_user(&pool, uid).await.unwrap();
+        crate::users::delete(&pool, uid).await.unwrap();
 
         assert!(list_for_user(&pool, uid).await.unwrap().is_empty());
     }

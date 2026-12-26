@@ -21,6 +21,6 @@ const { t } = usePageEditorI18n()
     {{ t('unpublishedChanges') }}
   </span>
   <span v-else role="status" data-testid="publish-state" class="text-xs text-admin-muted">
-    <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('published') }}
+    {{ t('published') }}
   </span>
 </template>

@@ -107,11 +107,11 @@ describe('effectiveSlug', () => {
     expect(state.effectiveSlug.value).toBe('original-slug')
   })
 
-  it('editing existing post with slug editing: uses customSlug', () => {
+  it('editing existing post with an open rename field: uses its own slug', () => {
     state.slug.value = 'original-slug'
     state.slugEditing.value = true
     state.customSlug.value = 'edited-slug'
-    expect(state.effectiveSlug.value).toBe('edited-slug')
+    expect(state.effectiveSlug.value).toBe('original-slug')
   })
 })
 
@@ -227,6 +227,30 @@ describe('loadPost', () => {
     expect(state.parentSlug.value).toBeNull()
     expect(state.license.value).toBeNull()
     expect(state.cover.value).toBeNull()
+  })
+})
+
+describe('scheduleBlocked', () => {
+  const blocked: PostFull = {
+    slug: 'a', title: 'A', date: '2026-01-15', tags: [], summary: null, draft: true, publish_at: '2026-12-26T09:00:00Z',
+    visibility: 'public', sticky: false, body: '', content_type: 'post', schedule_blocked: true,
+  }
+
+  it('lasts until the form has another time or none', () => {
+    state.loadPost(blocked, 'a')
+    expect(state.scheduleBlocked.value).toBe(true)
+    state.publishAt.value = '2027-01-01T09:00:00Z'
+    expect(state.scheduleBlocked.value).toBe(false)
+    state.publishAt.value = null
+    expect(state.scheduleBlocked.value).toBe(false)
+  })
+
+  it('is off for a post the server does not name as blocked, and after a reset', () => {
+    state.loadPost({ ...blocked, schedule_blocked: undefined }, 'a')
+    expect(state.scheduleBlocked.value).toBe(false)
+    state.loadPost(blocked, 'a')
+    state.reset()
+    expect(state.scheduleBlocked.value).toBe(false)
   })
 })
 

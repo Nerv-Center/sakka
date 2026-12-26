@@ -30,6 +30,7 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
             mode: sakka_db::post_documents::SaveMode {
                 kind: sakka_db::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -119,6 +120,7 @@ Historical A
             mode: sakka_db::post_documents::SaveMode {
                 kind: sakka_db::post_documents::SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),

@@ -27,7 +27,7 @@ pub(crate) fn serving(project: &Path) -> Result<MaintenanceLease> {
 }
 
 pub(crate) struct MaintenanceLease {
-    _sources: Option<File>,
+    _sources: Option<crate::project_lock::SourceLease>,
     _server_exclusion: File,
 }
 
@@ -36,9 +36,7 @@ impl Drop for MaintenanceLease {
     fn drop(&mut self) {
         // A child can hold an inherited descriptor between fork and exec.
         // Unlock explicitly so its descriptor cannot extend this lease.
-        if let Some(sources) = &self._sources {
-            let _ = fs2::FileExt::unlock(sources);
-        }
+        drop(self._sources.take());
         let _ = fs2::FileExt::unlock(&self._server_exclusion);
     }
 }
@@ -94,7 +92,7 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let lease = exclusive(project.path()).unwrap();
         let inherited_exclusion = lease._server_exclusion.try_clone().unwrap();
-        let inherited_sources = lease._sources.as_ref().unwrap().try_clone().unwrap();
+        let inherited_sources = lease._sources.as_ref().unwrap().try_clone_file().unwrap();
 
         assert!(serving(project.path()).is_err());
         assert!(crate::project_lock::source(project.path()).is_err());

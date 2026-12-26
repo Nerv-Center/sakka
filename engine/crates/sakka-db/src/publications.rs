@@ -246,6 +246,15 @@ pub async fn next_queued_id(pool: &Pool) -> Result<Option<String>> {
         .fetch_optional(pool).await?)
 }
 
+/// Whether any publication is not over, also one that a build left unfinished.
+pub async fn any_pending(pool: &Pool) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM publication_operations WHERE status IN ('queued','building'))",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
     let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
         .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(pool).await?;
@@ -375,5 +384,8 @@ async fn prune(pool: &Pool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+#[cfg(feature = "postgres")]
+mod lock_order_tests;
 #[cfg(test)]
 mod tests;

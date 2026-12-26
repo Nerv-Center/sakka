@@ -114,6 +114,8 @@ async fn update_bypasses_space_write_permission() {
             note: None,
             date: None,
             publish_at: None,
+            reschedule: None,
+            expected_state: None,
             visibility: None,
             sticky: None,
             parent_category: None,
@@ -357,7 +359,9 @@ async fn list_in_space_clamps_negative_limit() {
         limit: Some(-1),
         offset: Some(-1),
     });
-    let Json(posts) = list_in_space(State(state), Extension(user), Path("docs".into()), query)
+    let filter = Query(InventoryFilter::default());
+    let docs = Path("docs".into());
+    let Json(posts) = list_in_space(State(state), Extension(user), docs, query, filter)
         .await
         .unwrap();
     assert_eq!(
@@ -397,7 +401,8 @@ async fn list_readable_clamps_negative_limit() {
         limit: Some(-1),
         offset: Some(-1),
     });
-    let Json(posts) = list_readable(State(state), Extension(user), query)
+    let filter = Query(InventoryFilter::default());
+    let Json(posts) = list_readable(State(state), Extension(user), query, filter)
         .await
         .unwrap();
     assert_eq!(

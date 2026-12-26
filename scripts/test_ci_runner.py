@@ -77,6 +77,20 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 tree_workflows(repo, snapshot(repo, root/'candidate.tar'))
 
+    def test_a_second_preparation_step_cannot_hide_the_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = repository(root / 'source')
+            folder = repo / '.woodpecker'
+            folder.mkdir()
+            workflow = folder / 'main.yml'
+            for between in ('', 'steps:\n'):
+                workflow.write_text('steps:\n  fetch-cargo: {image: old}\n' + between +
+                                    '  fetch-cargo: {image: new}\n')
+                git(repo, 'add', '.')
+                with self.subTest(between=between), self.assertRaisesRegex(ValueError, 'Duplicate'):
+                    tree_workflows(repo, snapshot(repo, root / 'candidate.tar'))
+
     def test_previous_success_cannot_satisfy_a_new_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -232,6 +232,33 @@ async fn upgrade_reports_private_spaces_without_assigning_an_owner() {
 }
 
 #[tokio::test]
+async fn a_private_space_whose_only_admin_is_disabled_is_reported() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "vault", "private").await;
+    let (first, _) = create_test_user(&state.pool, "first", Role::User).await;
+    let (second, _) = create_test_user(&state.pool, "second", Role::User).await;
+    for user in [first, second] {
+        sakka_db::permissions::set(&state.pool, user, "vault", "space-admin")
+            .await
+            .unwrap();
+    }
+    for (disabled, reported) in [(first, vec![]), (second, vec!["vault"])] {
+        sqlx::query("UPDATE users SET disabled = TRUE WHERE id = $1")
+            .bind(disabled)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            sakka_db::permissions::private_spaces_without_admins(&state.pool)
+                .await
+                .unwrap(),
+            reported
+        );
+    }
+}
+
+#[tokio::test]
 async fn invitation_pagination_and_counts_exclude_private_scopes() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

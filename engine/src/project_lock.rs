@@ -21,19 +21,22 @@ pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     };
     ensure!(
         !metadata.file_type().is_symlink(),
-        "Journal path is a symbolic link"
+        "{} is a symbolic link",
+        path.display()
     );
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         ensure!(
             metadata.file_attributes() & 0x400 == 0,
-            "Journal path is a reparse point"
+            "{} is a reparse point",
+            path.display()
         );
     }
     ensure!(
         metadata.is_file() || metadata.is_dir(),
-        "Journal path is not an ordinary file or directory"
+        "{} is not an ordinary file or directory",
+        path.display()
     );
     Ok(Some(metadata))
 }
@@ -52,11 +55,7 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
         builder
     };
     #[cfg(windows)]
-    let created = windows::private_directory(path).map_err(|error| {
-        error
-            .downcast::<std::io::Error>()
-            .unwrap_or_else(std::io::Error::other)
-    });
+    let created = windows::private_directory(path).map_err(io_error);
     #[cfg(not(windows))]
     let created = builder.create(path);
     match created {
@@ -72,17 +71,41 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn io_error(error: anyhow::Error) -> std::io::Error {
+    error
+        .downcast::<std::io::Error>()
+        .unwrap_or_else(std::io::Error::other)
+}
+
+/// Creates a new file that other users of the machine cannot open, also in a
+/// folder they can. A file system without permissions ignores that.
+#[cfg(feature = "serve")]
+pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
+    #[cfg(windows)]
+    {
+        windows::private_file(path).map_err(io_error)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)
+    }
+}
+
 pub(crate) fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
-    ensure!(
-        metadata.is_dir(),
-        "Journal metadata path is not a directory"
-    );
+    ensure!(metadata.is_dir(), "{} is not a directory", path.display());
     #[cfg(windows)]
     windows::check_private_directory(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = path;
         ensure!(
             metadata.permissions().mode() & 0o077 == 0,
             "Journal directory permissions changed; refusing to expose recovery data"
@@ -118,12 +141,33 @@ pub(crate) fn open(project: &Path) -> Result<File> {
         .open(path)?)
 }
 
+pub(crate) struct SourceLease {
+    _file: File,
+}
+
+#[cfg(unix)]
+impl Drop for SourceLease {
+    fn drop(&mut self) {
+        // A child can retain this open file description between fork and exec.
+        // Unlock explicitly so its descriptor cannot extend the source lease.
+        let _ = fs2::FileExt::unlock(&self._file);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl SourceLease {
+    pub(crate) fn try_clone_file(&self) -> std::io::Result<File> {
+        self._file.try_clone()
+    }
+}
+
 /// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
-pub(crate) fn source(project: &Path) -> Result<File> {
+pub(crate) fn source(project: &Path) -> Result<SourceLease> {
     let project = project.canonicalize()?;
     let file = open(&project)?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("A project write or recovery is active. Retry when it finishes.")?;
+    let lease = SourceLease { _file: file };
     let root = project.join(STORE);
     let operations = root.join("operations");
     let has_operations = if let Some(metadata) = ordinary(&operations)? {
@@ -164,5 +208,32 @@ pub(crate) fn source(project: &Path) -> Result<File> {
             "Unrecognized recovery metadata. Start the server to recover the project."
         );
     }
-    Ok(file)
+    Ok(lease)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_releases_lock_with_inherited_descriptor_open() {
+        let project = tempfile::tempdir().unwrap();
+        let writer = source(project.path()).unwrap();
+        let inherited = writer.try_clone_file().unwrap();
+
+        let Err(competing_writer) = source(project.path()) else {
+            panic!("writer holds lock");
+        };
+        assert_eq!(
+            competing_writer
+                .downcast_ref::<std::io::Error>()
+                .unwrap()
+                .kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        drop(writer);
+        let _next_writer = source(project.path()).expect("dropped writer released lock");
+        drop(inherited);
+    }
 }

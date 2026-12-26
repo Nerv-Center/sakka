@@ -11,6 +11,8 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
+import { mediaFilename } from '@/utils/mediaPath'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
@@ -86,10 +88,6 @@ watch(cover, async (file) => {
   }
 }, { immediate: true })
 
-function filename(url: string) {
-  return url.split('/').pop() ?? url
-}
-
 async function commitCardLabel(next: unknown) {
   const value = String(next)
   await patchSpaceSettings(props.space.slug, { card_label: value === '' ? null : value })
@@ -119,7 +117,7 @@ function coverCommitted(next: unknown) {
             <div class="media-control w-80 max-w-full" v-bind="controlAttrs">
               <div v-if="value" class="space-y-2 mb-2">
                 <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
-                  <img :src="`/media/${String(value)}`" :alt="String(value)" class="w-full h-24 object-cover" />
+                  <MediaImage :src="String(value)" :alt="String(value)" class="w-full h-24 object-cover" />
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs text-admin-muted truncate">{{ value }}</span>
@@ -129,7 +127,7 @@ function coverCommitted(next: unknown) {
               <button type="button" class="picker-button" :disabled="disabled" data-action="choose-cover" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showCoverPicker = true">
                 {{ value ? t('kanri.settings.presentationSection.changeCover') : t('kanri.settings.presentationSection.chooseCover') }}
               </button>
-              <MediaPickerModal v-if="showCoverPicker" @select="(url: string) => { commit(filename(url)); showCoverPicker = false }" @close="showCoverPicker = false" />
+              <MediaPickerModal v-if="showCoverPicker" :upload-space="space.slug" @select="(url: string) => { commit(mediaFilename(url)); showCoverPicker = false }" @close="showCoverPicker = false" />
             </div>
           </template>
         </SettingRow>
@@ -163,7 +161,7 @@ function coverCommitted(next: unknown) {
               <button type="button" class="picker-button" :disabled="disabled" data-action="choose-video" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showVideoPicker = true">
                 {{ value ? t('kanri.settings.presentationSection.changeVideo') : t('kanri.settings.presentationSection.chooseVideo') }}
               </button>
-              <MediaPickerModal v-if="showVideoPicker" @select="(url: string) => { commit(filename(url)); showVideoPicker = false }" @close="showVideoPicker = false" />
+              <MediaPickerModal v-if="showVideoPicker" :upload-space="space.slug" @select="(url: string) => { commit(mediaFilename(url)); showVideoPicker = false }" @close="showVideoPicker = false" />
             </div>
           </template>
         </SettingRow>

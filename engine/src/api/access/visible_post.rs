@@ -1,15 +1,17 @@
 //! The caller's read of one post, resolved once per request.
 //!
-//! [`VisiblePost::resolve`] is the only constructor. It resolves the space
+//! [`VisiblePost::resolve_for`] is the only constructor. It resolves the space
 //! first ([`SpaceScope`]), then loads the post source the reader serves and
 //! decides access from it. Every hidden outcome (no source, a draft or a
-//! scheduled post the caller did not write, a private post without a grant,
-//! a revoked share link) answers the one [`post_hidden`] error, so no route
-//! can tell a hidden post from one that never existed. A share token's
-//! signature, expiry and post path are checked before any lookup, so a bad
-//! token answers the same for every post.
+//! scheduled post the caller did not write, a post whose author, or who
+//! scheduled it, lost access before its time, a private post without a grant, a revoked share link)
+//! answers the one [`post_hidden`] error, so no route can tell a hidden post
+//! from one that never existed. A share token's signature, expiry and post path are
+//! checked before any lookup, so a bad token answers the same for every post.
 //!
-//! A system admin gets no access from the system role.
+//! A system admin gets no access from the system role, with one exception: the
+//! editor opens and saves a public or unlisted post for them while its schedule is
+//! blocked and they may write in its space ([`Purpose::Edit`]).
 
 use std::sync::Arc;
 
@@ -17,6 +19,7 @@ use axum::extract::{FromRequestParts, Query, RawPathParams};
 use axum::http::request::Parts;
 use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::post_visibility::PostVisibility;
+use sakka_db::post_documents::PostLocation;
 
 use crate::api::access::SpaceScope;
 use crate::api::auth::AuthUser;
@@ -37,6 +40,18 @@ pub(crate) enum PostAccess {
     Grant,
     /// A private post opened by a current share link.
     ShareToken,
+    /// A public or unlisted post whose schedule is blocked, for a site
+    /// administrator who may write in its space.
+    Blocked,
+}
+
+/// What the caller wants of a post.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// Load the post into the editor or save it from there.
+    Edit,
+    /// Everything else, such as its history, its shares, moving or deleting it.
+    Read,
 }
 
 /// The one answer for a post the caller may not learn about.
@@ -52,7 +67,8 @@ pub(crate) struct PostFacts<'a> {
     pub author_id: Option<i64>,
     pub visibility: PostVisibility,
     pub draft: bool,
-    /// Not a draft, but its publication time lies in the future.
+    /// Not a draft, but its publication time does not publish it: the time
+    /// lies in the future, or the author or who set it lost access before it.
     pub scheduled: bool,
 }
 
@@ -160,6 +176,10 @@ pub(crate) async fn access_to(
 /// A post the caller may see, with its source parsed if it parses.
 struct Located {
     parsed: Result<(Frontmatter, String), ApiError>,
+    access: PostAccess,
+    /// The publication time of the post does not publish it, and the caller is
+    /// told so: its author, or a site administrator who may write in the space.
+    schedule_blocked: bool,
     author_id: Option<i64>,
     source: PostSource,
 }
@@ -175,6 +195,7 @@ async fn locate(
     category: &str,
     slug: &str,
     share_token: Option<&str>,
+    purpose: Purpose,
 ) -> Result<Located, ApiError> {
     validate_slug(space)?;
     validate_slug(category)?;
@@ -195,20 +216,19 @@ async fn locate(
             frontmatter.visibility,
             frontmatter.draft,
             !frontmatter.draft
-                && sakka_content::content::publish_at::hidden_by_publish_at(
+                && held_back(
+                    state,
+                    &post_location(space, category, slug),
                     frontmatter.publish_at.as_deref(),
-                ),
+                )
+                .await?,
         ),
         Err(_) => {
             let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
                 .await
                 .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
                 .ok_or_else(post_hidden)?;
-            let scheduled = !row.draft
-                && sakka_content::content::publish_at::hidden_by_publish_at(
-                    row.publish_at.as_deref(),
-                );
-            (row.visibility, row.draft, scheduled)
+            (row.visibility, row.draft, row.is_scheduled())
         }
     };
     let facts = PostFacts {
@@ -220,14 +240,124 @@ async fn locate(
         draft,
         scheduled,
     };
-    access_to(state, user, &facts, claim.as_ref())
+    let access = if let Some(access) = access_to(state, user, &facts, claim.as_ref()).await? {
+        access
+    } else if purpose == Purpose::Edit
+        && let (Ok((frontmatter, _)), Some(user)) = (&parsed, user)
+        && visibility.is_readable_without_grant()
+        && blocked_for_administrator(
+            state,
+            user,
+            &post_location(space, category, slug),
+            frontmatter.publish_at.as_deref(),
+        )
         .await?
-        .ok_or_else(post_hidden)?;
+    {
+        PostAccess::Blocked
+    } else {
+        return Err(post_hidden());
+    };
+    let schedule_blocked = match (&parsed, user) {
+        (Ok((frontmatter, _)), Some(user)) if frontmatter.publish_at.is_some() => {
+            tells_of_block(
+                &mut *state.pool.acquire().await?,
+                user.id,
+                access,
+                &post_location(space, category, slug),
+                frontmatter.publish_at.as_deref(),
+            )
+            .await?
+        }
+        _ => false,
+    };
     Ok(Located {
         parsed,
+        access,
+        schedule_blocked,
         author_id,
         source,
     })
+}
+
+/// Whether to tell `user`, who may see the post for the reason `access`, that
+/// `publish_at`, the publication time in its source, does not publish it.
+pub(crate) async fn tells_of_block(
+    conn: &mut sakka_db::content_references::Connection,
+    user: i64,
+    access: PostAccess,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    let may_be_told = matches!(
+        access,
+        PostAccess::Blocked | PostAccess::Author | PostAccess::DraftShare
+    );
+    if !may_be_told || !refuses_in(&mut *conn, location, publish_at).await? {
+        return Ok(false);
+    }
+    Ok(access == PostAccess::Blocked
+        || sakka_db::post_documents::told_when_blocked(&mut *conn, user, location).await?)
+}
+
+/// Whether `user` may open the post as an administrator because `publish_at`,
+/// the publication time in its source, is blocked.
+async fn blocked_for_administrator(
+    state: &AppState,
+    user: &AuthUser,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    Ok(refuses(state, location, publish_at).await?
+        && sakka_db::post_documents::blocked_for_administrator(&state.pool, user.id, location)
+            .await?)
+}
+
+/// Whether the publication time in a post's source keeps it from being public.
+/// A time that has passed does not publish the post when its author, or who set
+/// the time, lost access before.
+async fn held_back(
+    state: &AppState,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    if sakka_content::content::publish_at::hidden_by_publish_at(publish_at) {
+        return Ok(true);
+    }
+    refuses(state, location, publish_at).await
+}
+
+/// Whether the author of the post, or who set its time, lost access before `publish_at`, the
+/// publication time in its source, so that the time does not publish it.
+async fn refuses(
+    state: &AppState,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    if publish_at.is_none_or(str::is_empty) {
+        return Ok(false);
+    }
+    refuses_in(&mut *state.pool.acquire().await?, location, publish_at).await
+}
+
+/// [`refuses`] on a connection of the caller.
+async fn refuses_in(
+    conn: &mut sakka_db::content_references::Connection,
+    location: &PostLocation,
+    publish_at: Option<&str>,
+) -> Result<bool, ApiError> {
+    if publish_at.is_none_or(str::is_empty) {
+        return Ok(false);
+    }
+    let refused = sakka_db::post_schedules::refused_schedule_at(conn, location).await?;
+    Ok(refused.refuses(location, publish_at))
+}
+
+fn post_location(space: &str, category: &str, slug: &str) -> PostLocation {
+    PostLocation {
+        space: space.to_owned(),
+        category: category.to_owned(),
+        slug: slug.to_owned(),
+    }
 }
 
 /// Check that `user` may see the post, whether or not its source parses, and
@@ -239,24 +369,34 @@ pub(crate) async fn require_post_visible(
     category: &str,
     slug: &str,
 ) -> Result<Option<i64>, ApiError> {
-    Ok(locate(state, Some(user), space, category, slug, None)
-        .await?
-        .author_id)
+    Ok(locate(
+        state,
+        Some(user),
+        space,
+        category,
+        slug,
+        None,
+        Purpose::Read,
+    )
+    .await?
+    .author_id)
 }
 
 /// The shared gate's check for a route that names a post: the caller may see
-/// it ([`require_post_visible`]), or it is a managed record the document store
-/// shows the caller, such as the owner's draft that has no published source
-/// yet. Anything else answers like a missing post.
+/// it for `purpose`, or it is a managed record the document store shows the
+/// caller, such as the owner's draft that has no published source yet. Anything
+/// else answers like a missing post. Returns why they may see it, or `None` for
+/// such a record.
 pub(crate) async fn require_post_in_view(
     state: &Arc<AppState>,
     user: &AuthUser,
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<(), ApiError> {
-    let hidden = match require_post_visible(state, user, space, category, slug).await {
-        Ok(_) => return Ok(()),
+    purpose: Purpose,
+) -> Result<Option<PostAccess>, ApiError> {
+    let hidden = match locate(state, Some(user), space, category, slug, None, purpose).await {
+        Ok(located) => return Ok(Some(located.access)),
         Err(error) if error.status() == axum::http::StatusCode::NOT_FOUND => error,
         Err(error) => return Err(error),
     };
@@ -271,7 +411,7 @@ pub(crate) async fn require_post_in_view(
     match get_document(&state.pool, &DocumentReader::new(user.id), &post).await {
         // The owner who lost the write role still knows the record exists;
         // the handler answers what the role allows.
-        Ok(_) | Err(DocumentError::Denied) => Ok(()),
+        Ok(_) | Err(DocumentError::Denied) => Ok(None),
         Err(DocumentError::Missing) => Err(hidden),
         Err(error) => Err(crate::api::posts::managed::record_write_error(error)),
     }
@@ -281,12 +421,14 @@ pub(crate) async fn require_post_in_view(
 pub(crate) struct VisiblePost {
     frontmatter: Frontmatter,
     body: String,
+    access: PostAccess,
+    schedule_blocked: bool,
     source: PostSource,
 }
 
 impl VisiblePost {
-    /// Resolve the post at `space/category/slug` for `user` (`None` when
-    /// anonymous), with an optional share token from the request.
+    /// [`Self::resolve_for`] a reader.
+    #[cfg(test)]
     pub(crate) async fn resolve(
         state: &Arc<AppState>,
         user: Option<&AuthUser>,
@@ -295,17 +437,52 @@ impl VisiblePost {
         slug: &str,
         share_token: Option<&str>,
     ) -> Result<VisiblePost, ApiError> {
-        let located = locate(state, user, space, category, slug, share_token).await?;
+        Self::resolve_for(
+            state,
+            user,
+            space,
+            category,
+            slug,
+            share_token,
+            Purpose::Read,
+        )
+        .await
+    }
+
+    /// Resolve the post at `space/category/slug` for `user` (`None` when
+    /// anonymous), with an optional share token from the request.
+    async fn resolve_for(
+        state: &Arc<AppState>,
+        user: Option<&AuthUser>,
+        space: &str,
+        category: &str,
+        slug: &str,
+        share_token: Option<&str>,
+        purpose: Purpose,
+    ) -> Result<VisiblePost, ApiError> {
+        let located = locate(state, user, space, category, slug, share_token, purpose).await?;
         let (frontmatter, body) = located.parsed?;
         Ok(VisiblePost {
             frontmatter,
             body,
+            access: located.access,
+            schedule_blocked: located.schedule_blocked,
             source: located.source,
         })
     }
 
     pub(crate) fn frontmatter(&self) -> &Frontmatter {
         &self.frontmatter
+    }
+
+    pub(crate) fn access(&self) -> PostAccess {
+        self.access
+    }
+
+    /// Whether to tell the caller that the post's publication time does not
+    /// publish it.
+    pub(crate) fn schedule_blocked(&self) -> bool {
+        self.schedule_blocked
     }
 
     pub(crate) fn source(&self) -> &PostSource {
@@ -326,6 +503,33 @@ impl FromRequestParts<Arc<AppState>> for VisiblePost {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
+        Self::from_route(parts, state, Purpose::Read).await
+    }
+}
+
+/// The post of the route for the editor: a [`VisiblePost`], or one a site
+/// administrator may open because its schedule is blocked.
+pub(crate) struct EditorPost(pub(crate) VisiblePost);
+
+impl FromRequestParts<Arc<AppState>> for EditorPost {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        VisiblePost::from_route(parts, state, Purpose::Edit)
+            .await
+            .map(Self)
+    }
+}
+
+impl VisiblePost {
+    async fn from_route(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+        purpose: Purpose,
+    ) -> Result<Self, ApiError> {
         let params = RawPathParams::from_request_parts(parts, state)
             .await
             .map_err(|_| post_hidden())?;
@@ -347,13 +551,14 @@ impl FromRequestParts<Arc<AppState>> for VisiblePost {
                 crate::api::posts::try_extract_auth(state, origin, &parts.headers).await
             }
         };
-        VisiblePost::resolve(
+        Self::resolve_for(
             state,
             user.as_ref(),
             &space,
             &category,
             &slug,
             query.token.as_deref(),
+            purpose,
         )
         .await
     }

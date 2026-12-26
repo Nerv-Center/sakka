@@ -1,5 +1,6 @@
 //! Opening reads the current file; the first save creates its durable identity.
 //! Address reads retain authorization through the pinned filesystem read.
+use super::errors::refuse_action;
 use super::*;
 use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
 use sakka_db::post_documents::{DocumentError, PostLocation};
@@ -84,9 +85,13 @@ pub(crate) async fn resolve(
     let source_hash = store::source_hash(&raw);
     let envelope = SourceEnvelope::parse(raw).map_err(|error| source_error(error, len))?;
     let metadata = envelope.metadata();
+    let blocked = sakka_db::post_schedules::refused_schedule_at(&state.pool, &location)
+        .await
+        .map_err(DocumentError::Storage)?;
     let status = store::file_status(
         metadata.draft,
         metadata.publish_at.as_deref(),
+        blocked.refuses(&location, metadata.publish_at.as_deref()),
         sakka_content::dates::now_seconds(),
     );
     Ok(PrivateJson(ResolvedPost::File {
@@ -154,6 +159,7 @@ pub(crate) async fn first_save(
                 mode: store::SaveMode {
                     kind: body.kind,
                     edit_session: body.edit_session,
+                    schedule_version: None,
                 },
             },
             explicit.then_some(sakka_db::audit::PostEntry {
@@ -256,7 +262,8 @@ pub(crate) async fn tombstone(
                 detail: Some("Moved to trash"),
             }),
         )
-        .await?;
+        .await
+        .map_err(|error| refuse_action(&state.build_queue, error))?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

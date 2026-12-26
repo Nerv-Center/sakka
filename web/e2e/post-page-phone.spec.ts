@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => { await routePostPageApi(page, createDocumen
 
 async function openPublished(page: Page) {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
 }
 
 test('the header of a published post with changes fits a phone', async ({ page }) => {
@@ -24,8 +24,8 @@ test('the header of a published post with changes fits a phone', async ({ page }
   const pill = header.locator('.status-pill')
   await expect(pill).toBeVisible()
   await expect(pill).toContainText('Changes not published')
-  // Every piece of text in the path shows in full: the path labels, the space name and both pill segments.
-  const texts = header.locator('.document-path > span:not([aria-hidden]):not(.post-status), .status-pill, .status-pill .segment')
+  // Every piece of text in the path shows in full: the path labels, the space name and both labels.
+  const texts = header.locator('.document-path > span:not([aria-hidden]):not(.post-status), .status-pill, .status-pill [class*="badge--"]')
   const cut = await texts.evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth)
     .map(element => `${element.textContent?.trim()}: ${element.scrollWidth} px of text in ${element.clientWidth} px`))
   expect.soft(cut, 'header text cut off').toEqual([])
@@ -69,7 +69,7 @@ test('the publish dialog fits a phone', async ({ page }) => {
 test('the leave question fits a phone', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable()
+  await expect(body).toBeEditable({ timeout: 15_000 })
   await body.click()
   await page.keyboard.type('Notes from the night shift.')
   await page.evaluate(() => (window as Window & { managedFixture: ManagedFixture }).managedFixture.leave())

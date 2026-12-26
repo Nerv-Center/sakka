@@ -36,6 +36,24 @@ impl<T: Serialize> IntoResponse for BatchReply<T> {
     }
 }
 
+/// The failure of a file that comes after one whose storage request was cut
+/// off. Its own request would wait as long, so none is sent.
+pub(super) fn not_tried(filename: &str) -> BulkDeleteFailure {
+    BulkDeleteFailure::new(
+        filename.to_owned(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Not tried. The storage stopped answering.",
+    )
+}
+
+/// "1 file was", "2 files were".
+pub(super) fn files_were(count: usize) -> String {
+    match count {
+        1 => "1 file was".into(),
+        _ => format!("{count} files were"),
+    }
+}
+
 /// Status and summary of a batch that changed `changed` files, left
 /// `diverged` files changed in storage with their rows unchanged, and
 /// failed the files in `failed`.
@@ -53,7 +71,8 @@ pub(super) fn status(
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Some(format!(
-                "{diverged} file(s) were {verb} in storage but the media database could not be updated. Run a media resync to reconcile."
+                "{} {verb} in storage but the media database could not be updated. Run a media resync to reconcile.",
+                files_were(diverged)
             )),
         );
     }
@@ -69,8 +88,9 @@ pub(super) fn status(
     (
         status,
         Some(format!(
-            "{} file(s) could not be {verb}: {}",
+            "{} file{} could not be {verb}: {}",
             failed.len(),
+            if failed.len() == 1 { "" } else { "s" },
             failed[0].error
         )),
     )

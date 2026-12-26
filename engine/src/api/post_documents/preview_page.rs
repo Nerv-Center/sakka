@@ -7,7 +7,7 @@ use crate::{
         preview_handler::{section_preview_script_sources, store_section_preview_html},
     },
     mutation_store::ReadGate,
-    serve::AppState,
+    serve::{AppState, PreviewPermit},
 };
 use anyhow::{Context, anyhow, ensure};
 use sakka_content::{
@@ -20,7 +20,6 @@ use sakka_content::{
     render::{pages, templates::TemplateEngine},
 };
 use std::sync::Arc;
-use tokio::sync::OwnedSemaphorePermit;
 
 /// Refuse a page preview of a post the site build leaves out because a part of
 /// its stored address breaks the identifier rule: its page cannot be built.
@@ -41,7 +40,7 @@ pub(crate) async fn render_page(
     post_id: String,
     envelope: SourceEnvelope,
     compiled: String,
-    permit: OwnedSemaphorePermit,
+    permit: Arc<PreviewPermit>,
 ) -> anyhow::Result<String> {
     let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
@@ -72,7 +71,7 @@ pub(crate) async fn render_page(
         navigation: sakka_db::space_navigation::list_published(&state.pool).await?,
         references: sakka_db::space_exports::references(&state.pool).await?,
     };
-    let mut preloaded = preview::context::preload(state)
+    let mut preloaded = preview::context::load_context(state, Some(Arc::clone(&permit)))
         .await
         .map_err(|error| anyhow!(error.1))
         .context("Load preview content context")?;
@@ -83,7 +82,7 @@ pub(crate) async fn render_page(
     }
     let project = state.project_dir.clone();
     let capture = sources.clone();
-    let (html, script_sources, theme, _permit) =
+    let (html, script_sources, theme, permit) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             let _sources = capture;
             let mut overlay = Arc::unwrap_or_clone(
@@ -153,9 +152,10 @@ pub(crate) async fn render_page(
         })
         .await
         .context("Preview page render task failed")??;
-    let token = store_section_preview_html(state, html, script_sources, &theme, user, sources)
-        .await
-        .map_err(|error| anyhow!(error.1))
-        .context("Store preview page")?;
+    let token =
+        store_section_preview_html(state, html, script_sources, &theme, user, sources, permit)
+            .await
+            .map_err(|error| anyhow!(error.1))
+            .context("Store preview page")?;
     Ok(format!("/api/preview/html/{token}"))
 }

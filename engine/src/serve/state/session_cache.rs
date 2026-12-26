@@ -88,7 +88,7 @@ impl SessionCache {
             .await;
     }
     #[cfg(test)]
-    pub(super) async fn hold_for_test(&self) -> impl Send + '_ {
+    pub(crate) async fn hold_for_test(&self) -> impl Send + '_ {
         self.inner.hold_entries().await
     }
 }

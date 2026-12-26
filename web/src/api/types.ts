@@ -162,10 +162,18 @@ export interface ContributorsResponse {
   last_editor:  Contributor | null
 }
 
+/** A post as a save left it. */
+export interface SavedPost extends PostInfo {
+  /** As in `PostFull`. */
+  schedule_blocked?: boolean
+}
+
 export interface PostEntry extends PostInfo {
   space: string
   category: string
   status?: PostStatus
+  /** The user may change only the title, the text, the publish time and the draft state. */
+  limited_editing?: boolean
 }
 
 // NOTE: PostFull is re-exported from ./generated (the flat generated type).
@@ -213,12 +221,16 @@ export interface UpdatePost {
   note?: string
   date?: string
   publish_at?: string
+  /** Schedules the post for `publish_at`, also when that is the time it already has. */
+  reschedule?: boolean
   visibility?: string
   sticky?: boolean
   parent_category?: string | null
   parent_slug?: string | null
   license?: string
   cover?: string
+  /** What the post is as far as the sender knows. When it is something else, nothing is stored. */
+  expected_state?: { draft: boolean; publish_at: string; visibility: string; schedule_blocked: boolean }
 }
 
 // --- Trash ---
@@ -492,6 +504,8 @@ export interface PreviewRequest {
 
 export interface PreviewResult {
   html: string
+  /** The address prefixes media files can have in `html`. */
+  media_bases: string[]
 }
 
 /** `POST /api/preview/html` response — a short-lived token for the theme

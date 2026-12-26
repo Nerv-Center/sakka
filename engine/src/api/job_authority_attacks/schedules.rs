@@ -86,7 +86,14 @@ impl Newsroom {
             .unwrap();
         // The tick may fail after admission or rewrite (no Git repository or
         // theme in this project); only what it did to the schedule matters.
-        let _ = crate::post_schedules::run_tick(&project, self.h.pool(), &queue, later).await;
+        let _ = crate::post_schedules::run_tick(
+            &project,
+            self.h.pool(),
+            &queue,
+            &Default::default(),
+            later,
+        )
+        .await;
     }
 
     async fn schedule_state(&self, post: &str) -> (String, i64) {
@@ -123,33 +130,44 @@ async fn managed_schedule_does_not_publish_after_author_loses_space_grant() {
     );
 }
 
+impl Newsroom {
+    /// Write and index a file post by the author, due tomorrow.
+    async fn schedule_legacy(&self) -> std::path::PathBuf {
+        let due = sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400)
+            .unwrap();
+        let content = self.h.state.project_dir.join("content");
+        let source = content.join(NEWS).join("general").join("legacy.typ");
+        let raw = format!(
+            "---\ntitle = \"Legacy\"\ndate = \"2026-10-27\"\npublish_at = \"{due}\"\n---\nBody\n"
+        );
+        std::fs::write(&source, &raw).unwrap();
+        sakka_db::posts::sync_from_dir(self.h.pool(), &content)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE posts SET author_id = $1 WHERE space = $2 AND slug = 'legacy'")
+            .bind(self.author.0)
+            .bind(NEWS)
+            .execute(self.h.pool())
+            .await
+            .unwrap();
+        source
+    }
+
+    async fn legacy_row_is_draft(&self) -> bool {
+        sqlx::query_scalar("SELECT draft FROM posts WHERE space = $1 AND slug = 'legacy'")
+            .bind(NEWS)
+            .fetch_one(self.h.pool())
+            .await
+            .unwrap()
+    }
+}
+
 /// A legacy file post by the author, due for publication, after the author
 /// was removed from the space.
 #[tokio::test]
 async fn legacy_schedule_does_not_publish_after_author_loses_space_grant() {
     let n = newsroom().await;
-    let due =
-        sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400).unwrap();
-    let source =
-        n.h.state
-            .project_dir
-            .join("content")
-            .join(NEWS)
-            .join("general")
-            .join("legacy.typ");
-    let raw = format!(
-        "---\ntitle = \"Legacy\"\ndate = \"2026-10-27\"\npublish_at = \"{due}\"\n---\nBody\n"
-    );
-    std::fs::write(&source, &raw).unwrap();
-    sakka_db::posts::sync_from_dir(n.h.pool(), &n.h.state.project_dir.join("content"))
-        .await
-        .unwrap();
-    sqlx::query("UPDATE posts SET author_id = $1 WHERE space = $2 AND slug = 'legacy'")
-        .bind(n.author.0)
-        .bind(NEWS)
-        .execute(n.h.pool())
-        .await
-        .unwrap();
+    let source = n.schedule_legacy().await;
     n.h.remove_grant(&n.keeper.1, NEWS, n.author.0).await;
 
     n.tick().await;
@@ -158,4 +176,75 @@ async fn legacy_schedule_does_not_publish_after_author_loses_space_grant() {
         after.contains("publish_at"),
         "legacy post of an author without access was published; source now:\n{after}"
     );
+}
+
+#[tokio::test]
+async fn managed_schedule_does_not_publish_after_its_author_is_disabled() {
+    let n = newsroom().await;
+    let post = n.schedule_managed().await;
+    for disabled in [true, false] {
+        n.h.set_disabled(&n.keeper.1, n.author.0, disabled).await;
+        n.tick().await;
+        let (state, operations) = n.schedule_state(&post).await;
+        assert_eq!(
+            (state.as_str(), operations),
+            ("blocked", 0),
+            "disabled: {disabled}"
+        );
+    }
+}
+
+/// The file post becomes a draft, so neither a later tick nor its passed
+/// publish time shows it once the author is enabled again.
+#[tokio::test]
+async fn legacy_schedule_does_not_publish_after_its_author_is_disabled() {
+    let n = newsroom().await;
+    let source = n.schedule_legacy().await;
+    for disabled in [true, false] {
+        n.h.set_disabled(&n.keeper.1, n.author.0, disabled).await;
+        n.tick().await;
+        let raw = std::fs::read_to_string(&source).unwrap();
+        let (frontmatter, body) =
+            sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+        assert!(
+            frontmatter.draft,
+            "disabled: {disabled}; source now:\n{raw}"
+        );
+        assert!(frontmatter.publish_at.is_some(), "disabled: {disabled}");
+        assert_eq!(body.trim(), "Body");
+        assert!(n.legacy_row_is_draft().await, "disabled: {disabled}");
+    }
+}
+
+/// Only its author sees a scheduled post, so the author moves it. Losing the old
+/// space afterwards takes nothing from the post in the new one.
+#[tokio::test]
+async fn a_moved_post_publishes_on_time_after_its_author_loses_the_old_space() {
+    const MAGAZINE: &str = "magazine";
+    let n = newsroom().await;
+    n.schedule_legacy().await;
+    n.h.space(MAGAZINE, "public").await;
+    n.h.grant(n.author.0, MAGAZINE, "author").await;
+    let (status, moved) =
+        n.h.json(
+            "POST",
+            &format!("/spaces/{NEWS}/general/posts/legacy/move"),
+            Credential::Session(&n.author.1),
+            json!({"target_space": MAGAZINE, "target_category": "general"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "move: {moved}");
+    n.h.remove_grant(&n.keeper.1, NEWS, n.author.0).await;
+
+    n.tick().await;
+    let source =
+        n.h.state
+            .project_dir
+            .join("content")
+            .join(MAGAZINE)
+            .join("general/legacy.typ");
+    let raw = std::fs::read_to_string(source).unwrap();
+    let (frontmatter, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+    assert!(!frontmatter.draft, "{raw}");
+    assert_eq!(frontmatter.publish_at, None, "{raw}");
 }

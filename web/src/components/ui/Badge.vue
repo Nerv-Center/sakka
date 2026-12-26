@@ -4,8 +4,6 @@ import { computed } from 'vue'
 const props = defineProps<{
   variant: string
   size?: 'sm' | 'xs'
-  /** Render a leading status dot (used by the post-status pills). */
-  dot?: boolean
 }>()
 
 // Token-driven variants use a color-mix() treatment defined in <style>
@@ -13,7 +11,7 @@ const props = defineProps<{
 // tokens (--admin-success/warning/accent) are mode-independent constants. A
 // fixed light pill (bg-emerald-50 …) looks washed-out on a dark surface,
 // which is why these are special-cased. Covers the post-status pills
-// (published/draft/scheduled) and `warning`: UnoCSS's `/NN` opacity suffix
+// (draft/scheduled) and `warning`: UnoCSS's `/NN` opacity suffix
 // is a no-op on colors declared as bare `var(--x)` strings (also true of
 // `bg-admin-accent/90` and `border-admin-accent/40` elsewhere — those just
 // happen to be low-impact since they degrade to their own full-opacity
@@ -21,13 +19,15 @@ const props = defineProps<{
 // the same colour as the warning text on it. color-mix() mixes these tokens
 // into the surface colour instead, an opaque fill that looks the same on a
 // hovered or selected row as on a plain one.
-const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block', 'private'])
+const TOKEN_DRIVEN = new Set(['draft', 'scheduled', 'success', 'warning', 'allow', 'block', 'private'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
 // theme-palette-file: the remaining named variants are content/colour
 // palettes, not admin chrome: light pills (bg-*-50 + text-*-NNN) here, with
 // their dark-mode pills in <style> below.
 const variantClasses: Record<string, string> = {
+  /** Published is the normal state of a post, so it has no fill. */
+  published: 'text-admin-muted',
   pinned:   'bg-indigo-50 text-indigo-700',
   unlisted: 'bg-admin-accent-soft text-admin-muted',
   wiki:     'bg-blue-50 text-blue-700',
@@ -48,35 +48,34 @@ const variantClasses: Record<string, string> = {
 
 <template>
   <span
-    class="inline-flex items-center gap-1 rounded-full font-medium align-middle"
+    class="inline-flex items-center gap-1 align-middle"
     :class="[
-      size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs',
+      size === 'xs' ? 'text-[10px]' : 'text-xs',
+      variant === 'published' ? null : ['rounded-full font-medium', size === 'xs' ? 'px-1.5 py-0.5' : 'px-2 py-0.5'],
       `badge--${variant}`,
       isTokenDriven ? null : (variantClasses[variant] ?? 'bg-admin-accent-soft text-admin-muted'),
     ]"
   >
-    <span v-if="dot" class="badge-dot" />
     <slot />
   </span>
 </template>
 
 <style scoped>
-/* Published, draft and warning text use the status text tokens, which read at 4.5:1 or more on the admin surfaces. */
-.badge--published { background: color-mix(in srgb, var(--admin-success) 14%, var(--admin-surface)); color: var(--admin-success-text); }
-.badge--draft     { background: color-mix(in srgb, var(--admin-warning) 14%, var(--admin-surface)); color: var(--admin-warning-text); }
+/* Success and warning text use the status text tokens, which read at 4.5:1 or more on the admin surfaces. */
+.badge--success   { background: color-mix(in srgb, var(--admin-success) 14%, var(--admin-surface)); color: var(--admin-success-text); }
 .badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, var(--admin-surface)); color: var(--admin-accent-text);  }
 .badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, var(--admin-surface)); color: var(--admin-warning-text); }
 /* Firewall rule verdicts (RulesTab.vue) — same token-driven treatment as
-   published/draft/scheduled above, so the allow/block pill reads correctly
+   the status labels above, so the allow/block pill reads correctly
    in both admin themes instead of the fixed light-only `red`/`emerald`
    variants, which are deliberately non-adapting content palettes. */
 .badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, var(--admin-surface)); color: var(--admin-success-text); }
 .badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, var(--admin-surface)); color: var(--admin-danger-text);  }
-/* Private takes a tint of the text colour; the border colour it used to sit on is the text colour in high contrast. */
+/* Draft and private take a tint of the text colour; the border colour it used to sit on is the text colour in high contrast. */
+.badge--draft     { background: color-mix(in srgb, var(--admin-fg) 10%, var(--admin-surface)); color: var(--admin-fg); }
 .badge--private   { background: color-mix(in srgb, var(--admin-fg) 10%, var(--admin-surface)); color: var(--admin-fg); }
-.badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
-[data-admin-theme="dark"] .badge--published { background: color-mix(in srgb, var(--admin-success) 15%, var(--admin-surface)); }
+[data-admin-theme="dark"] .badge--success { background: color-mix(in srgb, var(--admin-success) 15%, var(--admin-surface)); }
 
 /* Dark mode: the named colour variants are light pills (bg-*-50 with
    text-*-700) that stay pastel on a dark surface. Give them their hue mixed

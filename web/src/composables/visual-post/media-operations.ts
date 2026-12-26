@@ -1,4 +1,4 @@
-import { getUploadUsage, listSpaceMedia } from '../../api/media'
+import { getUploadUsage, listSpaceMedia, listSpaceMediaByName } from '../../api/media'
 import { getMediaMetadata } from '../../api/media-metadata'
 import { usageFigure } from '../../components/media/upload-usage'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from '../../api/media-upload'
@@ -6,6 +6,7 @@ import { HttpError, SignedOutError, UserChangedError } from '../../api/http-erro
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 import { byteSize } from '../../editor/visual/raw-text'
+import type { SpaceMediaEntry } from '../../api/types'
 import type { Gate } from './session-gate'
 
 function kindOf(name: string, contentType: string): MediaKind | undefined {
@@ -20,8 +21,19 @@ function kindOf(name: string, contentType: string): MediaKind | undefined {
  * (engine/src/api/media/listing.rs). A name missing from a full listing may still exist.
  */
 const SPACE_MEDIA_LIST_LIMIT = 500
+/** The maximum number of distinct names the server accepts in one lookup. */
+const MAX_NAMES_PER_LOOKUP = 100
+/** Leaves room for the rest of the request line under common 8 KB proxy limits. */
+const MAX_ENCODED_NAMES_PER_LOOKUP = 6000
 /** The longest file name the server stores, in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255
+
+function mediaItems(entries: SpaceMediaEntry[]): MediaItem[] {
+  return entries.flatMap(entry => {
+    const kind = kindOf(entry.filename, entry.content_type)
+    return kind ? [{ name: entry.filename, url: entry.url, size: entry.size, kind }] : []
+  })
+}
 
 type Library = { items: MediaItem[]; complete: boolean }
 
@@ -88,6 +100,9 @@ function fileStem(prefix: string): string {
   return stem || 'image'
 }
 
+/** The message of a 409 for a name that is taken. Other conflicts, such as a storage that is not available, have their own. */
+const NAME_TAKEN = 'file already exists'
+
 function uploadError(error: unknown): MediaUploadError {
   if (error instanceof MediaUploadError) return error
   if (error instanceof UserChangedError) return new MediaUploadError('user_changed')
@@ -95,7 +110,7 @@ function uploadError(error: unknown): MediaUploadError {
   if (error instanceof HttpError) {
     if (error.status === 504) return new MediaUploadError('timed_out')
     if (error.status === 413) return new MediaUploadError('too_large')
-    if (error.status === 409) return new MediaUploadError('name_taken')
+    if (error.status === 409 && error.message === NAME_TAKEN) return new MediaUploadError('name_taken')
     if (error.status === 415) return new MediaUploadError('unsupported_type')
     if (error.status === 507) return new MediaUploadError('over_limit', error.message)
     return new MediaUploadError('server', error.message)
@@ -114,13 +129,59 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
   let loading: Promise<Library> | undefined
   function library(): Promise<Library> {
     loading ??= gate(() => listSpaceMedia(options.space)).then(
-      entries => ({ complete: entries.length < SPACE_MEDIA_LIST_LIMIT,
-        items: entries.flatMap(entry => { const kind = kindOf(entry.filename, entry.content_type); return kind ? [{ name: entry.filename, url: entry.url, size: entry.size, kind }] : [] }) }),
+      entries => ({ complete: entries.length < SPACE_MEDIA_LIST_LIMIT, items: mediaItems(entries) }),
       error => { loading = undefined; throw error })
     return loading
   }
   // The server stores uploads under the space's folder; names inside it are compared without the folder.
   const folder = `${options.space}/`
+  // Files found by name beyond the newest files. They are only used by `resolve`.
+  const foundByName = new Map<string, MediaItem>()
+  // Names a lookup by name reported absent.
+  const absent = new Set<string>()
+  // Names not yet sent, and for every name queued or in flight the promise of the request that answers it.
+  let queued: { name: string; encodedLength: number }[] = []
+  const lookups = new Map<string, { promise: Promise<void>; settle: () => void; fail: (error: unknown) => void }>()
+  async function sendLookup(names: string[]): Promise<void> {
+    try {
+      const found = mediaItems(await gate(() => listSpaceMediaByName(options.space, names)))
+      for (const item of found) foundByName.set(item.name, item)
+      for (const name of names) if (!foundByName.has(name)) absent.add(name)
+    } catch (error) {
+      for (const name of names) { const lookup = lookups.get(name); lookups.delete(name); lookup?.fail(error) }
+      return
+    }
+    for (const name of names) { const lookup = lookups.get(name); lookups.delete(name); lookup?.settle() }
+  }
+  function sendQueuedLookups(): void {
+    const names = queued
+    queued = []
+    let batch: string[] = [], encodedLength = 0
+    for (const { name, encodedLength: length } of names) {
+      // The line feed between two names is encoded as %0A.
+      if (batch.length > 0 && (batch.length === MAX_NAMES_PER_LOOKUP || encodedLength + 3 + length > MAX_ENCODED_NAMES_PER_LOOKUP)) {
+        void sendLookup(batch)
+        batch = []
+        encodedLength = 0
+      }
+      encodedLength += batch.length === 0 ? length : 3 + length
+      batch.push(name)
+    }
+    if (batch.length > 0) void sendLookup(batch)
+  }
+  /** Waits for the lookup by name that answers `name`; names queued in the same tick share requests. */
+  function lookUp(name: string, encodedLength: number): Promise<void> {
+    const waiting = lookups.get(name)
+    if (waiting) return waiting.promise
+    let settle!: () => void, fail!: (error: unknown) => void
+    const promise = new Promise<void>((resolve, reject) => { settle = resolve; fail = reject })
+    // A waiter that aborted before joining leaves nothing to handle a failure; waiters still get it through their own `abortable`.
+    promise.catch(() => {})
+    lookups.set(name, { promise, settle, fail })
+    if (queued.length === 0) setTimeout(sendQueuedLookups, 0)
+    queued.push({ name, encodedLength })
+    return promise
+  }
   // Names sent by uploads still in flight, so overlapping uploads choose different ones.
   const sending: string[] = []
   /** The space's library for naming an upload; a network failure while it loads is a NetworkError. */
@@ -162,9 +223,16 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
       if (name.startsWith('https://')) return name
       // The view never loads plain http.
       if (name.startsWith('http://')) throw new Error('http sources are not loaded')
-      const { items, complete } = await abortable(library(), signal), found = items.find(item => item.name === name)
-      if (!found && !complete) throw new Error(`not in the first ${SPACE_MEDIA_LIST_LIMIT} files`)
-      return found?.url
+      const { items, complete } = await abortable(library(), signal)
+      const found = items.find(item => item.name === name) ?? foundByName.get(name)
+      if (found) return found.url
+      // The server takes names joined by line feeds, which stored names cannot contain.
+      if (complete || !name || absent.has(name) || /[\r\n]/.test(name)) return undefined
+      signal?.throwIfAborted()
+      const encodedLength = new URLSearchParams({ names: name }).toString().length - 'names='.length
+      if (encodedLength > MAX_ENCODED_NAMES_PER_LOOKUP) return undefined
+      await abortable(lookUp(name, encodedLength), signal)
+      return (items.find(item => item.name === name) ?? foundByName.get(name))?.url
     },
     async upload(request, signal) {
       try { return await uploadUnmapped(request, signal) } catch (error) {

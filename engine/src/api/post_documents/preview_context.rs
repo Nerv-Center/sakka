@@ -2,6 +2,7 @@
 use super::*;
 use crate::compiler_process::{CompileError, sources::load_modules};
 use sakka_content::config::SiteConfig;
+use sakka_content::render::library_media::MediaAddresses;
 use sha2::{Digest, Sha256};
 #[derive(serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -13,6 +14,7 @@ pub(super) struct PreviewInputs {
     pub modules: Vec<(String, String)>,
     pub labels: String,
     pub media: String,
+    pub addresses: MediaAddresses,
 }
 pub(super) async fn inputs(
     state: &AppState,
@@ -27,23 +29,24 @@ pub(super) async fn inputs(
     .await;
     let labels = crate::api::build_handler::preview_spoiler_labels(&state.pool).await;
     let project = state.project_dir.clone();
-    let (modules, media) = tokio::task::spawn_blocking(move || -> Result<_, CompileError> {
-        let _sources = sources;
-        let media = SiteConfig::load(&project)
-            .map_err(|_| CompileError::InvalidInput("Site configuration unavailable".into()))?
-            .media
-            .base_url();
-        Ok((load_modules(&project, body_bytes)?, media))
-    })
-    .await
-    .map_err(|_| {
-        AuthoringError::new(
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            "unavailable",
-            "Preview context is unavailable",
-        )
-    })?
-    .map_err(super::preview::compiler_error)?;
+    let (modules, media, addresses) =
+        tokio::task::spawn_blocking(move || -> Result<_, CompileError> {
+            let _sources = sources;
+            let config = SiteConfig::load(&project)
+                .map_err(|_| CompileError::InvalidInput("Site configuration unavailable".into()))?;
+            let addresses = MediaAddresses::new(&config.base_url, &config.media);
+            let modules = load_modules(&project, body_bytes)?;
+            Ok((modules, config.media.base_url(), addresses))
+        })
+        .await
+        .map_err(|_| {
+            AuthoringError::new(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "Preview context is unavailable",
+            )
+        })?
+        .map_err(super::preview::compiler_error)?;
     let bytes = serde_json::to_vec(&(
         env!("CARGO_PKG_VERSION"),
         "compiler-process-v2",
@@ -61,6 +64,7 @@ pub(super) async fn inputs(
         modules,
         labels,
         media,
+        addresses,
     })
 }
 pub(crate) async fn preview_context(

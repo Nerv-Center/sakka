@@ -41,8 +41,8 @@ it('retains last good output with compile errors and waits 400ms after edits', a
   expect(preview.html.value).toBe('A'); preview.dispose()
 })
 const context = async () => ({ dependencyFingerprint: 'context' })
-const reply = (html: string | null, pageUrl: string | null) => async (_s: unknown, _t: unknown, body: { localRevision: number; dependencyKey: string }) =>
-  ({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html, pageUrl,
+const reply = (html: string | null, pageUrl: string | null, pageBusy = false) => async (_s: unknown, _t: unknown, body: { localRevision: number; dependencyKey: string }) =>
+  ({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html, pageUrl, pageBusy,
     diagnostics: html === null ? [{ message: 'Unknown function', severity: 'error' }] : [] })
 it('requests a page when asked and exposes its address', async () => {
   const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', '/api/preview/html/t1'))
@@ -89,7 +89,7 @@ it('a page address that arrives after the preview closes is not kept', async () 
   preview.setEnabled(true); await vi.advanceTimersByTimeAsync(400); await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
   preview.setEnabled(false)
   const body = request.mock.calls[0]![2]
-  pending.resolve({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html: '<p>A</p>', pageUrl: '/api/preview/html/t1', diagnostics: [] })
+  pending.resolve({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html: '<p>A</p>', pageUrl: '/api/preview/html/t1', pageBusy: false, diagnostics: [] })
   await vi.waitFor(() => expect(preview.state.value.status).toBe('current'))
   expect(preview.html.value).toBe('<p>A</p>'); expect(preview.frame.value).toBe('')
   preview.dispose()
@@ -106,4 +106,73 @@ it('sends nothing while requests are not allowed, and compiles again once they a
   await preview.compile()
   expect(request).toHaveBeenCalledTimes(1); expect(preview.state.value.status).toBe('current')
   preview.dispose()
+})
+const busyPage = (request: NonNullable<Parameters<typeof createDocumentPreview>[0]['request']>) => {
+  const session = createSourceSession(documentFixture())
+  return { session, preview: createDocumentPreview({ gate: openGate, session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request }) }
+}
+it('asks once more, a second later, for a page the server had no slot for', async () => {
+  vi.useFakeTimers()
+  const request = vi.fn().mockImplementation(reply('<p>A</p>', null, true)), { preview } = busyPage(request)
+  preview.setEnabled(true); await preview.compile()
+  expect(preview.html.value).toBe('<p>A</p>'); expect(preview.frame.value).toBe('')
+  await vi.advanceTimersByTimeAsync(999); expect(request).toHaveBeenCalledTimes(1)
+  request.mockImplementation(reply('<p>A</p>', '/api/preview/html/t2', false))
+  await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(preview.frame.value).toBe('/api/preview/html/t2'))
+  await vi.advanceTimersByTimeAsync(10_000); expect(request).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
+it('stops after one retry while the server stays busy', async () => {
+  vi.useFakeTimers()
+  const request = vi.fn().mockImplementation(reply('<p>A</p>', null, true)), { preview } = busyPage(request)
+  preview.setEnabled(true); await preview.compile()
+  await vi.advanceTimersByTimeAsync(1000); await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(preview.state.value.status).toBe('current'))
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(preview.state.value.status).toBe('current'); expect(request).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
+it.each([
+  ['is refused', async () => { throw new Error('Too many requests') }],
+  ['returns no output', reply(null, null)],
+])('keeps the current preview when the page retry %s', async (_name, answer) => {
+  vi.useFakeTimers()
+  const request = vi.fn().mockImplementationOnce(reply('<p>A</p>', null, true)).mockImplementation(answer), { preview } = busyPage(request)
+  preview.setEnabled(true); await preview.compile()
+  const before = preview.state.value
+  expect(before.status).toBe('current')
+  await vi.advanceTimersByTimeAsync(1000)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(preview.state.value.status).not.toBe('loading'))
+  expect(preview.state.value).toEqual(before); expect(preview.html.value).toBe('<p>A</p>')
+  await vi.advanceTimersByTimeAsync(10_000); expect(request).toHaveBeenCalledTimes(2)
+  preview.dispose()
+})
+it('does not ask again for a page that is missing for another reason', async () => {
+  vi.useFakeTimers()
+  const request = vi.fn().mockImplementation(reply('<p>A</p>', null)), { preview } = busyPage(request)
+  preview.setEnabled(true); await preview.compile()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(preview.state.value.status).toBe('current'); expect(request).toHaveBeenCalledTimes(1)
+  preview.dispose()
+})
+it('drops the page retry after an edit, a closed preview and disposal', async () => {
+  vi.useFakeTimers()
+  const edited = vi.fn().mockImplementation(reply('<p>A</p>', null, true)), first = busyPage(edited)
+  first.preview.setEnabled(true); await first.preview.compile()
+  edited.mockImplementation(reply('<p>B</p>', '/api/preview/html/t2'))
+  await vi.advanceTimersByTimeAsync(900)
+  first.session.transact({ baseRevision: 0, origin: 'metadata', edits: [], envelope: { metadata: { title: 'B' } }, selection: { anchor: 0, head: 0, affinity: 'after' }, historyGroup: 'B' })
+  await vi.advanceTimersByTimeAsync(399); expect(edited).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(first.preview.frame.value).toBe('/api/preview/html/t2'))
+  await vi.advanceTimersByTimeAsync(10_000); expect(edited).toHaveBeenCalledTimes(2)
+  first.preview.dispose()
+  for (const stop of [(open: typeof first.preview) => open.setEnabled(false), (open: typeof first.preview) => open.dispose()]) {
+    const request = vi.fn().mockImplementation(reply('<p>A</p>', null, true)), { preview } = busyPage(request)
+    preview.setEnabled(true); await preview.compile()
+    stop(preview)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(preview.state.value.status).toBe('current'); expect(request).toHaveBeenCalledTimes(1)
+    preview.dispose()
+  }
 })

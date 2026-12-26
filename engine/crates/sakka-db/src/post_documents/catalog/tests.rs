@@ -27,6 +27,7 @@ fn request(title: &str, slug: &str) -> CreateDocumentRequest {
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: "general".into(),
@@ -47,7 +48,7 @@ async fn rows(
 fn titles(rows: Vec<ManagementPost>) -> Vec<String> {
     rows.into_iter()
         .map(|row| match row {
-            ManagementPost::Legacy(p) => p.title,
+            ManagementPost::Legacy { row, .. } => row.title,
             ManagementPost::Managed(p) => p.metadata.title,
         })
         .collect()

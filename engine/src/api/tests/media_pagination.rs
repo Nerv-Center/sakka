@@ -60,6 +60,7 @@ async fn space_media_keeps_older_files_after_500_uploads_elsewhere() {
             role: "user".into(),
         }),
         Path("target".into()),
+        Query(Default::default()),
     )
     .await
     .unwrap();

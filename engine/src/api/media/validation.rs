@@ -37,6 +37,19 @@ pub fn require_allowed_extension(filename: &str) -> Result<(), ApiError> {
     )))
 }
 
+/// Refuses a media name that is neither plain, `space/file` nor in the
+/// `_meta/` folder. An S3 storage puts a file with any other name under a key
+/// that reading the name does not find.
+pub fn require_storable_name(filename: &str) -> Result<(), ApiError> {
+    let plain = !filename.starts_with('.') && !filename.contains(['/', '\\', '\0']);
+    if plain || sakka_media::is_scoped_path(filename) || sakka_media::is_meta_path(filename) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(format!(
+        "Invalid media filename: '{filename}'"
+    )))
+}
+
 /// Validates that file content matches expected magic bytes for its extension.
 /// Prevents disguised files (e.g., an .exe renamed to .png).
 pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError> {

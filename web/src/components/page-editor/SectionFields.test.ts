@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SectionFields from './SectionFields.vue'
 import PostsSectionBody from '@/kanri/panels/PostsSectionBody.vue'
 import type { PostEntry } from '@/api/types'
@@ -130,5 +131,30 @@ describe('optional number fields', () => {
     await input.setValue('')
     expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ interval: 0 })
     wrapper.unmount()
+  })
+})
+
+describe('image upload space', () => {
+  const base = { id: 's', style: '', reveal: 'none', band: { full_bleed: false, background_color: '', background_image: '', sticky: false, sticky_height: '' }, name: 'S', css: '', css_enabled: false, script: null, script_enabled: false }
+  const imageField = (name: string) => ({ name, label: 'Image', field_type: 'image', default: '' })
+  const hero = { type: 'hero', title: '', body: '', hero_image: '', cta_text: '', cta_url: '', layout: 'split', layers: [], buttons: [] }
+  const buttons = { type: 'buttons', items: [{ id: 'b', label: '', url: '', image: '', target: null }] }
+
+  it.each([
+    ['hero background', hero, [imageField('hero_image')], '.hero-background button'],
+    ['section background', { type: 'text', title: '', body: '' }, [], '.background-image button'],
+    ['collection item', buttons, [], '.collection-item .media-field button'],
+    ['image field', { type: 'text', title: '', body: '', picture: '' }, [imageField('picture')], '.media-field button'],
+  ])('stores an upload for a %s in the space of the page', async (_, values, fields, button) => {
+    for (const defaultSpace of ['vault', undefined]) {
+      const wrapper = mount(SectionFields, { props: {
+        section: { ...base, ...values } as unknown as PageSection,
+        definition: { name: values.type, label: 'S', fields } as never,
+        posts: [], spaces: [], theme: 'vanilla-base', defaultSpace,
+      }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { MediaPickerModal: true } } })
+      await wrapper.get(button).trigger('click')
+      expect(wrapper.getComponent(MediaPickerModal).props('uploadSpace')).toBe(defaultSpace)
+      wrapper.unmount()
+    }
   })
 })

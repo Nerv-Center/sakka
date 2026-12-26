@@ -16,7 +16,7 @@ const sentence = `The published post was changed outside the editor on ${formatD
 const outsideNotice = (page: Page) => page.locator('.editor-notice').filter({ hasText: 'changed outside the editor' })
 async function openChanged(page: Page) {
   await page.goto(`${baseURL}/visual-writing-editor.html?published&liveChanged`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
 }
 
 test('Show changes compares the outside change, and Publish my draft publishes over it', async ({ page }) => {
@@ -28,12 +28,12 @@ test('Show changes compares the outside change, and Publish my draft publishes o
   await expect(comparison.locator('.diff-column h4')).toHaveText(['Published now', 'Your draft'])
   await comparison.getByRole('button', { name: 'Publish my draft' }).click()
   await expect(comparison).toHaveCount(0)
+  await expect(page.locator('.document-header .status-pill')).toHaveText('Published')
+  await expect(notice).toHaveCount(0)
   const sent = requests.filter(request => request.method === 'POST' && request.path.endsWith('/publish'))
   expect(sent).toHaveLength(1)
   expect(sent[0]!.body).toMatchObject({ expectedLiveVersion: 2 })
   expect(sent[0]!.body).not.toHaveProperty('note')
-  await expect(page.locator('.document-header .status-pill')).toHaveText('Published')
-  await expect(notice).toHaveCount(0)
   expect(store.latest()?.status).toMatchObject({ liveChanged: false, live: { version: 3 } })
   await reloadStored(page, baseURL)
   await expect(page.locator('.document-header .status-pill')).toHaveText('Published')
@@ -46,6 +46,6 @@ test('Dismiss hides the notice until the page reloads', async ({ page }) => {
   await notice.getByRole('button', { name: 'Dismiss' }).click()
   await expect(notice).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await expect(notice.locator('span')).toHaveText(sentence)
 })

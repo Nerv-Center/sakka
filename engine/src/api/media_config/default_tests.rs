@@ -221,3 +221,63 @@ async fn admin_media_config_paths_return_the_router_fallback() {
         assert_eq!(body, json!({ "error": "invalid or missing token" }));
     }
 }
+
+#[tokio::test]
+async fn the_config_names_the_storage_of_private_uploads() {
+    let s3_default = format!("{BASE}[media]\ndefault_upload_backend = 'cold'\n{BACKENDS}");
+    let only_s3 = format!("{BASE}[media.backends.cold]\ntype = 's3'\n");
+    for (toml, private) in [
+        (format!("{BASE}{BACKENDS}"), Some("local")),
+        (s3_default, Some("local")),
+        (only_s3, None),
+    ] {
+        let running = server(&toml).await;
+        let body = get_config(&running).await;
+        assert_eq!(
+            body.get("private_upload_default"),
+            Some(&json!(private)),
+            "{toml}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_config_names_the_storage_of_private_uploads_under_an_s3_default() {
+    let private = |body: &Value| {
+        ["private_upload_default", "private_upload_default_with_s3"]
+            .map(|field| body.get(field).cloned())
+    };
+    let missing_default = format!("{BASE}[media]\ndefault_upload_backend = 'gone'\n{BACKENDS}");
+    let running = server(&missing_default).await;
+    assert_eq!(
+        private(&get_config(&running).await),
+        [Some(json!(null)), Some(json!("local"))]
+    );
+
+    let running = server(&format!("{BASE}{BACKENDS}")).await;
+    let changed = json!({
+        "name": "local", "type": "local", "public_url": "https://changed.example"
+    });
+    let (status, body) = send(&running, "PUT", Some(changed)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        private(&body),
+        [Some(json!(null)), Some(json!("archive"))],
+        "the default local storage waits for a restart"
+    );
+
+    let running = server(&format!("{BASE}[media.backends.cold]\ntype = 's3'\n")).await;
+    assert_eq!(
+        private(&get_config(&running).await),
+        [Some(json!(null)), Some(json!(null))]
+    );
+}
+
+#[tokio::test]
+async fn the_backend_names_say_which_storages_are_s3() {
+    let running = server(&format!("{BASE}{BACKENDS}")).await;
+    let (status, list) = send_to(&running, "GET", "/media/backends", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["backends"], json!(["archive", "cold", "local"]));
+    assert_eq!(list["s3_backends"], json!(["cold"]));
+}

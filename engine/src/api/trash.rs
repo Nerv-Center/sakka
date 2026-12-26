@@ -7,6 +7,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::post_documents::errors::request_awaited_build;
 use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
@@ -233,6 +234,7 @@ pub async fn restore(
         let raw = tokio::fs::read_to_string(&trash_path).await?;
         let (mut fm, body) = parse_frontmatter(&raw)?;
         fm.deleted_at = None;
+        let was_draft = fm.draft;
         // A post the site build still leaves out comes back as a draft, so it
         // is not listed as published while it has no page.
         if sakka_content::identifier::check_address(&space, &category, &restored_slug).is_err() {
@@ -245,6 +247,7 @@ pub async fn restore(
         sakka_db::posts::restore_authorized(
             &mut write,
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
+            was_draft,
         )
         .await?;
         if restored_slug != slug {
@@ -389,7 +392,10 @@ pub async fn destroy_route(
         &revision,
     )
     .await
-    .map_err(managed_trash_error)?;
+    .map_err(|error| {
+        request_awaited_build(&state.build_queue, &error);
+        managed_trash_error(error)
+    })?;
     let project_dir = state.project_dir.clone();
     tokio::task::spawn_blocking(move || {
         for location in locations {
@@ -436,6 +442,9 @@ fn managed_trash_error(error: sakka_db::post_documents::DocumentError) -> ApiErr
         DocumentError::Missing => ApiError::not_found("Retained document not found"),
         DocumentError::Invalid(reason) => ApiError::conflict(reason),
         DocumentError::Conflict => ApiError::conflict("Retained document changed"),
+        DocumentError::PublishingInProgress => {
+            ApiError::conflict("Publication work must finish before purge")
+        }
         other => ApiError::service_unavailable(other),
     }
 }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { effectScope } from 'vue'
 
 vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(),
@@ -313,5 +314,50 @@ describe('onSuccess error handling', () => {
     expect(c.value.value).toBe(true)
     expect(c.state.value).toBe('idle')
     expect(c.error.value).toBe('')
+  })
+})
+
+describe('a question that needs a read first', () => {
+  const question = { title: 'Sure?' }
+
+  function asking() {
+    let answer!: (request: typeof question | null) => void
+    const confirmWhen = vi.fn(() => new Promise<typeof question | null>(resolve => { answer = resolve }))
+    const scope = effectScope()
+    const c = scope.run(() => useSettingCommit<boolean>({
+      scope: INSTANCE_SCOPE, key: 'crawler.honeypot', initial: false, mode: 'atomic', confirmWhen,
+    }))!
+    return { c, scope, confirmWhen, answer: (request: typeof question | null) => answer(request) }
+  }
+
+  it('ignores a second click during the read', async () => {
+    const { c, confirmWhen, answer } = asking()
+    const first = c.commit(true)
+    expect(c.busy.value).toBe(true)
+    await c.commit(true)
+    expect(confirmWhen).toHaveBeenCalledOnce()
+    answer(question)
+    await first
+    expect(c.pendingConfirm.value).toEqual(question)
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing when the page is left before a question could be shown', async () => {
+    const { c, scope, answer } = asking()
+    const first = c.commit(true)
+    scope.stop()
+    answer(question)
+    await first
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('still saves a pick that needs no question when the page is left during the read', async () => {
+    ok()
+    const { c, scope, answer } = asking()
+    const first = c.commit(true)
+    scope.stop()
+    answer(null)
+    await first
+    expect(patchInstanceSettings).toHaveBeenCalledOnce()
   })
 })

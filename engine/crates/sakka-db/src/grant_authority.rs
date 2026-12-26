@@ -210,6 +210,27 @@ impl WriteActor {
         Self { user_id }
     }
 
+    /// [`Self::stored_requester`] while the account is not disabled. The user
+    /// row is locked before the caller reads the grant, so a disable commits
+    /// before this check or waits for the caller's transaction.
+    pub(crate) async fn enabled_requester(
+        tx: &mut sqlx::Transaction<'_, Db>,
+        user_id: i64,
+    ) -> Result<Self, GrantError> {
+        #[cfg(feature = "postgres")]
+        let sql = "SELECT disabled FROM users WHERE id=$1 FOR SHARE";
+        #[cfg(feature = "sqlite")]
+        let sql = "SELECT disabled FROM users WHERE id=$1";
+        let disabled: Option<bool> = sqlx::query_scalar(sq(sql))
+            .bind(user_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+        if disabled == Some(true) {
+            return Err(GrantError::Denied);
+        }
+        Ok(Self::stored_requester(user_id))
+    }
+
     pub(crate) fn user_id(&self) -> i64 {
         self.user_id
     }

@@ -98,12 +98,12 @@ it('draws a published page with the Published badge', async () => {
   } finally { wrapper.unmount() }
 })
 
-it.each([['draft', 'Draft'], ['changes', 'Unpublished changes']])('draws a %s page with the Draft badge', async (status, label) => {
+it.each([['draft', 'Draft', 'badge--draft'], ['changes', 'Unpublished changes', 'badge--warning']])('labels a %s page %s with %s', async (status, label, badgeClass) => {
   api.listSpacePages.mockResolvedValue({ items: [{ ...row, status }], total: 1 })
   const wrapper = render()
   try {
     await flushPromises()
     const badge = wrapper.findAll('span').find(span => span.text() === label)!
-    expect(badge.classes()).toContain('badge--draft')
+    expect(badge.classes()).toContain(badgeClass)
   } finally { wrapper.unmount() }
 })

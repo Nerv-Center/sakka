@@ -62,6 +62,7 @@ async fn a_concurrent_first_save_during_a_build_still_publishes() {
             mode: SaveMode {
                 kind: SaveKind::Explicit,
                 edit_session: None,
+                schedule_version: None,
             },
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -184,4 +185,9 @@ async fn other_build_errors_are_not_retried() {
         failed.details.as_deref(),
         Some("Site build failed before activation. Check the server logs and publish again.")
     );
+    // The failed publication may have been the cause, so the next build counts
+    // as the first one. That build has none left and would fail every time.
+    assert_eq!(queue.last_started(), None);
+    queue.build().await.unwrap_err();
+    assert!(queue.last_started().is_some());
 }

@@ -214,6 +214,17 @@ it('flush saves at once and resolves after the save', async () => {
   automatic.dispose()
 })
 
+it('a flush that the host cannot send yet goes out after resume', async () => {
+  let ready = false
+  const { automatic, save } = fixture({ ready: () => ready })
+  await automatic.flush()
+  expect(save).not.toHaveBeenCalled()
+  ready = true; automatic.resume()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(1)
+  automatic.dispose()
+})
+
 it('flush sends at once when the host asks, even with no change waiting', async () => {
   const { automatic, change, save } = fixture({ save: async () => save.mock.calls.length === 1 ? refused : saved })
   change()
@@ -231,4 +242,23 @@ it('stops listening and sends nothing after dispose', async () => {
   expect(listeners.size).toBe(0)
   await vi.advanceTimersByTimeAsync(60_000)
   expect(save).not.toHaveBeenCalled()
+})
+
+it('saves text typed during a save without an answer once the host has confirmed that save', async () => {
+  let pending = false
+  const first = deferred<SaveResult>()
+  const { automatic, change, save } = fixture({ pending: () => pending, save: () => first.promise })
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  pending = true; first.resolve(unknown)
+  await vi.advanceTimersByTimeAsync(1_000)
+  save.mockImplementation(async () => saved)
+  pending = false; automatic.saveSucceeded()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(save).toHaveBeenCalledTimes(2)
+  automatic.dispose()
 })

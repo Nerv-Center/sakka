@@ -1,19 +1,29 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, effectScope } from 'vue'
 
+const replace = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace, push: vi.fn() }),
 }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ isAdmin }) }))
 vi.mock('@/api/client', () => ({
-  createPost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
-  updatePost: vi.fn().mockResolvedValue({ slug: 'test-slug' }),
+  createPost: vi.fn((space: string, category: string, data: UpdatePost) => server.update(space, category, 'test-slug', { ...data, slug: 'test-slug' })),
+  updatePost: vi.fn((...request: Parameters<PostServer['update']>) => server.update(...request)),
+  getPost: vi.fn(() => server.get()),
   deletePost: vi.fn().mockResolvedValue(undefined),
 }))
 
 import { useEditorSave } from './useEditorSave'
-import { createPost, updatePost } from '@/api/client'
+import { createPost, updatePost, deletePost, getPost } from '@/api/client'
+import { HttpError } from '@/api/http-error'
+import type { UpdatePost } from '@/api/types'
 import { useFormSnapshot } from './useFormSnapshot'
 import { readEditorForm } from '@/editor/editor-form'
+import { postServer, type PostServer } from '@/utils/post-server-test-fixtures'
+
+const isAdmin = ref(true)
+let server = postServer({ slug: 'test-slug' })
+beforeEach(() => { server = postServer({ slug: 'test-slug' }) })
 
 type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 
@@ -42,9 +52,14 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     effectiveSlug: computed(() => 'test-slug'),
     isEditing: computed(() => false),
     postStatus: computed(() => 'draft'),
+    blockedTime: ref(null),
+    limitedEditing: ref(false),
+    stored: ref(null),
+    unconfirmed: ref([]),
+    savesItself: () => false,
     error: ref(''),
     isDirty: ref(false),
-    takeSnapshot: vi.fn(),
+    takeSnapshot: vi.fn(), snapshotState: vi.fn(),
     resetBaseline: vi.fn(),
     draftAutosave: {
       persistDraft: vi.fn().mockReturnValue(true),
@@ -93,6 +108,314 @@ describe('useEditorSave', () => {
       const complete = useEditorSave(makeOpts({ loaded: ref(false) }))
       expect(complete.missingReason.value).toBeNull()
       expect(complete.canSave.value).toBe(false)
+    })
+  })
+
+  it('ends the blocked schedule only with a save that sends another time', async () => {
+    const time = '2026-12-26T09:00:00Z'
+    server = postServer({ slug: 'test-slug', publish_at: time, schedule_blocked: true })
+    const blockedTime = ref<string | null>(time), publishAt = ref<string | null>(time)
+    const editor = useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), blockedTime, publishAt }))
+    await editor.updatePublished()
+    expect(blockedTime.value).toBe(time)
+    publishAt.value = '2027-01-01T09:00:00Z'
+    vi.mocked(updatePost).mockRejectedValueOnce(new Error('offline'))
+    await editor.schedule()
+    expect(blockedTime.value).toBe(time)
+    await editor.schedule()
+    expect(blockedTime.value).toBeNull()
+  })
+
+  describe('a post with a blocked schedule', () => {
+    const time = '2026-12-26T09:00:00Z', newTime = '2100-01-01T09:00:00Z'
+    const missing = new HttpError('Post not found', 404)
+    function open(isDraft: boolean) {
+      server = postServer({ slug: 'test-slug', draft: isDraft, publish_at: time, schedule_blocked: true })
+      const opts = makeOpts({
+        slug: ref('test-slug'), isEditing: computed(() => true),
+        draft: ref(isDraft), blockedTime: ref<string | null>(time), publishAt: ref<string | null>(time),
+      })
+      return { opts, editor: useEditorSave(opts) }
+    }
+
+    it('goes back to the list, which says Saved, when the new time hides the post', async () => {
+      vi.mocked(getPost).mockRejectedValueOnce(missing)
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ publish_at: newTime }))
+      expect(replace.mock.calls).toEqual([[{ path: '/s/blog/posts', state: { saved: true } }]])
+      expect(opts.reloadHistory).not.toHaveBeenCalled()
+      expect([opts.error.value, editor.saveState.value]).toEqual(['', 'saved'])
+    })
+
+    it('stays on a post that is still there, or whose state is unknown', async () => {
+      for (const answer of [async () => ({} as never), async () => { throw new HttpError('Server error', 500) }]) {
+        vi.mocked(getPost).mockImplementationOnce(answer)
+        const { opts, editor } = open(false)
+        await editor.publish()
+        expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: '' }))
+        expect(opts.reloadHistory).toHaveBeenCalledOnce()
+      }
+      expect(getPost).toHaveBeenCalledTimes(2)
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('stays where the writer went while the post was read again', async () => {
+      let answer!: (reason: Error) => void
+      vi.mocked(getPost).mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      const saving = editor.updatePublished()
+      await vi.waitFor(() => expect(getPost).toHaveBeenCalledOnce())
+      const leaving = editor.prepareToLeave()
+      answer(missing)
+      await Promise.all([saving, leaving])
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('takes no input while the save that ends the block runs', async () => {
+      const seen: boolean[] = []
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      const look = <T extends unknown[], R>(answer: (...request: T) => Promise<R>) => (...request: T) => { seen.push(editor.endingBlock.value); return answer(...request) }
+      vi.mocked(updatePost).mockImplementationOnce(look((...request) => server.update(...request))).mockImplementationOnce(look((...request) => server.update(...request)))
+        .mockImplementationOnce(async () => { seen.push(editor.endingBlock.value); throw new Error('offline') })
+      vi.mocked(getPost).mockImplementationOnce(look(() => server.get()))
+      await editor.updatePublished()
+      expect(seen).toEqual([false])
+      opts.publishAt.value = newTime
+      await editor.updatePublished()
+      expect([seen, editor.endingBlock.value]).toEqual([[false, true, true], false])
+      opts.blockedTime.value = time
+      opts.limitedEditing.value = true
+      await editor.updatePublished()
+      expect([seen, editor.endingBlock.value]).toEqual([[false, true, true, true], false])
+    })
+
+    it('takes input from the author while the block ends', async () => {
+      const { opts, editor } = open(false)
+      opts.publishAt.value = newTime
+      const saving = editor.updatePublished()
+      expect([editor.saving.value, editor.endingBlock.value]).toEqual([true, false])
+      await saving
+      expect(opts.blockedTime.value).toBeNull()
+    })
+
+    it('takes input from an administrator while the post is published, which leaves it open to them', async () => {
+      for (const entered of [null, '2026-10-01T09:00:00.000Z']) {
+        const { opts, editor } = open(false)
+        opts.limitedEditing.value = true
+        opts.publishAt.value = entered
+        const saving = entered ? editor.updatePublished() : editor.publish()
+        expect([editor.saving.value, editor.endingBlock.value]).toEqual([true, false])
+        await saving
+        expect(opts.blockedTime.value).toBeNull()
+      }
+    })
+
+    it('takes input again when the way back to the list fails', async () => {
+      vi.mocked(getPost).mockRejectedValueOnce(missing)
+      replace.mockRejectedValueOnce(new Error('page not loaded'))
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      opts.publishAt.value = newTime
+      await expect(editor.updatePublished()).rejects.toThrow('page not loaded')
+      expect(editor.endingBlock.value).toBe(false)
+    })
+
+    it('lets the whole post be changed only once the block has ended', async () => {
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      await editor.updatePublished()
+      expect(opts.limitedEditing.value).toBe(true)
+      await editor.publish()
+      expect(opts.limitedEditing.value).toBe(false)
+    })
+
+    it('keeps the time of a draft whose text is saved', async () => {
+      const { opts, editor } = open(true)
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+      expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
+      expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['an earlier time', '2026-10-01T09:00:00.000Z'], ['a half-typed year', '0020-01-01T09:00:00.000Z'],
+      ['the same time in other text', '2026-12-26T09:00:00.000Z'], ['no time that can be read', 'soon'],
+    ])('saves only the text of a blocked draft with %s', async (_, entered) => {
+      const { opts, editor } = open(true)
+      opts.publishAt.value = entered
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+      expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([true, time, time])
+      expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('keeps the stored text of the same time when the post is not a draft', async () => {
+      const { opts, editor } = open(false)
+      opts.publishAt.value = '2026-12-26T09:00:00.000Z'
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))
+      expect([opts.publishAt.value, opts.blockedTime.value]).toEqual([time, time])
+    })
+
+    it('drops a new time when a blog post is saved as a draft', async () => {
+      const { opts, editor } = open(true)
+      opts.publishAt.value = newTime
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: '' }))
+    })
+
+    it.each([
+      ['an article without a time', true, null], ['an article with a new time', true, newTime], ['an article that was no draft', false, time],
+    ])('keeps the blocked time when an administrator saves %s as a draft', async (_, isDraft, entered) => {
+      const { opts, editor } = open(isDraft)
+      opts.limitedEditing.value = true
+      opts.publishAt.value = entered
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: time }))
+      expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value, opts.limitedEditing.value]).toEqual([true, time, time, true])
+      expect(getPost).not.toHaveBeenCalled()
+    })
+
+    it('changes nothing about a blocked article whose time an administrator removes', async () => {
+      const { opts, editor } = open(false)
+      opts.limitedEditing.value = true
+      opts.publishAt.value = null
+      await editor.updatePublished()
+      expect(updatePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: false, publish_at: time }))
+      expect([opts.draft.value, opts.publishAt.value, opts.blockedTime.value]).toEqual([false, time, time])
+    })
+
+    it('lets the author take the time from a blocked draft', async () => {
+      const { opts, editor } = open(true)
+      opts.publishAt.value = null
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: '' }))
+      expect(opts.blockedTime.value).toBeNull()
+    })
+
+    it('drops the time of a post that is made a draft', async () => {
+      const { opts, editor } = open(false)
+      await editor.saveDraft()
+      expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ draft: true, publish_at: '' }))
+      expect(opts.blockedTime.value).toBeNull()
+    })
+  })
+
+  it('waits for the note autosave before sending a confirmed rename', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    const saving = editor.saveDraft()
+    const renaming = editor.renameSlug('new-slug')
+    expect(updatePost).toHaveBeenCalledOnce()
+    await Promise.all([saving, renaming])
+
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: 'new-slug' }))
+  })
+
+  it('drops a pending rename when the writer leaves during autosave', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    await Promise.all([editor.saveDraft(), editor.renameSlug('new-slug'), editor.prepareToLeave()])
+    expect(updatePost).toHaveBeenCalledOnce()
+    expect(opts.slug.value).toBe('test-slug')
+  })
+
+  it('does not send a pending rename to a different space with the same slug', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    const saving = editor.saveDraft()
+    const renaming = editor.renameSlug('new-slug')
+    opts.selectedSpace.value = 'other'
+    await Promise.all([saving, renaming])
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  it('does not retry a refused note rename when saving the next edit', async () => {
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const editor = useEditorSave(opts)
+    vi.mocked(updatePost).mockRejectedValueOnce(new HttpError('Address in use', 409))
+
+    await editor.renameSlug('taken')
+    expect(updatePost).toHaveBeenCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: 'taken', draft: true }))
+    expect(opts.error.value).toBe('Address in use')
+    expect(opts.slug.value).toBe('test-slug')
+
+    opts.body.value = 'another edit'
+    await editor.saveDraft()
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug',
+      expect.objectContaining({ slug: undefined, body: 'another edit', draft: true }))
+  })
+
+  it('says what is missing when a rename cannot be saved', async () => {
+    const title = ref(' '), date = ref('2026-01-01')
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true), title, date })
+    const editor = useEditorSave(opts)
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('No title')
+    title.value = 'Title'; date.value = 'not a date'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('Publication date is not valid')
+    expect(updatePost).not.toHaveBeenCalled()
+    date.value = '2026-01-01'
+    await editor.renameSlug('new-slug')
+    expect(opts.error.value).toBe('')
+    expect(updatePost).toHaveBeenCalledOnce()
+  })
+
+  describe('delete', () => {
+    const confirm = vi.fn()
+    beforeEach(() => { confirm.mockReturnValue(true); vi.stubGlobal('confirm', confirm) })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    function autosaving() {
+      let finish!: () => void
+      vi.mocked(updatePost).mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ slug: 'test-slug', title: 'Test Post', date: '2026-01-01', tags: [], draft: true, content_type: 'typst', visibility: 'public', sticky: false })
+      }))
+      const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+      const editor = useEditorSave(opts)
+      return { opts, editor, saved: editor.saveDraft(), finish }
+    }
+
+    it('waits for a running autosave, then asks and deletes', async () => {
+      const { editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      await Promise.resolve()
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(deletePost).toHaveBeenCalledExactlyOnceWith('blog', 'general', 'test-slug')
+    })
+
+    it.each([
+      { admin: true, question: "Move 'Test Post' to trash? You can restore it later." },
+      { admin: false, question: "Move 'Test Post' to trash? An admin can restore it." },
+    ])('asks in the words of the Posts page (admin: $admin)', async ({ admin, question }) => {
+      isAdmin.value = admin
+      confirm.mockReturnValue(false)
+      await useEditorSave(makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })).handleDelete()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(question)
+      expect(deletePost).not.toHaveBeenCalled()
+    })
+
+    it('does not ask about another document opened during the autosave', async () => {
+      const { opts, editor, saved, finish } = autosaving()
+      const deleting = editor.handleDelete()
+      opts.slug.value = 'other-post'
+      finish()
+      await Promise.all([saved, deleting])
+      expect(confirm).not.toHaveBeenCalled()
+      expect(deletePost).not.toHaveBeenCalled()
     })
   })
 
@@ -225,9 +548,10 @@ describe('useEditorSave', () => {
 
     it('returns false while saving is in progress', () => {
       const opts = makeOpts()
-      const { canSave, saving } = useEditorSave(opts)
-      saving.value = true
-      expect(canSave.value).toBe(false)
+      const { canSave, saving, updatePublished } = useEditorSave(opts)
+      vi.mocked(createPost).mockReturnValueOnce(new Promise(() => {}))
+      updatePublished()
+      expect([saving.value, canSave.value]).toEqual([true, false])
     })
   })
 

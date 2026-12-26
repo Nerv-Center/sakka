@@ -5,6 +5,7 @@ import en from '../../i18n/locales/en.json'
 import ManuscriptHead from './ManuscriptHead.vue'
 import { useLocale } from '@/composables/useLocale'
 import { getSettings } from '@/api/client'
+import { formatDateTime } from '@/utils/time-format'
 
 beforeEach(() => { vi.spyOn(console, 'warn') })
 afterEach(() => {
@@ -33,6 +34,7 @@ function makeProps(overrides: Partial<InstanceType<typeof ManuscriptHead>['$prop
     publishedAt: '2026-05-15',
     wordCount: 1247,
     status: 'draft' as const,
+    blockedTime: null,
     ...overrides,
   }
 }
@@ -88,6 +90,20 @@ describe('ManuscriptHead — shell', () => {
     const dateline = w.find('[data-testid="head-dateline"]').text()
     expect(dateline.toUpperCase()).toContain('DRAFT')
     expect(dateline).toContain('1,247')
+  })
+
+  it.each([['draft', '--admin-muted'], ['published', '--admin-muted'], ['scheduled', '--admin-accent-text'], ['invalidPublishAt', '--admin-warning-text']] as const)('draws the status %s in %s', (status, token) => {
+    const w = mount(ManuscriptHead, { props: makeProps({ status }), global: { plugins: [i18n] } })
+    expect(w.get('.status').attributes('style')).toContain(`var(${token})`)
+  })
+
+  it('shows Schedule blocked with the time in place of the status', () => {
+    const unreadable = mount(ManuscriptHead, { props: makeProps({ status: 'invalidPublishAt' }), global: { plugins: [i18n] } })
+    expect(unreadable.get('.status').text()).toBe('INVALID PUBLISH TIME')
+    const blockedTime = '2026-12-26T09:00:00Z'
+    const w = mount(ManuscriptHead, { props: makeProps({ blockedTime }), global: { plugins: [i18n] } })
+    const status = w.get('[data-testid="head-dateline"] .status')
+    expect(status.text()).toBe(`Schedule blocked: ${formatDateTime(blockedTime, 'en')}`.toUpperCase())
   })
 
   it('does not duplicate the slug in the dateline', () => {

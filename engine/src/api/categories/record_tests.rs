@@ -629,3 +629,33 @@ async fn deleting_a_category_refuses_when_general_has_the_draft_only_records_slu
 async fn deleting_a_category_refuses_when_general_has_an_unindexed_file_with_the_slug() {
     refuse_draft_collision(false).await;
 }
+
+#[tokio::test]
+async fn a_rename_that_waits_for_a_publication_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, false).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            "PUT",
+            &token,
+            serde_json::json!({"name":"Stories"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json(response).await["error"],
+        "A post in this category is being published. Try again in a moment."
+    );
+    assert_eq!(state.build_queue.requested(), 1);
+}

@@ -6,6 +6,8 @@ defineProps<{
   license: string | null
   /** Site-level default license. Shown as the placeholder when license is null. */
   defaultLicense?: string | null
+  /** The user may change none of these. */
+  limited?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -22,19 +24,19 @@ const { t } = useI18n()
     <div class="row">
       <span class="label">{{ t('editor.metaRail.noteInfo.slug') }}</span>
       <code class="value">{{ slug }}</code>
-      <button class="link-btn" @click="emit('rename-slug')" data-testid="note-info-rename">
+      <button class="link-btn" :disabled="limited" @click="emit('rename-slug')" data-testid="note-info-rename">
         {{ t('editor.metaRail.noteInfo.rename') }}
       </button>
     </div>
     <div class="row">
       <span class="label">{{ t('editor.metaRail.noteInfo.license') }}</span>
       <span class="value">{{ license || defaultLicense || t('editor.metaRail.noteInfo.licenseNone') }}</span>
-      <button class="link-btn" @click="emit('change-license')" data-testid="note-info-license">
+      <button class="link-btn" :disabled="limited" @click="emit('change-license')" data-testid="note-info-license">
         {{ t('editor.metaRail.noteInfo.change') }}
       </button>
     </div>
     <div class="danger">
-      <button class="danger-btn" @click="emit('delete')" data-testid="note-info-delete">
+      <button class="danger-btn" :disabled="limited" @click="emit('delete')" data-testid="note-info-delete">
         {{ t('editor.metaRail.noteInfo.deleteNote') }}
       </button>
     </div>
@@ -82,7 +84,8 @@ code.value {
   color: var(--admin-accent);
   padding: 0;
 }
-.link-btn:hover { text-decoration: underline; }
+.link-btn:disabled, .danger-btn:disabled { opacity: .5; cursor: default; }
+.link-btn:hover:not(:disabled) { text-decoration: underline; }
 .danger {
   margin-top: 10px;
   padding-top: 10px;
@@ -97,7 +100,7 @@ code.value {
   color: var(--admin-danger-text);
   padding: 5px 10px;
 }
-.danger-btn:hover {
+.danger-btn:hover:not(:disabled) {
   background: #fef2f2;
   border-color: var(--admin-danger);
 }

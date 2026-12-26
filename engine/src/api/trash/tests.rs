@@ -16,6 +16,13 @@ fn session_headers(session: &str) -> HeaderMap {
 }
 
 async fn trashed_post() -> (TempDir, Arc<AppState>, AuthUser, String) {
+    trashed_post_in("general", false).await
+}
+
+async fn trashed_post_in(
+    category: &str,
+    draft: bool,
+) -> (TempDir, Arc<AppState>, AuthUser, String) {
     let tmp = TempDir::new().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "trash-auth", "public").await;
@@ -31,10 +38,10 @@ async fn trashed_post() -> (TempDir, Arc<AppState>, AuthUser, String) {
         &state.pool,
         tmp.path(),
         "trash-auth",
-        "general",
+        category,
         "synthetic",
         user_id,
-        false,
+        draft,
         "public",
     )
     .await;
@@ -46,17 +53,51 @@ async fn trashed_post() -> (TempDir, Arc<AppState>, AuthUser, String) {
     let _ = crate::api::posts::delete(
         axum::extract::State(state.clone()),
         Extension(user.clone()),
-        Path(("trash-auth".into(), "general".into(), "synthetic".into())),
+        Path(("trash-auth".into(), category.into(), "synthetic".into())),
         session_headers(&session),
     )
     .await
     .unwrap();
     assert!(
         tmp.path()
-            .join(".trash/trash-auth/general/synthetic.typ")
+            .join(format!(".trash/trash-auth/{category}/synthetic.typ"))
             .is_file()
     );
     (tmp, state, user, session)
+}
+
+/// The address breaks a rule, so the post comes back as a draft. It is still a
+/// blocked one unless it was a draft in the trash: for a post that went there
+/// before the trash kept that, its file says so.
+#[tokio::test]
+async fn a_scheduled_post_that_the_restore_makes_a_draft_comes_back_blocked() {
+    let category = "c".repeat(97);
+    for was_draft in [false, true] {
+        let (_tmp, state, user, session) = trashed_post_in(&category, was_draft).await;
+        let updated = sqlx::query("UPDATE trashed_post_authors SET draft=NULL,access_lost_at=1")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(updated.rows_affected(), 1);
+        let restored = restore(
+            State(state.clone()),
+            crate::api::write_authority::WriteAuthority::for_test_headers(
+                user,
+                &session_headers(&session),
+                crate::api::policy::AuthLevel::Admin,
+                Some("trash-auth"),
+            ),
+            Path(("trash-auth".into(), category.clone(), "synthetic".into())),
+        )
+        .await;
+        assert!(restored.is_ok());
+        let row: (bool, bool) =
+            sqlx::query_as("SELECT draft,access_lost_at IS NOT NULL FROM posts")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(row, (true, !was_draft), "was a draft: {was_draft}");
+    }
 }
 
 /// Trash reads wait for the trashed source without holding the runtime thread.

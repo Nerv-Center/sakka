@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
   emptyLabel?:     string
   /** The list-only option that clears the parent. */
   noneLabel?:      string
+  disabled?:       boolean
 }>(), { listOnly: false })
 
 const emit = defineEmits<{
@@ -162,6 +163,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           data-testid="parent-picker-clear"
+          :disabled="disabled"
           class="chip-clear"
           :aria-label="t('editor.settingsTab.identity.clearParent')"
           @click="clearParent"
@@ -172,6 +174,7 @@ onBeforeUnmount(() => {
         aria-haspopup="listbox" :aria-expanded="dropdownOpen" :aria-controls="dropdownOpen ? listId : undefined"
         @keydown.down.prevent="toggleDropdown"
         data-testid="parent-picker-trigger"
+        :disabled="disabled"
         class="change-link"
         @click="toggleDropdown"
       >{{ t('editor.settingsTab.identity.changeParent') }}</button>
@@ -185,6 +188,7 @@ onBeforeUnmount(() => {
         aria-haspopup="listbox" :aria-expanded="dropdownOpen" :aria-controls="dropdownOpen ? listId : undefined"
         @keydown.down.prevent="toggleDropdown"
         data-testid="parent-picker-trigger"
+        :disabled="disabled"
         class="empty-trigger"
         @click="toggleDropdown"
       >{{ t('editor.settingsTab.identity.changeParent') }}</button>
@@ -234,7 +238,8 @@ onBeforeUnmount(() => {
   background: transparent; border: none; cursor: pointer;
   color: var(--admin-muted); padding: 0 2px; font-size: 14px; line-height: 1;
 }
-.chip-clear:hover { color: var(--admin-danger-text); }
+.chip-clear:disabled, .empty-trigger:disabled, .change-link:disabled { opacity: .5; cursor: default; }
+.chip-clear:hover:not(:disabled) { color: var(--admin-danger-text); }
 .empty-placeholder {
   font-size: 12px; color: var(--admin-muted); font-style: italic;
 }
@@ -243,7 +248,7 @@ onBeforeUnmount(() => {
   border-radius: 4px; padding: 4px 8px; font-size: 12px;
   color: var(--admin-muted); cursor: pointer;
 }
-.empty-trigger:hover { color: var(--admin-accent); border-color: var(--admin-accent); }
+.empty-trigger:hover:not(:disabled) { color: var(--admin-accent); border-color: var(--admin-accent); }
 .change-link {
   background: transparent; border: none; cursor: pointer;
   color: var(--admin-accent); font-size: 11px; padding: 0;

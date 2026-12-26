@@ -47,6 +47,12 @@ describe('EditorTabStrip', () => {
     })
   }
 
+  it.each([['draft', 'Save draft'], ['published', 'Save']] as const)('names what the button of a %s post does after the post changed', (postStatus, label) => {
+    const w = makeWrapper({ saveState: 'error', postStatus, isDirty: false, postChanged: true })
+    const button = w.get<HTMLButtonElement>('[data-testid="tab-save-btn"]')
+    expect([button.text(), button.element.disabled]).toEqual([label, false])
+  })
+
   it.each(['saved', 'dirty', 'saving', 'error'] as const)('announces the %s save state beside its actions', (saveState) => {
     const w = makeWrapper({ saveState })
     const labels = { saved: 'Saved', dirty: 'Unsaved', saving: 'Saving…', error: 'Save failed' }

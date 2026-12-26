@@ -7,13 +7,14 @@ use crate::{
 };
 use anyhow::Result;
 
-/// List one exact space's readable media, excluding unfinished storage writes.
-pub async fn list_in_space(
-    pool: &Pool,
-    space: &str,
-    include_private: bool,
-    limit: i64,
-) -> Result<Vec<MediaRow>> {
+/// Scope to the escaped space prefix and apply the same read rules to both listings.
+const IN_SPACE: &str = "filename LIKE $1 ESCAPE '!'
+           AND substr(filename, 1, length($2)) = $3
+           AND ($4 = TRUE OR is_private = FALSE)
+           AND NOT EXISTS (SELECT 1 FROM media_uploads u
+             WHERE u.filename = m.filename AND u.verified = FALSE)";
+
+fn space_prefix(space: &str) -> (String, String) {
     let prefix = format!("{space}/");
     let pattern = format!(
         "{}%",
@@ -22,22 +23,122 @@ pub async fn list_in_space(
             .replace('%', "!%")
             .replace('_', "!_")
     );
-    Ok(sqlx::query_as::<_, MediaRow>(crate::sq(
-        "SELECT * FROM media m
-         WHERE filename LIKE $1 ESCAPE '!'
-           AND substr(filename, 1, length($2)) = $3
-           AND ($4 = TRUE OR is_private = FALSE)
+    (prefix, pattern)
+}
+
+/// List one exact space's readable media, excluding unfinished storage writes.
+pub async fn list_in_space(
+    pool: &Pool,
+    space: &str,
+    include_private: bool,
+    limit: i64,
+) -> Result<Vec<MediaRow>> {
+    let (prefix, pattern) = space_prefix(space);
+    let sql = format!(
+        "SELECT * FROM media m WHERE {IN_SPACE}
+         ORDER BY uploaded_at DESC, filename ASC LIMIT $5"
+    );
+    Ok(sqlx::query_as::<_, MediaRow>(crate::sq(&sql))
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .bind(include_private)
+        .bind(limit.clamp(1, 500))
+        .fetch_all(pool)
+        .await?)
+}
+
+/// List a bounded set of exact filenames with the same scope, access and order as
+/// [`list_in_space`]. The caller limits the set to 100 names.
+pub async fn list_named_in_space(
+    pool: &Pool,
+    space: &str,
+    include_private: bool,
+    names: &[String],
+) -> Result<Vec<MediaRow>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let (prefix, pattern) = space_prefix(space);
+    let placeholders = (5..5 + names.len())
+        .map(|index| format!("${index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT * FROM media m WHERE {IN_SPACE} AND filename IN ({placeholders})
+         ORDER BY uploaded_at DESC, filename ASC"
+    );
+    // Different batch sizes produce different statements.
+    let mut query = sqlx::query_as::<_, MediaRow>(crate::sq(&sql))
+        .persistent(false)
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .bind(include_private);
+    for name in names {
+        query = query.bind(name);
+    }
+    Ok(query.fetch_all(pool).await?)
+}
+
+/// The number of files of one space on the storages `backends`, excluding
+/// unfinished storage writes.
+pub async fn count_in_space_on(pool: &Pool, space: &str, backends: &[String]) -> Result<i64> {
+    if backends.is_empty() {
+        return Ok(0);
+    }
+
+    let (prefix, pattern) = space_prefix(space);
+    let placeholders = (5..5 + backends.len())
+        .map(|index| format!("${index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql =
+        format!("SELECT COUNT(*) FROM media m WHERE {IN_SPACE} AND backend IN ({placeholders})");
+    // Different numbers of storages produce different statements.
+    let mut query = sqlx::query_scalar::<_, i64>(crate::sq(&sql))
+        .persistent(false)
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .bind(true);
+    for backend in backends {
+        query = query.bind(backend);
+    }
+    Ok(query.fetch_one(pool).await?)
+}
+
+/// The space folder of the `media` row aliased `m`, `NULL` for a file outside
+/// any space and in the `_meta/` folder.
+#[cfg(feature = "sqlite")]
+const SPACE_OF_FILE: &str = "(CASE WHEN m.filename NOT LIKE '%/%' OR substr(m.filename, 1, 1) = '_' \
+     THEN NULL ELSE substr(m.filename, 1, instr(m.filename, '/') - 1) END)";
+#[cfg(feature = "postgres")]
+const SPACE_OF_FILE: &str = "(CASE WHEN m.filename NOT LIKE '%/%' OR substr(m.filename, 1, 1) = '_' \
+     THEN NULL ELSE split_part(m.filename, '/', 1) END)";
+
+/// The newest `limit` files on the storage `backend` that `user` may see,
+/// excluding unfinished storage writes.
+pub async fn list_visible_on(
+    pool: &Pool,
+    user: i64,
+    backend: &str,
+    limit: i64,
+) -> Result<Vec<MediaRow>> {
+    let sql = format!(
+        "SELECT m.* FROM media m WHERE m.backend = $1 AND {visible}
            AND NOT EXISTS (SELECT 1 FROM media_uploads u
              WHERE u.filename = m.filename AND u.verified = FALSE)
-         ORDER BY uploaded_at DESC, filename ASC LIMIT $5",
-    ))
-    .bind(pattern)
-    .bind(&prefix)
-    .bind(&prefix)
-    .bind(include_private)
-    .bind(limit.clamp(1, 500))
-    .fetch_all(pool)
-    .await?)
+         ORDER BY m.uploaded_at DESC, m.filename ASC LIMIT $3",
+        visible = crate::reach::media("$2", "m", SPACE_OF_FILE),
+    );
+    Ok(sqlx::query_as::<_, MediaRow>(crate::sq(&sql))
+        .bind(backend)
+        .bind(user)
+        .bind(limit)
+        .fetch_all(pool)
+        .await?)
 }
 
 /// Apply all administrative filters before selecting a stable page.
@@ -73,3 +174,6 @@ pub async fn list_filtered(
     .fetch_all(pool)
     .await?)
 }
+
+#[cfg(test)]
+mod tests;

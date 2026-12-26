@@ -358,8 +358,8 @@ pub fn render_section_preview_adhoc(
 /// prepended) or already resolvable as-is: an absolute URL from an S3/CDN
 /// media backend (`{backend_base_url}/{filename}`, e.g.
 /// `https://cdn.example.com/x.png`) or a root-relative path. Mirrors the JS
-/// `mediaUrl` passthrough in `static/backgrounds.js` and
-/// `web/src/editor/coverUrl.ts`'s `reconstructCoverUrl`. Tolerates a legacy
+/// `mediaUrl` passthrough in `static/backgrounds.js` and `mediaDisplayUrl` in
+/// `web/src/composables/useMediaUrls.ts`. Tolerates a legacy
 /// `media/`-prefixed stored value (stripped before the check, so it is never
 /// re-prefixed into a 404ing `/media/media/…`). Empty input stays empty, so
 /// an absent image doesn't turn into a bogus `/media/` src.

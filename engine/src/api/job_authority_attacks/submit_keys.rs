@@ -103,6 +103,28 @@ async fn submit_refuses_revoked_key() {
 }
 
 #[tokio::test]
+async fn disabling_the_key_owner_ends_its_submissions() {
+    let h = Harness::new().await;
+    submit_key(&h, KEY).await;
+    open_pic(&h).await;
+    let (_, admin) = h.admin("admin").await;
+    let owner = sakka_db::users::find_by_username(h.pool(), &format!("owner-of-{KEY}"))
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (status, body) = submit(&h, KEY, "open/pic.png").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    for disabled in [true, false] {
+        h.set_disabled(&admin, owner, disabled).await;
+        let (status, body) = submit(&h, KEY, "open/pic.png").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+    assert_eq!(job_count(&h).await, 1);
+}
+
+#[tokio::test]
 async fn submit_refuses_key_at_its_queue_ceiling() {
     let h = Harness::new().await;
     let key = submit_key(&h, KEY).await;

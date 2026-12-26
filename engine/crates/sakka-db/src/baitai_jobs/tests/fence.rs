@@ -199,10 +199,18 @@ async fn presented_again(pool: &Pool, claim: &LiveClaim) -> Option<LiveClaim> {
 
 #[tokio::test]
 async fn a_claim_stops_being_live_when_any_authority_ends() {
-    let ends: [(&str, &str); 6] = [
+    let ends: [(&str, &str); 8] = [
         (
             "worker owner demoted",
             "UPDATE users SET role = 'user' WHERE username = 'worker'",
+        ),
+        (
+            "worker owner disabled",
+            "UPDATE users SET disabled = TRUE WHERE username = 'worker'",
+        ),
+        (
+            "creator key's owner disabled",
+            "UPDATE users SET disabled = TRUE WHERE username = 'key-owner'",
         ),
         (
             "worker owner loses its grant",
@@ -325,4 +333,57 @@ async fn a_capability_proves_only_the_claim_it_was_minted_for() {
     .await
     .unwrap();
     assert!(stale.is_none());
+}
+
+/// A disable locks the owner and then deletes its tokens. A worker acting at
+/// that moment waits for the owner without holding the token.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn a_worker_waits_for_its_owner_before_locking_its_token() {
+    let pool = test_database().await;
+    let claim = live_vault_claim(&pool).await;
+    let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'worker'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut disable = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *disable)
+        .await
+        .unwrap();
+    crate::grant_authority::lock_user(&mut disable, owner)
+        .await
+        .unwrap();
+    let renewing = tokio::spawn(async move { claim.renew(50).await });
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                  WHERE application_name = current_setting('application_name')
+                    AND $1 = ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(holder)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the worker never waited for its owner");
+    let deleted = sqlx::query("DELETE FROM api_tokens WHERE user_id = $1")
+        .bind(owner)
+        .execute(&mut *disable)
+        .await
+        .map(|done| done.rows_affected());
+    assert_eq!(
+        deleted.ok(),
+        Some(1),
+        "the disable deadlocked with the worker"
+    );
+    disable.commit().await.unwrap();
+    assert!(!renewing.await.unwrap().unwrap());
 }

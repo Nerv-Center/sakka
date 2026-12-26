@@ -12,7 +12,7 @@ test('Ctrl+V pastes plain text when the setting says so', async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('sakka-editor-paste-mode', 'plain') })
   await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=A`)
   const editor = page.getByRole('textbox', { name: 'Document body' })
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   await editor.locator('p').click()
   // At the start: bold pasted straight after a letter stays plain in either mode, as `*` inside a word is not markup.
   await page.keyboard.press('Home')

@@ -639,3 +639,134 @@ async fn publishing_never_moves_the_posts_row_of_another_address() {
     );
     cleanup(p).await;
 }
+
+async fn withdrawn_file(p: &Pool, at: &PostLocation, raw: &str) -> Option<bool> {
+    let mut tx = references::begin_write(p).await.unwrap();
+    crate::posts::read_withdrawn_file_in(&mut tx, at, raw)
+        .await
+        .unwrap()
+}
+
+async fn withdraw(p: &Pool, a: &TestWriter, first: &PostDocumentState) {
+    let live = post_documents::get_document(p, &a.reader(), &first.post_id)
+        .await
+        .unwrap()
+        .live_version;
+    crate::publications::posts::enqueue_unpublish(
+        p,
+        a.grant(),
+        &first.post_id,
+        live.unwrap(),
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+}
+
+/// The file of a post that was taken off the site holds its live text, the text
+/// of an export, or what somebody else wrote.
+#[tokio::test]
+async fn only_text_of_the_site_is_the_file_of_a_withdrawn_post() {
+    let (p, a, first) = fixture().await;
+    let exported: PublishedPostInput =
+        serde_json::from_str(&source(&p, &first.post_id).await.3).unwrap();
+    let edited = exported.envelope.raw().replace("Body", "Edited");
+    let outside = exported.envelope.raw().replace("Body", "Of somebody else");
+    crate::post_documents::record_file_edit(&p, &first.location, &edited, None)
+        .await
+        .unwrap();
+    for raw in [exported.envelope.raw(), edited.as_str(), outside.as_str()] {
+        assert_eq!(withdrawn_file(&p, &first.location, raw).await, None);
+    }
+
+    withdraw(&p, &a, &first).await;
+    for (raw, expected) in [
+        (exported.envelope.raw(), true),
+        (edited.as_str(), true),
+        (outside.as_str(), false),
+        ("", false),
+    ] {
+        assert_eq!(
+            withdrawn_file(&p, &first.location, raw).await,
+            Some(expected),
+            "{raw}"
+        );
+    }
+    let elsewhere = destination(&first);
+    assert_eq!(withdrawn_file(&p, &elsewhere, &edited).await, None);
+    cleanup(p).await;
+}
+
+/// Its file was put back after a build had recorded the removal, so the site may
+/// show it again.
+#[tokio::test]
+async fn a_post_whose_file_was_removed_outside_the_editor_is_not_withdrawn() {
+    let (p, _, first) = fixture().await;
+    let live: PublishedPostInput =
+        serde_json::from_str(&source(&p, &first.post_id).await.3).unwrap();
+    crate::post_documents::record_file_removal(&p, &first.location)
+        .await
+        .unwrap();
+    let mut tx = references::begin_write(&p).await.unwrap();
+    let expects = crate::posts::read_move_expects_file_in(&mut tx, &first.location).await;
+    assert_eq!(expects.unwrap(), Some(false));
+    drop(tx);
+    let raw = live.envelope.raw();
+    assert_eq!(withdrawn_file(&p, &first.location, raw).await, None);
+    cleanup(p).await;
+}
+
+/// A post taken over from a file has no live version until it is published.
+#[tokio::test]
+async fn the_text_a_withdrawn_post_was_taken_over_with_is_text_of_the_site() {
+    let (p, a, _) = fixture().await;
+    let at = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "legacy".into(),
+    };
+    let raw = "---\ntitle='Legacy'\ndate='2026-10-27'\n---\nLegacy body";
+    let post =
+        crate::test_support::insert_baseline_head(&p, &at, raw, Some(a.user_id), a.user_id).await;
+    assert_eq!(withdrawn_file(&p, &at, raw).await, None);
+    let first = post_documents::get_document(&p, &a.reader(), &post)
+        .await
+        .unwrap();
+    let mut private = first.document.clone();
+    private.metadata.visibility = "private".into();
+    let saved =
+        post_documents::save_document(&p, a.grant(), &post, &first.draft_revision, private, None)
+            .await
+            .unwrap();
+    enqueue_post(
+        &p,
+        a.grant(),
+        &post,
+        &saved.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(withdrawn_file(&p, &at, raw).await, Some(true));
+    assert_eq!(withdrawn_file(&p, &at, "changed").await, Some(false));
+    cleanup(p).await;
+}
+
+/// The live copy is the draft form of the text, which the file keeps.
+#[tokio::test]
+async fn a_recorded_outside_edit_is_the_file_of_a_withdrawn_post() {
+    let (p, a, first) = fixture().await;
+    let exported: PublishedPostInput =
+        serde_json::from_str(&source(&p, &first.post_id).await.3).unwrap();
+    let edited = exported.envelope.raw().replace("Body", "Edited outside");
+    withdraw(&p, &a, &first).await;
+    let at = &first.location;
+    assert_eq!(withdrawn_file(&p, at, &edited).await, Some(false));
+    crate::post_documents::record_file_edit(&p, at, &edited, None)
+        .await
+        .unwrap();
+    assert_eq!(withdrawn_file(&p, at, &edited).await, Some(true));
+    let other = edited.replace("Edited outside", "Of somebody else");
+    assert_eq!(withdrawn_file(&p, at, &other).await, Some(false));
+    cleanup(p).await;
+}

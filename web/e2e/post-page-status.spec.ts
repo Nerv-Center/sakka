@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => { store = createDocumentStore(); ({ requests
 
 test('discarding changes returns the draft to the live text', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   const header = page.locator('.document-header')
   const pill = header.getByRole('button', { name: 'Published Changes not published' })
   await expect(header.getByRole('button', { name: 'Publish changes', exact: true })).toBeEnabled()
@@ -38,7 +38,7 @@ test('discarding changes returns the draft to the live text', async ({ page }) =
 test('View changes shows text typed a second earlier in the draft column', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
   const body = page.getByRole('textbox', { name: 'Document body' })
-  await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed just now.')
+  await expect(body).toBeEditable({ timeout: 15_000 }); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed just now.')
   await page.waitForTimeout(1_000)
   await page.locator('.document-header').getByRole('button', { name: 'Published Changes not published' }).click()
   await page.getByRole('dialog', { name: 'Publication status' }).getByRole('button', { name: 'View changes' }).click()

@@ -196,15 +196,36 @@ async fn supporting_content_keeps_its_owner_a_blog_space() {
 }
 
 /// Publishes a header menu that links an article with the given
-/// `publish_at` and returns the error the publication request fails with.
-async fn menu_link_error(publish_at: &str) -> anyhow::Error {
+/// `publish_at` and returns the error the publication request fails with. If
+/// `refused`, the article's author lost access before that time.
+async fn menu_link_error(publish_at: &str, refused: bool) -> anyhow::Error {
     let pool = pool().await;
     seed(&pool).await;
-    sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at) VALUES('game','news','first','First','2026-01-01','blog',0,$1)"))
+    let author = if refused {
+        let author = crate::users::create(&pool, "removed", "test", crate::users::Role::User)
+            .await
+            .unwrap();
+        Some(author)
+    } else {
+        None
+    };
+    sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at,author_id) VALUES('game','news','first','First','2026-01-01','blog',0,$1,$2)"))
         .bind(publish_at)
+        .bind(author)
         .execute(&pool)
         .await
         .unwrap();
+    if let Some(author) = author {
+        crate::permissions::set(&pool, author, "game", "author")
+            .await
+            .unwrap();
+        crate::test_support::lose_access_before_due(&pool, async {
+            crate::permissions::delete(&pool, author, "game")
+                .await
+                .unwrap();
+        })
+        .await;
+    }
     references::backfill(&pool).await.unwrap();
     let reference = references::owned(
         &pool,
@@ -251,13 +272,19 @@ async fn menu_link_error(publish_at: &str) -> anyhow::Error {
 
 #[tokio::test]
 async fn far_future_publish_at_is_a_scheduled_destination() {
-    let error = menu_link_error("9999-12-31T23:59:59-23:59").await;
+    let error = menu_link_error("9999-12-31T23:59:59-23:59", false).await;
     assert_eq!(error.to_string(), "Destination article is scheduled");
 }
 
 #[tokio::test]
+async fn a_refused_due_article_is_not_a_public_destination() {
+    let error = menu_link_error("2000-01-01T00:00:00Z", true).await;
+    assert_eq!(error.to_string(), "Destination article is not public");
+}
+
+#[tokio::test]
 async fn unreadable_publish_at_is_a_parse_error() {
-    let error = menu_link_error("garbage").await;
+    let error = menu_link_error("garbage", false).await;
     assert!(error.is::<sakka_content::dates::ParseError>(), "{error:?}");
 }
 

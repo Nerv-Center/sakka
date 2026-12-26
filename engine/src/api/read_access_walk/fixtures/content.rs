@@ -57,6 +57,13 @@ fixtures! {
     posts_readable: "/posts/readable" => |_| vec![
         Case::shows("/posts/readable", Actor::Owner, item(Kind::Draft, Space::Private)),
     ];
+    posts_readable_count: "/posts/readable/count" => |_| vec![
+        Case::answers(
+            "/posts/readable/count?status=scheduleBlocked",
+            Actor::Owner,
+            "counts posts the caller may see",
+        ),
+    ];
     tags: "/tags" => |_| vec![
         Case::shows("/tags", Actor::Owner, item(Kind::Published, Space::Public)),
     ];

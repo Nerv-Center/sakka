@@ -283,7 +283,8 @@ pub(super) async fn advance(
     h.draft_publish_hash = Some(draft_publish_hash);
     Ok(())
 }
-/// Restore this article's saved full envelope with its own historical snapshots.
+/// [`restore_revision_audited`] for tests, with no audit row and no file being renamed.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn restore_revision(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -291,11 +292,13 @@ pub async fn restore_revision(
     expected: &str,
     saved: &str,
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
-    restore_revision_audited(pool, actor, post, expected, saved, None).await
+    restore_revision_audited(pool, actor, post, expected, saved, None, &[]).await
 }
 
-/// [`restore_revision`] that also commits `audit`, by the checked actor, with
-/// the restore, on the post's address after it.
+/// Restore this article's saved full envelope with its own historical snapshots.
+/// Commits `audit`, by the checked actor, with the restore, on the post's
+/// address after it. A restore from the trash that would publish a post again is
+/// refused while one of its files is in `renaming`.
 pub async fn restore_revision_audited(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -303,6 +306,7 @@ pub async fn restore_revision_audited(
     expected: &str,
     saved: &str,
     audit: Option<crate::audit::PostEntry<'_>>,
+    renaming: &[String],
 ) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
@@ -361,6 +365,7 @@ pub async fn restore_revision_audited(
         crate::posts::restore_row_in(
             &mut tx,
             &crate::post_documents::addresses::draft_row(&h, &private)?,
+            true,
         )
         .await
         .map_err(DocumentError::Storage)?;
@@ -396,40 +401,18 @@ pub async fn restore_revision_audited(
         )
         .is_ok();
         if let Some(version) = h.live_version.filter(|_| !publishable) {
-            let (raw, draft): (String, bool) = sqlx::query_as(sq(
-                "SELECT raw_post,draft FROM post_document_versions WHERE post_id=$1 AND version=$2",
-            ))
-            .bind(post)
-            .bind(version)
-            .fetch_one(&mut **tx)
+            let unpublished = crate::publications::posts::record_unpublished_in(
+                &mut tx,
+                post,
+                &location,
+                version,
+                actor.user_id(),
+            )
             .await?;
-            if !draft {
-                let unpublished =
-                    crate::publications::posts::unpublished_form(&SourceEnvelope::parse(raw)?)?;
-                let revision = allocate_revision_in(&mut tx, post).await?;
-                insert_revision_at(
-                    &mut tx,
-                    post,
-                    &location,
-                    revision,
-                    &unpublished,
-                    actor.user_id(),
-                    sakka_content::dates::now_seconds(),
-                )
-                .await?;
-                h.live_version = Some(
-                    crate::publications::posts::record_live_version_in(
-                        &mut tx,
-                        post,
-                        revision,
-                        &unpublished,
-                        Some(actor.user_id()),
-                        None,
-                    )
-                    .await?,
-                );
+            if unpublished.is_some() {
+                h.live_version = unpublished;
                 // Recording the live version moved the stored base with it.
-                h.base_version = h.live_version;
+                h.base_version = unpublished;
             }
         }
         if let Some(version) = h.live_version.filter(|_| publishable) {
@@ -442,8 +425,10 @@ pub async fn restore_revision_audited(
             .await?;
             if let Some(revision) = revision {
                 operation = Some(
-                    crate::publications::posts::republish_in(&mut tx, &actor, post, revision)
-                        .await?,
+                    crate::publications::posts::republish_in(
+                        &mut tx, &actor, post, revision, renaming,
+                    )
+                    .await?,
                 );
             }
         }

@@ -20,6 +20,7 @@ import { useUsersI18n } from '@/composables/useUsersI18n'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { updateUserRole, deleteUser } from '@/api/client'
+import { HttpError, SignedOutError } from '@/api/http-error'
 import { getUserList, setUserDisabled } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -164,8 +165,9 @@ async function confirmAccessChange() {
     if (updated.id !== user.id) throw new Error('Unexpected account in access response')
     if (row) row.disabled = updated.disabled
     pendingAccess.value = null
-  } catch {
-    accessError.value = lt(disabled ? 'access.disableError' : 'access.enableError')
+  } catch (e: unknown) {
+    const refusal = e instanceof HttpError || e instanceof SignedOutError ? e : null
+    accessError.value = toErrorMessage(refusal, lt(disabled ? 'access.disableError' : 'access.enableError'))
   } finally {
     savingAccess.value = false
   }
@@ -374,7 +376,10 @@ async function confirmDelete() {
   <ConfirmModal
     v-if="pendingAccess"
     :title="lt(pendingAccess.disabled ? 'access.enableTitle' : 'access.disableTitle')"
-    :message="lt(pendingAccess.disabled ? 'access.enableMessage' : 'access.disableMessage', { username: pendingAccess.username })"
+    :subject="{ name: pendingAccess.username }"
+    :details="pendingAccess.disabled
+      ? [lt('access.enableSignIn'), lt('access.enableTokens')]
+      : [lt('access.disableSignOut'), lt('access.disableRevoke')]"
     :confirm-label="lt(pendingAccess.disabled ? 'access.enable' : 'access.disable')"
     :variant="pendingAccess.disabled ? 'primary' : 'danger'"
     :loading="savingAccess"

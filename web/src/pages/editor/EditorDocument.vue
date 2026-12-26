@@ -6,7 +6,6 @@
    admin-chrome sweep, so this file is exempt from the gray/accent token rules. */
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
-import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
 import QuickSettingsPopover from '@/components/editor/QuickSettingsPopover.vue'
@@ -19,6 +18,8 @@ import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
 import WikiPageHead from '@/components/editor/WikiPageHead.vue'
+import EditorErrorBar from '@/components/editor/EditorErrorBar.vue'
+import ScheduleDialog from '@/components/editor/ScheduleDialog.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
@@ -32,6 +33,8 @@ import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { usePostEditor } from './usePostEditor'
 import { useUiDates } from '@/composables/useUiDates'
 
+const emit = defineEmits<{ missing: [message: string] }>()
+
 const {
   editorRef, editorTabRef,
   selectedSpace,
@@ -42,6 +45,10 @@ const {
   backTarget,
   isLiveMode,
   saveState,
+  postChanged,
+  endingBlock,
+  limitedEditing,
+  blockedTime,
   showPreview,
   showRightRail,
   activeTab,
@@ -67,7 +74,6 @@ const {
   onMetaRailNavigate,
   handleRenameSlugFromRail,
   openDialog,
-  confirmDelete,
   handleJumpToLine,
   loading,
   t,
@@ -84,9 +90,10 @@ const {
   postId,
   summary,
   publishAt,
-  date,
+  head,
   wordCount,
   postStatus,
+  scheduleBlocked,
   handleDuplicate,
   attachmentsCount,
   historyEntries,
@@ -102,7 +109,8 @@ const {
   requestSchedule,
   handleInsertSnippet,
   handleSelectionFormat,
-  error,
+  errors,
+  dismissError,
   pendingDraft,
   draftAutosave,
   compilePreview,
@@ -153,10 +161,15 @@ const {
   cover,
   confirmPublish,
   cancelPublish,
+  publishTime,
+  canRelease,
+  scheduleTime,
+  confirmSchedule,
+  spaceName,
   saveStatus,
   cursorPos,
   lastSavedAt
-} = usePostEditor()
+} = usePostEditor(message => { emit('missing', message) })
 const { relative } = useUiDates()
 </script>
 
@@ -179,7 +192,7 @@ const { relative } = useUiDates()
     />
 
     <!-- Middle row: side rails + main column. -->
-    <div class="flex-1 flex overflow-hidden min-h-0">
+    <div class="flex-1 flex overflow-hidden min-h-0" :inert="endingBlock || undefined">
 
     <!-- Left app rail -->
     <LeftAppRail
@@ -238,7 +251,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else
@@ -272,6 +285,8 @@ const { relative } = useUiDates()
       :tags="tags"
       :body="body"
       :updated-at="noteUpdatedAt"
+      :limited="limitedEditing"
+      :publish-time="publishTime"
       @update:title="title = $event"
       @update:tags="tags = $event"
       @navigate-to-tag="onNavigateToTag"
@@ -282,6 +297,8 @@ const { relative } = useUiDates()
       :tags="tags"
       :body="body"
       :updated-at="noteUpdatedAt"
+      :limited="limitedEditing"
+      :publish-time="publishTime"
       :breadcrumbs="breadcrumbsForCurrent"
       :edited-by="wikiLastEditor ? { username: wikiLastEditor.identity, displayName: wikiLastEditor.display_name } : null"
       :contributors="wikiContributors.map(c => ({ username: c.identity, displayName: c.display_name }))"
@@ -300,14 +317,16 @@ const { relative } = useUiDates()
       :title="title"
       :summary="summary"
       :tags="tags"
-      :published-at="publishAt || date"
+      :published-at="head.publishedAt"
       :word-count="wordCount"
-      :status="postStatus"
+      :status="head.status"
+      :blocked-time="scheduleBlocked ? blockedTime : null"
+      :limited="limitedEditing"
       @update:title="title = $event"
       @update:summary="summary = $event"
       @update:tags="tags = $event"
       @duplicate="handleDuplicate"
-      @delete="confirmDelete"
+      @delete="handleDelete"
     />
 
     <!-- Tab strip — Save/Publish actions hidden in live mode (notes + wiki are
@@ -321,9 +340,11 @@ const { relative } = useUiDates()
       :missing-reason="missingReason"
       :is-dirty="isDirty"
       :save-state="saveState"
+      :post-changed="postChanged"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       :show-save-actions="isBlogMode"
+      :can-release="canRelease"
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
@@ -339,6 +360,10 @@ const { relative } = useUiDates()
         </div>
       </template>
     </EditorTabStrip>
+
+    <template v-if="activeTab !== 'editor'">
+      <EditorErrorBar v-for="message in errors" :key="message" :message="message" @dismiss="dismissError(message)" />
+    </template>
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
          across tab switches; otherwise the EditorView loses its parent node and
@@ -359,10 +384,7 @@ const { relative } = useUiDates()
     </EditorTab>
 
     <!-- Error -->
-    <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
-      {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.editorPage.dismiss') }}</button>
-    </div>
+    <EditorErrorBar v-for="message in errors" :key="message" :message="message" @dismiss="dismissError(message)" />
 
     <!-- Draft recovery banner -->
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
@@ -455,8 +477,13 @@ const { relative } = useUiDates()
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :license="license"
+          :default-license="es.siteConfig.value?.default_license ?? null"
           :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
+          @rename-slug="handleRenameSlugFromRail"
+          @change-license="openDialog = 'license'"
+          @delete="handleDelete"
         />
         <OutlinePanel
           v-else
@@ -557,6 +584,7 @@ const { relative } = useUiDates()
             :params="editingImage.params"
             :top="editingImage.top ?? 100"
             :left="editingImage.left ?? 100"
+            :inert="endingBlock"
             @update="handleImageUpdate"
             @close="closeImageEditor"
           />
@@ -576,8 +604,13 @@ const { relative } = useUiDates()
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :license="license"
+          :default-license="es.siteConfig.value?.default_license ?? null"
           :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
+          @rename-slug="handleRenameSlugFromRail"
+          @change-license="openDialog = 'license'"
+          @delete="handleDelete"
         />
         <OutlinePanel
           v-else
@@ -590,16 +623,12 @@ const { relative } = useUiDates()
     </div>
 
     <!-- Settings dialogs (from ··· menu) -->
-    <EditorDialog v-if="openDialog === 'publish'" :title="t('pages.editorPage.publishSettingsTitle')" @close="openDialog = null">
-      <PublishingBlock zone="panel" />
-    </EditorDialog>
-
     <EditorDialog v-if="openDialog === 'license'" :title="t('pages.editorPage.licenseTitle')" @close="openDialog = null">
-      <LicenseBlock zone="panel" />
+      <div :inert="endingBlock || undefined"><LicenseBlock zone="panel" /></div>
     </EditorDialog>
 
     <EditorDialog v-if="openDialog === 'cover'" :title="t('pages.editorPage.coverImageTitle')" @close="openDialog = null">
-      <CoverBlock zone="panel" />
+      <div :inert="endingBlock || undefined"><CoverBlock zone="panel" /></div>
     </EditorDialog>
 
     <QuickSettingsPopover
@@ -654,6 +683,18 @@ const { relative } = useUiDates()
       @cancel="cancelPublish"
     />
 
+    <ScheduleDialog
+      v-if="scheduleTime !== null"
+      v-model="scheduleTime"
+      :kind="isWikiMode ? 'page' : 'note'"
+      :post-title="title"
+      :space="spaceName"
+      :visibility="visibility"
+      :busy="!canSave"
+      @schedule="confirmSchedule"
+      @close="scheduleTime = null"
+    />
+
   </div><!-- end v-else editor outer -->
     </div><!-- end main column -->
 
@@ -680,7 +721,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else
@@ -702,6 +743,7 @@ const { relative } = useUiDates()
     >
       <EditorMetaRail
         v-if="isLiveMode"
+        :inert="endingBlock || undefined"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -712,7 +754,7 @@ const { relative } = useUiDates()
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
+        @delete="handleDelete"
       />
       <OutlinePanel
         v-else

@@ -1,6 +1,7 @@
 //! Captured removal takes a post out of public reach on admission and retains its source history.
 use super::*;
 use crate::content_references::{self, ReferenceState};
+use crate::post_documents::is_withdrawn_in;
 use crate::publications::{PostAction, SucceededPost};
 use serde::{Deserialize, Serialize};
 const RETAINED_ROUTES: &str = "SELECT space,category,slug FROM post_route_reservations WHERE post_id=$1 UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2";
@@ -113,7 +114,7 @@ pub async fn enqueue_post_removal_audited(
             .as_ref()
             != Some(&input)
         {
-            return Err(DocumentError::Conflict);
+            return Err(DocumentError::PublishingInProgress);
         }
         tx.commit().await?;
         return Ok(op);
@@ -124,7 +125,7 @@ pub async fn enqueue_post_removal_audited(
     .fetch_one(&mut **tx)
     .await?;
     if count >= 64 {
-        return Err(DocumentError::Conflict);
+        return Err(DocumentError::QueueFull);
     }
     let op = Operation {
         id: uuid::Uuid::new_v4().to_string(),
@@ -137,6 +138,22 @@ pub async fn enqueue_post_removal_audited(
         generation: None,
         details: None,
     };
+    // A restore publishes the live version again. The one of a post that was off
+    // the site before still says that it is public. An earlier removal took a
+    // deleted post off the site, so that says nothing about it.
+    if head.deleted_at.is_none()
+        && let Some(live) = head.live_version
+        && is_withdrawn_in(&mut tx, post).await?
+    {
+        let location = PostLocation {
+            space: head.space.clone(),
+            category: head.category.clone(),
+            slug: head.slug.clone(),
+        };
+        record_unpublished_in(&mut tx, post, &location, live, actor.user_id()).await?;
+    }
+    // Read before the row goes, which says whether its time is refused.
+    let was_public = currently_public(&mut tx, post).await?;
     let published: Option<(String, String, String)> = sqlx::query_as(sq(
         "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
     ))
@@ -181,7 +198,7 @@ pub async fn enqueue_post_removal_audited(
     .execute(&mut **tx)
     .await?;
     sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state IN ('waiting','blocked')")).bind(post).execute(&mut **tx).await?;
-    if currently_public(&mut tx, post).await? {
+    if was_public {
         withdraw_public_source(&mut tx, post).await?;
     }
     if let Some(entry) = audit {
