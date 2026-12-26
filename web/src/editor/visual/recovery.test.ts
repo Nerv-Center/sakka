@@ -215,6 +215,16 @@ describe('whole-document recovery', () => {
     expect(storage.records.size).toBe(1)
   })
 
+  it('keeps the base of a save made after a newer draft was taken over', async () => {
+    const { recovery } = setup(), base = (revision: number, baseRevision: string): RecoveryRecord => ({ ...record(revision), baseRevision })
+    const flight = (requestId: string, value: RecoveryRecord): SaveFlight => ({ requestId, target: postKey.target, requested: value.snapshot, expectedRevision: value.baseRevision })
+    const first = flight(draftId, base(7, '1')), second = flight(postId, base(8, '3'))
+    await recovery.beginSave(postKey, first, base(7, '1'))
+    await recovery.acknowledgeRecovery(postKey, first, base(7, '2'))
+    expect(await recovery.beginSave(postKey, second, base(8, '3'))).toMatchObject({ saved: true })
+    expect((await recovery.readRecovery(postKey)).record).toEqual({ ...base(8, '3'), pendingSave: second })
+  })
+
   it('retains exact bytes in memory when atomic rekey fails', async () => {
     const { recovery, storage } = setup()
     await recovery.saveRecovery(key, record())

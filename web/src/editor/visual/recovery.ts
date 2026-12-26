@@ -50,11 +50,12 @@ export function createRecoveryStore(storage: RecoveryStorage = indexedDbStorage(
   function effectiveKey(key: RecoveryKey): RecoveryKey { return adoptions.get(rawName(key))?.key ?? key }
   function encoded(key: RecoveryKey): string { return rawName(effectiveKey(key)) }
   function serial<T>(run: () => Promise<T>): Promise<T> { const result = queue.then(run); queue = result.catch(() => {}); return result }
+  /** A record made before the save it holds was confirmed gets what that save brought. One on a later base stays as it is. */
   function adoptedRecord(key: RecoveryKey, record: RecoveryRecord): RecoveryRecord {
     const adoption = adoptions.get(rawName(key))
     if (!adoption) return record
     const next = structuredClone(record)
-    if (!adoption.flight || (next.pendingSave ? !same(next.pendingSave, adoption.flight)
+    if (!adoption.flight || next.baseRevision !== adoption.flight.expectedRevision || (next.pendingSave ? !same(next.pendingSave, adoption.flight)
       : !same(next.snapshot.document.frontmatter, adoption.flight.requested.document.frontmatter))) return next
     delete next.pendingSave; next.baseRevision = adoption.record.baseRevision
     next.snapshot.document.frontmatter = structuredClone(adoption.record.snapshot.document.frontmatter)
