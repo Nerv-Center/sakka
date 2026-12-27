@@ -8,12 +8,10 @@ afterEach(() => {
   finally { vi.restoreAllMocks() }
 })
 
-// listReadablePosts + listSpaces are called by useCommandPalette.open() — mock
+// listEveryReadablePost + listSpaces are called by useCommandPalette.open() — mock
 // so the test doesn't try a real fetch.
-vi.mock('@/api/client', () => ({
-  listReadablePosts: vi.fn().mockResolvedValue([]),
-  listSpaces: vi.fn().mockResolvedValue([]),
-}))
+vi.mock('@/api/client', () => ({ listSpaces: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn().mockResolvedValue([]) }))
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import TopBar from './TopBar.vue'

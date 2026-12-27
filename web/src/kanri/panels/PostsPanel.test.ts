@@ -11,11 +11,11 @@ import { SignedOutError } from '@/api/http-error'
 import PostsPanel from './PostsPanel.vue'
 
 const api = vi.hoisted(() => ({
-  listReadablePosts: vi.fn(), listSpacePosts: vi.fn(), listSpaces: vi.fn(), listTags: vi.fn(),
+  listSpaces: vi.fn(), listTags: vi.fn(),
   deletePost: vi.fn(), movePost: vi.fn(), updatePost: vi.fn(), getMySpacePermission: vi.fn(), getSettings: vi.fn(),
 }))
 vi.mock('@/api/client', () => api)
-const postLists = vi.hoisted(() => ({ listEveryBlockedPost: vi.fn() }))
+const postLists = vi.hoisted(() => ({ listEveryReadablePost: vi.fn(), listEverySpacePost: vi.fn(), findSpacePost: vi.fn() }))
 vi.mock('@/api/post-lists', () => postLists)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
@@ -48,7 +48,7 @@ async function render(
   selectedTitles = ['A title', 'B title', 'C title'],
   listed = [post('a', 'A title'), post('b', 'B title'), post('c', 'C title')],
 ) {
-  api.listReadablePosts.mockResolvedValue(listed)
+  postLists.listEveryReadablePost.mockResolvedValue(listed)
   api.listTags.mockResolvedValue([])
   api.listSpaces.mockResolvedValue([])
   api.getSettings.mockResolvedValue({ config: {} })
@@ -69,6 +69,7 @@ const rowTitles = (wrapper: Awaited<ReturnType<typeof render>>) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  postLists.findSpacePost.mockResolvedValue(undefined)
   isAdmin.value = true
 })
 
@@ -147,8 +148,8 @@ describe('PostsPanel bulk actions', () => {
 
 describe('PostsPanel default license', () => {
   async function mountPanel(scope: SpaceInfo | null, spaces: SpaceInfo[]) {
-    api.listReadablePosts.mockResolvedValue([post('a', 'A title')])
-    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
+    postLists.listEveryReadablePost.mockResolvedValue([post('a', 'A title')])
+    postLists.listEverySpacePost.mockResolvedValue([post('a', 'A title')])
     api.listTags.mockResolvedValue([])
     api.listSpaces.mockResolvedValue(spaces)
     api.getSettings.mockResolvedValue({ config: { default_license: 'CC-BY-4.0' } })
@@ -185,7 +186,7 @@ describe('PostsPanel header', () => {
   })
 
   it('puts New post in the header, as a filled button, when the scope can write', async () => {
-    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
+    postLists.listEverySpacePost.mockResolvedValue([post('a', 'A title')])
     api.listTags.mockResolvedValue([])
     api.listSpaces.mockResolvedValue([])
     api.getSettings.mockResolvedValue({ config: {} })
@@ -206,7 +207,7 @@ describe('PostsPanel header', () => {
 
 describe('PostsPanel empty and filter states', () => {
   async function mountList(posts: PostEntry[]) {
-    api.listReadablePosts.mockResolvedValue(posts)
+    postLists.listEveryReadablePost.mockResolvedValue(posts)
     api.listTags.mockResolvedValue([])
     api.listSpaces.mockResolvedValue([])
     api.getSettings.mockResolvedValue({ config: {} })
@@ -245,7 +246,7 @@ describe('PostsPanel empty and filter states', () => {
   })
 
   it('hides the filter bar while the list loads', async () => {
-    api.listReadablePosts.mockReturnValue(new Promise(() => {}))
+    postLists.listEveryReadablePost.mockReturnValue(new Promise(() => {}))
     api.listTags.mockResolvedValue([])
     api.listSpaces.mockResolvedValue([])
     api.getSettings.mockResolvedValue({ config: {} })
@@ -258,7 +259,7 @@ describe('PostsPanel empty and filter states', () => {
   })
 
   it('hides the filter bar when the load fails and keeps Retry', async () => {
-    api.listReadablePosts.mockRejectedValue(new Error('Database is unavailable.'))
+    postLists.listEveryReadablePost.mockRejectedValue(new Error('Database is unavailable.'))
     api.listTags.mockResolvedValue([])
     api.listSpaces.mockResolvedValue([])
     api.getSettings.mockResolvedValue({ config: {} })
@@ -273,6 +274,94 @@ describe('PostsPanel empty and filter states', () => {
   })
 })
 
+describe('PostsPanel list', () => {
+  const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } }
+
+  it('asks for every post, in all spaces and in one space', async () => {
+    await render([])
+    expect(postLists.listEveryReadablePost).toHaveBeenCalledOnce()
+    expect(postLists.listEverySpacePost).not.toHaveBeenCalled()
+
+    postLists.listEverySpacePost.mockResolvedValue([post('a', 'A title')])
+    mount(PostsPanel, { props: { scope: { slug: 'news', name: 'News', space_type: 'blog' } as SpaceInfo }, global })
+    await flushPromises()
+    expect(postLists.listEverySpacePost.mock.calls).toEqual([['news']])
+    expect(postLists.listEveryReadablePost).toHaveBeenCalledOnce()
+  })
+
+  it('loads the posts again on Retry', async () => {
+    postLists.listEveryReadablePost.mockRejectedValueOnce(new Error('Database is unavailable.')).mockResolvedValueOnce([post('a', 'A title')])
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    const wrapper = mount(PostsPanel, { global })
+    await flushPromises()
+    expect(rowTitles(wrapper)).toEqual([])
+    await wrapper.findAll('button').find(b => b.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Database is unavailable.')
+    expect(rowTitles(wrapper)).toEqual(['A title'])
+  })
+
+  const withState = (slug: string, title: string, state: 'draft' | 'published'): PostEntry => ({ ...post(slug, title), status: { state, draftDiffers: false, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: null, live: null } })
+
+  it('ignores the state read after an older edit of the same post', async () => {
+    const draft = withState('a', 'A title', 'draft')
+    const wrapper = await render([], [draft])
+    const table = wrapper.getComponent(PostTable)
+    api.updatePost.mockResolvedValue(post('a', 'A title'))
+    let answerFirst!: (post: PostEntry) => void
+    postLists.findSpacePost
+      .mockReturnValueOnce(new Promise<PostEntry>(resolve => { answerFirst = resolve }))
+      .mockResolvedValueOnce(withState('a', 'A title', 'published'))
+    const first = table.props('savePost')(draft, { title: 'A title' })
+    await flushPromises()
+    await table.props('savePost')(draft, { draft: false })
+    answerFirst(draft)
+    await first
+    expect(table.props('posts')[0]!.status?.state).toBe('published')
+  })
+
+  it('keeps a post published after later edits, while the list still has it as a draft', async () => {
+    const drafts = [withState('a', 'A title', 'draft'), withState('b', 'B title', 'draft')]
+    const wrapper = await render([], drafts)
+    const table = wrapper.getComponent(PostTable)
+    const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state])
+    api.updatePost.mockImplementation(async (_space, _category, slug: string) => post(slug, 'Edited'))
+    postLists.findSpacePost.mockImplementation(async ({ slug }: PostEntry) => withState(slug, 'Edited', 'draft'))
+    await table.props('savePost')(drafts[0]!, { draft: false })
+    await table.props('savePost')(drafts[1]!, { title: 'Edited' })
+    await table.props('savePost')(drafts[0]!, { title: 'Edited' })
+    expect(states()).toEqual([['a', 'published'], ['b', 'draft']])
+    expect(postLists.findSpacePost.mock.lastCall![0]).toMatchObject({ space: 'news', category: 'general', slug: 'a' })
+    expect(postLists.listEveryReadablePost).toHaveBeenCalledOnce()
+
+    // Someone unpublished it elsewhere: the answer to a save has the stored draft state.
+    api.updatePost.mockResolvedValue({ ...post('a', 'Edited'), draft: true })
+    await table.props('savePost')(drafts[0]!, { title: 'Edited' })
+    expect(states()).toEqual([['a', 'draft'], ['b', 'draft']])
+  })
+
+  it('keeps a published post published when it is moved and edited before the lists have it', async () => {
+    const draft = withState('a', 'A title', 'draft')
+    const wrapper = await render([], [draft])
+    const table = wrapper.getComponent(PostTable)
+    api.updatePost.mockResolvedValue(post('a', 'A title'))
+    api.movePost.mockResolvedValue({})
+    postLists.findSpacePost.mockResolvedValue(draft)
+    await table.props('savePost')(draft, { draft: false })
+    table.vm.$emit('move', [table.props('posts')[0]!])
+    await flushPromises()
+    wrapper.getComponent(MoveModalStub).vm.$emit('confirm', 'news', 'archive')
+    await flushPromises()
+    const moved = table.props('posts')[0]!
+    api.updatePost.mockResolvedValue({ ...post('a', 'Edited'), category: 'archive' })
+    postLists.findSpacePost.mockResolvedValue({ ...draft, category: 'archive' })
+    await table.props('savePost')(moved, { title: 'Edited' })
+    expect([table.props('posts')[0]!.category, table.props('posts')[0]!.status?.state]).toEqual(['archive', 'published'])
+  })
+})
+
 describe('PostsPanel Schedule blocked filter', () => {
   const blocked = (slug: string, title: string): PostEntry => ({ ...post(slug, title), draft: true, limited_editing: true, status: { state: 'scheduleBlocked', draftDiffers: false, liveChanged: false, scheduledFor: '2026-12-26T09:00:00Z', invalidPublishAt: null, draftSavedAt: null, live: null } })
   type Panel = Awaited<ReturnType<typeof render>>
@@ -281,16 +370,13 @@ describe('PostsPanel Schedule blocked filter', () => {
     await flushPromises()
   }
 
-  it('lists every blocked post the server names, also one the first page does not hold', async () => {
-    postLists.listEveryBlockedPost.mockResolvedValue([blocked('a', 'A title'), blocked('z', 'Z title')])
-    const wrapper = await render([])
+  it('filters the loaded list, without another request', async () => {
+    const wrapper = await render([], [blocked('a', 'A title'), post('b', 'B title'), blocked('z', 'Z title')])
     expect(wrapper.getComponent(ContentFilterBar).props('statusOptions')).toContainEqual({ name: 'Schedule blocked', slug: 'scheduleBlocked' })
-    expect(postLists.listEveryBlockedPost).not.toHaveBeenCalled()
 
     await choose(wrapper, 'scheduleBlocked')
-    expect(postLists.listEveryBlockedPost.mock.calls).toEqual([[null]])
     expect(rowTitles(wrapper).sort()).toEqual(['A title', 'Z title'])
-    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('2 of 2 posts')
+    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('2 of 3 posts')
     const pill = wrapper.getComponent(FilterPill)
     expect([pill.props('color'), pill.text()]).toEqual(['warning', expect.stringContaining('Schedule blocked')])
     for (const [status, color] of [['invalidPublishAt', 'warning'], ['scheduled', 'scheduled'], ['draft', 'gray'], ['published', 'gray']]) {
@@ -299,45 +385,16 @@ describe('PostsPanel Schedule blocked filter', () => {
     }
 
     await choose(wrapper, '')
-    expect(rowTitles(wrapper).sort()).toEqual(['A title', 'B title', 'C title'])
-  })
-
-  it('asks for the posts of its own space only', async () => {
-    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
-    api.listTags.mockResolvedValue([])
-    api.getSettings.mockResolvedValue({ config: {} })
-    postLists.listEveryBlockedPost.mockResolvedValue([])
-    const wrapper = mount(PostsPanel, {
-      props: { scope: { slug: 'news', name: 'News', space_type: 'blog' } as SpaceInfo },
-      global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { Teleport: true, RouterLink: RouterLinkStub } },
-    })
-    await flushPromises()
-    await choose(wrapper, 'scheduleBlocked')
-    expect(postLists.listEveryBlockedPost.mock.calls).toEqual([['news']])
-    expect(wrapper.get('[data-testid="kanri-posts-empty"]').text()).toBe('No matching posts.')
-  })
-
-  it('removes a deleted post from the filtered and the whole list', async () => {
-    postLists.listEveryBlockedPost.mockResolvedValue([{ ...blocked('a', 'A title'), limited_editing: undefined }])
-    api.deletePost.mockResolvedValue({ deleted: 'a' })
-    const wrapper = await render([])
-    await choose(wrapper, 'scheduleBlocked')
-    await wrapper.get('input[aria-label="Select A title"]').setValue(true)
-    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Trash')!.trigger('click')
-    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
-    await flushPromises()
-    expect(rowTitles(wrapper)).toEqual([])
-    await choose(wrapper, '')
-    expect(rowTitles(wrapper).sort()).toEqual(['B title', 'C title'])
+    expect(rowTitles(wrapper).sort()).toEqual(['A title', 'B title', 'Z title'])
+    expect(postLists.listEveryReadablePost).toHaveBeenCalledOnce()
   })
 
   it('takes a post out of the list once a quick edit published it', async () => {
     const published = { ...post('a', 'A title'), status: { ...blocked('a', 'A title').status!, state: 'published' as const, scheduledFor: null } }
-    postLists.listEveryBlockedPost.mockResolvedValueOnce([blocked('a', 'A title'), blocked('b', 'B title')]).mockResolvedValue([blocked('b', 'B title')])
-    const wrapper = await render([])
+    const wrapper = await render([], [blocked('a', 'A title'), blocked('b', 'B title')])
     await choose(wrapper, 'scheduleBlocked')
     api.updatePost.mockResolvedValue(post('a', 'A title'))
-    api.listReadablePosts.mockResolvedValue([published])
+    postLists.findSpacePost.mockResolvedValue(published)
     await wrapper.getComponent(PostTable).props('savePost')(blocked('a', 'A title'), { draft: false })
     await flushPromises()
     expect(rowTitles(wrapper)).toEqual(['B title'])
@@ -352,30 +409,35 @@ describe('PostsPanel Schedule blocked filter', () => {
     const states = () => table.props('posts').map((p: PostEntry) => [p.slug, p.status?.state, p.limited_editing]).sort()
     api.updatePost.mockImplementation(async (_space, _category, slug: string) => post(slug, 'Edited'))
 
-    api.listReadablePosts.mockRejectedValueOnce(new Error('offline'))
+    postLists.findSpacePost.mockRejectedValueOnce(new Error('offline'))
     await table.props('savePost')(before[0]!, { draft: false })
     expect(states()).toEqual([['a', 'scheduleBlocked', true], ['b', 'scheduleBlocked', true], ['c', undefined, undefined]])
 
     const scheduled = { ...post('b', 'B title'), status: { ...before[1]!.status!, state: 'scheduled' as const } }
-    api.listReadablePosts.mockResolvedValue([scheduled])
+    postLists.findSpacePost.mockImplementation(async ({ slug }: PostEntry) => slug === 'b' ? scheduled : undefined)
     await table.props('savePost')(before[1]!, { draft: false })
     await table.props('savePost')(before[0]!, { draft: false })
     await table.props('savePost')(before[2]!, { title: 'Edited' })
     expect(states()).toEqual([['b', 'scheduled', undefined], ['c', undefined, undefined]])
   })
 
-  it('keeps the filter bar when the posts cannot be loaded, and loads them on Retry', async () => {
-    postLists.listEveryBlockedPost.mockRejectedValueOnce(new Error('Database is unavailable.')).mockResolvedValueOnce([blocked('a', 'A title')])
-    const wrapper = await render([])
-    await choose(wrapper, 'scheduleBlocked')
-    expect(wrapper.text()).toContain('Database is unavailable.')
-    expect(wrapper.text()).not.toContain('No matching posts.')
-    expect(wrapper.findComponent(ContentFilterBar).exists()).toBe(true)
-    await wrapper.findAll('button').find(b => b.text() === 'Retry')!.trigger('click')
+  it('keeps a post that was moved while its state was read', async () => {
+    const wrapper = await render(['A title'], [blocked('a', 'A title')])
+    const table = wrapper.getComponent(PostTable)
+    api.updatePost.mockResolvedValue(post('a', 'A title'))
+    api.movePost.mockResolvedValue({})
+    let answer!: (post: undefined) => void
+    postLists.findSpacePost.mockReturnValueOnce(new Promise<undefined>(resolve => { answer = resolve }))
+    const saved = table.props('savePost')(blocked('a', 'A title'), { title: 'A title' })
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Database is unavailable.')
-    expect(rowTitles(wrapper)).toEqual(['A title'])
-    expect(api.listReadablePosts).toHaveBeenCalledOnce()
+    table.vm.$emit('move', [table.props('posts')[0]!])
+    await flushPromises()
+    wrapper.getComponent(MoveModalStub).vm.$emit('confirm', 'news', 'archive')
+    await flushPromises()
+    answer(undefined)
+    await saved
+    await flushPromises()
+    expect(wrapper.findAll('tr.post-row .post-category').map(cell => cell.text())).toEqual(['news/archive'])
   })
 })
 
