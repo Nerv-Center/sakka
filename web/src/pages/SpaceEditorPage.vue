@@ -33,6 +33,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ConfirmChoice from '@/components/ui/ConfirmChoice.vue'
+import { useOperator } from '@/composables/useOperator'
 import { useSpaceMadePublic } from '@/composables/useSpaceMadePublic'
 import type { ConfirmRequest } from '@/composables/useSettingCommit'
 
@@ -216,6 +217,14 @@ const pickerCat = computed(() => {
   return categories.value.find(c => c.slug === pickerCatSlug.value) ?? null
 })
 
+// Only operators may read the git remotes. For everybody else the page has no
+// git section.
+const { isOperator, refreshOperator } = useOperator()
+async function loadGitRemotes(): Promise<GitRemoteInfo[]> {
+  await refreshOperator()
+  return isOperator.value ? listGitRemotes() : []
+}
+
 const { loading } = usePageLoad(async () => {
   const [spaceData, settings, cats, spaces, , backends, remotes] = await Promise.all([
     getSpace(slug),
@@ -224,7 +233,7 @@ const { loading } = usePageLoad(async () => {
     listSpaces(),
     loadPermissions(),
     listMediaBackends(),
-    listGitRemotes(),
+    loadGitRemotes(),
   ])
   // Load theme assignment for this space
   const assigns = await getThemeAssignments()
