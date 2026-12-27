@@ -467,6 +467,46 @@ async fn a_move_waits_for_a_space_before_it_holds_a_tag_list() {
     assert_eq!(cover, "y.png");
 }
 
+/// A space that adds a list holds itself while it waits for the list.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn an_offer_waits_for_the_space_before_it_holds_the_list() {
+    let pool = crate::test_support::pool().await;
+    let list = instance_list(&pool, "Subjects").await;
+    make_space(&pool, "shop").await;
+
+    let mut adding = begin_write(&pool).await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut **adding)
+        .await
+        .unwrap();
+    crate::grant_authority::lock_space(&mut adding, "shop")
+        .await
+        .unwrap();
+    let offering = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            let mut tx = begin_write(&pool).await.unwrap();
+            offer_in(&mut tx, list, "shop").await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    });
+    crate::test_support::wait_until_blocked_by(&pool, holder).await;
+    add_to_space_in(&mut adding, list, "shop", None)
+        .await
+        .unwrap();
+    adding.commit().await.unwrap();
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, offering)
+        .await
+        .expect("the offer must end")
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        crate::tag_lists::offers(&mut conn, list).await.unwrap(),
+        ["shop"]
+    );
+}
+
 #[tokio::test]
 async fn rename_row_carries_media_tags() {
     let pool = crate::test_support::pool().await;
