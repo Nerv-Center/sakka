@@ -41,7 +41,7 @@ class GitHubActionsTests(unittest.TestCase):
         woodpecker = load(".woodpecker/postgres.yml")
         rust = woodpecker["steps"]["test-engine-postgres"]
         for name in TEST_JOBS:
-            self.assertEqual(rust["image"], self.jobs[name]["container"])
+            self.assertEqual(rust["image"], self.jobs[name]["container"]["image"])
         job = self.jobs["test-engine-postgres-bins"]
         self.assertEqual(rust["environment"]["SAKKA_TEST_DATABASE_URL"], job["env"]["SAKKA_TEST_DATABASE_URL"])
         server, service = woodpecker["services"]["postgres"], job["services"]["postgres"]
@@ -49,6 +49,13 @@ class GitHubActionsTests(unittest.TestCase):
         # The image's own entrypoint is docker-entrypoint.sh.
         self.assertEqual(server["entrypoint"], ["docker-entrypoint.sh", *service["command"].split()])
         self.assertEqual(server["environment"], service["env"])
+
+    def test_the_containers_have_an_init_process(self):
+        # GitHub starts a container with tail as its first process, which
+        # leaves every orphan that ends in the process table. The test
+        # linux_parent_death_kills_the_worker takes that entry for a live one.
+        for name in TEST_JOBS:
+            self.assertEqual("--init", self.jobs[name]["container"]["options"])
 
     def test_the_jobs_can_only_read_and_run_pinned_actions(self):
         self.assertEqual({"contents": "read"}, self.workflow["permissions"])

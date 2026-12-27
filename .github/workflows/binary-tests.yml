@@ -56,7 +56,11 @@ jobs:
       matrix:
         group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
     runs-on: ubuntu-24.04
-    container: rust:1.100.0-bookworm
+    container:
+      image: rust:1.100.0-bookworm
+      # GitHub starts the container with tail as its first process, which never
+      # clears dead orphans from the process table. --init starts one that does.
+      options: --init
     timeout-minutes: 90
     env:
       # crates.io and Codeberg sometimes answer with server errors for longer
@@ -78,7 +82,9 @@ jobs:
       matrix:
         group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
     runs-on: ubuntu-24.04
-    container: rust:1.100.0-bookworm
+    container:
+      image: rust:1.100.0-bookworm
+      options: --init
     services:
       # The settings of the postgres service in .woodpecker/postgres.yml, which
       # says why each is there.
