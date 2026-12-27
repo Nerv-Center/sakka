@@ -294,6 +294,8 @@ impl SpaceGrant {
     }
 }
 
+const SPACE_GRANT: &str = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
+
 /// Read `user_id`'s grant in `space`. The user, space and grant rows are read
 /// inside this transaction: PostgreSQL locks them until commit, and SQLite
 /// writes begin immediate. Each caller applies its own role checks to the result.
@@ -307,9 +309,29 @@ pub(crate) async fn space_grant(
     space: &str,
 ) -> Result<SpaceGrant, GrantError> {
     #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,s,p";
+    let sql = &format!("{SPACE_GRANT} FOR SHARE OF u,s,p");
     #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
+    let sql = SPACE_GRANT;
+    read_space_grant(tx, sql, user_id, space).await
+}
+
+/// [`space_grant`] without locks, for a transaction that only reads and asks
+/// for several spaces. Holding one space while waiting for the next would
+/// deadlock with a write that locks both.
+pub(crate) async fn unlocked_space_grant(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    user_id: i64,
+    space: &str,
+) -> Result<SpaceGrant, GrantError> {
+    read_space_grant(tx, SPACE_GRANT, user_id, space).await
+}
+
+async fn read_space_grant(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    sql: &str,
+    user_id: i64,
+    space: &str,
+) -> Result<SpaceGrant, GrantError> {
     let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
         .bind(user_id)
         .bind(space)

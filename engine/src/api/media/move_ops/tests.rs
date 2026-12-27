@@ -790,7 +790,7 @@ fn base_row(filename: &str) -> sakka_db::media::MediaRow {
     }
 }
 
-/// Simulates the DB sequence in `move_file`: rename_row, then set_probe_json.
+/// Records a move in the database as `move_file` does.
 #[tokio::test]
 async fn move_file_preserves_probe_json() {
     let pool = sakka_db::test_support::pool().await;
@@ -807,29 +807,20 @@ async fn move_file_preserves_probe_json() {
     .await
     .unwrap();
 
-    // Simulate move_file DB sequence (as fixed: carries probe then sets it).
     let old_row = sakka_db::media::find(&pool, "clip.mp4")
         .await
         .unwrap()
         .unwrap();
-    let probe = old_row.probe_json.clone();
-    let mut tx = pool.begin().await.unwrap();
-    sakka_db::media::rename::rename_row(
-        &mut tx,
-        "clip.mp4",
-        &sakka_db::media::MediaRow {
-            filename: "films/clip.mp4".to_string(),
-            ..base_row("films/clip.mp4")
-        },
-    )
-    .await
-    .unwrap();
+    let row = sakka_db::media::MediaRow {
+        filename: "films/clip.mp4".to_string(),
+        ..old_row
+    };
+    let mut tx = sakka_db::media::rename::begin(&pool).await.unwrap();
+    let names = [("clip.mp4", "films/clip.mp4")];
+    sakka_db::media::rename::record(&mut tx, None, &names, &[("clip.mp4".to_string(), row)])
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
-    if let Some(p) = probe {
-        sakka_db::media::set_probe_json(&pool, "films/clip.mp4", &p)
-            .await
-            .unwrap();
-    }
 
     // Source is gone.
     assert!(
