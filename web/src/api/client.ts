@@ -186,8 +186,8 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
   }, SpaceInfoSchema)
 }
 
-export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
-  return request(`/spaces/${e(slug)}`, {
+export function updateSpace(slug: string, data: UpdateSpace, options?: SpaceSaveOptions): Promise<SpaceInfo> {
+  return request(`/spaces/${e(slug)}${spaceSaveQuery(options)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   }, SpaceInfoSchema)
@@ -838,6 +838,18 @@ export interface ScopeSettings {
     private_uploads_refused: boolean
     s3_files: number
   } | null
+  /** Space settings reads only: the number of private files of the space. */
+  private_files?: number | null
+}
+
+/** What a save that makes a private space public or unlisted does with the
+ *  private files of the space. They stay private unless asked for. */
+export interface SpaceSaveOptions {
+  makeFilesPublic?: boolean
+}
+
+function spaceSaveQuery(options?: SpaceSaveOptions): string {
+  return options?.makeFilesPublic ? '?make_files_public=true' : ''
 }
 
 /** A scoped PATCH response, and GET /settings/instance: the re-read scope,
@@ -875,8 +887,8 @@ export function getSpaceScopedSettings(space: string): Promise<ScopeSettings> {
   return request(`/settings/space/${e(space)}`, {}, ScopeSettingsSchema)
 }
 
-export function patchSpaceSettings(space: string, patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
-  return request(`/settings/space/${e(space)}`, {
+export function patchSpaceSettings(space: string, patch: Record<string, unknown>, options?: SpaceSaveOptions): Promise<PatchSettingsResponse> {
+  return request(`/settings/space/${e(space)}${spaceSaveQuery(options)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   }, PatchSettingsResponseSchema)

@@ -58,6 +58,20 @@ export const PatchResponse = /* @__PURE__ */ (() => (Type.Object(
         }
       )
     ),
+    private_files: Type.Optional(
+      Type.Union([
+        Type.Number({
+          description:
+            "The number of private files of the space, in the answer to a read of\nits settings by somebody who may switch them, and in the answer to a\nsave that made the others public.",
+          format: "int64",
+        }),
+        Type.Null({
+          description:
+            "The number of private files of the space, in the answer to a read of\nits settings by somebody who may switch them, and in the answer to a\nsave that made the others public.",
+          format: "int64",
+        }),
+      ])
+    ),
     restart_required: Type.Array(Type.String(), {
       description:
         "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",

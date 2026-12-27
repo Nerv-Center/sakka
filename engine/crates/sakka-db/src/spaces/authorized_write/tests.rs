@@ -1,5 +1,6 @@
 use super::*;
 use crate::grant_authority::GrantActor;
+use sakka_content::content::space_visibility::SpaceVisibility;
 
 async fn space(pool: &crate::Pool, slug: &str, visibility: &str) {
     sqlx::query(crate::sq(
@@ -251,4 +252,248 @@ async fn space_writer_waits_for_publication_queue_before_locking_space() {
             .name,
         "After publication"
     );
+}
+
+/// One public file of `proof` and private files of which a save may switch
+/// `draft.png` and `sketch.png`. The upload of `uploading.png` runs as long as
+/// the result is kept, and that of `stopped.png` ended with an earlier server.
+async fn files(pool: &crate::Pool, visibility: &str) -> crate::media::uploads::Claim {
+    space(pool, "proof", visibility).await;
+    space(pool, "proofs", "private").await;
+    let mut upload = None;
+    for filename in PRIVATE_FILES.into_iter().chain(["proof/open.png"]) {
+        let row = crate::media::MediaRow {
+            filename: filename.into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: format!("sha-{filename}"),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "disk".into(),
+            is_private: filename != "proof/open.png",
+            probe_json: None,
+        };
+        if filename == "proof/uploading.png" {
+            let started = crate::media::uploads::reserve(pool, &row, None, true).await;
+            upload = Some(started.unwrap().unwrap().0);
+        } else {
+            crate::media::upsert(pool, &row).await.unwrap();
+        }
+    }
+    for (filename, pending, verified, own_versions_only) in [
+        ("proof/sketch.png", false, true, true),
+        ("proof/moving.png", true, true, true),
+        ("proof/stopped.png", true, false, true),
+        ("proof/failed.png", false, false, true),
+        ("proof/reused.png", false, true, false),
+    ] {
+        sqlx::query(crate::sq(
+            "INSERT INTO media_uploads
+             (filename, token, pending, verified, retain_authority, own_versions_only)
+             VALUES ($1, $1, $2, $3, TRUE, $4)",
+        ))
+        .bind(filename)
+        .bind(pending)
+        .bind(verified)
+        .bind(own_versions_only)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    upload.unwrap()
+}
+
+async fn private_files(pool: &crate::Pool) -> Vec<String> {
+    let mut files: Vec<String> = sqlx::query_scalar(crate::sq(
+        "SELECT filename FROM media WHERE is_private = TRUE",
+    ))
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    // The databases order punctuation differently.
+    files.sort();
+    files
+}
+
+/// Every private file before anything is made public. The ones named like a
+/// hidden file, with a backslash or in a second folder belong to their
+/// uploader, not to `proof`.
+const PRIVATE_FILES: [&str; 12] = [
+    "loose.png",
+    "proof/.draft.png",
+    "proof/2026/draft.png",
+    "proof/draft.png",
+    "proof/failed.png",
+    "proof/moving.png",
+    "proof/old\\draft.png",
+    "proof/reused.png",
+    "proof/sketch.png",
+    "proof/stopped.png",
+    "proof/uploading.png",
+    "proofs/draft.png",
+];
+
+async fn writer(pool: &crate::Pool, id: i64, hash: &str) -> SpaceWrite {
+    let actor = GrantActor::Personal {
+        user_id: id,
+        presenting_hash: hash,
+    };
+    match begin_authorized_write(pool, actor, "proof").await.unwrap() {
+        BeginSpaceWrite::Granted(writer) => writer,
+        _ => panic!("the account may not save the space"),
+    }
+}
+
+fn with_visibility(writer: &SpaceWrite, visibility: SpaceVisibility) -> SpaceRow {
+    let mut row = writer.row().clone();
+    row.visibility = visibility;
+    row
+}
+
+#[tokio::test]
+async fn a_save_makes_the_private_files_of_the_space_public() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "private").await;
+    let count = async || crate::media::count_private_in_space(&pool, "proof").await;
+    assert_eq!(count().await.unwrap(), 5);
+    let (id, hash) = actor(&pool, "space-owner", crate::users::Role::User).await;
+    crate::permissions::set(&pool, id, "proof", "space-admin")
+        .await
+        .unwrap();
+    let mut writer = writer(&pool, id, &hash).await;
+    assert!(writer.make_files_public());
+    let row = with_visibility(&writer, SpaceVisibility::Unlisted);
+    let left = writer
+        .save(&row, ThemeChange::Unchanged, Some(id))
+        .await
+        .unwrap();
+    assert_eq!(left, Some(3));
+    let made = ["proof/draft.png", "proof/sketch.png"];
+    let expected = PRIVATE_FILES
+        .into_iter()
+        .filter(|name| !made.contains(name));
+    assert_eq!(private_files(&pool).await, expected.collect::<Vec<_>>());
+    assert_eq!(count().await.unwrap(), 3);
+    let audit = crate::audit::list(&pool, 1, 0).await.unwrap();
+    assert_eq!(
+        audit[0].detail.as_deref(),
+        Some("Made 2 files public, 3 files stay private")
+    );
+}
+
+/// A file named after such a space belongs to its uploader.
+#[tokio::test]
+async fn the_files_named_after_a_space_with_a_dot_stay_private() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "private").await;
+    for sql in [
+        "UPDATE media SET filename = 'pro.of/draft.png' WHERE filename = 'proof/draft.png'",
+        "UPDATE spaces SET slug = 'pro.of' WHERE slug = 'proof'",
+    ] {
+        sqlx::query(crate::sq(sql)).execute(&pool).await.unwrap();
+    }
+    let count = crate::media::count_private_in_space(&pool, "pro.of").await;
+    assert_eq!(count.unwrap(), 0);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    let made = crate::media::make_public_in_space(&mut tx, "pro.of").await;
+    assert_eq!(made.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_save_without_its_audit_entry_changes_neither_the_space_nor_its_files() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "private").await;
+    let (id, hash) = actor(&pool, "space-owner", crate::users::Role::User).await;
+    crate::permissions::set(&pool, id, "proof", "space-admin")
+        .await
+        .unwrap();
+    crate::test_support::reject_write(&pool, "audit_log", "INSERT").await;
+    let mut writer = writer(&pool, id, &hash).await;
+    assert!(writer.make_files_public());
+    let row = with_visibility(&writer, SpaceVisibility::Public);
+    writer
+        .save(&row, ThemeChange::Unchanged, Some(id))
+        .await
+        .unwrap_err();
+    assert_eq!(private_files(&pool).await, PRIVATE_FILES);
+    let saved = crate::spaces::get(&pool, "proof").await.unwrap().unwrap();
+    assert_eq!(saved.visibility, SpaceVisibility::Private);
+}
+
+#[tokio::test]
+async fn a_save_that_does_not_ask_leaves_the_files_private() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "private").await;
+    let (id, hash) = actor(&pool, "space-owner", crate::users::Role::User).await;
+    crate::permissions::set(&pool, id, "proof", "space-admin")
+        .await
+        .unwrap();
+    let writer = writer(&pool, id, &hash).await;
+    let row = with_visibility(&writer, SpaceVisibility::Public);
+    let left = writer
+        .save(&row, ThemeChange::Unchanged, Some(id))
+        .await
+        .unwrap();
+    assert_eq!(left, None);
+    assert_eq!(private_files(&pool).await, PRIVATE_FILES);
+}
+
+#[tokio::test]
+async fn only_a_role_that_writes_in_the_space_makes_its_files_public() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "unlisted").await;
+    let (id, hash) = actor(&pool, "site-owner", crate::users::Role::Admin).await;
+    for (role, allowed) in [
+        (None, false),
+        (Some("reader"), false),
+        (Some("author"), true),
+        (Some("editor"), true),
+        (Some("space-admin"), true),
+    ] {
+        if let Some(role) = role {
+            crate::permissions::set(&pool, id, "proof", role)
+                .await
+                .unwrap();
+        }
+        let mut writer = writer(&pool, id, &hash).await;
+        assert_eq!(writer.make_files_public(), allowed, "{role:?}");
+        if !allowed {
+            let row = with_visibility(&writer, SpaceVisibility::Public);
+            writer
+                .save(&row, ThemeChange::Unchanged, Some(id))
+                .await
+                .unwrap();
+        }
+    }
+    let BeginSpaceWrite::Granted(mut writer) =
+        begin_authorized_write(&pool, GrantActor::GlobalToken, "proof")
+            .await
+            .unwrap()
+    else {
+        panic!("the global token may not save the space");
+    };
+    assert!(!writer.make_files_public());
+    drop(writer);
+    assert_eq!(private_files(&pool).await, PRIVATE_FILES);
+}
+
+#[tokio::test]
+async fn the_files_of_a_space_that_stays_private_are_not_made_public() {
+    let pool = crate::test_support::pool().await;
+    let _upload = files(&pool, "private").await;
+    let (id, hash) = actor(&pool, "space-owner", crate::users::Role::User).await;
+    crate::permissions::set(&pool, id, "proof", "space-admin")
+        .await
+        .unwrap();
+    let mut writer = writer(&pool, id, &hash).await;
+    assert!(writer.make_files_public());
+    let mut row = with_visibility(&writer, SpaceVisibility::Private);
+    row.name = "Changed".into();
+    writer
+        .save(&row, ThemeChange::Unchanged, Some(id))
+        .await
+        .unwrap_err();
+    assert_eq!(private_files(&pool).await, PRIVATE_FILES);
+    let saved = crate::spaces::get(&pool, "proof").await.unwrap().unwrap();
+    assert_eq!(saved.name, "Original");
 }

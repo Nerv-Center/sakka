@@ -642,7 +642,8 @@ mod stored_files;
 pub use actors::{MutationPurpose, UploadActor};
 use actors::{current_mutator, current_uploader};
 pub use claim::Claim;
-use claim::{active_tokens, locally_active};
+use claim::active_tokens;
+pub(super) use claim::locally_active;
 pub use mutation_authority::*;
 pub use stored_files::storage_of_closed_name;
 

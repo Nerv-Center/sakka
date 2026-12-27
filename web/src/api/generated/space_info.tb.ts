@@ -40,6 +40,20 @@ export const SpaceInfo = /* @__PURE__ */ (() => (Type.Object(
     git_remote: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     layout: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     name: Type.String(),
+    private_files: Type.Optional(
+      Type.Union([
+        Type.Number({
+          description:
+            "In the answer to a save that made the files of the space public only:\nthe number of its files that stayed private.",
+          format: "int64",
+        }),
+        Type.Null({
+          description:
+            "In the answer to a save that made the files of the space public only:\nthe number of its files that stayed private.",
+          format: "int64",
+        }),
+      ])
+    ),
     sections: Type.Optional(
       Type.Union([Type.Array(Type.Unknown()), Type.Null()])
     ),

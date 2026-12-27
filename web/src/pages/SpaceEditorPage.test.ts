@@ -21,12 +21,24 @@ vi.mock('@/api/client', () => ({
   listUsers: vi.fn(), getThemeAssignments: vi.fn(), listGitRemotes: vi.fn(),
 }))
 vi.mock('@/api/media', () => ({ listMediaBackends: vi.fn() }))
+const operator = vi.hoisted(() => ({ value: false, answer: true }))
+vi.mock('@/composables/useOperator', () => ({
+  useOperator: () => ({
+    isOperator: operator,
+    refreshOperator: async () => {
+      await Promise.resolve()
+      operator.value = operator.answer
+    },
+  }),
+}))
 enableAutoUnmount(afterEach)
 
 const space = { name: 'Notes', slug: 'notes', description: '', space_type: 'blog', visibility: 'public' }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  operator.value = false
+  operator.answer = true
   vi.mocked(getSpace).mockResolvedValue(space as never)
   vi.mocked(getSettings).mockResolvedValue({ themes: ['vanilla-base'], config: { default_license: 'CC BY 4.0' } } as never)
   vi.mocked(listSpaces).mockResolvedValue([])
@@ -115,6 +127,24 @@ describe('space editor instance defaults', () => {
     const wrapper = await render()
     expect(wrapper.getComponent(LicensePicker).props('placeholder')).toBe('Instance default (CC BY 4.0)')
   })
+})
+
+it('waits for the operator rights before it leaves out the git remotes', async () => {
+  vi.mocked(listGitRemotes).mockResolvedValue([{ codename: 'mirror' }] as never)
+  const wrapper = await render()
+  expect(wrapper.text()).toContain(t('pages.spaceEditorPage.sectionGitRemote'))
+})
+
+// The server answers the list of git remotes only for operators.
+it('opens for an administrator who is not an operator', async () => {
+  operator.answer = false
+  vi.mocked(getSpace).mockResolvedValue({ ...space, visibility: 'private' } as never)
+  vi.mocked(listGitRemotes).mockRejectedValue(new Error('Operator permission required'))
+  const wrapper = await render()
+  expect(wrapper.text()).not.toContain('Operator permission required')
+  expect(wrapper.text()).not.toContain(t('pages.spaceEditorPage.sectionGitRemote'))
+  const values = wrapper.findAll<HTMLSelectElement>('select').map(select => select.element.value)
+  expect(values).toContain('private')
 })
 
 it('clears the optional settings that were emptied', async () => {
