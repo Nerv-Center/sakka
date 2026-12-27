@@ -314,3 +314,50 @@ async fn a_move_and_the_deletion_of_a_git_remote_both_end() {
         assert_eq!(beside_a_move(&pool, held, deletion).await, 2, "{held}");
     }
 }
+
+/// An invitation that changes its space locks the old and the new one.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn a_move_and_the_change_of_an_invitation_both_end() {
+    use crate::{grant_authority::GrantActor, invitations};
+    let pool = test_support::pool().await;
+    for slug in ["blog", "wiki"] {
+        space(&pool, slug, "public", "blog/old.jpg", "").await;
+    }
+    let invitation = invitations::CreateParams {
+        token_hash: "invitation",
+        email: None,
+        role: "author",
+        invited_by: None,
+        issuer: invitations::Issuer::GlobalToken,
+        ttl_secs: 3600,
+        identity_type: None,
+        identity_value: None,
+        scope_type: "space",
+        scope_value: Some("blog"),
+        max_uses: 1,
+        theme: None,
+        message: None,
+    };
+    invitations::create(&pool, &invitation).await.unwrap();
+    let change = {
+        let pool = pool.clone();
+        async move {
+            let to_wiki = invitations::UpdateParams {
+                role: None,
+                scope_type: None,
+                scope_value: Some("wiki".into()),
+                max_uses: None,
+                theme: None,
+                message: None,
+            };
+            let actor = GrantActor::GlobalToken;
+            invitations::update_authorized(&pool, "invitation", &to_wiki, actor).await
+        }
+    };
+    let changed = beside_a_move(&pool, "wiki", change).await.unwrap();
+    let invitations::AuthorizedUpdate::Updated(row) = changed else {
+        panic!("the invitation was not changed");
+    };
+    assert_eq!(row.scope_value.as_deref(), Some("wiki"));
+}
