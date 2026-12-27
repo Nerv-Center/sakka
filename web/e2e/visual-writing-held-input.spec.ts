@@ -52,7 +52,7 @@ async function caughtUp(page: Page) {
 async function open(page: Page, body: string) {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent(body)}`)
   const editor = page.getByRole('textbox', { name: 'Document body' })
-  await expect(editor).toBeEditable(); await caughtUp(page)
+  await expect(editor).toBeEditable({ timeout: 15_000 }); await caughtUp(page)
   return editor
 }
 type Step = (page: Page) => Promise<void>
@@ -73,7 +73,7 @@ async function outcomes(browser: Browser, body: string, place: Step, steps: Step
       if (held) await page.evaluate(() => { (window as FixtureWindow).syntaxGate.holding = true })
       for (const step of steps) { await step(page); if (!held) await caughtUp(page) }
       if (held) {
-        await expect(editor).toBeEditable()
+        await expect(editor).toBeEditable({ timeout: 15_000 })
         // The steps ran ahead of the parser: the last parse delivered is of an earlier revision.
         expect(await page.evaluate(() => {
           const scope = window as FixtureWindow

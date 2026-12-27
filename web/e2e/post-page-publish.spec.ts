@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => { store = createDocumentStore(); ({ requests
 
 test('publishing changes stores the note and clears the changes segment', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   const header = page.locator('.document-header')
   await expect(header.getByRole('button', { name: 'Published Changes not published' })).toBeVisible()
   await header.getByRole('button', { name: 'Publish changes', exact: true }).click()

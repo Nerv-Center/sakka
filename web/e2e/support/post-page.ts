@@ -4,7 +4,7 @@ import type { PostDocumentState } from '../../src/editor/visual/save-flight'
 import type { DocumentDraft } from '../../src/editor/visual/document-types'
 import type { DraftSlotEntry, PublishedVersion, VersionSource } from '../../src/api/generated'
 import { routeEditorApi, type DocumentStore } from './visual-writing'
-import { documentFixture } from '../../src/composables/visual-post/test-fixtures'
+import { documentFixture, postFixture } from '../../src/composables/visual-post/test-fixtures'
 
 export type RecordedRequest = { method: string; path: string; body: unknown }
 /** A publish or unpublish the mocked server accepted; it succeeds when the page first asks for its status. */
@@ -52,11 +52,12 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
   const versions: PostVersions = { published: [], drafts: [], publishedSources: {}, draftSources: {}, documents: {} }
   // The live post: the `?published&liveChanged` page opens on version 2, changed outside the editor, every other page on
   // version 1. A successful publish makes the draft the next version and clears the change.
-  let live = { version: 1, changed: false }
+  let live = { version: 1, changed: false }, openedPublished = false
   page.on('framenavigated', frame => {
     if (frame !== page.mainFrame()) return
     const params = new URL(frame.url()).searchParams
-    if (params.has('published')) live = params.has('liveChanged') ? { version: 2, changed: true } : { version: 1, changed: false }
+    openedPublished = params.has('published')
+    if (openedPublished) live = params.has('liveChanged') ? { version: 2, changed: true } : { version: 1, changed: false }
   })
   // Opening the `?published` page lists its post's live version 1 and its saved draft at revision 1, unless the spec set its own lists.
   page.on('framenavigated', frame => {
@@ -104,6 +105,13 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
         status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: { version: 1, publishedAt: 1_794_492_120, publishedBy: { id: 7, name: 'Lea Sørensen' } }, draftSavedAt: 1_794_492_120 },
         liveVersion: 1, addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
+    }
+    // Before it publishes an unchanged draft, the page reads the post again.
+    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'GET' && !latest && openedPublished) {
+      const state: PostDocumentState = { ...postFixture(publishedDraft), publishedRevision: '1', liveVersion: live.version,
+        status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: live.changed, draftSavedAt: 1_794_492_000,
+          live: { version: live.version, publishedAt: 1_794_405_720, publishedBy: live.changed ? null : publishedBy } } }
+      await route.fulfill({ json: state }); return
     }
     const action = /\/post-documents\/[^/]+\/(publish|unpublish)$/.exec(url.pathname)
     if (action && method === 'POST') {

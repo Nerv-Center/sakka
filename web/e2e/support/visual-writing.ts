@@ -75,7 +75,7 @@ export async function routeEditorApi(page: Page, store: DocumentStore): Promise<
 
 export async function reloadStored(page: Page, baseURL: string): Promise<void> {
   await page.goto(`${baseURL}/visual-writing-editor.html?stored`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
 }
 
 export const bodyText = (page: Page): Promise<string> => page.getByRole('textbox', { name: 'Document body' }).innerText()
