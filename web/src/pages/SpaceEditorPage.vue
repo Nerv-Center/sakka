@@ -32,6 +32,9 @@ import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ConfirmChoice from '@/components/ui/ConfirmChoice.vue'
+import { useSpaceMadePublic } from '@/composables/useSpaceMadePublic'
+import type { ConfirmRequest } from '@/composables/useSettingCommit'
 
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
@@ -114,7 +117,7 @@ function fillForm(data: SpaceInfo) {
   storagePickedSincePrivate = false
   savedSettings = formSettings()
 }
-const { isDirty, takeSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
+const { isDirty, takeSnapshot, editSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -266,8 +269,50 @@ const backendOptions = computed(() => [
   ...availableBackends.value.map(b => ({ name: storageLabel(b), slug: b })),
 ])
 
-function saveSpace() {
-  save(async () => {
+const spaceMadePublic = useSpaceMadePublic()
+/** What a save that takes the space out of private asks first. */
+const publicQuestion = ref<ConfirmRequest | null>(null)
+const makeFilesPublic = ref(false)
+/** Says how many files stayed private when the space was made public with them. */
+const filesLeft = ref('')
+
+async function handleSave() {
+  filesLeft.value = ''
+  if (spaceVisibility.value !== savedSettings.visibility && spaceVisibility.value !== 'private') {
+    saving.value = true
+    error.value = ''
+    try {
+      publicQuestion.value = await spaceMadePublic.question(slug, spaceVisibility.value)
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e)
+      return
+    } finally {
+      saving.value = false
+    }
+    makeFilesPublic.value = false
+    if (publicQuestion.value) {
+      takeOverPrivate()
+      return
+    }
+  }
+  await saveSpace()
+}
+
+/** The question found the space private, also when it was not yet as the page
+ *  loaded. Every other visibility is a change from here on. */
+function takeOverPrivate() {
+  savedSettings.visibility = 'private'
+  const field = Object.keys(savedSettings).indexOf('visibility')
+  editSnapshot((value, index) => index === field ? 'private' : value)
+}
+
+async function handleConfirmPublic() {
+  publicQuestion.value = null
+  await saveSpace(makeFilesPublic.value)
+}
+
+function saveSpace(withFiles = false) {
+  return save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
     // here must not clobber them. A setting is sent only when it was changed
@@ -282,7 +327,10 @@ function saveSpace() {
       if (storagePickedSincePrivate) changed.add('backend_name')
       else if (storageBeforePrivate !== null) changed.delete('backend_name')
     }
-    fillForm(await updateSpace(slug, Object.fromEntries([...changed].map(key => [key, settings[key]]))))
+    const data = Object.fromEntries([...changed].map(key => [key, settings[key]]))
+    const saved = await (withFiles ? updateSpace(slug, data, { makeFilesPublic: true }) : updateSpace(slug, data))
+    filesLeft.value = spaceMadePublic.filesLeft(saved.private_files)
+    fillForm(saved)
     takeSnapshot()
   })
 }
@@ -417,7 +465,7 @@ async function handleDeleteCategory(
         <div class="i-carbon-arrow-left text-base"></div>
         {{ t('pages.spaceEditorPage.backToSpaces') }}
       </button>
-      <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
+      <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="handleSave">
         {{ saving ? t('pages.spaceEditorPage.saving') : t('pages.spaceEditorPage.save') }}
       </button>
       <span v-if="saveStatus === 'saved'" class="text-sm text-admin-success-text">{{ t('pages.spaceEditorPage.saved') }}</span>
@@ -430,6 +478,7 @@ async function handleDeleteCategory(
     <template v-else>
       <div class="max-w-xl space-y-4">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+        <ErrorBanner v-if="filesLeft" tone="warning" :message="filesLeft" @dismiss="filesLeft = ''" />
 
         <SectionCard>
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionInfo') }}</h3>
@@ -465,6 +514,7 @@ async function handleDeleteCategory(
               <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelSpaceVisibility') }}</label>
               <select
                 v-model="spaceVisibility"
+                :disabled="saving"
                 @change="handleVisibilityPicked"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
@@ -697,6 +747,20 @@ async function handleDeleteCategory(
       </div>
     </template>
   </div>
+
+  <ConfirmModal
+    v-if="publicQuestion"
+    :title="publicQuestion.title"
+    :details="publicQuestion.details"
+    :confirm-label="publicQuestion.confirmLabel"
+    variant="primary"
+    @confirm="handleConfirmPublic"
+    @cancel="publicQuestion = null"
+  >
+    <template v-if="publicQuestion.choice" #content>
+      <ConfirmChoice v-model="makeFilesPublic" v-bind="publicQuestion.choice" />
+    </template>
+  </ConfirmModal>
 
   <!-- Empty category confirm -->
   <ConfirmModal

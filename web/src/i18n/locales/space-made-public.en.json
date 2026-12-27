@@ -1,0 +1,15 @@
+{
+  "title": {
+    "public": "Make this space public?",
+    "unlisted": "Make this space unlisted?"
+  },
+  "confirm": {
+    "public": "Make public",
+    "unlisted": "Make unlisted"
+  },
+  "privateFiles": "{count} file in this space is private. | {count} files in this space are private.",
+  "makeFilesPublic": "Make this file public too | Make these files public too",
+  "filesStayPrivate": "Visitors see a missing image in posts that use it. | Visitors see missing images in posts that use them.",
+  "filesPublic": "Anyone with the link can open it. | Anyone with the link can open them, including files no post uses.",
+  "stillPrivate": "{count} file is still private. Make it public on the Media page. | {count} files are still private. Make them public on the Media page."
+}

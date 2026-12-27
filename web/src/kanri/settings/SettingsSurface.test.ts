@@ -321,11 +321,12 @@ describe('SettingsSurface, making a space private', () => {
     expect(picked()).toBe('Private')
   })
 
-  it('saves another visibility without reading what private would change', async () => {
+  it('asks nothing when a public space becomes unlisted', async () => {
     const { option } = await pickPrivate()
+    willChange(true, false, 3)
     await option('Unlisted').trigger('click')
     await flushPromises()
-    expect(getSpaceScopedSettings).toHaveBeenCalledOnce()
+    expect(dialog()).toBeNull()
     expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { visibility: 'unlisted' })
   })
 

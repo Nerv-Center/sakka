@@ -11,6 +11,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import type { ConfirmRequest } from '@/composables/useSettingCommit'
+import { useSpaceMadePublic } from '@/composables/useSpaceMadePublic'
 import { toErrorMessage } from '@/utils/error'
 import { isForbidden } from '@/api/http-error'
 
@@ -18,6 +19,7 @@ const props = withDefaults(defineProps<{ scope: SpaceInfo; area: 'settings' | 'c
 const emit = defineEmits<{ 'permission-denied': [] }>()
 function _handleFailure(cause: unknown) { if (isForbidden(cause)) emit('permission-denied') }
 const { t, locale } = useI18n()
+const spaceMadePublic = useSpaceMadePublic()
 const loading = ref(true)
 const error = ref('')
 const values = ref<Record<string, unknown>>({})
@@ -73,10 +75,23 @@ async function load() {
 
 watch(() => props.scope.slug, load, { immediate: true })
 
-/** Making a space private asks first when it uses S3 or has files there. The
- *  answer is read when Private is picked, not taken from the page's load. */
+/** Making a space private asks first when it uses S3 or has files there, and
+ *  making a private space public or unlisted when it has private files. The
+ *  answer is read when the option is picked, not taken from the page's load. */
 function confirmVisibility(next: unknown) {
-  return next === 'private' ? readPrivateQuestion() : null
+  return next === 'private' ? readPrivateQuestion() : spaceMadePublic.question(props.scope.slug, String(next))
+}
+
+/** Says how many files stayed private when the space was made public with them. */
+const filesLeft = ref('')
+
+async function commitVisibility(next: unknown, makeFilesPublic: boolean) {
+  filesLeft.value = ''
+  const { slug } = props.scope
+  const saved = await (makeFilesPublic
+    ? patchSpaceSettings(slug, { visibility: next }, { makeFilesPublic })
+    : patchSpaceSettings(slug, { visibility: next }))
+  filesLeft.value = spaceMadePublic.filesLeft(saved.private_files)
 }
 
 async function readPrivateQuestion(): Promise<ConfirmRequest | null> {
@@ -124,7 +139,8 @@ async function commitDescription(next: unknown) {
         </SettingRow>
       </SectionCard>
       <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.access')" class="ss-section">
-        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" :confirm-when="confirmVisibility" />
+        <ErrorBanner v-if="filesLeft" tone="warning" :message="filesLeft" @dismiss="filesLeft = ''" />
+        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" :confirm-when="confirmVisibility" :commit-fn="commitVisibility" />
       </SectionCard>
       <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.publishing')" class="ss-section">
         <SettingRow key-name="default_visibility" :scope="scopeRef" :initial-value="values.default_visibility" inherits-from="site.default_visibility" :instance-default="instanceValues['site.default_visibility']" commit-mode="atomic" />

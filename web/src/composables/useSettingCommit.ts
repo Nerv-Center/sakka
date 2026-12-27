@@ -14,6 +14,18 @@ export interface ConfirmRequest {
   details?: string[]
   confirmLabel?: string
   variant?: 'danger' | 'primary'
+  /** A checkbox under the question, not ticked at first. */
+  choice?: ConfirmChoice
+  /** The stored value that a read for the question found. It may differ from
+   *  the control's, and is what the control goes back to. */
+  stored?: unknown
+}
+
+export interface ConfirmChoice {
+  label: string
+  /** What the confirmation does while the checkbox is ticked, and while it is not. */
+  ticked: string
+  unticked: string
 }
 
 export interface SettingCommitOptions<T> {
@@ -23,7 +35,8 @@ export interface SettingCommitOptions<T> {
   mode: CommitMode
   /** Keep Saved / Undo feedback for atomic controls that opt in. */
   undoable?: boolean
-  commitFn?: (next: T) => Promise<void>
+  /** `chosen` is whether the checkbox of the question was ticked. */
+  commitFn?: (next: T, chosen: boolean) => Promise<void>
   /** A promise is for a question that needs a read first. When the read
    *  fails, its error shows and nothing is saved. */
   confirmWhen?: (next: T, current: T) => ConfirmRequest | null | Promise<ConfirmRequest | null>
@@ -46,7 +59,7 @@ export interface SettingCommit<T> {
   retry(): Promise<void>
   revert(): void
   clear(): void
-  confirmProceed(): Promise<void>
+  confirmProceed(chosen?: boolean): Promise<void>
   confirmCancel(): void
 }
 
@@ -73,6 +86,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
 
   let previous: T = opts.initial
   let lastAttempt: T = opts.initial
+  let lastChosen = false
   let pendingNext!: T
   let hasPendingNext = false
   /** The last attempt failed before its question, so Retry asks again. */
@@ -115,13 +129,14 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     opts.onFailure?.(cause)
   }
 
-  async function send(next: T): Promise<void> {
+  async function send(next: T, chosen = false): Promise<void> {
     if (opts.canCommit?.() === false) return
     clearTimers()
     tick.value = false
     error.value = ''
     state.value = 'saving'
     lastAttempt = next
+    lastChosen = chosen
     notAsked = false
     const before = stored.value
     const visibleAtStart = value.value
@@ -130,7 +145,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     let now = next
     try {
       if (opts.commitFn) {
-        await opts.commitFn(next)
+        await opts.commitFn(next, chosen)
       } else {
         const resp = await patchForScope(opts.scope, { [opts.key]: next })
         if (opts.scope.kind === 'instance') recordRestartPending(resp.restart_required)
@@ -178,6 +193,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       if (opts.canCommit?.() === false) return
     }
     if (request) {
+      if (request.stored !== undefined) stored.value = request.stored as T
       pendingNext = next
       hasPendingNext = true
       if (opts.mode === 'atomic') value.value = next
@@ -187,12 +203,12 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     await send(next)
   }
 
-  async function confirmProceed(): Promise<void> {
+  async function confirmProceed(chosen = false): Promise<void> {
     if (busy.value || !hasPendingNext || !pendingConfirm.value) return
     const next = pendingNext
     hasPendingNext = false
     pendingConfirm.value = null
-    await send(next)
+    await send(next, chosen)
   }
 
   function confirmCancel(): void {
@@ -208,7 +224,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
 
   async function retry(): Promise<void> {
     if (busy.value || pendingConfirm.value) return
-    await (notAsked ? commit(lastAttempt) : send(lastAttempt))
+    await (notAsked ? commit(lastAttempt) : send(lastAttempt, lastChosen))
   }
 
   return { value, stored, state, tick, error, busy, pendingConfirm, commit, undo, retry, revert, clear, confirmProceed, confirmCancel }
