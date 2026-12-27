@@ -28,6 +28,7 @@ when:
         - 'web/e2e/data/css-standard.json'
         - '.woodpecker/**'
         - '.circleci/**'
+        - '.github/**'
         - 'ci/**'
       ignore_message: '[ALL]'
   - event: tag

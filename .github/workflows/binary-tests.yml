@@ -1,0 +1,71 @@
+# The unit tests of sakka's binaries, on SQLite.
+#
+# Codeberg pushes a copy of this repository to GitHub, whose runners are free
+# for public repositories. Codeberg's pipeline (.woodpecker/) skips these tests
+# because they took it past its 60-minute limit; `just check release` runs them
+# from ci/release-check.yml, and every push of main needs that check to have
+# passed. Here they run for each other branch pushed to Codeberg. On PostgreSQL
+# they run on CircleCI when started by hand (.circleci/config.yml).
+#
+# These jobs only test: they need no secret, and nothing is released or
+# published from here.
+name: binary-tests
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+# A new push to a branch ends the run of the one before it.
+concurrency:
+  group: binary-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Says whether the branch changes anything the tests are built from. A
+  # checkout that has no merge base with main runs them.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.compare.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: compare
+        run: |
+          rust=true
+          base="$(git merge-base origin/main HEAD || true)"
+          if [ -n "$base" ] && git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml \
+              .cargo scripts web/e2e/data/css-standard.json .github; then
+            echo "No change to the tests' inputs since $base"
+            rust=false
+          fi
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+
+  # One machine per group of BIN_TEST_GROUPS in scripts/_tests.py. Each machine
+  # compiles sakka first.
+  test-engine-bins:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0-bookworm
+    timeout-minutes: 90
+    env:
+      # crates.io and Codeberg sometimes answer with server errors for longer
+      # than Cargo's default of three retries.
+      CARGO_NET_RETRY: "20"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - run: python3 scripts/_tests.py engine --bin-tests ${{ matrix.group }}

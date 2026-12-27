@@ -34,7 +34,7 @@ own target directory.
 The engine scope also runs sakka-media's tests with its s3 feature, which
 the workspace build leaves off: in a run without a part, and with
 --bin-tests other or all. Codeberg's test-engine step runs --no-bin-tests,
-so Codeberg never compiles that build; the local release check and CircleCI
+so Codeberg never compiles that build; the local release check and GitHub
 run it with --bin-tests other.
 
 Exit code 1 if any scope failed, 0 if everything passed.
@@ -93,7 +93,8 @@ PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
 # The binaries' unit tests run in these groups: in the local release check each
-# in a step of its own, on CircleCI divided among a few machines. A named group
+# in a step of its own, on GitHub each on its own machine, on CircleCI divided
+# among a few machines. A named group
 # runs the tests whose names contain one of its prefixes, except those of a
 # group inside its module; OTHER_BIN_TESTS runs every test no named group
 # selects, and the one-worker pass for every isolated test, named groups

@@ -4,8 +4,9 @@
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
 # 229), and sakka-media's s3 clippy run and the tests of sakka without its
-# default features each need a build of their own. CircleCI runs the binaries'
-# unit tests too: on SQLite for branches other than main, on PostgreSQL when
+# default features each need a build of their own. The binaries' unit tests also
+# run on GitHub, on SQLite, for branches other than main
+# (.github/workflows/binary-tests.yml), and on CircleCI, on PostgreSQL, when
 # started by hand (.circleci/config.yml).
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
