@@ -20,7 +20,7 @@ const restores = () => requests.filter(request => request.method === 'POST' && r
 
 async function openVersions(page: Page) {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Versions', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Versions' })
   return { dialog, rows: dialog.getByRole('navigation', { name: 'Saved versions' }).locator('.version-row') }

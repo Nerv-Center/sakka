@@ -13,7 +13,7 @@ const SignInCheckFailed = defineAsyncComponent(() => import('./components/auth/S
 
 const route = useRoute()
 const { loadUser, checkFailedOnPage } = useAuth()
-const { paletteOpen, palettePosts, paletteSpaces, open, close } = useCommandPalette()
+const { paletteOpen, palettePosts, palettePostsLoading, paletteSpaces, open, close } = useCommandPalette()
 
 const isPublic = computed(() => route.meta.public === true)
 // Routes that take over the full viewport with their own chrome
@@ -71,6 +71,7 @@ onUnmounted(() => {
   <CommandPalette
     v-if="paletteAvailable && paletteOpen"
     :posts="palettePosts"
+    :posts-loading="palettePostsLoading"
     :spaces="paletteSpaces"
     @close="close"
   />

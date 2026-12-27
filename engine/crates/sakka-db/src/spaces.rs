@@ -374,20 +374,6 @@ async fn check_portal_owner_change(
     Ok(())
 }
 
-/// Update cover references when a media file is moved/renamed.
-pub async fn update_cover_refs(
-    pool: &Pool,
-    old_name: &str,
-    new_name: &str,
-) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query(crate::sq("UPDATE spaces SET cover = $1 WHERE cover = $2"))
-        .bind(new_name)
-        .bind(old_name)
-        .execute(pool)
-        .await?;
-    Ok(result.rows_affected())
-}
-
 pub async fn exists(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     let row: (i64,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
         .bind(slug)

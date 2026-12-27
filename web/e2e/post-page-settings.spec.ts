@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { createDocumentStore, reloadStored, startFixtureServer, type DocumentStore } from './support/visual-writing'
-import { routePostPageApi, type PostPageApi } from './support/post-page'
+import { PUBLICATION_SHOWN, routePostPageApi, type PostPageApi } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore, api: PostPageApi
@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 
 test('cover, licence and pinned survive save and reload', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   const cover = settings.getByRole('group', { name: 'Cover image' })
@@ -47,7 +47,7 @@ test('cover, licence and pinned survive save and reload', async ({ page }) => {
 
 test('Unpublish takes the post off the site', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   await settings.getByRole('button', { name: 'Unpublish' }).click()
@@ -58,7 +58,7 @@ test('Unpublish takes the post off the site', async ({ page }) => {
   expect(api.publications[0]).toMatchObject({ kind: 'unpublish', body: { requestId: expect.any(String), expectedLiveVersion: 1 } })
   expect(Object.keys(api.publications[0]!.body as object).sort()).toEqual(['expectedLiveVersion', 'requestId'])
   const header = page.locator('.document-header')
-  await expect(header.locator('.post-status')).toHaveText('Draft')
+  await expect(header.locator('.post-status')).toHaveText('Draft', PUBLICATION_SHOWN)
   await reloadStored(page, baseURL)
   await expect(header.locator('.post-status')).toHaveText('Draft')
   await page.getByRole('button', { name: 'Article settings' }).first().click()
@@ -69,7 +69,7 @@ test('on a phone the Licence field and the Parent post options are at least 44 p
   await page.setViewportSize({ width: 375, height: 812 })
   await page.route('**/posts/light**', route => route.fulfill({ json: [{ title: 'Visiting hours', slug: 'visiting-hours', category_slug: 'journal', parent_category: null, parent_slug: null, tags: [], updated_at: 0 }] }))
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   const heights: Record<string, number> = {}

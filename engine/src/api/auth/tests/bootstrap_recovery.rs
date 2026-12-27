@@ -12,6 +12,7 @@ async fn failed_setup_token_cleanup_commit_restores_configuration() {
         register(
             State(state.clone()),
             crate::api::origin_from("127.0.0.1"),
+            axum::http::HeaderMap::new(),
             Json(RegisterRequest {
                 username: name.into(),
                 password: "password12345".into(),

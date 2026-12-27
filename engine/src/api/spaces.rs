@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::api::settings_manifest::{check_accent_color, check_space_name};
+use crate::api::settings_scoped::space_files::{self, SpaceSaveQuery};
 use crate::serve::AppState;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::space::{Section, validate_sections};
@@ -45,6 +46,10 @@ pub struct SpaceInfo {
     default_license: Option<String>,
     backend_name: Option<String>,
     git_remote: Option<String>,
+    /// In the answer to a save that made the files of the space public only:
+    /// the number of its files that stayed private.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private_files: Option<i64>,
 }
 
 fn space_info_from_row(
@@ -79,6 +84,7 @@ fn space_info_from_row(
         default_license: row.default_license,
         backend_name: include_infrastructure.then_some(row.backend_name).flatten(),
         git_remote: include_infrastructure.then_some(row.git_remote).flatten(),
+        private_files: None,
     }
 }
 
@@ -455,6 +461,7 @@ pub async fn update_authorized(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    Query(query): Query<SpaceSaveQuery>,
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
@@ -673,6 +680,7 @@ pub async fn update_authorized(
             row.git_remote = Some(gr);
         }
     }
+    space_files::apply(&query, &mut writer, &row)?;
 
     // A space made private closes the publication gate in this save; only a
     // build opens it again. The save and the full mirror of a newly set Git
@@ -685,12 +693,15 @@ pub async fn update_authorized(
     let actor_id = auth_user.account_id();
     #[cfg(test)]
     let username = auth_user.username.clone();
-    let (row, rebuild) = crate::api::mutation::run_owned(async move {
-        if let Err(error) = writer.save(&row, theme_change, actor_id).await {
-            drop(mutation);
-            crate::builder::build_if_changed_since(&queue, &pool, before).await;
-            return Err(ApiError::from(error));
-        }
+    let (row, rebuild, private_files) = crate::api::mutation::run_owned(async move {
+        let private_files = match writer.save(&row, theme_change, actor_id).await {
+            Ok(private_files) => private_files,
+            Err(error) => {
+                drop(mutation);
+                crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                return Err(ApiError::from(error));
+            }
+        };
         let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
         rebuild.changed();
         #[cfg(test)]
@@ -712,7 +723,7 @@ pub async fn update_authorized(
             }
             _ => drop(mutation),
         }
-        Ok((row, rebuild))
+        Ok((row, rebuild, private_files))
     })
     .await?;
 
@@ -729,7 +740,9 @@ pub async fn update_authorized(
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    Ok(Json(space_info_from_row(row, theme, count, true)))
+    let mut info = space_info_from_row(row, theme, count, true);
+    info.private_files = private_files;
+    Ok(Json(info))
 }
 
 #[cfg(test)]
@@ -753,6 +766,7 @@ pub async fn update(
         State(state),
         Extension(auth_user),
         Path(space),
+        Query(SpaceSaveQuery::default()),
         Json(payload),
     )
     .await

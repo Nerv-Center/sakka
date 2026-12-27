@@ -130,6 +130,7 @@ async fn credential_race_registration_cannot_mint_a_session_after_reset() {
         register(
             State(registering_state),
             crate::api::origin_from("127.0.0.1"),
+            axum::http::HeaderMap::new(),
             Json(RegisterRequest {
                 username: "raced-registration".into(),
                 password: "old-credential123".into(),

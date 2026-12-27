@@ -38,7 +38,7 @@ pub(super) async fn sign_in(h: &Harness, username: &str, ip: &str) -> String {
     reply.session_cookie.expect("sign-in set a session cookie")
 }
 
-async fn mint_token(h: &Harness, session: &str, ip: &str) -> String {
+pub(super) async fn mint_token(h: &Harness, session: &str, ip: &str) -> String {
     let reply = h
         .send(request(
             Method::POST,

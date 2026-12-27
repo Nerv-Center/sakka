@@ -9,6 +9,8 @@ const props = withDefaults(defineProps<{
   maxHeight?: string
   initialFocus?: string
   dismissible?: boolean
+  /** Where the focus goes on closing when the element that opened the modal is gone. */
+  fallbackFocus?: () => HTMLElement | null
 }>(), {
   width: '400px',
   maxHeight: 'calc(100dvh - 2rem)',
@@ -29,6 +31,7 @@ const dialogRef = ref<HTMLDialogElement | null>(null)
 useModalDialog(dialogRef, () => emit('close'), () => ({
   dismissible: props.dismissible,
   initialFocus: props.initialFocus,
+  fallbackFocus: props.fallbackFocus,
 }))
 </script>
 

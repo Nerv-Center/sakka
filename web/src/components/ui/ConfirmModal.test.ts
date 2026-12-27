@@ -88,6 +88,12 @@ describe('ConfirmModal', () => {
     expect(w.emitted('close')).toBeFalsy()
   })
 
+  it('hands mood-web the element to focus when the opener is gone', () => {
+    const fallbackFocus = () => document.body
+    mountModal({ fallbackFocus })
+    expect(dialogOptions().fallbackFocus).toBe(fallbackFocus)
+  })
+
   it('disables both buttons and shows a generic progress label while loading', () => {
     const w = mountModal({ loading: true })
     expect(w.get('[data-testid="confirm-modal-cancel"]').attributes('disabled')).toBeDefined()

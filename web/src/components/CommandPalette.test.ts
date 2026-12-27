@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import en from '@/i18n/locales/en.json'
 import CommandPalette from './CommandPalette.vue'
 import type { SpaceInfo, PostEntry, PostLight } from '@/api/types'
+import { noteRoute } from '@/utils/note-paths'
 import { dialogCall, fakeUseDialog } from '../../test/fake-use-dialog'
 
 // Focus, Escape, the backdrop and focus return are mood-web's, tested there
@@ -715,5 +716,71 @@ describe('CommandPalette as a modal dialog', () => {
     await wrapper.get('input').trigger('keydown', { key: 'Escape' })
     expect(wrapper.emitted('close')).toBeUndefined()
     wrapper.unmount()
+  })
+
+  it('finds a post anywhere in the list, and shows at most 100 posts of a query', async () => {
+    const posts = Array.from({ length: 700 }, (_, i) => ({ slug: `entry-${i}`, title: `Entry ${i}`, space: 'news', category: 'general', tags: [] }) as unknown as PostEntry)
+    const wrapper = mountPalette([makeSpace('news', 'News', 'blog')], posts)
+    await flushPromises()
+    const labels = () => wrapper.findAll('[id^="palette-item-"]').map(item => item.text()).filter(text => text.includes('Entry'))
+
+    await wrapper.get('input').setValue('entry 699')
+    expect(labels()).toEqual([expect.stringContaining('Entry 699')])
+    await wrapper.get('input').setValue('entry')
+    expect(labels()).toHaveLength(100)
+    expect(labels()[0]).toContain('Entry 0')
+
+    // Every post matches its space's name, so without an order the oldest one would be cut.
+    await wrapper.setProps({ posts: [...posts, { ...posts[0]!, slug: 'about', title: 'Our news' }, { ...posts[0]!, slug: 'news', title: 'News' }] })
+    await wrapper.get('input').setValue('news')
+    const titles = wrapper.findAll('[id^="palette-item-"]').map(item => item.text())
+    expect(titles.filter(text => text.includes('news / general')).slice(0, 3)).toEqual(['Newsnews / general', 'Our newsnews / general', 'Entry 0news / general'])
+    wrapper.unmount()
+  })
+
+  it('finds a note that is older than the ones in the content section, once', async () => {
+    mockListPostsLight.mockResolvedValue([makeNote('new', 'River walk')])
+    const note = (slug: string, title: string) => ({ slug, title, space: 'journal', category: 'general', tags: [] }) as unknown as PostEntry
+    const spaces = [makeSpace('journal', 'Journal', 'notes')]
+    const wrapper = mountPalette(spaces, [note('new', 'River walk'), note('old', 'River mouth')])
+    await flushPromises()
+    await wrapper.get('input').setValue('river')
+    const found = wrapper.findAll('[id^="palette-item-"]').filter(item => item.text().includes('River'))
+    expect(found.map(item => item.text())).toEqual([expect.stringContaining('River walk'), expect.stringContaining('River mouth')])
+    await found[1]!.trigger('mousedown')
+    expect(mockPush).toHaveBeenCalledWith(noteRoute('journal', 'general', 'old'))
+    wrapper.unmount()
+  })
+
+  it('shows every matching note, also the new ones that the content section has no room for', async () => {
+    const slugs = Array.from({ length: 12 }, (_, i) => `n${i}`)
+    mockListPostsLight.mockResolvedValue(slugs.map(slug => makeNote(slug, `Meeting ${slug}`)))
+    const wrapper = mountPalette([makeSpace('journal', 'Journal', 'notes')],
+      slugs.map(slug => ({ slug, title: `Meeting ${slug}`, space: 'journal', category: 'general', tags: [] }) as unknown as PostEntry))
+    await flushPromises()
+    await wrapper.get('input').setValue('meeting')
+    const found = wrapper.findAll('[id^="palette-item-"]').map(item => item.text().match(/Meeting (n\d+)/)?.[1]).filter(Boolean)
+    expect(found.sort()).toEqual([...slugs].sort())
+  })
+
+  it('finds an old note outside a space while the scope lock is on', async () => {
+    localStorage.setItem('sakka:palette:scope-lock', 'true')
+    const wrapper = mountPalette([makeSpace('journal', 'Journal', 'notes')],
+      [{ slug: 'old', title: 'River mouth', space: 'journal', category: 'general', tags: [] } as unknown as PostEntry])
+    await flushPromises()
+    await wrapper.get('input').setValue('river')
+    expect(wrapper.text()).toContain('River mouth')
+  })
+
+  it('finds a space, and does not say that there are no results, while the posts are loading', async () => {
+    const wrapper = mountPalette([makeSpace('journal', 'Journal', 'blog')])
+    await wrapper.setProps({ postsLoading: true })
+    await flushPromises()
+    await wrapper.get('input').setValue('journal')
+    expect(wrapper.find('[id^="palette-item-"] .i-carbon-categories').exists()).toBe(true)
+    await wrapper.get('input').setValue('nothing like it')
+    expect([wrapper.text().includes('No results'), wrapper.find('.animate-spin').exists()]).toEqual([false, true])
+    await wrapper.setProps({ postsLoading: false })
+    expect([wrapper.text().includes('No results'), wrapper.find('.animate-spin').exists()]).toEqual([true, false])
   })
 })

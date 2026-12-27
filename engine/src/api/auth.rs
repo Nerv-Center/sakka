@@ -141,6 +141,12 @@ fn is_loopback_ip(ip: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the first administrator can be created without a setup token: on
+/// a development server, by a local request.
+fn setup_needs_no_token(dev_mode: bool, ip: Option<&str>, headers: &HeaderMap) -> bool {
+    dev_mode && is_loopback_ip(ip) && super::network_boundary::addressed_to_this_machine(headers)
+}
+
 async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool {
     let Some(hash) = hash else {
         return false;
@@ -289,12 +295,7 @@ pub async fn login(
 
     match mfa_req {
         MfaRequirement::Required if !has_totp => {
-            // Hard block — MFA is required but not enrolled. Initial setup
-            // must happen via localhost (where MFA is typically Exempt/Optional).
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            ));
+            return Err(second_factor_missing(&user.username));
         }
         MfaRequirement::Exempt => {
             // Skip MFA even if enrolled — trusted zone.
@@ -377,7 +378,19 @@ async fn totp_challenge(
         .into_response()
 }
 
-/// The response for a sign-in the admission refused.
+/// The refusal of a sign-in that needs a second factor, for an account that
+/// has none. The account cannot enroll one here, so this names the command
+/// that does it on the server.
+pub(super) fn second_factor_missing(username: &str) -> ApiError {
+    ApiError(
+        StatusCode::FORBIDDEN,
+        format!(
+            "This account needs two-factor authentication to sign in from this network. \
+             Set it up on the server with: sakka setup totp {username}"
+        ),
+    )
+}
+
 /// The response for an existing credential the network policy refuses in
 /// the request's zone: 401 when a second factor is missing, so the client
 /// signs in again with TOTP, and 403 when the zone is denied.
@@ -396,6 +409,7 @@ pub(crate) fn access_refusal(refusal: sakka_db::admission::Refusal) -> ApiError 
     }
 }
 
+/// The response for a sign-in the admission refused.
 pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError {
     use sakka_db::admission::Refusal;
     match refusal {
@@ -502,7 +516,7 @@ pub async fn bootstrap_status(
         return Json(BootstrapStatus { needs_setup: false });
     };
 
-    let dev_local = config.server.dev_mode && is_loopback_ip(ip.0.as_deref());
+    let dev_local = setup_needs_no_token(config.server.dev_mode, ip.0.as_deref(), &headers);
     let header_token = headers
         .get(SETUP_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());

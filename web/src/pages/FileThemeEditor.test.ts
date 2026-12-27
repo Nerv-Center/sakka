@@ -3,10 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import * as client from '@/api/client'
+import type { FontFamily } from '@/api/types'
 import en from '@/i18n/locales/en.json'
-import FileThemeEditor, { isBgOverridden, editableVarGroups } from './FileThemeEditor.vue'
+import FileThemeEditor, { isBgOverridden } from './FileThemeEditor.vue'
 import PublishState from '@/components/ui/PublishState.vue'
-import { VAR_GROUPS } from '@/utils/css-vars'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 
 // Every API call is a mock that resolves to an empty object unless the test says otherwise.
@@ -14,6 +14,12 @@ vi.mock('@/api/client', async importOriginal => {
   const actual = await importOriginal<Record<string, unknown>>()
   return Object.fromEntries(Object.entries(actual).map(([name, value]) => [name, typeof value === 'function' ? vi.fn().mockResolvedValue({}) : value]))
 })
+// Keeps what the editor sends to the preview, so a test can read it.
+const patchPreview = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/previewBridge', async importOriginal => ({
+  ...await importOriginal<typeof import('@/composables/previewBridge')>(),
+  patchPreview,
+}))
 const api = {
   getThemeFile: vi.mocked(client.getThemeFile),
   updateThemeFile: vi.mocked(client.updateThemeFile),
@@ -82,25 +88,6 @@ describe('isBgOverridden', () => {
   it('is true when both the effect and the backdrop are overridden', () => {
     const backdrop: BackdropConfig = { ...DEFAULT_BACKDROP, video: '/media/hero.mp4' }
     expect(isBgOverridden('starfield', backdrop)).toBe(true)
-  })
-})
-
-// Token themes save token overrides only. The Body, Header and Footer panels
-// edit stylesheet variables that aren't tokens (content-bg, content-radius,
-// nav-bg, footer-bg), so in a token theme their edits changed the preview and
-// were then lost.
-describe('editableVarGroups', () => {
-  const keys = (tokenMode: boolean) => editableVarGroups(VAR_GROUPS, tokenMode).map(g => g.key)
-
-  it('leaves out the panels a token theme cannot save', () => {
-    expect(keys(true)).not.toContain('body')
-    expect(keys(true)).not.toContain('header')
-    expect(keys(true)).not.toContain('footer')
-    expect(keys(true)).toEqual(['colors', 'typography', 'background', 'decoration'])
-  })
-
-  it('keeps every panel for a theme edited as a stylesheet', () => {
-    expect(keys(false)).toEqual(VAR_GROUPS.map(g => g.key))
   })
 })
 
@@ -204,9 +191,112 @@ describe('theme editor publishing', () => {
   })
 })
 
+// The Background panel of a token theme edits effects only, so the page
+// background colour belongs with the other site colours there. A theme edited
+// as a stylesheet sets it in the Background panel.
+describe('page background colour', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  const PanelStub = defineComponent({
+    name: 'UiEditor',
+    props: { groups: Array, activeGroup: String },
+    emits: ['save', 'update:activeGroup'],
+    template: '<div><slot name="toolbar-start" /><slot name="config" /><button data-testid="stub-save" @click="$emit(\'save\')" /></div>',
+  })
+
+  async function mountPanels(tokenMode: boolean, componentColors: Record<string, string> = {}, fonts: FontFamily[] = []) {
+    vi.mocked(client.listSpaces).mockResolvedValue([])
+    vi.mocked(client.getSettings).mockResolvedValue({ config: {} } as never)
+    vi.mocked(client.getComponentConfig).mockResolvedValue({ values: componentColors } as never)
+    vi.mocked(client.listThemeFonts).mockResolvedValue(fonts)
+    vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
+    vi.mocked(client.getThemeDecoration).mockResolvedValue({ value: [] } as never)
+    api.getThemeFile.mockResolvedValue({ content: ':root { --bg: #fafafa; --fg: #222222; --accent: #2563eb; }' } as never)
+    vi.mocked(client.getThemeTokens).mockResolvedValue({
+      values: { 'color.paper': '#fafafa', 'color.ink': '#222222' },
+      darkValues: { 'color.paper': '#141414', 'color.ink': '#e8e8e8' },
+      cssVars: { 'color.paper': '--bg', 'color.ink': '--fg' },
+      overrides: {}, darkOverrides: {},
+    } as never)
+    const wrapper = mount(FileThemeEditor, {
+      attachTo: document.body,
+      props: { tokenMode },
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { UiEditor: PanelStub, FixturePreview: true, EditorToolbarNav: true, MediaPickerModal: true, SearchSelect: true, teleport: true },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  const siteLabels = (w: Awaited<ReturnType<typeof mountPanels>>) =>
+    w.getComponent({ name: 'ColorScopeOverview' }).props('groups')
+      .find((g: { name: string }) => g.name === 'site').colors.map((c: { label: string }) => c.label)
+
+  it('is set, previewed and saved per mode with the site colours of a token theme', async () => {
+    const wrapper = await mountPanels(true)
+    expect(siteLabels(wrapper)).toEqual(['Background', 'Foreground'])
+
+    await wrapper.get('.color-scope-card').trigger('click')
+    const background = () => wrapper.getComponent({ name: 'ColorScopeDetail' }).get('input')
+    expect(background().element.value).toBe('#fafafa')
+    await background().setValue('#ffeedd')
+    expect(patchPreview).toHaveBeenLastCalledWith(null, { variables: { '--bg': '#ffeedd' } })
+
+    await wrapper.findAll('button').find(b => b.text() === 'Dark')!.trigger('click')
+    expect(background().element.value).toBe('#141414')
+    await background().setValue('#101820')
+    expect(patchPreview).toHaveBeenLastCalledWith(null, { variables: { '--bg': '#101820' } })
+
+    await wrapper.get('[data-testid="stub-save"]').trigger('click')
+    await flushPromises()
+    expect(client.putThemeTokens).toHaveBeenCalledWith(
+      'my-theme', { light: { 'color.paper': '#ffeedd' }, dark: { 'color.paper': '#101820' } }, 'default',
+    )
+    wrapper.unmount()
+  })
+
+  // The pressed button is replaced by the other view, which would drop the focus.
+  it('moves the focus to Back in an opened group, and back to that group\'s button', async () => {
+    const wrapper = await mountPanels(true, { placeholder_bg: '#111111' })
+    const groups = () => wrapper.findAll<HTMLButtonElement>('.color-scope-card')
+    expect(groups().map(g => g.get('.font-semibold').text())).toEqual(['Site', 'Spoiler'])
+    groups()[1]!.element.focus()
+    await groups()[1]!.trigger('click')
+    await flushPromises()
+    const back = wrapper.getComponent({ name: 'ColorScopeDetail' }).get('button')
+    expect(document.activeElement === back.element).toBe(true)
+    await back.trigger('click')
+    await flushPromises()
+    expect(document.activeElement === groups()[1]!.element).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([[true], [false]])('offers the theme\'s own fonts on opening, token theme %s', async (tokenMode) => {
+    const wrapper = await mountPanels(tokenMode, {}, [
+      { family: 'Lora', files: [{ filename: 'lora.woff2', format: 'woff2', weight: '400', style: 'normal', size: 4096 }] },
+    ])
+    wrapper.getComponent(PanelStub).vm.$emit('update:activeGroup', 'typography')
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'SearchSelect' }).flatMap(select => select.props('options') as unknown[]))
+      .toContainEqual({ name: 'Lora', slug: '"Lora", sans-serif' })
+    wrapper.unmount()
+  })
+
+  it('stays in the Background panel of a theme edited as a stylesheet', async () => {
+    const wrapper = await mountPanels(false)
+    expect(siteLabels(wrapper)).toEqual(['Foreground', 'Accent'])
+    wrapper.getComponent(PanelStub).vm.$emit('update:activeGroup', 'background')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'BackgroundPanel' }).text()).toContain('Background color')
+    wrapper.unmount()
+  })
+})
+
 describe('Light and Dark buttons', () => {
-  // The active Light button takes the warning tint and text, which pass in every admin theme.
-  it('draws the active Light button on the warning tint', async () => {
+  // The active Light button takes the colours of a selected item; the warning tint is for things that need the user.
+  it('draws the active Light button as a selected item', async () => {
     api.getThemeFile.mockResolvedValue({ content: ':root { --accent: #336699; }' } as never)
     vi.mocked(client.listThemeFonts).mockResolvedValue([])
     vi.mocked(client.getThemeBackground).mockResolvedValue({ value: null } as never)
@@ -219,7 +309,7 @@ describe('Light and Dark buttons', () => {
     })
     await flushPromises()
     const light = wrapper.findAll('button').find(b => b.text() === 'Light')!
-    expect(light.classes()).toEqual(expect.arrayContaining(['bg-admin-warning-soft', 'text-admin-warning-text']))
+    expect(light.classes()).toEqual(expect.arrayContaining(['bg-admin-accent-soft', 'text-admin-accent-text']))
     wrapper.unmount()
   })
 })

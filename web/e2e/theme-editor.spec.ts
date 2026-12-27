@@ -553,17 +553,14 @@ test.describe('Theme CRUD', () => {
     })
 
     await page.goto('/_kanri/themes')
-    await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
+    const card = page.locator('.theme-card').filter({ has: page.locator('.theme-name', { hasText: new RegExp(`^${THEME}$`) }) })
+    await expect(card).toBeVisible({ timeout: 5000 })
+    await card.getByTitle('Delete').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
 
-    // Handle the confirm dialog
-    page.on('dialog', dialog => dialog.accept())
-
-    // Click delete scoped to the row containing our theme name
-    const row = page.locator('.theme-card, tr', { hasText: THEME })
-    await row.getByTitle('Delete').click()
-
-    // Theme should disappear
-    await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
+    // The dialog's title holds the theme's name too, so wait for it to go first.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(card).toHaveCount(0)
   })
 
   test('default theme has no delete button', async ({ page }) => {

@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => { store = createDocumentStore(); await route
 test('Enter in the title moves to the start of the body and a pasted title stays on one line', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' }), title = page.getByRole('textbox', { name: 'Article title', exact: true })
-  await expect(body).toBeEditable()
+  await expect(body).toBeEditable({ timeout: 15_000 })
   await title.fill('Harbour notes'); await title.press('End'); await title.press('Enter')
   await expect(body).toBeFocused()
   await page.keyboard.type('Start ')

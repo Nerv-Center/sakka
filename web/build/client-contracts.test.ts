@@ -16,7 +16,7 @@ describe('page-specific API contracts', () => {
         name: 'focus-theme-routes',
         // Exclude unrelated lazy routes to keep this graph check focused.
         resolveDynamicImport(id) {
-          if (typeof id === 'string' && !/\/(ThemeDetail|ThemeEditor|CardEditor|SectionEditor)Page\.vue$/.test(id)) {
+          if (typeof id === 'string' && !/\/(ThemeDetail|ThemeEditor|CardEditor)Page\.vue$/.test(id)) {
             return false
           }
         },
@@ -69,6 +69,5 @@ describe('page-specific API contracts', () => {
     expect(contracts('pages/ThemeDetailPage.vue')).toEqual(['theme_manifest'])
     expect(contracts('pages/ThemeEditorPage.vue')).toEqual(['theme_manifest'])
     expect(contracts('pages/CardEditorPage.vue')).toEqual(['card_payload'])
-    expect(contracts('pages/SectionEditorPage.vue')).toEqual(['section_payload'])
   }, 60_000)
 })

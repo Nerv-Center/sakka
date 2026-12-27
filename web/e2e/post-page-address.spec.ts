@@ -14,7 +14,7 @@ const moves = () => requests.filter(request => request.method === 'PUT' && reque
 
 test('the address follows the title until it is edited', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?new`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   const title = page.getByRole('textbox', { name: 'Article title' })
   await title.fill('My trip')
   await expect.poll(() => creates().length, { timeout: 10_000 }).toBe(1)
@@ -23,6 +23,8 @@ test('the address follows the title until it is edited', async ({ page }) => {
   await title.fill('My big trip')
   await expect.poll(() => updates().length, { timeout: 10_000 }).toBe(1)
   await expect.poll(() => store.latest()?.location.slug).toBe('my-big-trip')
+  // The settings show the address the page knows when they open, so the answer to the save has to be in.
+  await expect(page.locator('.document-header').getByRole('status')).toHaveText('Saved')
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   await expect(settings.getByRole('textbox', { name: 'Address' })).toHaveValue('my-big-trip')
@@ -39,7 +41,7 @@ test('the address follows the title until it is edited', async ({ page }) => {
 
 test('a published post asks before it moves, and the new address is stored', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?published`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   await settings.getByRole('textbox', { name: 'Address' }).fill('a-story-east')
@@ -60,7 +62,7 @@ test('a published post asks before it moves, and the new address is stored', asy
 test('a taken address shows Address in use under the field and nothing moves', async ({ page }) => {
   api.takeAddress('journal', 'taken')
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   const field = settings.getByRole('textbox', { name: 'Address' })

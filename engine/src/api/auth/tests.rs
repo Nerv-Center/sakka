@@ -224,6 +224,7 @@ async fn register_user(state: Arc<AppState>, username: &str, password: &str) -> 
     let resp = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: username.to_string(),
             password: password.to_string(),
@@ -437,8 +438,8 @@ async fn test_mac_denies_wan_admin() {
 
 #[tokio::test]
 async fn test_mac_requires_mfa_not_enrolled() {
-    // MFA required on WAN but not enrolled — hard block.
-    // Initial setup must happen via localhost where MFA is Exempt.
+    // MFA required on WAN but not enrolled: refused, and the answer names the
+    // command that sets it up on the server.
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     register_user(state.clone(), "admin", "password12345").await;
@@ -471,6 +472,11 @@ async fn test_mac_requires_mfa_not_enrolled() {
     .await
     .unwrap_err();
     assert_eq!(err.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        err.1,
+        "This account needs two-factor authentication to sign in from this network. \
+         Set it up on the server with: sakka setup totp admin"
+    );
 }
 
 #[tokio::test]

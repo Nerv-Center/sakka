@@ -12,7 +12,7 @@ use std::time::Duration;
 #[cfg(test)]
 mod tests;
 
-pub(crate) const LOCK_DIRECTORY: &str = ".sakka-media-locks";
+pub(crate) const LOCK_DIRECTORY: &str = crate::project_lock::MEDIA_LOCKS;
 
 /// Waits between a writer's attempts. A settings request tests the lock for
 /// a moment even when it changes nothing, and that must not refuse a writer.

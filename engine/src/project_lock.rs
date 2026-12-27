@@ -11,7 +11,10 @@ pub(crate) mod linux;
 #[cfg(windows)]
 pub(crate) mod windows;
 
+pub(crate) mod permissions;
+
 pub(crate) const STORE: &str = ".sakka-mutations";
+pub(crate) const MEDIA_LOCKS: &str = ".sakka-media-locks";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
 /// How often a process waiting for another process's project lock tries it again.
 pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
@@ -106,17 +109,48 @@ pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
 
 pub(crate) fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
     ensure!(metadata.is_dir(), "{} is not a directory", path.display());
+    ensure!(
+        is_private(path, metadata)?,
+        "The permissions of {} changed. Stop Sakka and start it again.",
+        path.display()
+    );
+    Ok(())
+}
+
+/// Whether only the account that created the folder can open it.
+fn is_private(path: &Path, metadata: &Metadata) -> Result<bool> {
     #[cfg(windows)]
-    windows::check_private_directory(path)?;
+    {
+        let _ = metadata;
+        windows::is_private(path)
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        ensure!(
-            metadata.permissions().mode() & 0o077 == 0,
-            "Journal directory permissions changed; refusing to expose recovery data"
-        );
+        let _ = path;
+        Ok(metadata.permissions().mode() & 0o077 == 0)
     }
-    Ok(())
+}
+
+/// Closes a file or folder to other accounts. What is in a folder keeps its permissions.
+fn make_private(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        windows::make_private(path)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let found = ordinary(path)?.context("it is missing")?;
+        let file = File::open(path)?;
+        let opened = file.metadata()?;
+        ensure!(
+            (found.dev(), found.ino()) == (opened.dev(), opened.ino()),
+            "it was replaced"
+        );
+        file.set_permissions(fs::Permissions::from_mode(opened.mode() & 0o7700))?;
+        Ok(())
+    }
 }
 
 /// Create only the lock's parent; the caller initializes metadata under its gate.
@@ -232,6 +266,7 @@ fn source_within(project: &Path, wait: Duration) -> Result<SourceLease> {
 /// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
 /// Waits up to 10 seconds for a server's project write to end.
 pub(crate) fn source(project: &Path) -> Result<SourceLease> {
+    permissions::restore(project)?;
     source_within(project, SOURCE_LOCK_WAIT)
 }
 

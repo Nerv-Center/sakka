@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-/** `blockStyle` is the style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
-const props = withDefaults(defineProps<{ mode: 'visual' | 'source'; disabled?: boolean; blockStyle?: string }>(), { disabled: false, blockStyle: 'paragraph' })
+/**
+ * `blockStyle` is the style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection.
+ * Bold and Italic wait for `textSelected`.
+ */
+const props = withDefaults(defineProps<{ mode: 'visual' | 'source'; disabled?: boolean; blockStyle?: string; textSelected?: boolean }>(), { disabled: false, blockStyle: 'paragraph', textSelected: true })
 const emit = defineEmits<{ command: [id: string]; mode: []; preview: []; remember: [] }>()
 const { t } = useWritingEditorI18n()
 const insertOpen = ref(false), insertButton = ref<HTMLButtonElement>()
+function format(id: 'bold' | 'italic') { if (props.textSelected) emit('command', id) }
 function insert(id: string) { insertOpen.value = false; emit('command', id) }
 // Pressing the Insert button leaves the focus in the text, so Escape is heard on the whole page while
 // the menu is open. It closes the menu only, and the focus goes to the button that opened it.
@@ -32,8 +36,9 @@ function chooseStyle(event: Event) {
     <div class="format-controls" role="toolbar" :aria-label="t('toolbar.formatting')">
       <select :value="blockStyle" :aria-label="t('toolbar.paragraphStyle')" :disabled="disabled" @change="chooseStyle"><option value="paragraph">{{ t('toolbar.paragraph') }}</option><option value="h1">{{ t('toolbar.heading1') }}</option><option value="h2">{{ t('toolbar.heading2') }}</option><option value="h3">{{ t('toolbar.heading3') }}</option></select>
       <span class="toolbar-rule" aria-hidden="true"></span>
-      <button :aria-label="t('toolbar.bold')" :title="t('toolbar.bold')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'bold')"><strong aria-hidden="true">B</strong></button>
-      <button :aria-label="t('toolbar.italic')" :title="t('toolbar.italic')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'italic')"><em aria-hidden="true">I</em></button>
+      <!-- Not the disabled attribute: a press on a disabled button moves the focus out of the text. -->
+      <button :aria-label="t('toolbar.bold')" :title="t('toolbar.bold')" :disabled="disabled" :aria-disabled="!textSelected || undefined" @mousedown.prevent @click="format('bold')"><strong aria-hidden="true">B</strong></button>
+      <button :aria-label="t('toolbar.italic')" :title="t('toolbar.italic')" :disabled="disabled" :aria-disabled="!textSelected || undefined" @mousedown.prevent @click="format('italic')"><em aria-hidden="true">I</em></button>
       <button :aria-label="t('toolbar.insertLink')" :title="t('toolbar.insertLink')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'link')"><span class="i-carbon-link" aria-hidden="true"></span></button>
       <button v-if="mode === 'visual'" class="text-button" :title="t('toolbar.image')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'image')"><span class="i-carbon-image" aria-hidden="true"></span>{{ t('toolbar.image') }}</button>
       <button :aria-label="t('toolbar.bulletedList')" :title="t('toolbar.bulletedList')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'ul')"><span class="i-carbon-list" aria-hidden="true"></span></button>
@@ -62,9 +67,9 @@ function chooseStyle(event: Event) {
 .writing-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 54px; padding: 7px 27px; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); }
 .format-controls, .view-actions { display: flex; align-items: center; gap: 3px; }
 button, select { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; min-height: 34px; padding: 5px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
-button:hover, button[aria-pressed='true'], select:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
+button:not([aria-disabled='true']):hover, button[aria-pressed='true'], select:hover { background: var(--admin-accent-soft); color: var(--admin-accent-text); }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
-button:disabled, select:disabled { opacity: .5; cursor: default; }
+button:disabled, button[aria-disabled='true'], select:disabled { opacity: .5; cursor: default; }
 button span[class^='i-'] { display: inline-block; width: 16px; height: 16px; }
 button strong, button em { font-size: 16px; }
 select { width: 108px; padding-right: 0; background: var(--admin-surface); }

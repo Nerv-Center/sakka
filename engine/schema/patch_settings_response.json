@@ -22,6 +22,14 @@
         }
       ]
     },
+    "private_files": {
+      "description": "The number of private files of the space, in the answer to a read of\nits settings by somebody who may switch them, and in the answer to a\nsave that made the others public.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
     "restart_required": {
       "description": "Instance scope: every `RestartRequired` setting whose stored value\ndiffers from the value the running server loaded at startup, so a\nsettings UI can say which saved settings wait for a restart. Empty\nfor user and space scope.",
       "type": "array",

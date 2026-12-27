@@ -11,6 +11,11 @@ import type { ProjectionNode } from './types'
 const isTextBlock = (node: ProjectionNode | undefined) =>
   node?.kind === 'editable' && (node.role === undefined || node.role === 'heading' || node.role === 'listItem' || node.role === 'quote')
 
+/** Whether positions [from, to) hold text, which Bold and Italic need. Spaces alone and pictures do not count. */
+export function holdsText(doc: PMNode, from: number, to: number): boolean {
+  return from < to && doc.textBetween(from, to, ' ').trim() !== ''
+}
+
 /**
  * The raw byte at a ProseMirror position. A range start takes the run holding the character
  * after the position and a range end the run holding the character before it, so each end

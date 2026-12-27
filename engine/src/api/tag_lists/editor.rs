@@ -792,7 +792,9 @@ async fn visible_target(state: &AppState, user: &AuthUser, target: &str) -> Resu
 
 /// `POST /api/admin/tag-lists/{list}/offers/{target}` and the space path
 ///
-/// Offers the list to one space the caller can see.
+/// Offers the list to one space the caller can see. The offer locks that space
+/// besides the route's, so it takes the publication queue first; see
+/// `sakka_db::media::rename::Recording`.
 pub(super) async fn offer(
     State(state): State<Arc<AppState>>,
     authority: WriteAuthority,
@@ -801,7 +803,7 @@ pub(super) async fn offer(
     let scope = EditorScope::of(path.space);
     let list = owned_list(&state, &scope, path.list).await?.id;
     visible_target(&state, authority.user(), &path.target).await?;
-    let mut write = authority.begin(&state).await?;
+    let mut write = authority.begin_content(&state).await?;
     store::offer(&mut write, list, &path.target)
         .await
         .map_err(edit_error)?;

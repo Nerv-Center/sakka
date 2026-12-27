@@ -18,7 +18,21 @@ use kiban::{
     },
     server::{Maintenance, ProtectedApp, WebConfig, WebServices, wrap_outer},
 };
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+/// How long a client may take to send its request headers. An idle HTTP/1
+/// connection closes after the same time. Caddy reuses idle connections to
+/// Sakka for two minutes, and a request it sends while Sakka closes one can
+/// fail, so this is longer.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(150);
+/// How many connections may be open, event streams and WebSockets included.
+/// Behind a proxy every response that a reader is still loading holds one, and
+/// at the limit all other readers wait.
+const CONNECTION_LIMIT: usize = 4096;
+/// How long a shutdown waits for open connections before it drops them. Longer
+/// than the [`ROUTE_TIMEOUT`] in which every request ends from then on, so its
+/// answer is still sent. An event stream never ends by itself.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// The shared limit leaves room for uploads and work on stored files, which
 /// their own routes end. Every other request, public pages included, ends after
@@ -63,6 +77,9 @@ pub(crate) fn outer(
     let limit = crate::api::general_limit(&state);
     let config = WebConfig {
         security_headers,
+        header_read_timeout: HEADER_READ_TIMEOUT,
+        connection_limit: CONNECTION_LIMIT,
+        shutdown_timeout: Some(SHUTDOWN_TIMEOUT),
         request_timeout: REQUEST_TIMEOUT,
         ..WebConfig::default()
     };

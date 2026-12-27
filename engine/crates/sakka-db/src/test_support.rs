@@ -214,8 +214,8 @@ pub async fn hold_publication_queue(pool: &crate::Pool) -> crate::WriteTransacti
 }
 
 /// Wait until a transaction on this test's pool is blocked by `holder`.
-#[cfg(all(test, feature = "postgres"))]
-pub(crate) async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
+#[cfg(feature = "postgres")]
+pub async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
     tokio::time::timeout(HANG_LIMIT, async {
         loop {
             let blocked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")

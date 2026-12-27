@@ -2,7 +2,7 @@
 //! revisions as kept saves. Schedules never move to automatic saves.
 //! Live source lookup does not check access or write files; callers own those steps.
 
-use crate::grant_authority::{GrantActor, GrantError, WriteActor, space_grant};
+use crate::grant_authority::{GrantActor, GrantError, WriteActor, unlocked_space_grant};
 use crate::post_documents::draft_actions::replace_draft_in;
 use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in, waiting_schedule_in};
 use crate::post_documents::storage::{
@@ -41,7 +41,7 @@ async fn openable(
     for (_, location, owner, text) in rows {
         let space = &location.space;
         if !grants.contains_key(space) {
-            let grant = match space_grant(tx, reader.user_id, space).await {
+            let grant = match unlocked_space_grant(tx, reader.user_id, space).await {
                 Ok(grant) => Some(grant),
                 Err(GrantError::Hidden | GrantError::Denied) => None,
                 Err(error) => return Err(error.into()),

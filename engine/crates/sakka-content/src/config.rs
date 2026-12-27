@@ -40,7 +40,8 @@ pub struct SiteConfig {
     /// Empty (the default) trusts no proxy — the firewall acts on the direct
     /// peer, correct for a directly-exposed instance. Set this whenever a
     /// reverse proxy terminates connections, or the firewall sees only the
-    /// proxy's IP.
+    /// proxy's IP. A request that carries a forwarding header never counts as
+    /// local, whether this is set or not.
     #[serde(default)]
     pub trusted_proxies: Vec<String>,
     pub posts_per_page: Option<usize>,

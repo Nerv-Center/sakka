@@ -505,11 +505,13 @@ async fn required_mfa_redirect(
     subject: &str,
     access_revision: i64,
 ) -> Redirect {
-    let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
-        .await
-        .unwrap_or(false);
-    if !has_totp {
-        return Redirect::to("/_kanri/login?oidc_error=mfa_required");
+    match sakka_db::totp::has_totp(&state.pool, user.id).await {
+        Ok(true) => {}
+        Ok(false) => return Redirect::to("/_kanri/login?oidc_error=mfa_not_set_up"),
+        Err(error) => {
+            tracing::error!("OIDC authenticator lookup failed: {error:#}");
+            return Redirect::to("/_kanri/login?oidc_error=server_error");
+        }
     }
     // The TOTP redemption path rechecks current credentials, the identity
     // link and network policy.

@@ -7,7 +7,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listSpacePosts } from '@/api/client'
+import { listEverySpacePost } from '@/api/post-lists'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -33,7 +33,7 @@ const posts = ref<PostEntry[]>([])
 const loading = ref(true)
 async function load() {
   loading.value = true
-  try { posts.value = await listSpacePosts(props.space.slug) }
+  try { posts.value = await listEverySpacePost(props.space.slug) }
   finally { loading.value = false }
 }
 onMounted(load)

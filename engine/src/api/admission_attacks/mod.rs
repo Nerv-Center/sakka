@@ -17,6 +17,8 @@ use tower::ServiceExt;
 mod audit_rows;
 mod coverage;
 mod credential_zones;
+mod development_server;
+mod forwarded_client;
 mod inviter_authority;
 mod lan_credentials;
 mod lookup_failure;
@@ -28,6 +30,7 @@ mod passkey_signer;
 mod password;
 mod registration;
 mod sign_in_rows;
+mod through_a_proxy;
 mod tokens;
 mod totp;
 

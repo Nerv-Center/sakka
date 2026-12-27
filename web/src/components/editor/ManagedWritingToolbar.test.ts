@@ -25,6 +25,27 @@ it('a chosen style is sent and the control keeps showing the caret block until t
   expect(style.element.value).toBe('h3')
 })
 
+it('Bold and Italic wait for selected text and keep the cursor in the text', async () => {
+  const wrapper = mount(ManagedWritingToolbar, { props: { mode: 'visual', textSelected: false } })
+  for (const name of ['Bold', 'Italic']) {
+    const button = wrapper.get<HTMLButtonElement>(`button[aria-label="${name}"]`)
+    expect(button.attributes('aria-disabled')).toBe('true')
+    // A button with the disabled attribute would let the press move the focus out of the text.
+    expect(button.element.disabled).toBe(false)
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    button.element.dispatchEvent(press)
+    expect(press.defaultPrevented).toBe(true)
+    await button.trigger('click')
+  }
+  expect(wrapper.emitted('command')).toBeUndefined()
+  await wrapper.get('button[aria-label="Insert link"]').trigger('click')
+  await wrapper.setProps({ textSelected: true })
+  expect(wrapper.find('[aria-disabled]').exists()).toBe(false)
+  await wrapper.get('button[aria-label="Bold"]').trigger('click')
+  await wrapper.get('button[aria-label="Italic"]').trigger('click')
+  expect(wrapper.emitted('command')).toEqual([['link'], ['bold'], ['italic']])
+})
+
 it('Escape closes the Insert menu wherever the focus is and returns the focus to its button', async () => {
   const wrapper = mount(ManagedWritingToolbar, { props: { mode: 'visual' }, attachTo: document.body })
   const button = wrapper.get<HTMLButtonElement>('button[aria-expanded]')
