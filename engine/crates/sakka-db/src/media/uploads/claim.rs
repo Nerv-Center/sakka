@@ -87,6 +87,13 @@ impl Claim {
         Ok(tx)
     }
 
+    /// Like [`Self::transaction`], to record a move.
+    pub async fn move_transaction(&self) -> Result<crate::media::rename::Recording> {
+        let mut tx = crate::media::rename::begin(&self.pool).await?;
+        self.verify(&mut tx).await?;
+        Ok(tx)
+    }
+
     /// Like [`Self::transaction`], for metadata changes that write an audit
     /// row naming `actor`. Returns the id the row names, `None` when that
     /// account was deleted after the claim was taken: the claim still

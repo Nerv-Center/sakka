@@ -20,6 +20,8 @@ use sakka_db::users::Role;
 mod deletes;
 mod editor;
 mod lists;
+#[cfg(feature = "postgres")]
+mod locks;
 
 /// A public space.
 const SHOP: &str = "shop";

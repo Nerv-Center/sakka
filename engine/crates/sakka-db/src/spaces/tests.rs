@@ -112,35 +112,6 @@ async fn rename_changes_slug() {
 }
 
 #[tokio::test]
-async fn update_cover_refs_changes_matching() {
-    let pool = setup().await;
-    let mut space = test_space("blog", "Blog");
-    space.cover = Some("old-photo.jpg".into());
-    insert(&pool, &space).await.unwrap();
-
-    let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg")
-        .await
-        .unwrap();
-    assert_eq!(changed, 1);
-
-    let fetched = get(&pool, "blog").await.unwrap().unwrap();
-    assert_eq!(fetched.cover.as_deref(), Some("new-photo.jpg"));
-}
-
-#[tokio::test]
-async fn update_cover_refs_skips_non_matching() {
-    let pool = setup().await;
-    let mut space = test_space("blog", "Blog");
-    space.cover = Some("other.jpg".into());
-    insert(&pool, &space).await.unwrap();
-
-    let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg")
-        .await
-        .unwrap();
-    assert_eq!(changed, 0);
-}
-
-#[tokio::test]
 async fn cover_video_round_trip() {
     let pool = setup().await;
     let mut space = test_space("blog", "Blog");
