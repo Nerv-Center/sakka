@@ -1,4 +1,4 @@
-"""GitHub Actions runs every group of the binaries' unit tests on SQLite for each pushed branch."""
+"""GitHub Actions runs every group of the binaries' unit tests on both backends for each pushed branch."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,6 +10,8 @@ from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/binary-tests.yml"
+# The jobs that test, with their scope in scripts/_tests.py.
+TEST_JOBS = {"test-engine-bins": "engine", "test-engine-postgres-bins": "postgres"}
 
 
 def load(path: str):
@@ -25,16 +27,28 @@ class GitHubActionsTests(unittest.TestCase):
     def test_every_pushed_branch_but_main_runs(self):
         self.assertEqual({"push": {"branches-ignore": ["main"]}}, self.workflow["on"])
 
-    def test_every_group_runs_and_a_failure_does_not_stop_the_others(self):
-        strategy = self.jobs["test-engine-bins"]["strategy"]
-        self.assertEqual(sorted([*BIN_TEST_GROUPS, OTHER_BIN_TESTS]), sorted(strategy["matrix"]["group"]))
-        self.assertEqual("false", strategy["fail-fast"])
-        self.assertEqual("python3 scripts/_tests.py engine --bin-tests ${{ matrix.group }}",
-                         self.jobs["test-engine-bins"]["steps"][-1]["run"])
+    def test_every_group_runs_on_both_backends_and_a_failure_does_not_stop_the_others(self):
+        self.assertEqual({"changes", *TEST_JOBS}, set(self.jobs))
+        for name, scope in TEST_JOBS.items():
+            with self.subTest(job=name):
+                strategy = self.jobs[name]["strategy"]
+                self.assertEqual(sorted([*BIN_TEST_GROUPS, OTHER_BIN_TESTS]), sorted(strategy["matrix"]["group"]))
+                self.assertEqual("false", strategy["fail-fast"])
+                self.assertEqual(f"python3 scripts/_tests.py {scope} --bin-tests ${{{{ matrix.group }}}}",
+                                 self.jobs[name]["steps"][-1]["run"])
 
-    def test_the_image_is_the_one_codeberg_uses(self):
-        rust = load(".woodpecker/main.yml")["steps"]["test-engine"]["image"]
-        self.assertEqual(rust, self.jobs["test-engine-bins"]["container"])
+    def test_the_images_and_the_server_settings_are_the_ones_codeberg_uses(self):
+        woodpecker = load(".woodpecker/postgres.yml")
+        rust = woodpecker["steps"]["test-engine-postgres"]
+        for name in TEST_JOBS:
+            self.assertEqual(rust["image"], self.jobs[name]["container"])
+        job = self.jobs["test-engine-postgres-bins"]
+        self.assertEqual(rust["environment"]["SAKKA_TEST_DATABASE_URL"], job["env"]["SAKKA_TEST_DATABASE_URL"])
+        server, service = woodpecker["services"]["postgres"], job["services"]["postgres"]
+        self.assertEqual(server["image"], service["image"])
+        # The image's own entrypoint is docker-entrypoint.sh.
+        self.assertEqual(server["entrypoint"], ["docker-entrypoint.sh", *service["command"].split()])
+        self.assertEqual(server["environment"], service["env"])
 
     def test_the_jobs_can_only_read_and_run_pinned_actions(self):
         self.assertEqual({"contents": "read"}, self.workflow["permissions"])
@@ -55,7 +69,8 @@ class GitHubActionsTests(unittest.TestCase):
                                     for condition in conditions))
 
     def test_the_tests_run_only_for_a_change_to_their_inputs(self):
-        self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs["test-engine-bins"]["if"])
+        for name in TEST_JOBS:
+            self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
         command = self.jobs["changes"]["steps"][-1]["run"]
         for changed, base, expected in (("engine/a.rs", True, "true"), ("web/a.ts", True, "false"),
                                         (WORKFLOW, True, "true"), ("web/a.ts", False, "true")):

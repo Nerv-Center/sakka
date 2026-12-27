@@ -1,11 +1,10 @@
-# The unit tests of sakka's binaries, on SQLite.
+# The unit tests of sakka's binaries, on SQLite and on PostgreSQL.
 #
 # Codeberg pushes a copy of this repository to GitHub, whose runners are free
 # for public repositories. Codeberg's pipeline (.woodpecker/) skips these tests
 # because they took it past its 60-minute limit; `just check release` runs them
 # from ci/release-check.yml, and every push of main needs that check to have
-# passed. Here they run for each other branch pushed to Codeberg. On PostgreSQL
-# they run on CircleCI when started by hand (.circleci/config.yml).
+# passed. Here they run for each other branch pushed to Codeberg.
 #
 # These jobs only test: they need no secret, and nothing is released or
 # published from here.
@@ -69,3 +68,37 @@ jobs:
           persist-credentials: false
       - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
       - run: python3 scripts/_tests.py engine --bin-tests ${{ matrix.group }}
+
+  # The same groups on PostgreSQL, where they take several times as long.
+  test-engine-postgres-bins:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0-bookworm
+    services:
+      # The settings of the postgres service in .woodpecker/postgres.yml, which
+      # says why each is there.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sakka
+          POSTGRES_PASSWORD: sakka
+          POSTGRES_DB: sakka_test
+        command: >-
+          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          -c dynamic_shared_memory_type=mmap -c max_connections=360
+    timeout-minutes: 180
+    env:
+      CARGO_NET_RETRY: "20"
+      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - run: timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - run: python3 scripts/_tests.py postgres --bin-tests ${{ matrix.group }}

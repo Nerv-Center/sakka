@@ -93,8 +93,7 @@ PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
 # The binaries' unit tests run in these groups: in the local release check each
-# in a step of its own, on GitHub each on its own machine, on CircleCI divided
-# among a few machines. A named group
+# in a step of its own, on GitHub each on its own machine. A named group
 # runs the tests whose names contain one of its prefixes, except those of a
 # group inside its module; OTHER_BIN_TESTS runs every test no named group
 # selects, and the one-worker pass for every isolated test, named groups
