@@ -59,6 +59,14 @@ describe('HomePanel data source', () => {
     expect(listAllPosts).not.toHaveBeenCalled()
   })
 
+  it('says that there are no spaces only once they are loaded', async () => {
+    const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })
+    const text = () => wrapper.get('.spaces-strip').text()
+    expect(text()).not.toContain('No spaces yet')
+    await flushPromises()
+    expect(text()).toContain('No spaces yet')
+  })
+
   it('hands the count of posts with a blocked schedule to the dashboard', async () => {
     vi.mocked(countBlockedPosts).mockResolvedValue(4)
     const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })

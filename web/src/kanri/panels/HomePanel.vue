@@ -66,7 +66,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <!-- pointer: your spaces -->
     <section class="spaces-strip">
       <div class="col-label">{{ t('kanri.panels.homePanel.yourSpaces') }}</div>
-      <EmptyState v-if="!spaces.length" compact>{{ t('kanri.panels.homePanel.noSpaces') }}</EmptyState>
+      <EmptyState v-if="!loading && !spaces.length" compact>{{ t('kanri.panels.homePanel.noSpaces') }}</EmptyState>
       <div v-else class="space-cards">
         <button
           v-for="s in spaces" :key="s.slug"
