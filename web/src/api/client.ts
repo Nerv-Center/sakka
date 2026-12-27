@@ -284,22 +284,6 @@ export function listAllPosts(): Promise<PostEntry[]> {
   return request('/posts?limit=500', {}, Type.Array(PostEntrySchema))
 }
 
-/** Authenticated per-space management list: every post in `space` the caller
- *  may read — own drafts and (for members of a private space) private/unlisted
- *  content included. Unlike `listAllPosts` (the anonymous public feed), this is
- *  the source for the space management panels, which must show drafts and
- *  private content. RBAC-scoped server-side. */
-export function listSpacePosts(space: string): Promise<PostEntry[]> {
-  return request(`/spaces/${e(space)}/posts`, {}, Type.Array(PostEntrySchema))
-}
-
-/** Authenticated cross-space list: every post the caller may read across all
- *  spaces they can read — own drafts + readable spaces' content included.
- *  The house-level counterpart to listSpacePosts. RBAC-scoped server-side. */
-export function listReadablePosts(): Promise<PostEntry[]> {
-  return request('/posts/readable', {}, Type.Array(PostEntrySchema))
-}
-
 export function listPosts(
   space: string,
   category: string,

@@ -8,7 +8,7 @@ import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // The house (global) home must read from the RBAC-scoped cross-space source
-// (`listReadablePosts`), NOT the anonymous public feed (`listAllPosts`). The
+// (`listEveryReadablePost`), NOT the anonymous public feed (`listAllPosts`). The
 // public feed hides drafts and returns nothing for private spaces, so the home
 // dashboard's post counts + recent list would be blind to the caller's own
 // drafts and joined-private content. This test guards against a revert to the
@@ -17,18 +17,17 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 
 vi.mock('@/api/client', () => ({
   listAllPosts: vi.fn(),
-  listReadablePosts: vi.fn(),
   listSpaces: vi.fn(),
   getStats: vi.fn(),
 }))
-vi.mock('@/api/post-lists', () => ({ countBlockedPosts: vi.fn() }))
+vi.mock('@/api/post-lists', () => ({ countBlockedPosts: vi.fn(), listEveryReadablePost: vi.fn() }))
 vi.mock('@/composables/useAuth', () => ({
   useAuth: () => ({ user: ref({ username: 'tester', display_name: 'Tester', role: 'user' }) }),
 }))
 
 import HomePanel from './HomePanel.vue'
-import { listAllPosts, listReadablePosts, listSpaces, getStats } from '@/api/client'
-import { countBlockedPosts } from '@/api/post-lists'
+import { listAllPosts, listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts, listEveryReadablePost } from '@/api/post-lists'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
 
 enableAutoUnmount(afterEach)
@@ -45,7 +44,7 @@ const stubs = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(listReadablePosts).mockResolvedValue([] as never)
+  vi.mocked(listEveryReadablePost).mockResolvedValue([] as never)
   vi.mocked(listAllPosts).mockResolvedValue([] as never)
   vi.mocked(listSpaces).mockResolvedValue([] as never)
   vi.mocked(countBlockedPosts).mockResolvedValue(0)
@@ -56,7 +55,7 @@ describe('HomePanel data source', () => {
   it('fetches the RBAC-scoped cross-space list, not the public feed', async () => {
     mount(HomePanel, { global: { plugins: [router], stubs } })
     await flushPromises()
-    expect(listReadablePosts).toHaveBeenCalled()
+    expect(listEveryReadablePost).toHaveBeenCalled()
     expect(listAllPosts).not.toHaveBeenCalled()
   })
 
@@ -68,7 +67,7 @@ describe('HomePanel data source', () => {
   })
 
   it('shows the posts and spaces when only the count fails', async () => {
-    vi.mocked(listReadablePosts).mockResolvedValue([{ slug: 'a', space: 'news' }] as never)
+    vi.mocked(listEveryReadablePost).mockResolvedValue([{ slug: 'a', space: 'news' }] as never)
     vi.mocked(listSpaces).mockResolvedValue([{ slug: 'news', name: 'News' }] as never)
     vi.mocked(countBlockedPosts).mockRejectedValue(new Error('Database is unavailable.'))
     const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })

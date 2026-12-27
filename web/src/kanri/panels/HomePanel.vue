@@ -9,8 +9,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listReadablePosts, listSpaces, getStats } from '@/api/client'
-import { countBlockedPosts } from '@/api/post-lists'
+import { listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts, listEveryReadablePost } from '@/api/post-lists'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
@@ -32,7 +32,7 @@ const isAdmin = computed(() => user.value?.role === 'admin')
 
 onMounted(async () => {
   try {
-    const [p, blocked, s] = await Promise.all([listReadablePosts(), countBlockedPosts().catch(() => null), listSpaces()])
+    const [p, blocked, s] = await Promise.all([listEveryReadablePost(), countBlockedPosts().catch(() => null), listSpaces()])
     posts.value = p
     blockedCount.value = blocked
     spaces.value = s

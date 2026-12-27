@@ -13,11 +13,8 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
-import {
-  listReadablePosts, listSpacePosts, listSpaces, listTags, getSettings,
-  deletePost, movePost, updatePost,
-} from '@/api/client'
-import { listEveryBlockedPost } from '@/api/post-lists'
+import { listSpaces, listTags, getSettings, deletePost, movePost, updatePost } from '@/api/client'
+import { findSpacePost, listEveryReadablePost, listEverySpacePost } from '@/api/post-lists'
 import type { PostEntry, TagInfo, SpaceInfo, SiteConfig, UpdatePost } from '@/api/types'
 import { resolveLicense } from '@/editor/resolveLicense'
 import { useAuth } from '@/composables/useAuth'
@@ -79,11 +76,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    // Space scope → the RBAC-scoped per-space list. House scope (null) → the
-    // cross-space readable list (own drafts + readable spaces' content).
-    const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts()
     const [p, t, s, settings] = await Promise.all([
-      loadPosts,
+      // One space, or every space the user may read, their own drafts included.
+      props.scope ? listEverySpacePost(props.scope.slug) : listEveryReadablePost(),
       listTags(),
       // Space-type map for the house view (row labels + the Type filter). In a
       // single space the type is already known from the scope, so skip the call.
@@ -124,32 +119,6 @@ watch(filterSpace, () => { filterCategory.value = [] })
 
 const scopeSlug = computed(() => props.scope?.slug ?? null)
 
-// `posts` can stop before the last blocked post, so the Schedule blocked filter asks the server for all of them.
-const blockedPosts = ref<PostEntry[]>([])
-const blockedLoading = ref(false)
-const blockedError = ref('')
-const showsBlocked = computed(() => filterStatus.value === 'scheduleBlocked')
-let blockedRequest = 0
-async function loadBlocked() {
-  const current = ++blockedRequest
-  blockedLoading.value = true
-  blockedError.value = ''
-  try {
-    const found = await listEveryBlockedPost(scopeSlug.value)
-    if (current === blockedRequest) blockedPosts.value = found
-  } catch (e) {
-    if (current === blockedRequest) blockedError.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
-  } finally {
-    if (current === blockedRequest) blockedLoading.value = false
-  }
-}
-watch(showsBlocked, shown => { if (shown) void loadBlocked() })
-const listedPosts = computed(() => showsBlocked.value ? blockedPosts.value : posts.value)
-const everyPost = computed(() => [...posts.value, ...blockedPosts.value])
-const listLoading = computed(() => loading.value || (showsBlocked.value && blockedLoading.value))
-const listError = computed(() => error.value || (showsBlocked.value ? blockedError.value : ''))
-const retry = () => error.value ? load() : loadBlocked()
-
 // The "active" space for categories/role: the scope, or (house) the selected
 // Space filter.
 const targetSpaceSlug = computed(() => scopeSlug.value ?? (filterSpace.value || null))
@@ -172,7 +141,7 @@ const isWiki = computed(() => activeSpaceType.value === 'wiki')
 const isNotes = computed(() => activeSpaceType.value === 'notes')
 
 // --- Filter-bar options ---
-const uniqueSpaces = computed(() => [...new Set(everyPost.value.map(p => p.space))].sort())
+const uniqueSpaces = computed(() => [...new Set(posts.value.map(p => p.space))].sort())
 const spaceOptions = computed(() => [
   { name: t('kanri.panels.postsPanel.allSpaces'), slug: '' },
   ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
@@ -180,7 +149,7 @@ const spaceOptions = computed(() => [
 const categoryOptions = computed(() => {
   const target = targetSpaceSlug.value
   if (!target) return []
-  const set = new Set(everyPost.value.filter(p => p.space === target).map(p => p.category))
+  const set = new Set(posts.value.filter(p => p.space === target).map(p => p.category))
   return [...set].sort().map(c => ({ name: c, slug: c }))
 })
 const statusOptions = computed(() => [
@@ -194,14 +163,14 @@ const statusOptions = computed(() => [
 // Tag list for the modal (name + count over the listed posts).
 const tagOptions = computed(() => {
   const counts = new Map<string, number>()
-  for (const post of listedPosts.value)
+  for (const post of posts.value)
     for (const tag of post.tags) counts.set(tag, (counts.get(tag) || 0) + 1)
   return [...counts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([name, count]) => ({ name, count }))
 })
 
-const filteredPosts = computed(() => listedPosts.value.filter(p => {
+const filteredPosts = computed(() => posts.value.filter(p => {
   if (scopeSlug.value) { if (p.space !== scopeSlug.value) return false }
   else if (filterSpace.value && p.space !== filterSpace.value) return false
   if (search.value) {
@@ -226,7 +195,7 @@ const hasActiveFilters = computed(() =>
     || filterType.value || includeTags.value.length || excludeTags.value.length))
 
 const countLabel = computed(() => hasActiveFilters.value
-  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: listedPosts.value.length })
+  ? t('kanri.panels.postsPanel.filteredCount', { shown: filteredPosts.value.length, n: posts.value.length })
   : t('kanri.panels.postsPanel.count', { n: posts.value.length }))
 
 // --- Write affordance ---
@@ -288,7 +257,7 @@ const deleteAction = useConfirmAction<PostEntry[]>()
 async function executeDelete() {
   await deleteAction.execute(async (items) => {
     const gone = await runEach(items, 'delete', p => deletePost(p.space, p.category, p.slug))
-    for (const list of [posts, blockedPosts]) list.value = list.value.filter(p => !gone.has(postKey(p)))
+    posts.value = posts.value.filter(p => !gone.has(postKey(p)))
   })
 }
 
@@ -300,7 +269,13 @@ async function executeMove(targetSpace: string, targetCategory: string) {
   try {
     const moved = await runEach(movingPosts.value, 'move', p =>
       movePost(p.space, p.category, p.slug, { target_space: targetSpace, target_category: targetCategory }))
-    for (const p of everyPost.value) if (moved.has(postKey(p))) { p.space = targetSpace; p.category = targetCategory }
+    for (const p of posts.value) {
+      const key = postKey(p)
+      if (!moved.has(key)) continue
+      p.space = targetSpace
+      p.category = targetCategory
+      if (justPublished.delete(key)) justPublished.add(postKey(p))
+    }
     movingPosts.value = null
   } finally { moveLoading.value = false }
 }
@@ -315,37 +290,35 @@ const bulkFailureLines = computed(() => bulkFailures.value.map(({ post, reason }
 async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<void> {
   const updated = await updatePost(post.space, post.category, post.slug, data)
   const key = postKey(post)
-  for (const list of [posts, blockedPosts]) {
-    const idx = list.value.findIndex(p => postKey(p) === key)
-    // Single-post responses use Unix seconds; list responses use DB milliseconds.
-    // Preserve the list's unit when merging the update response.
-    // The answer can have the visibility of an old public version, and a quick edit does not change it.
-    if (idx !== -1) list.value[idx] = { ...list.value[idx]!, ...updated, visibility: list.value[idx]!.visibility }
-  }
-  await refreshStatus(key, data.draft === false)
+  const idx = posts.value.findIndex(p => postKey(p) === key)
+  // Single-post responses use Unix seconds; list responses use DB milliseconds.
+  // Preserve the list's unit when merging the update response.
+  // The answer can have the visibility of an old public version, and a quick edit does not change it.
+  if (idx !== -1) posts.value[idx] = { ...posts.value[idx]!, ...updated, visibility: posts.value[idx]!.visibility }
+  if (data.draft === false) justPublished.add(key)
+  else if (updated.draft) justPublished.delete(key)
+  await refreshStatus(post)
 }
 
-/**
- * Shows the state and the visibility of a saved post, which only the lists give. The save stands when they cannot be read.
- * A post that was just published is a draft in the lists until the site is built.
- */
-async function refreshStatus(key: string, isPublished: boolean) {
-  const request = blockedRequest
+/** The posts published here that the lists still have as a draft, which they do until the site is built. */
+const justPublished = new Set<string>()
+
+/** Shows the state and the visibility of a saved post, which only the lists give. The save stands when they cannot be read. */
+async function refreshStatus(post: PostEntry) {
+  const key = postKey(post)
+  // Every save puts a new row in the list, so an answer that comes after a later save changes a row that is no longer shown.
+  const row = posts.value.find(p => postKey(p) === key)
+  if (!row) return
   try {
-    const [listed, blocked] = await Promise.all([
-      props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts(),
-      showsBlocked.value ? listEveryBlockedPost(scopeSlug.value) : null,
-    ])
-    if (blocked && request === blockedRequest) blockedPosts.value = blocked
-    const fresh = [...listed, ...(blocked ?? [])].find(p => postKey(p) === key)
-    const row = posts.value.find(p => postKey(p) === key)
-    if (row && fresh) {
-      const isWaiting = isPublished && fresh.status?.state === 'draft'
+    const fresh = await findSpacePost(post)
+    if (fresh) {
+      const isWaiting = justPublished.has(key) && fresh.status?.state === 'draft'
+      if (!isWaiting) justPublished.delete(key)
       row.status = isWaiting ? { ...fresh.status!, state: 'published', draftDiffers: false } : fresh.status
       row.visibility = fresh.visibility
       row.limited_editing = fresh.limited_editing
-    // The user could see the post only while it was blocked.
-    } else if (row?.status?.state === 'scheduleBlocked') posts.value = posts.value.filter(p => postKey(p) !== key)
+    // The user could see the post only while it was blocked. A moved post is still there, under another key.
+    } else if (row.status?.state === 'scheduleBlocked' && postKey(row) === key) posts.value = posts.value.filter(p => p !== row)
   } catch { /* The row keeps the state it had. */ }
 }
 </script>
@@ -387,9 +360,9 @@ async function refreshStatus(key: string, isPublished: boolean) {
         <template v-if="!isNotes && !compact" #actions><PostColumns v-model="columns" :hide-space="!!scope" /></template>
       </ContentFilterBar>
 
-      <div v-if="listError" class="posts-error">
-        <ErrorBanner :message="listError" :dismissible="false" />
-        <button class="btn-secondary" type="button" @click="retry">{{ t('content.quickEditRow.retry') }}</button>
+      <div v-if="error" class="posts-error">
+        <ErrorBanner :message="error" :dismissible="false" />
+        <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
       </div>
       <ErrorBanner
         v-if="bulkFailures.length"
@@ -398,14 +371,14 @@ async function refreshStatus(key: string, isPublished: boolean) {
         :details="bulkFailureLines"
         @dismiss="bulkFailures = []"
       />
-      <LoadingPlaceholder v-if="listLoading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
-      <EmptyState v-else-if="!filteredPosts.length && !listError" compact data-testid="kanri-posts-empty">
+      <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
+      <EmptyState v-else-if="!filteredPosts.length && !error" compact data-testid="kanri-posts-empty">
         <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
         <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
       </EmptyState>
 
       <NotesList
-        v-else-if="isNotes && !listError"
+        v-else-if="isNotes && !error"
         :posts="filteredPosts"
         :all-tags="allTags"
         :quick-edit-saving="false"
@@ -414,7 +387,7 @@ async function refreshStatus(key: string, isPublished: boolean) {
         @delete="deleteAction.request($event)"
       />
       <PostTable
-        v-else-if="filteredPosts.length && !listError"
+        v-else-if="filteredPosts.length && !error"
         :posts="filteredPosts"
         :tree="isWiki"
         :include-tags="includeTags"
