@@ -202,12 +202,6 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
-    path: '/admin/themes/:slug/sections/:key',
-    name: 'theme-section-editor',
-    component: () => import('../pages/SectionEditorPage.vue'),
-    meta: { requiredRole: 'admin', ownScroll: true },
-  },
-  {
     path: '/admin/themes/:slug',
     name: 'theme-workspace',
     component: () => import('../pages/ThemeDetailPage.vue'),

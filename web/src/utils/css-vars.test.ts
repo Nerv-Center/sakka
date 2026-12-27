@@ -4,6 +4,7 @@ import {
   parseCssVars,
   replaceVarInBlock,
   varLabel,
+  editableVarGroups,
   VAR_GROUPS,
   colorToHex,
   parseRangeValue,
@@ -178,6 +179,25 @@ describe('replaceVarInBlock', () => {
 describe('VAR_GROUPS', () => {
   it('names the content column group Content', () => {
     expect(VAR_GROUPS.find(g => g.key === 'body')?.label).toBe('Content')
+  })
+})
+
+// Token themes save token overrides only. The Body, Header and Footer panels
+// edit stylesheet variables that aren't tokens (content-bg, content-radius,
+// nav-bg, footer-bg), so in a token theme their edits changed the preview and
+// were then lost.
+describe('editableVarGroups', () => {
+  const keys = (tokenMode: boolean) => editableVarGroups(VAR_GROUPS, tokenMode).map(g => g.key)
+
+  it('leaves out the panels a token theme cannot save', () => {
+    expect(keys(true)).not.toContain('body')
+    expect(keys(true)).not.toContain('header')
+    expect(keys(true)).not.toContain('footer')
+    expect(keys(true)).toEqual(['colors', 'typography', 'background', 'decoration'])
+  })
+
+  it('keeps every panel for a theme edited as a stylesheet', () => {
+    expect(keys(false)).toEqual(VAR_GROUPS.map(g => g.key))
   })
 })
 

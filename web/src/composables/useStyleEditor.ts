@@ -4,15 +4,14 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
 
-// The shared engine behind the card and section style editors. Both edit a
-// theme sub-resource keyed by a slug: a visual structure (slots) plus CSS, with
-// a create/duplicate/edit flow, a debounced live preview, and dirty tracking.
+// The engine behind the card style editor. A card style is a theme sub-resource
+// keyed by a slug: a visual structure (slots) plus CSS, with a
+// create/duplicate/edit flow, a debounced live preview, and dirty tracking.
 //
-// Everything that differs between a card and a section is CSS policy, captured
-// in a `StyleCssModel`: a card keeps a managed dimensions block separate from
-// the hand-written CSS (compose/split round-trip) and targets `.space-card--`;
-// a section stores its CSS verbatim and rekeys `.section--` selectors. The model
-// owns `userCss` (and, for a card, its dimensions) so this engine stays CSS-blind.
+// The CSS policy lives in a `StyleCssModel`: a card keeps a managed dimensions
+// block separate from the hand-written CSS (compose/split round-trip) and targets
+// `.space-card--`. The model owns `userCss` and the dimensions so this engine
+// stays CSS-blind.
 
 const BUILTIN_SLUG = 'vanilla-base'
 
@@ -21,7 +20,7 @@ export interface StyleSpec<Slot> {
   slots: Slot[]
 }
 
-/** The per-kind CSS strategy. Owns the editable CSS (and any extra state, like a
+/** The CSS strategy. Owns the editable CSS (and any extra state, like a
  *  card's dimensions); every method is keyed so the engine never touches CSS. */
 export interface StyleCssModel {
   /** The hand-written CSS bound to the CSS editor. */
@@ -41,9 +40,9 @@ export interface StyleCssModel {
 }
 
 export interface StyleEditorConfig<Spec extends StyleSpec<Slot>, Slot> {
-  /** The thing being edited, for error copy: 'card' | 'section'. */
+  /** The thing being edited, for error copy: 'card'. */
   noun: string
-  /** The theme sub-resource path for post-save navigation: 'cards' | 'sections'. */
+  /** The theme sub-resource path for post-save navigation: 'cards'. */
   routeBase: string
   /** A fresh blank spec (single default slot). */
   blankSpec(): Spec

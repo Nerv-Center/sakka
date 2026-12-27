@@ -873,13 +873,6 @@
       "duplicate": "Duplicate",
       "newStyle": "New style",
       "empty": "No card styles yet."
-    },
-    "sectionStyleLibrary": {
-      "loadError": "Could not load section styles. Reload the page to try again.",
-      "previewTitle": "{key} section preview",
-      "duplicate": "Duplicate",
-      "newStyle": "New style",
-      "empty": "No section styles yet."
     }
   },
   "library": {
@@ -2183,7 +2176,20 @@
       "invitation": "Invitation",
       "spacesHeading": "Spaces",
       "noSpaces": "No spaces yet.",
-      "done": "Done"
+      "done": "Done",
+      "saving": "Saving..."
+    },
+    "duplicateThemeDialog": {
+      "title": "Duplicate the theme “{theme}”",
+      "name": "Name",
+      "duplicate": "Duplicate",
+      "failed": "Could not duplicate theme. Try again."
+    },
+    "deleteThemeDialog": {
+      "title": "Delete the theme “{theme}”?",
+      "lost": "Its files and saved changes are deleted.",
+      "permanent": "This cannot be undone.",
+      "failed": "Could not delete theme. Try again."
     },
     "backgroundPanel": {
       "backdropTitle": "Backdrop",
@@ -2343,7 +2349,12 @@
       "addGrainLayer": "Grain layer"
     },
     "fontManager": {
-      "confirmDelete": "Delete font file \"{filename}\"?",
+      "deleteFile": "Delete {filename}",
+      "deleteTitle": "Delete the font file “{filename}”?",
+      "deleteLost": "It is removed from the theme “{theme}”.",
+      "permanent": "This cannot be undone.",
+      "deleteFailed": "Could not delete the font file. Try again.",
+      "buildFailed": "Build failed. Check the server logs.",
       "uploading": "Uploading…",
       "dropOrBrowse": "Drop font files here or",
       "browse": "browse",
@@ -2572,7 +2583,6 @@
       "buildTimedOut": "The build for {slug} did not finish in time. Check the server logs.",
       "title": "Themes",
       "count": "{n} theme | {n} themes",
-      "cancel": "Cancel",
       "newTheme": "New theme",
       "import": "Import",
       "importing": "Importing...",
@@ -2595,7 +2605,6 @@
       "duplicate": "Duplicate",
       "export": "Export",
       "delete": "Delete",
-      "deleting": "Deleting...",
       "noMatch": "No themes matching \"{search}\".",
       "noThemesYet": "No themes yet.",
       "createModal": {
@@ -2618,7 +2627,7 @@
       "appliedTo": "applied to {n} spaces | applied to {n} space | applied to {n} spaces",
       "palette": "Palette",
       "toolComponents": "Components",
-      "toolPortal": "Portal & branding",
+      "toolPortal": "Portal",
       "actionDuplicate": "Duplicate",
       "actionExport": "Export",
       "actionDelete": "Delete",
@@ -2629,8 +2638,15 @@
       "baseForEvery": "All pages",
       "noGlobalOverrides": "No overrides for all pages",
       "inheritsDefaults": "Inherits the theme defaults",
+      "darkOnly": "{name} (dark)",
       "edit": "Edit",
-      "openEditor": "Open editor"
+      "openEditor": "Open editor",
+      "resetDialog": {
+        "title": "Reset “{name}”?",
+        "lost": "Its saved colors, fonts, sizes and symbols are deleted.",
+        "permanent": "This cannot be undone.",
+        "failed": "Could not reset. Try again."
+      }
     },
     "trashPage": {
       "title": "Trash",
@@ -3212,19 +3228,6 @@
       "deleteRemixMsg": "Delete this remix? Spaces using it will use the image's focal point, or its center.",
       "delete": "Delete"
     },
-    "sectionEditorPage": {
-      "loading": "Loading...",
-      "loadingSection": "Loading section...",
-      "builtInReadOnly": "Built-in theme is read-only — duplicate it to a custom theme to edit.",
-      "dismiss": "Dismiss",
-      "builtInBadge": "Built-in",
-      "breadcrumbSections": "Sections",
-      "ariaLabelSectionKey": "Section key",
-      "placeholderSectionKey": "my-section",
-      "iframeTitle": "Section preview",
-      "renderingPreview": "Rendering preview…",
-      "prevNoteLive": "Live preview"
-    },
     "cardEditorPage": {
       "loading": "Loading...",
       "loadingCard": "Loading card...",
@@ -3613,6 +3616,12 @@
     "bulkActionBar": {
       "selected": "{count} selected",
       "clear": "Clear"
+    },
+    "fixturePreview": {
+      "toggleHeader": "Toggle header",
+      "toggleContent": "Toggle content",
+      "toggleFooter": "Toggle footer",
+      "containedWidth": "Contained content width"
     },
     "colorScopeOverview": {
       "colorCountSingular": "1 color",

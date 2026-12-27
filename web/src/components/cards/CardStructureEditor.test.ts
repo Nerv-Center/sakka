@@ -105,11 +105,11 @@ describe('CardStructureEditor', () => {
     expect(w.find('.add-palette').exists()).toBe(false)
   })
 
-  // ── Parameterized `sources` prop: section authoring (POST_SOURCES) ──────────
+  // ── `sources` prop: post fields (POST_SOURCES) ──────────────────────────────
   //
-  // The same component edits a section's per-item zones when handed POST_SOURCES.
-  // It then offers POST fields (title, summary, …) — never the space fields the
-  // card default offers — and seeds a new zone from the section region palette.
+  // Handed POST_SOURCES, the component offers POST fields (title, summary, …),
+  // never the space fields the card default offers, and seeds a new zone from
+  // the section region palette.
 
   function mountSection(slots: SectionSlot[], selected: number | null = null) {
     return mount(CardStructureEditor, { props: { slots, selected, sources: POST_SOURCES } })

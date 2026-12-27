@@ -640,8 +640,6 @@ export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read
 /** One per-post item slot of a section style: a region (reused from cards) + the
  *  post field it shows (+ optional effect). The section analogue of CardSlot. */
 export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName | null }
-export interface SectionSpec { style: string; slots?: SectionSlot[] }
-export interface SectionPayload { spec: SectionSpec; css: string }
 
 export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
 
@@ -1562,7 +1560,7 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
 }
 
 /** The theme's section-style catalog (every `[sections.*]` key). The single
- *  source of truth for the section-style library + the in-page section picker:
+ *  source of truth for the in-page section picker:
  *  a theme that ships a new `[sections.*]` style appears here automatically.
  *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
  *  catalog is a flat key list). */
@@ -1589,8 +1587,7 @@ export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
 
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
-/** A style-catalog write's result: confirmation plus the key written —
- *  shared by the card and section style PUTs below. */
+/** A style-catalog write's result: confirmation plus the key written. */
 export interface OkKeyResponse {
   ok: boolean
   key: string
@@ -1624,48 +1621,6 @@ export async function cardPreview(
   body: { spec: CardSpec; css: string },
 ): Promise<string> {
   const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, ...body }),
-  })
-  if (!res.ok) {
-    if (res.status === 401) {
-      removeToken()
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
-    }
-    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error)
-  }
-  return res.text()
-}
-
-// --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
-
-export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'PUT', body: JSON.stringify(body) },
-    OkKeyResponseSchema,
-  )
-
-export const deleteSection = (theme: string, key: string): Promise<{ ok: boolean }> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'DELETE' },
-    OkResponseSchema,
-  )
-
-/** Live preview from an in-progress section ({ spec, css }) — the section
- *  analogue of cardPreview. Returns the response **text** (a self-contained HTML
- *  page) for an iframe `srcdoc`. */
-export async function sectionPreview(
-  theme: string,
-  key: string,
-  body: { spec: SectionSpec; css: string },
-): Promise<string> {
-  const res = await fetch(`${API_BASE}/themes/${e(theme)}/section-preview`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
