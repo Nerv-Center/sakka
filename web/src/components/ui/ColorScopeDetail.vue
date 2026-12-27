@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -14,15 +15,19 @@ defineEmits<{
   change: [name: string, value: string]
   'open-picker': [name: string, event: MouseEvent]
 }>()
+
+const backButton = ref<HTMLButtonElement | null>(null)
+defineExpose({ focusBack: () => backButton.value?.focus() })
 </script>
 
 <template>
   <div>
     <button
+      ref="backButton"
       class="text-xs text-admin-accent hover:text-admin-accent mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
       @click="$emit('back')"
     >
-      <span>&#8249;</span> {{ t('ui.colorScopeDetail.backLabel') }}
+      <span aria-hidden="true">&#8249;</span> {{ t('ui.colorScopeDetail.backLabel') }}
     </button>
     <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ groupLabel }}</h3>
     <div class="flex flex-col gap-3">
@@ -43,6 +48,7 @@ defineEmits<{
             v-if="!readOnly"
             type="text"
             :value="color.value"
+            :aria-label="color.label"
             class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             @change="$emit('change', color.name, ($event.target as HTMLInputElement).value)"
           />

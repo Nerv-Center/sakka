@@ -15,6 +15,9 @@ ContainerName=sakka-{{ sakka_instance }}
 # inbound on the listener port would bypass TLS termination.
 PublishPort=127.0.0.1:{{ sakka_host_port }}:{{ sakka_internal_port }}
 
+# Its own network with a fixed gateway address (sakka.network).
+Network=sakka.network
+
 # State volume. :Z relabels for SELinux (host enforces). :U chowns to
 # match the user-namespace-mapped UID podman picks for the container's
 # `sakka` user — avoids needing to know the in-container UID upfront.

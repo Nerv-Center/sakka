@@ -79,6 +79,12 @@ describe('BaseModal', () => {
     expect(dialogCall().options().initialFocus).toBeUndefined()
   })
 
+  it('hands mood-web the element to focus when the opener is gone', () => {
+    const fallbackFocus = () => document.body
+    mountModal({ fallbackFocus })
+    expect(dialogCall().options().fallbackFocus).toBe(fallbackFocus)
+  })
+
   it('emits close when mood-web requests a close', () => {
     const w = mountModal()
     dialogCall().options().onRequestClose?.('escape')

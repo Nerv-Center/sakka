@@ -8,7 +8,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { listSpacePosts } from '@/api/client'
+import { listEverySpacePost } from '@/api/post-lists'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { useUiDates } from '@/composables/useUiDates'
 import { isDraft } from '@/utils/post-status'
@@ -27,7 +27,7 @@ const loading = ref(true)
 // server-side — the public feed hid drafts, so "Continue a draft" was empty.
 async function load() {
   loading.value = true
-  try { posts.value = await listSpacePosts(props.space.slug) }
+  try { posts.value = await listEverySpacePost(props.space.slug) }
   finally { loading.value = false }
 }
 onMounted(load)

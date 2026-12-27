@@ -252,12 +252,14 @@ pub async fn delete_list(
     delete_list_in(write.tx(), list, other_spaces).await
 }
 
-/// The body of [`offer`], on a transaction the caller opened.
+/// The body of [`offer`], on a transaction the caller opened. It locks the
+/// space before the list, as adding a list to a space and tagging a file do.
 pub(crate) async fn offer_in(
     tx: &mut crate::WriteTransaction,
     list: ListId,
     space: &str,
 ) -> Result<(), EditError> {
+    crate::grant_authority::lock_space(tx, space).await?;
     let row = lock_list_row(tx, list).await?;
     if row.builtin.is_some() {
         return Err(EditError::Builtin);

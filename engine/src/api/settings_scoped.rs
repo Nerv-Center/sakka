@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
@@ -40,6 +40,7 @@ mod instance_apply;
 mod private_change;
 mod reputation;
 mod space_apply;
+pub(super) mod space_files;
 
 pub(crate) use admin_write::{begin_current_admin_write, begin_home_portal_publication};
 use space_apply::{apply_space_fields, check_space_theme};
@@ -78,6 +79,11 @@ pub struct ScopeSettings {
     /// space private would change about where its files are stored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub private_change: Option<private_change::PrivateChange>,
+    /// The number of private files of the space, in the answer to a read of
+    /// its settings by somebody who may switch them, and in the answer to a
+    /// save that made the others public.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_files: Option<i64>,
 }
 
 /// Assemble the current settings for one scope.
@@ -167,6 +173,7 @@ fn instance_scope(
         values,
         secrets_set: Some(secrets_set),
         private_change: None,
+        private_files: None,
     }
 }
 
@@ -264,6 +271,7 @@ async fn read_space(state: &AppState, slug: &str) -> Result<ScopeSettings, ApiEr
         values,
         secrets_set: None,
         private_change: None,
+        private_files: None,
     })
 }
 
@@ -309,6 +317,7 @@ async fn read_user(state: &AppState, user_id: i64) -> Result<ScopeSettings, ApiE
         values,
         secrets_set: None,
         private_change: None,
+        private_files: None,
     })
 }
 
@@ -682,11 +691,12 @@ pub async fn patch_user_settings(
 /// caller of `read_scope` on a non-`Instance` scope.
 pub async fn get_space_settings(
     State(state): State<Arc<AppState>>,
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     let mut settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
     settings.private_change = Some(private_change::read(&state, &space).await?);
+    settings.private_files = space_files::count_private(&state, &auth_user, &space).await?;
     Ok(Json(settings))
 }
 
@@ -705,6 +715,7 @@ pub async fn patch_space_settings_authorized(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
+    Query(query): Query<space_files::SpaceSaveQuery>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
@@ -748,8 +759,10 @@ pub async fn patch_space_settings_authorized(
         }
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
-    let rebuild =
-        apply_space_authorized(&state, &auth_user, &headers, &space, entries, mutation).await?;
+    let (rebuild, private_files) = apply_space_authorized(
+        &state, &auth_user, &headers, &space, &query, entries, mutation,
+    )
+    .await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -762,7 +775,8 @@ pub async fn patch_space_settings_authorized(
     let build = rebuild.request_tracked();
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
+    let mut settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
+    settings.private_files = private_files;
     Ok(Json(PatchResponse {
         settings,
         restart_required: Vec::new(),
@@ -791,6 +805,7 @@ pub async fn patch_space_settings(
         State(state),
         Extension(auth_user),
         Path(space),
+        Query(Default::default()),
         Json(patch),
     )
     .await
@@ -801,9 +816,10 @@ async fn apply_space_authorized(
     auth_user: &AuthUser,
     headers: &HeaderMap,
     slug: &str,
+    query: &space_files::SpaceSaveQuery,
     entries: Vec<ValidatedEntry>,
     mutation: crate::mutation_store::WriteGate,
-) -> Result<crate::builder::RebuildOnChange, ApiError> {
+) -> Result<(crate::builder::RebuildOnChange, Option<i64>), ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
 
@@ -869,22 +885,26 @@ async fn apply_space_authorized(
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
     writer.leave_remote_storage_when_made_private(&mut row, local)?;
+    space_files::apply(query, &mut writer, &row)?;
     // A space made private closes the publication gate in this save; only a
     // build opens it again. The save runs in a task the request does not
     // own, so a dropped request cannot come between its commit and the
     // build request, and the build is armed only once the save committed.
     let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
     let actor_id = auth_user.account_id();
-    let rebuild = crate::api::mutation::run_owned(async move {
-        if let Err(error) = writer.save(&row, theme, actor_id).await {
-            drop(mutation);
-            crate::builder::build_if_changed_since(&queue, &pool, before).await;
-            return Err(ApiError::from(error));
-        }
+    let saved = crate::api::mutation::run_owned(async move {
+        let private_files = match writer.save(&row, theme, actor_id).await {
+            Ok(private_files) => private_files,
+            Err(error) => {
+                drop(mutation);
+                crate::builder::build_if_changed_since(&queue, &pool, before).await;
+                return Err(ApiError::from(error));
+            }
+        };
         drop(mutation);
         let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
         rebuild.changed();
-        Ok::<_, ApiError>(rebuild)
+        Ok::<_, ApiError>((rebuild, private_files))
     })
     .await?;
     #[cfg(test)]
@@ -893,7 +913,7 @@ async fn apply_space_authorized(
         &format!("{}:{slug}", state.project_dir.display()),
     )
     .await;
-    Ok(rebuild)
+    Ok(saved)
 }
 
 #[cfg(test)]

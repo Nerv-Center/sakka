@@ -11,7 +11,7 @@ import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  listThemes, createTheme, deleteTheme, importTheme, exportTheme,
+  listThemes, createTheme, importTheme, exportTheme,
   getThemeAssignments, listAdminSpaces, waitForBuild, getSettings,
 } from '@/api/client'
 import type { ThemeInfo } from '@/api/types'
@@ -23,6 +23,8 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import ThemeThumbnail from '@/components/theme/ThemeThumbnail.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import DeleteThemeDialog from '@/components/theme/DeleteThemeDialog.vue'
+import DuplicateThemeDialog from '@/components/theme/DuplicateThemeDialog.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
@@ -36,7 +38,11 @@ const showNewTheme = ref(false)
 const newThemeName = ref('')
 const newThemeFrom = ref('')
 const creatingTheme = ref(false)
-const deletingTheme = ref('')
+const createError = ref('')
+const filterBar = ref<InstanceType<typeof FilterBar> | null>(null)
+const newThemeButton = ref<HTMLButtonElement | null>(null)
+const deletingTheme = ref<string | null>(null)
+const duplicatingTheme = ref<string | null>(null)
 const search = ref('')
 const assigningTheme = ref<string | null>(null)
 const importing = ref(false)
@@ -55,8 +61,21 @@ const { loading } = usePageLoad(async () => {
   spaceSlugs.value = spaces.map(space => space.slug)
 }, error)
 
+// Only the newest reload may change the page; an older one can answer later.
+let newestReload = 0
+let reloadError = ''
 async function reloadAssignments() {
-  assignments.value = await getThemeAssignments()
+  const run = ++newestReload
+  try {
+    const loaded = await getThemeAssignments()
+    if (run !== newestReload) return
+    assignments.value = loaded
+    if (error.value === reloadError) error.value = ''
+  } catch (e: unknown) {
+    if (run !== newestReload) return
+    reloadError = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
+    error.value = reloadError
+  }
 }
 
 // The site default and homepage themes (Settings, Appearance), as the server
@@ -134,10 +153,17 @@ async function followBuild(slug: string, buildId: string) {
   }
 }
 
+function openNewTheme() {
+  createError.value = ''
+  newThemeName.value = ''
+  newThemeFrom.value = ''
+  showNewTheme.value = true
+}
+
 async function handleCreateTheme() {
-  if (!newThemeName.value.trim()) return
+  if (!newThemeName.value.trim() || creatingTheme.value) return
   creatingTheme.value = true
-  error.value = ''
+  createError.value = ''
   try {
     const theme = await createTheme({
       name: newThemeName.value.trim(),
@@ -145,44 +171,28 @@ async function handleCreateTheme() {
       // A theme based on another starts out looking like it, edits included.
       copy_settings: true,
     })
-    newThemeName.value = ''
-    newThemeFrom.value = ''
     showNewTheme.value = false
     addTheme(theme)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not create theme. Try again.')
+    createError.value = toErrorMessage(e, 'Could not create theme. Try again.')
   } finally {
     creatingTheme.value = false
   }
 }
 
-async function handleDeleteTheme(slug: string) {
-  if (!confirm(`Delete theme "${slug}"? This cannot be undone.`)) return
-  deletingTheme.value = slug
-  error.value = ''
-  try {
-    await deleteTheme(slug)
-    themeList.value = themeList.value.filter(x => x.slug !== slug)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
-  } finally {
-    deletingTheme.value = ''
-  }
+function removeDeletedTheme(slug: string) {
+  deletingTheme.value = null
+  themeList.value = themeList.value.filter(x => x.slug !== slug)
 }
 
-async function handleDuplicateTheme(slug: string) {
-  const name = prompt('Name for the duplicate:', `${slug}-copy`)
-  if (!name?.trim()) return
-  creatingTheme.value = true
-  error.value = ''
-  try {
-    const theme = await createTheme({ name: name.trim(), from: slug, copy_settings: true })
-    addTheme(theme)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
-  } finally {
-    creatingTheme.value = false
-  }
+/** Where the focus goes when a theme's card is gone. Two themes have no search field. */
+function focusAfterDelete(): HTMLElement | null {
+  return filterBar.value?.$el.querySelector('input') ?? newThemeButton.value
+}
+
+function showDuplicate(theme: ThemeInfo) {
+  duplicatingTheme.value = null
+  addTheme(theme)
 }
 
 async function handleImportFile(event: Event) {
@@ -238,17 +248,18 @@ const themeFromOptions = computed(() => [
           {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
         </button>
         <button
+          ref="newThemeButton"
           class="btn-primary flex items-center gap-1.5"
-          @click="showNewTheme = !showNewTheme"
+          @click="openNewTheme"
         >
           <div class="i-carbon-add text-base"></div>
-          {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
+          {{ t('pages.themesPage.newTheme') }}
         </button>
       </div>
     </template>
   </PageHeader>
 
-  <div class="flex-1 overflow-y-auto p-8">
+  <div class="theme-gallery flex-1 overflow-y-auto p-8">
     <LoadingPlaceholder v-if="loading" :text="t('pages.themesPage.loading')" />
 
     <template v-else>
@@ -257,6 +268,7 @@ const themeFromOptions = computed(() => [
       <!-- Search -->
       <FilterBar
         v-if="themeList.length > 2"
+        ref="filterBar"
         v-model:search="search"
         class="mb-4"
         search-class="w-full max-w-xs"
@@ -324,7 +336,7 @@ const themeFromOptions = computed(() => [
               <button
                 class="action-btn"
                 :title="t('pages.themesPage.duplicate')"
-                @click="handleDuplicateTheme(thm.slug)"
+                @click="duplicatingTheme = thm.slug"
               >
                 <div class="i-carbon-copy text-xs"></div>
               </button>
@@ -338,9 +350,8 @@ const themeFromOptions = computed(() => [
               <button
                 v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
                 class="action-btn action-danger"
-                :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
-                :disabled="deletingTheme === thm.slug"
-                @click="handleDeleteTheme(thm.slug)"
+                :title="t('pages.themesPage.delete')"
+                @click="deletingTheme = thm.slug"
               >
                 <div class="i-carbon-trash-can text-xs"></div>
               </button>
@@ -359,14 +370,18 @@ const themeFromOptions = computed(() => [
   <BaseModal
     v-if="showNewTheme"
     :title="t('pages.themesPage.createModal.title')"
-    width="400"
+    width="400px"
+    :dismissible="!creatingTheme"
+    initial-focus="input"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
+      <ErrorBanner v-if="createError" role="alert" :message="createError" @dismiss="createError = ''" />
       <div class="create-row">
         <div class="create-field grow">
-          <label>{{ t('pages.themesPage.createModal.labelName') }}</label>
+          <label for="new-theme-name">{{ t('pages.themesPage.createModal.labelName') }}</label>
           <input
+            id="new-theme-name"
             v-model="newThemeName"
             type="text"
             :placeholder="t('pages.themesPage.createModal.namePlaceholder')"
@@ -381,7 +396,7 @@ const themeFromOptions = computed(() => [
       </div>
     </div>
     <template #footer>
-      <button class="btn-secondary" @click="showNewTheme = false">{{ t('pages.themesPage.createModal.cancel') }}</button>
+      <button class="btn-secondary" :disabled="creatingTheme" @click="showNewTheme = false">{{ t('pages.themesPage.createModal.cancel') }}</button>
       <button
         class="btn-primary"
         :disabled="!newThemeName.trim() || creatingTheme"
@@ -399,9 +414,26 @@ const themeFromOptions = computed(() => [
     @close="assigningTheme = null"
     @changed="reloadAssignments"
   />
+
+  <DuplicateThemeDialog
+    v-if="duplicatingTheme"
+    :theme="duplicatingTheme"
+    @created="showDuplicate"
+    @close="duplicatingTheme = null"
+  />
+
+  <DeleteThemeDialog
+    v-if="deletingTheme"
+    :theme="deletingTheme"
+    :fallback-focus="focusAfterDelete"
+    @deleted="removeDeletedTheme(deletingTheme)"
+    @close="deletingTheme = null"
+  />
 </template>
 
 <style scoped>
+.theme-gallery { container: theme-gallery / inline-size; }
+
 /* ── Create modal form ────────────────────────────────────────── */
 .create-row {
   display: flex;
@@ -524,4 +556,12 @@ const themeFromOptions = computed(() => [
 }
 .action-btn:hover { background: var(--admin-bg); color: var(--admin-fg); }
 .action-danger:hover { background: color-mix(in srgb, var(--admin-danger) 12%, var(--admin-surface)); color: var(--admin-danger-text); }
+
+/* Narrow panes and phones: buttons are 44 px, and a footer too narrow for
+   both puts them below the text. */
+@container theme-gallery (max-width: 42rem) {
+  .theme-footer { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+  .theme-actions { margin-left: auto; }
+  .action-btn { width: 44px; height: 44px; }
+}
 </style>

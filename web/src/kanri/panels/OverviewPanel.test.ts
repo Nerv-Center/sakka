@@ -7,8 +7,8 @@ import Badge from '@/components/ui/Badge.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import OverviewPanel from './OverviewPanel.vue'
 
-const api = vi.hoisted(() => ({ listSpacePosts: vi.fn() }))
-vi.mock('@/api/client', () => api)
+const postLists = vi.hoisted(() => ({ listEverySpacePost: vi.fn() }))
+vi.mock('@/api/post-lists', () => postLists)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
 
@@ -28,7 +28,7 @@ function post(slug: string, fields: Partial<PostEntry> = {}): PostEntry {
 }
 
 async function render(posts: PostEntry[]) {
-  api.listSpacePosts.mockResolvedValue(posts)
+  postLists.listEverySpacePost.mockResolvedValue(posts)
   const wrapper = mount(OverviewPanel, {
     props: { space, role: 'admin', canWrite: true },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -40,7 +40,7 @@ async function render(posts: PostEntry[]) {
 beforeEach(() => { vi.clearAllMocks() })
 
 it('names the role instead of printing its id', async () => {
-  api.listSpacePosts.mockResolvedValue([])
+  postLists.listEverySpacePost.mockResolvedValue([])
   const wrapper = mount(OverviewPanel, {
     props: { space, role: 'space-admin', canWrite: true },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -99,7 +99,7 @@ describe('space overview counts', () => {
 describe('space overview header', () => {
   const described = { ...space, description: 'Company news' } as SpaceInfo
   async function mountWith(canWrite: boolean) {
-    api.listSpacePosts.mockResolvedValue([])
+    postLists.listEverySpacePost.mockResolvedValue([])
     const wrapper = mount(OverviewPanel, {
       props: { space: described, role: 'admin', canWrite },
       global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },

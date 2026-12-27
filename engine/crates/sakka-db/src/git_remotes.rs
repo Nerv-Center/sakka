@@ -22,13 +22,16 @@ pub struct GitRemoteWrite {
     actor: Option<i64>,
 }
 
-/// Lock and verify the operator before changing a remote row.
+/// Lock and verify the operator before changing a remote row. Deleting a
+/// remote changes every space that uses it, so this takes the publication
+/// queue first; see [`crate::media::rename::Recording`].
 pub async fn begin_operator_write(
     pool: &Pool,
     actor: GrantActor<'_>,
 ) -> anyhow::Result<BeginOperatorWrite> {
     let account = actor.account_id();
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     match crate::grant_authority::current_operator(&mut tx, actor).await? {
         GrantStatus::Current => Ok(BeginOperatorWrite::Granted(GitRemoteWrite {
             tx,

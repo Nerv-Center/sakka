@@ -32,6 +32,39 @@ async fn a_draft_naming_a_file_is_hidden_from_another_author() {
     cleanup(pool).await;
 }
 
+/// A move of a file locks every space whose cover it is, so a read of the
+/// drafts in several spaces must not hold one while it waits for the next.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn drafts_are_read_while_a_move_holds_their_space() {
+    let (pool, author) = fixture().await;
+    crate::permissions::set(&pool, author.user_id, "other", "author")
+        .await
+        .unwrap();
+    for space in ["news", "other"] {
+        let mut draft = request();
+        draft.space = space.into();
+        draft.document.body = "#media(\"b.png\")".into();
+        create_document(&pool, author.grant(), draft).await.unwrap();
+    }
+    let mut moving = crate::media::rename::begin(&pool).await.unwrap();
+    crate::grant_authority::lock_space(&mut moving, "other")
+        .await
+        .unwrap();
+    let reader = author.reader();
+    let reads = async {
+        let uses = drafts_using(&pool, &reader, "b.png").await.unwrap();
+        let texts = draft_texts(&pool, &reader, None).await.unwrap();
+        (uses.len(), texts.len())
+    };
+    let found = tokio::time::timeout(std::time::Duration::from_secs(10), reads)
+        .await
+        .expect("the reads do not wait for the move");
+    assert_eq!(found, (2, 2));
+    drop(moving);
+    cleanup(pool).await;
+}
+
 async fn scheduled_media_post(
     pool: &crate::Pool,
     author: &crate::test_support::TestWriter,

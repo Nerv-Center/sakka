@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { createDocumentStore, reloadStored, startFixtureServer, type DocumentStore } from './support/visual-writing'
-import { routePostPageApi, type PostPageApi } from './support/post-page'
+import { PUBLICATION_SHOWN, routePostPageApi, type PostPageApi } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore, api: PostPageApi
@@ -58,7 +58,7 @@ test('Unpublish takes the post off the site', async ({ page }) => {
   expect(api.publications[0]).toMatchObject({ kind: 'unpublish', body: { requestId: expect.any(String), expectedLiveVersion: 1 } })
   expect(Object.keys(api.publications[0]!.body as object).sort()).toEqual(['expectedLiveVersion', 'requestId'])
   const header = page.locator('.document-header')
-  await expect(header.locator('.post-status')).toHaveText('Draft')
+  await expect(header.locator('.post-status')).toHaveText('Draft', PUBLICATION_SHOWN)
   await reloadStored(page, baseURL)
   await expect(header.locator('.post-status')).toHaveText('Draft')
   await page.getByRole('button', { name: 'Article settings' }).first().click()

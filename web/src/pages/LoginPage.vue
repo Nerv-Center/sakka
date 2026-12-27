@@ -91,6 +91,8 @@ onMounted(async () => {
       state_expired: t('pages.loginPage.oidcError.stateExpired'),
       invalid_state: t('pages.loginPage.oidcError.invalidState'),
       user_error: t('pages.loginPage.oidcError.userError'),
+      mfa_required: t('pages.loginPage.oidcError.mfaRequired'),
+      mfa_not_set_up: t('pages.loginPage.oidcError.mfaNotSetUp'),
     }
     error.value = messages[oidcError] ?? t('pages.loginPage.oidcError.generic', { code: oidcError })
   }

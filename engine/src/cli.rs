@@ -5,6 +5,8 @@ use std::path::PathBuf;
 mod baitai_key_tests;
 #[cfg(all(test, feature = "serve"))]
 mod operator_tests;
+#[cfg(all(test, feature = "serve"))]
+mod setup_tests;
 
 #[derive(Parser)]
 #[command(name = "sakka", about = "Typst-based static blog engine")]
@@ -81,12 +83,26 @@ pub enum Command {
     },
     /// Create an admin user and optionally enroll TOTP (headless setup)
     #[cfg(feature = "serve")]
-    Setup,
+    Setup {
+        #[command(subcommand)]
+        action: Option<SetupAction>,
+    },
     /// Mint a baitai API key (submit or worker role) and print it once
     #[cfg(feature = "serve")]
     BaitaiKey {
         #[command(subcommand)]
         action: BaitaiKeyAction,
+    },
+}
+
+#[cfg(feature = "serve")]
+#[derive(Subcommand)]
+pub enum SetupAction {
+    /// Set up an authenticator app (TOTP) for an existing account
+    Totp {
+        /// Username of the account
+        #[arg(allow_hyphen_values = true)] // usernames can start with one
+        username: String,
     },
 }
 

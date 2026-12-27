@@ -9,6 +9,8 @@ import { documentFixture, postFixture } from '../../src/composables/visual-post/
 export type RecordedRequest = { method: string; path: string; body: unknown }
 /** A publish or unpublish the mocked server accepted; it succeeds when the page first asks for its status. */
 export type RecordedPublication = { id: string; kind: 'publish' | 'unpublish'; status: 'queued' | 'succeeded'; body: unknown }
+/** How long the page may take to show a publication: three requests and the 2 s before it asks for the status. */
+export const PUBLICATION_SHOWN = { timeout: 15_000 }
 
 /** The address the server gives a post whose address follows its title. */
 export const followedSlug = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')

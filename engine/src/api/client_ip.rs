@@ -1,11 +1,20 @@
 //! Sakka's client-IP entry points backed by instance-owned shared resolution.
-pub use kiban::proxy::{TrustedProxies, resolve};
+pub use kiban::proxy::TrustedProxies;
+
+use axum::http::HeaderMap;
+use std::net::IpAddr;
+
+/// The client address of a request from the TCP `peer`, or the unspecified
+/// address when a proxy passed the request on without saying who the client
+/// is. The network boundary applies the same rule, so both agree on which
+/// requests are local.
+pub fn resolve(peer: IpAddr, headers: &HeaderMap, trusted: &TrustedProxies) -> IpAddr {
+    super::network_boundary::known_client(kiban::proxy::resolve(peer, headers, trusted), headers)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderMap;
-    use std::net::IpAddr;
     const X_FORWARDED_FOR: &str = "x-forwarded-for";
 
     fn ip(s: &str) -> IpAddr {
@@ -143,13 +152,22 @@ mod tests {
         );
     }
 
-    /// Malformed XFF entries are skipped, landing on the first valid untrusted
-    /// address from the right.
+    /// The entry the proxy wrote is no address, so the client is unknown. The
+    /// entries to its left came from the client and are not believed.
     #[test]
-    fn garbage_xff_entries_are_skipped() {
+    fn an_entry_that_is_no_address_ends_the_walk() {
         let proxies = tp(&["10.0.0.1"]);
-        let real = proxies.real_client_ip(ip("10.0.0.1"), Some("203.0.113.9, not-an-ip"));
-        assert_eq!(real, ip("203.0.113.9"));
+        for line in [
+            "203.0.113.9, not-an-ip",
+            "203.0.113.9, unknown",
+            "203.0.113.9,",
+        ] {
+            assert_eq!(
+                proxies.real_client_ip(ip("10.0.0.1"), Some(line)),
+                ip("10.0.0.1"),
+                "{line}"
+            );
+        }
     }
 
     /// A CIDR trust range matches proxies within it.
@@ -182,6 +200,37 @@ mod tests {
         assert_eq!(
             resolve(ip("203.0.113.9"), &headers, &TrustedProxies::default()),
             ip("203.0.113.9")
+        );
+    }
+
+    /// A proxy on localhost passed the request on, so loopback is not where
+    /// the client is. Any other address stands, whoever sent the header.
+    #[test]
+    fn a_loopback_client_behind_a_proxy_is_unknown() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        for proxies in [tp(&[]), tp(&["127.0.0.1", "::1"])] {
+            for loopback in ["127.0.0.1", "127.8.8.8", "::1"] {
+                assert_eq!(
+                    resolve(ip(loopback), &headers, &proxies),
+                    ip("0.0.0.0"),
+                    "{loopback}"
+                );
+                assert_eq!(
+                    resolve(ip(loopback), &HeaderMap::new(), &proxies),
+                    ip(loopback)
+                );
+            }
+            assert_eq!(
+                resolve(ip("192.168.1.80"), &headers, &proxies),
+                ip("192.168.1.80")
+            );
+        }
+        // The proxy on 10.0.0.1 has a client on its own machine.
+        headers.insert(X_FORWARDED_FOR, "127.0.0.1".parse().unwrap());
+        assert_eq!(
+            resolve(ip("10.0.0.1"), &headers, &tp(&["10.0.0.1"])),
+            ip("0.0.0.0")
         );
     }
 }

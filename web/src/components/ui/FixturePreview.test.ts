@@ -181,3 +181,17 @@ describe('FixturePreview layout samples', () => {
     w.unmount()
   })
 })
+
+describe('FixturePreview toggle titles', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('come from the locale file', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
+    const fixturePreview = { toggleHeader: 'Header (xx)', toggleContent: 'Content (xx)', toggleFooter: 'Footer (xx)', containedWidth: 'Width (xx)' }
+    const messages = { xx: { ...en, ui: { ...en.ui, fixturePreview } } }
+    const wrapper = mount(FixturePreview, {
+      global: { plugins: [createI18n({ legacy: false, locale: 'xx', messages: messages as never })] },
+    })
+    expect(wrapper.findAll('.preview-toggle').map(b => b.attributes('title'))).toEqual(Object.values(fixturePreview))
+    wrapper.unmount()
+  })
+})

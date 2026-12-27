@@ -4,10 +4,13 @@ import { useI18n } from 'vue-i18n'
 withDefaults(defineProps<{
   message: string
   dismissible?: boolean
+  /** `warning` is for work that was saved and still needs something from the user. */
+  tone?: 'error' | 'warning'
   /** One line each, listed under the message. */
   details?: string[]
 }>(), {
   dismissible: true,
+  tone: 'error',
   details: () => [],
 })
 
@@ -25,14 +28,19 @@ const { t } = useI18n()
 
 <template>
   <div
-    class="mb-4 px-4 py-3 rounded-lg bg-admin-danger-soft text-admin-danger-text text-sm flex items-center gap-2"
-    :class="{ 'error-banner--details': details.length }"
+    class="mb-4 px-4 py-3 rounded-lg text-sm flex items-center gap-2"
+    :class="[
+      tone === 'warning' ? 'bg-admin-warning-soft text-admin-warning-text' : 'bg-admin-danger-soft text-admin-danger-text',
+      { 'error-banner--details': details.length },
+    ]"
+    :role="tone === 'warning' ? 'status' : undefined"
   >
     {{ message }}
     <slot />
     <button
       v-if="dismissible"
-      class="error-banner-dismiss ml-auto text-admin-danger-text hover:underline bg-transparent border-none cursor-pointer text-xs"
+      type="button"
+      class="error-banner-dismiss ml-auto text-inherit hover:underline bg-transparent border-none cursor-pointer text-xs"
       @click="$emit('dismiss')"
     >
       {{ t('ui.errorBanner.dismiss') }}

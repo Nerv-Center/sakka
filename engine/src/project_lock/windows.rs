@@ -100,9 +100,13 @@ impl Descriptor {
         Ok(descriptor)
     }
 
+    /// OWNER RIGHTS follows the creating service account, including children.
     fn private() -> Result<Self> {
-        // OWNER RIGHTS follows the creating service account, including children.
-        let sddl = wide(Path::new("D:P(A;OICI;FA;;;OW)"));
+        Self::parse("D:P(A;OICI;FA;;;OW)")
+    }
+
+    fn parse(sddl: &str) -> Result<Self> {
+        let sddl = wide(Path::new(sddl));
         let mut pointer = null_mut();
         // SAFETY: sddl is NUL terminated and outlives the call, pointer is a live
         // out-parameter, and the optional size output may be null.
@@ -180,6 +184,26 @@ impl Descriptor {
         }
     }
 
+    /// Whether the owner is this account, or a group whose rights this process has.
+    fn owned_by_this_account(&self) -> Result<bool> {
+        let mut owner = null_mut();
+        let mut defaulted = 0;
+        let mut member = 0;
+        // SAFETY: the out-parameters are live locals; a non-null owner points into
+        // self's buffer, which outlives both calls, and a null token stands for the
+        // token of this thread.
+        unsafe {
+            succeeded(GetSecurityDescriptorOwner(
+                self.pointer(),
+                &raw mut owner,
+                &raw mut defaulted,
+            ))?;
+            ensure!(!owner.is_null(), "File security has no owner");
+            succeeded(CheckTokenMembership(null_mut(), owner, &raw mut member))?;
+        }
+        Ok(member != 0)
+    }
+
     fn access_key(&self) -> Result<Vec<u8>> {
         let mut control = 0;
         let mut revision = 0;
@@ -220,12 +244,36 @@ impl Descriptor {
     }
 }
 
-pub(super) fn check_private_directory(path: &Path) -> Result<()> {
+pub(super) fn is_private(path: &Path) -> Result<bool> {
+    Ok(Descriptor::read(path)?.access_key()? == Descriptor::private()?.access_key()?)
+}
+
+/// The private permissions name only the owner, so another account would lock itself out.
+pub(super) fn make_private(path: &Path) -> Result<()> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::io::AsRawHandle;
+    let file = std::fs::OpenOptions::new()
+        .access_mode(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
     ensure!(
-        Descriptor::read(path)?.access_key()? == Descriptor::private()?.access_key()?,
-        "Journal directory permissions changed; refusing to expose recovery data"
+        file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "it was replaced"
     );
-    Ok(())
+    ensure!(
+        Descriptor::read(path)?.owned_by_this_account()?,
+        "it belongs to another account. Copy the site with the account that runs Sakka."
+    );
+    let descriptor = Descriptor::private()?;
+    // SAFETY: file keeps its handle open with WRITE_DAC, and the descriptor is
+    // only read.
+    unsafe {
+        succeeded(SetKernelObjectSecurity(
+            file.as_raw_handle(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            descriptor.pointer(),
+        ))
+    }
 }
 
 #[cfg(feature = "serve")]
@@ -457,3 +505,6 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
     streams.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(streams)
 }
+
+#[cfg(test)]
+mod tests;

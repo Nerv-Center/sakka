@@ -242,6 +242,8 @@ pub enum AuthorizedUpdate {
 
 /// Update only while the actor can administer both the stored and requested
 /// scopes. The final authority check and row change share one write transaction.
+/// It locks the spaces of both scopes, so it takes the publication queue first;
+/// see [`crate::media::rename::Recording`].
 pub async fn update_authorized(
     pool: &Pool,
     token_hash: &str,
@@ -269,6 +271,7 @@ pub async fn update_authorized(
     spaces.dedup();
 
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     match crate::grant_authority::current(&mut tx, actor, None).await? {
         GrantStatus::CredentialRevoked => return Ok(AuthorizedUpdate::CredentialRevoked),
         GrantStatus::AuthorityRevoked => return Ok(AuthorizedUpdate::AuthorityRevoked),

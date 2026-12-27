@@ -1,4 +1,4 @@
-//! Media relocation retains storage claims; source references commit separately.
+//! Media relocation retains storage claims; references in post text commit separately.
 mod being_published;
 mod failure_text;
 mod old_name;
@@ -16,6 +16,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
+use sakka_db::media::rename;
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
@@ -241,17 +242,17 @@ async fn move_file_owned(
     Ok(Json(MoveMediaResponse { entry }))
 }
 
-/// Write the new name of a moved file, its audit row and the release of that
-/// name, after rechecking the caller. Returns the transaction to commit, or
-/// the answer to a caller who may no longer move the file.
+/// Write the new name of a moved file, also in covers and icons, its audit row
+/// and the release of that name, after rechecking the caller. Returns the
+/// transaction to commit, or the answer to a caller who may no longer move it.
 async fn record_move(
     claim: &sakka_db::media::uploads::Claim,
     auth_user: &AuthUser,
     presenting_hash: Option<&str>,
     body: &MoveMediaRequest,
     db_row: Option<MediaRow>,
-) -> anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> {
-    let mut tx = claim.transaction().await?;
+) -> anyhow::Result<Result<rename::Recording, ApiError>> {
+    let mut tx = claim.move_transaction().await?;
     let authority = sakka_db::media::uploads::authorize_mutation(
         &mut tx,
         super::operations::actor(auth_user, presenting_hash),
@@ -264,26 +265,19 @@ async fn record_move(
     if let Some(error) = super::operations::refusal(authority) {
         return Ok(Err(error));
     }
-    if let Some(old_row) = db_row {
-        let probe = old_row.probe_json.clone();
-        sakka_db::media::rename::rename_row(
-            &mut tx,
-            &body.from,
-            &MediaRow {
-                filename: body.to.clone(),
-                is_private: old_row.is_private || claim.name_retained(&body.to),
-                probe_json: None,
-                ..old_row
-            },
-        )
-        .await?;
-        if let Some(probe) = probe {
-            sakka_db::media::set_probe_json(&mut **tx, &body.to, &probe).await?;
-        }
-    }
+    let row = db_row.map(|old_row| {
+        let row = MediaRow {
+            filename: body.to.clone(),
+            is_private: old_row.is_private || claim.name_retained(&body.to),
+            ..old_row
+        };
+        (body.from.clone(), row)
+    });
+    let names = [(body.from.as_str(), body.to.as_str())];
+    rename::record(&mut tx, auth_user.account_id(), &names, row.as_slice()).await?;
     sakka_db::audit::log_in(
         &mut tx,
-        Some(auth_user.id).filter(|&id| id != 0),
+        auth_user.account_id(),
         sakka_db::audit::actions::MEDIA_MOVE,
         Some("media"),
         Some(&body.to),
@@ -564,7 +558,7 @@ async fn bulk_move_owned(
     if !renamed.is_empty() {
         let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
         let result: anyhow::Result<Option<ApiError>> = async {
-            let mut tx = sakka_db::begin_write(&state.pool).await?;
+            let mut tx = rename::begin(&state.pool).await?;
             for moved in &renamed {
                 moved.claim.verify(&mut tx).await?;
                 let authority = sakka_db::media::uploads::authorize_mutation(
@@ -580,12 +574,8 @@ async fn bulk_move_owned(
                     return Ok(Some(error));
                 }
             }
-            for (old, row) in &db_moves {
-                sakka_db::media::rename::rename_row(&mut tx, old, row).await?;
-                if let Some(probe) = &row.probe_json {
-                    sakka_db::media::set_probe_json(&mut **tx, &row.filename, probe).await?;
-                }
-            }
+            let names: Vec<_> = renamed.iter().map(|m| (&*m.from, &*m.to)).collect();
+            rename::record(&mut tx, auth_user.account_id(), &names, &db_moves).await?;
             for moved in &renamed {
                 sakka_db::audit::log_in(
                     &mut tx,
