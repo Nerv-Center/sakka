@@ -9,10 +9,11 @@ async function privateSpace(name: string, files: string[]): Promise<string> {
   })
   expect(created.ok, await created.clone().text()).toBe(true)
   const { slug } = await created.json() as { slug: string }
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     const form = new FormData()
     form.append('space', slug)
-    form.append('file', new Blob([png(4, 4)], { type: 'image/png' }), file)
+    // Each file gets its own size: identical content is stored once, under the first name.
+    form.append('file', new Blob([png(4 + index, 4)], { type: 'image/png' }), file)
     const uploaded = await fetch(`${apiBase()}/media`, { method: 'POST', headers: { Cookie: cookie() }, body: form })
     expect(uploaded.ok, await uploaded.clone().text()).toBe(true)
     // The smaller versions of an upload are made after the answer. Until then
