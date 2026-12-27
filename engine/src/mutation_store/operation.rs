@@ -178,6 +178,24 @@ impl Operation {
         Ok(())
     }
 
+    /// Remove `path` only while it holds `expected`; `false` when it holds
+    /// anything else, which stays in place.
+    pub(crate) async fn remove_if_holds(
+        &self,
+        path: &Path,
+        expected: Vec<u8>,
+    ) -> Result<bool, ApiError> {
+        let path = self.relative(path)?;
+        let removed = self
+            .change(move |journal| journal.remove_if_holds(&path, &expected))
+            .await?;
+        #[cfg(test)]
+        if removed {
+            self.pause("filesystem-remove-applied").await;
+        }
+        Ok(removed)
+    }
+
     #[cfg(test)]
     async fn pause(&self, phase: &'static str) {
         crate::api::auth::credential_race_tests::pause(

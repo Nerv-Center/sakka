@@ -48,9 +48,6 @@ const MAX_CONVERSION_TASKS: usize = 4;
 // Each admitted conversion can hold one raster upload worker.
 const _: () = assert!(crate::compiler_process::RASTER_UPLOAD_PERMITS == MAX_CONVERSION_TASKS);
 
-/// Bound section-preview rendering separately from the shared native compiler.
-const MAX_CONCURRENT_PREVIEWS: usize = 4;
-
 /// Per-user preview budget: a burst of 60 compiles, refilled at 3/second. The
 /// editor debounces previews to ~2.5/second, so legitimate editing never
 /// throttles, while a script hammering the endpoint is capped per user.
@@ -69,12 +66,17 @@ const COMMIT_QUEUE_WINDOW_MS: u64 = 300;
 const IP_REP_DEFAULT_THRESHOLD: u8 = 80;
 const IP_REP_CACHE_TTL_SECS: u64 = 3600;
 
+mod account_slots;
 mod background;
 mod bootstrap;
 mod cors;
 mod handlers;
+pub(crate) mod media_sources;
 mod policy;
+mod preview_slots;
 mod state;
+mod upload_slots;
+mod video_files;
 pub(crate) mod web_config;
 
 pub use bootstrap::run;
@@ -92,12 +94,14 @@ use policy::security_header_map;
 #[cfg(test)]
 use policy::static_cache_control;
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
+pub(crate) use preview_slots::{PreviewPermit, PreviewSlots};
 pub use state::{
     AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
     PasskeyRegState, SessionCache,
 };
 #[cfg(test)]
 pub(crate) use state::{test_app_state, test_app_state_over};
+pub(crate) use upload_slots::UploadSlots;
 #[cfg(all(test, unix))]
 mod held_bootstrap_tests;
 #[cfg(test)]

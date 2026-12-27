@@ -20,6 +20,7 @@ fn private_journal_is_excluded_from_new_and_existing_project_commits() {
         let paths = [
             ".sakka-mutations/operations/proof/artifact",
             ".sakka-media-locks/lock",
+            ".sakka-receiving/.tmp-upload",
         ];
         for private in paths {
             std::fs::create_dir_all(tmp.path().join(private).parent().unwrap()).unwrap();

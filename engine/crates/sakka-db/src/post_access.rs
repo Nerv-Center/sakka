@@ -479,15 +479,10 @@ mod tests {
     async fn migration_preserves_bits_from_previously_deleted_posts() {
         let pool = crate::test_support::pool_at_version(116).await;
         let reader = make_user(&pool, "pre-migration-reader").await;
-        let mut first = post_row("blog", "general", "deleted-before-upgrade");
-        first.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
-        crate::posts::upsert(&pool, &first).await.unwrap();
-        sqlx::query(crate::sq(
-            "UPDATE posts SET bit_index=0 WHERE space=$1 AND category=$2 AND slug=$3",
-        ))
-        .bind("blog")
-        .bind("general")
-        .bind("deleted-before-upgrade")
+        sqlx::query(
+            "INSERT INTO posts(space,category,slug,title,date,file_mtime,visibility,bit_index) \
+             VALUES('blog','general','deleted-before-upgrade','Old','2026-01-01',0,'private',0)",
+        )
         .execute(&pool)
         .await
         .unwrap();

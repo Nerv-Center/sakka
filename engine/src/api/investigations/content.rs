@@ -78,7 +78,7 @@ pub(super) async fn post_snapshot(
     };
     let (space_visibility, kind, owner) = space_info(conn, space).await?;
     let row = store::post_state_in(conn, space, category, slug).await?;
-    let (visibility, draft, publish_at) = row.ok_or_else(missing)?;
+    let (visibility, draft, publish_at, refused) = row.ok_or_else(missing)?;
     let path = state
         .project_dir
         .join("content")
@@ -117,6 +117,7 @@ pub(super) async fn post_snapshot(
     let private = !matches!(space_visibility.as_str(), "public" | "unlisted")
         || !matches!(visibility.as_str(), "public" | "unlisted")
         || draft
+        || refused
         || sakka_content::content::publish_at::hidden_by_publish_at(publish_at.as_deref())
         || fm.draft
         || !fm.visibility.is_readable_without_grant()

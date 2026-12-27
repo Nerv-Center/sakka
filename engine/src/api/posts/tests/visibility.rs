@@ -178,6 +178,7 @@ async fn space_post_list_requires_a_grant_to_discover_unlisted_posts() {
             limit: None,
             offset: None,
         }),
+        Query(InventoryFilter::default()),
     )
     .await
     .unwrap();
@@ -379,6 +380,172 @@ async fn making_a_public_post_private_closes_the_public_output_gate() {
                 .unwrap(),
             expected_ready
         );
+    }
+}
+
+const PASSED: &str = "2020-01-01T00:00:00Z";
+
+/// The author's post `scheduled` in a public blog, whose time has passed. When
+/// `blocked`, the author lost access before that time and has it back.
+async fn passed_schedule(tmp: &TempDir, blocked: bool) -> (Arc<AppState>, AuthUser) {
+    let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "blog").await;
+    let author = blog_author(&state).await;
+    write_post(tmp.path(), "scheduled", "public");
+    let path = tmp.path().join("content/blog/general/scheduled.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let time = format!("publish_at = \"{PASSED}\"\nvisibility");
+    std::fs::write(&path, raw.replace("visibility", &time)).unwrap();
+    create_post_in_db(&state.pool, "blog", "general", "scheduled", author.id).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET publish_at=$1, access_lost_at=$2 WHERE slug='scheduled'",
+    ))
+    .bind(PASSED)
+    .bind(blocked.then_some(0_i64))
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    (state, author)
+}
+
+async fn save_scheduled(state: &Arc<AppState>, author: &AuthUser, payload: UpdatePost) {
+    let _ = update(
+        State(state.clone()),
+        Extension(author.clone()),
+        Path(("blog".into(), "general".into(), "scheduled".into())),
+        Json(payload),
+    )
+    .await
+    .unwrap();
+}
+
+async fn open_public_output_gate(state: &AppState) {
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+}
+
+/// The editor sends the publication time with every save.
+#[tokio::test]
+async fn a_blocked_schedule_stays_blocked_until_its_time_changes_or_it_is_published() {
+    for (publish_at, released) in [("2021-01-01T00:00:00Z", true), ("", true), (PASSED, false)] {
+        let tmp = TempDir::new().unwrap();
+        let (state, author) = passed_schedule(&tmp, true).await;
+        save_scheduled(
+            &state,
+            &author,
+            UpdatePost {
+                title: Some("Edited".into()),
+                draft: Some(false),
+                publish_at: Some(publish_at.into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let refused = sakka_db::post_schedules::refused_schedules(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(refused == Default::default(), released, "{publish_at:?}");
+    }
+}
+
+/// A blocked post is not on the site, so an edit that hides it takes nothing
+/// off the site.
+#[tokio::test]
+async fn hiding_a_blocked_post_by_an_edit_keeps_the_public_output_gate_open() {
+    for blocked in [false, true] {
+        for made_private in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let (state, author) = passed_schedule(&tmp, blocked).await;
+            open_public_output_gate(&state).await;
+
+            let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+            let edit = if made_private {
+                UpdatePost {
+                    visibility: Some("private".into()),
+                    ..Default::default()
+                }
+            } else {
+                UpdatePost {
+                    publish_at: Some("2999-01-01T00:00:00Z".into()),
+                    ..Default::default()
+                }
+            };
+            save_scheduled(&state, &author, edit).await;
+            assert_eq!(
+                sakka_db::build_revision::public_pages_ready(&state.pool)
+                    .await
+                    .unwrap(),
+                blocked,
+                "blocked: {blocked}, made private: {made_private}"
+            );
+        }
+    }
+}
+
+/// A blocked post is not on the site, so taking it away changes no public page.
+#[tokio::test]
+async fn trashing_or_hiding_a_blocked_post_keeps_the_public_output_gate_open() {
+    for blocked in [false, true] {
+        for trashed in [false, true] {
+            let tmp = TempDir::new().unwrap();
+            let (state, author) = passed_schedule(&tmp, blocked).await;
+            super::listing::create_space_in_db(&state.pool, "vault", "private").await;
+            sakka_db::categories::insert(
+                &state.pool,
+                &sakka_db::categories::CategoryRow {
+                    space: "vault".into(),
+                    slug: "general".into(),
+                    name: "General".into(),
+                    description: None,
+                    icon: None,
+                    color: None,
+                    sort_order: 0,
+                },
+            )
+            .await
+            .unwrap();
+            std::fs::create_dir_all(tmp.path().join("content/vault/general")).unwrap();
+            sakka_db::permissions::set(&state.pool, author.id, "vault", "author")
+                .await
+                .unwrap();
+            open_public_output_gate(&state).await;
+
+            let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+            let headers = current_headers(&state, &author).await;
+            let address = Path(("blog".into(), "general".into(), "scheduled".into()));
+            if trashed {
+                let _ = delete(State(state.clone()), Extension(author), address, headers)
+                    .await
+                    .unwrap();
+            } else {
+                let target = serde_json::json!({
+                    "target_space": "vault",
+                    "target_category": "general"
+                });
+                let _ = move_post(
+                    State(state.clone()),
+                    Extension(author),
+                    address,
+                    headers,
+                    Json(serde_json::from_value(target).unwrap()),
+                )
+                .await
+                .unwrap();
+            }
+            assert_eq!(
+                sakka_db::build_revision::public_pages_ready(&state.pool)
+                    .await
+                    .unwrap(),
+                blocked,
+                "blocked: {blocked}, trashed: {trashed}"
+            );
+        }
     }
 }
 

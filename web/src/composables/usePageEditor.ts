@@ -3,6 +3,7 @@ import type { PageDraft, PageSection } from '@/api/page-editor'
 import type { SectionTypeDef } from '@/api/generated'
 import { sectionEntries, createPageSection, duplicatePageSection } from '@/utils/page-sections'
 import { toErrorMessage } from '@/utils/error'
+import { createNewestRequest } from '@/utils/newest-request'
 import { useDraftPublication, type DraftApi, type PublicationOptions } from './useDraftPublication'
 import { pruneSectionLinks } from '@/components/page-editor/rich-text-links'
 
@@ -22,13 +23,20 @@ export function usePageEditor<D extends DocumentDraft = PageDraft>(slug: string,
   const testingScripts = ref(false)
   const removals = ref<{ section: PageSection; index: number; parentId?: string; tabId?: string }[]>([])
   const removed = computed(() => removals.value.at(-1) ?? null)
-  let previewSequence = 0
-  let alive = true
   const entries = computed(() => sectionEntries(draft.value?.document.sections ?? []))
   const selectedEntry = computed(() => entries.value.find(e => e.section.id === selectedId.value))
   const selected = computed(() => selectedEntry.value?.section ?? null)
+  const preview = createNewestRequest({
+    send: (testScripts: boolean) => api.preview(slug, clone(draft.value as D), testScripts),
+    succeeded: (result, testScripts) => {
+      testingScripts.value = testScripts
+      previewUrl.value = `/api/preview/html/${encodeURIComponent(result.token)}`
+    },
+    failed: e => { previewError.value = toErrorMessage(e, 'Could not preview page. Try again.') },
+    ended: () => { previewLoading.value = false },
+  })
   watch(draft, () => {
-    previewSequence++
+    preview.outdate()
     testingScripts.value = false
     previewUrl.value = ''
     previewLoading.value = !!draft.value
@@ -95,18 +103,10 @@ export function usePageEditor<D extends DocumentDraft = PageDraft>(slug: string,
   }
   async function refreshPreview(testScripts = false) {
     if (!draft.value) return
-    const sequence = ++previewSequence
     previewLoading.value = true; previewError.value = ''
-    try {
-      const result = await api.preview(slug, clone(draft.value), testScripts)
-      if (!alive || sequence !== previewSequence) return
-      testingScripts.value = testScripts
-      previewUrl.value = `/api/preview/html/${encodeURIComponent(result.token)}`
-    } catch (e) {
-      if (alive && sequence === previewSequence) previewError.value = toErrorMessage(e, 'Could not preview page. Try again.')
-    } finally { if (alive && sequence === previewSequence) previewLoading.value = false }
+    await preview.request(testScripts)
   }
-  function dispose() { alive = false; previewSequence++; publication.dispose() }
+  function dispose() { preview.dispose(); publication.dispose() }
   return { ...publication, entries, selectedEntry, selectedId, selected,
     previewUrl, previewError, previewLoading, testingScripts, removed, load, select, updateSection,
     add, duplicate, move, remove, undoRemove, refreshPreview, dispose }

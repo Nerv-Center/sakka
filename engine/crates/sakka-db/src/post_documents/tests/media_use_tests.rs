@@ -86,6 +86,7 @@ async fn a_post_whose_scheduled_revision_names_a_file_is_listed_once() {
         SaveMode {
             kind: SaveKind::Automatic,
             edit_session: Some("media-use".into()),
+            schedule_version: None,
         },
         None,
     )
@@ -128,6 +129,7 @@ async fn draft_texts_include_a_waiting_scheduled_revision() {
         SaveMode {
             kind: SaveKind::Automatic,
             edit_session: Some("media-use".into()),
+            schedule_version: None,
         },
         None,
     )
@@ -169,6 +171,7 @@ async fn a_rename_rewrites_the_scheduled_revision_and_leaves_the_schedule_off_au
         SaveMode {
             kind: SaveKind::Automatic,
             edit_session: Some("media-rename".into()),
+            schedule_version: None,
         },
         None,
     )
@@ -243,6 +246,7 @@ async fn a_rename_finds_a_post_whose_only_scheduled_revision_names_the_file() {
         SaveMode {
             kind: SaveKind::Automatic,
             edit_session: Some("media-rename".into()),
+            schedule_version: None,
         },
         None,
     )

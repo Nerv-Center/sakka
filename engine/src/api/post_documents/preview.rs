@@ -150,15 +150,15 @@ async fn render(
     let page_request = if page {
         location.map(|location| {
             state
-                .preview_semaphore
-                .clone()
-                .try_acquire_owned()
+                .preview_slots
+                .try_acquire(user.id)
                 .map(|permit| (location, permit))
                 .context("Preview server busy")
         })
     } else {
         None
     };
+    let page_busy = matches!(page_request, Some(Err(_)));
     let page_sources = matches!(page_request, Some(Ok(_))).then(|| sources.clone());
     let (input, page_request) = tokio::task::spawn_blocking(move || {
         let source = SourceEnvelope::from_draft(&document)?;
@@ -242,10 +242,18 @@ async fn render(
         }
         _ => None,
     };
+    let html = match html {
+        Some(html) => Some(
+            crate::media_read::finish_rendered_html(&state.pool, context.addresses, html, None)
+                .await?,
+        ),
+        None => None,
+    };
     Ok(PrivateJson(DocumentPreview {
         local_revision,
         dependency_key,
         dependency_fingerprint,
+        page_busy: page_busy && html.is_some(),
         html,
         page_url,
         diagnostics,

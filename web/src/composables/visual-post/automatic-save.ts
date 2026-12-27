@@ -32,7 +32,11 @@ export function createAutomaticSave(options: {
 
   function clear(id: unknown) { if (id !== undefined) timers.clear(id) }
   function clearSchedule() { clear(idle); clear(maxWait); idle = undefined; maxWait = undefined }
-  function saveSucceeded() { retryStep = 0; clear(retryTimer); retryTimer = undefined }
+  function saveSucceeded() {
+    retryStep = 0; clear(retryTimer); retryTimer = undefined
+    // Newer text waited for that retry, and nothing else would send it.
+    if (!disposed && waiting && !running && idle === undefined) scheduleIdle()
+  }
   function scheduleIdle() { clear(idle); idle = timers.set(() => { idle = undefined; void fire() }, AUTOMATIC_SAVE_IDLE_MS) }
 
   const unsubscribe = options.session.subscribe(() => {
@@ -80,8 +84,9 @@ export function createAutomaticSave(options: {
       if (disposed) return
       if (running) await running
       // The host asked for this save, so it goes out even when no change is waiting here,
-      // as after a refusal this module did not see; `ready()` still decides.
-      if (disposed || !options.ready()) return
+      // as after a refusal this module did not see. While `ready()` says no, it waits for `resume()`.
+      if (disposed) return
+      if (!options.ready()) { waiting = true; return }
       clear(retryTimer); retryTimer = undefined
       await start()
     },

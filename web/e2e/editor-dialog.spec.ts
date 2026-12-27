@@ -1,5 +1,5 @@
-import { test, expect } from './fixtures'
-import { ensureNotesSpace, seedPost, deletePost } from './_helpers'
+import { test, expect, type Page } from './fixtures'
+import { ensureNotesSpace, seedPost, deletePost, purgePost } from './_helpers'
 import { addPortalSection } from './_portal'
 
 // Shortcuts that must not act behind a modal dialog (the launchers, the
@@ -30,6 +30,19 @@ const SPACE = 'editor-dialog-e2e'
 const CATEGORY = 'general'
 const SLUG = 'editor-dialog-note'
 
+async function openNoteInfo(page: Page, scope = page.locator('body')) {
+  const section = scope.getByTestId('meta-section-note-info')
+  if (!(await section.isVisible())) {
+    await page.getByTestId('left-rail-rail').click()
+  }
+  await expect(section).toBeVisible({ timeout: 5_000 })
+  const info = section.getByTestId('meta-note-info-body')
+  if (!(await info.isVisible())) {
+    await section.getByRole('button').first().click()
+  }
+  return info
+}
+
 test.describe('post editor dialog', () => {
   test.beforeAll(async () => {
     await ensureNotesSpace(SPACE, 'Editor Dialog E2E')
@@ -55,13 +68,7 @@ test.describe('post editor dialog', () => {
     await page.keyboard.press('Control+End')
     await editor.pressSequentially(' edit', { delay: 10 })
 
-    // The meta rail starts closed; its Note info section holds the licence link.
-    await page.getByTestId('left-rail-rail').click()
-    await expect(page.getByTestId('meta-section-note-info')).toBeVisible({ timeout: 5_000 })
-    const noteInfoBody = page.getByTestId('meta-note-info-body')
-    if (!(await noteInfoBody.isVisible())) {
-      await page.getByTestId('meta-section-note-info').getByRole('button').first().click()
-    }
+    await openNoteInfo(page)
     await page.getByTestId('note-info-license').click()
     const dialog = page.getByRole('dialog', { name: 'License' })
     await expect(dialog).toBeVisible()
@@ -87,4 +94,164 @@ test.describe('post editor dialog', () => {
     await expect(dialog).toHaveCount(0)
     await expect(preview).toBeVisible()
   })
+})
+
+test('renaming a note from the pinned Note info rail saves its new address', async ({ page }) => {
+  const originalSlug = 'editor-dialog-rename'
+  const newSlug = 'editor-dialog-renamed'
+  const location = { space: SPACE, category: CATEGORY }
+  const posts = `/api/spaces/${SPACE}/${CATEGORY}/posts`
+  const editor = `/_kanri/write/${SPACE}/${CATEGORY}`
+  const title = 'Note for Rename'
+  const text = 'Keep this note text after renaming.'
+
+  await ensureNotesSpace(SPACE, 'Editor Dialog E2E')
+  await purgePost(newSlug, location)
+  try {
+    await seedPost(originalSlug, title, { ...location, body: `= ${title}\n\n${text}\n` })
+    await page.addInitScript(() => {
+      localStorage.setItem('sakka-sidebar-mode', 'pinned')
+      localStorage.setItem('sakka-sidebar-side', 'right')
+    })
+    await page.goto(`${editor}/${originalSlug}`)
+    await expect(page.locator('.cm-content')).toBeVisible({ timeout: 10_000 })
+    await openNoteInfo(page)
+
+    // Hold the save while a second click arrives. Only offer a rename we can submit.
+    const prompts: string[] = []
+    page.on('dialog', dialog => {
+      prompts.push(dialog.type())
+      return dialog.accept(newSlug)
+    })
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    await page.route(`**${posts}/${originalSlug}`, async route => {
+      if (route.request().method() === 'PUT') await hold
+      await route.continue()
+    })
+    const sent = page.waitForRequest(request =>
+      new URL(request.url()).pathname === `${posts}/${originalSlug}` && request.method() === 'PUT')
+    const saved = page.waitForResponse(response =>
+      new URL(response.url()).pathname === `${posts}/${originalSlug}` && response.request().method() === 'PUT')
+    const rename = page.getByTestId('note-info-rename')
+    try {
+      await rename.click()
+      await sent
+      await rename.click()
+    } finally {
+      release()
+    }
+    expect((await saved).ok()).toBe(true)
+    expect(prompts).toEqual(['prompt'])
+
+    const renamed = await page.request.get(`${posts}/${newSlug}`)
+    expect(renamed.status()).toBe(200)
+    expect(await renamed.json()).toMatchObject({ slug: newSlug, body: expect.stringContaining(text) })
+    await expect(page).toHaveURL(`${editor}/${newSlug}`)
+  } finally {
+    await purgePost(newSlug, location)
+    await purgePost(originalSlug, location)
+  }
+})
+
+test.describe('inline Notes rail', () => {
+  const location = { space: SPACE, category: CATEGORY }
+  const posts = `/api/spaces/${SPACE}/${CATEGORY}/posts`
+  const editor = `/_kanri/write/${SPACE}/${CATEGORY}`
+
+  test.beforeAll(async () => {
+    await ensureNotesSpace(SPACE, 'Editor Dialog E2E')
+  })
+
+  async function openInlineNote(page: Page, side: 'left' | 'right', slug: string) {
+    await page.addInitScript(side => {
+      localStorage.setItem('sakka-sidebar-mode', 'inline')
+      localStorage.setItem('sakka-sidebar-side', side)
+      localStorage.setItem('sakka-editor-autosave-interval', '600000')
+    }, side)
+    await page.goto(`${editor}/${slug}`)
+    await expect(page.locator('.cm-content')).toBeVisible({ timeout: 10_000 })
+    return page.locator(`.editor-sidebar-inline.side-${side}`)
+  }
+
+  for (const side of ['left', 'right'] as const) {
+    test(`saves a licence and new slug from the ${side} rail`, async ({ page }) => {
+      const slug = `editor-inline-${side}`
+      const newSlug = `${slug}-renamed`
+      const title = `Inline ${side} note`
+      const text = 'Keep this note text after renaming.'
+      const licence = 'CC-BY-SA-4.0'
+      await purgePost(newSlug, location)
+      try {
+        await seedPost(slug, title, { ...location, body: `= ${title}\n\n${text}\n` })
+        const rail = await openInlineNote(page, side, slug)
+        const info = await openNoteInfo(page, rail)
+        const licenceDialog = page.getByRole('dialog', { name: 'License' })
+        await info.getByTestId('note-info-license').click()
+        await expect(licenceDialog).toBeVisible()
+        await licenceDialog.locator('button[aria-haspopup="listbox"]').click()
+        await licenceDialog.getByRole('option', { name: /^CC BY-SA 4\.0\b/ }).click()
+
+        const licenceSaved = page.waitForResponse(response =>
+          new URL(response.url()).pathname === `${posts}/${slug}` &&
+          response.request().method() === 'PUT')
+        await page.keyboard.press('Control+s')
+        expect((await licenceSaved).ok()).toBe(true)
+        await page.reload()
+        await expect(page.locator('.cm-content')).toBeVisible({ timeout: 10_000 })
+        await openNoteInfo(page, rail)
+        await expect(info.getByText(licence, { exact: true })).toBeVisible()
+
+        page.once('dialog', dialog => dialog.accept(newSlug))
+        await info.getByTestId('note-info-rename').click()
+        await expect(page).toHaveURL(`${editor}/${newSlug}`)
+        const renamed = await page.request.get(`${posts}/${newSlug}`)
+        expect(renamed.status()).toBe(200)
+        expect(await renamed.json()).toMatchObject({
+          slug: newSlug, license: licence, body: expect.stringContaining(text),
+        })
+      } finally {
+        await purgePost(newSlug, location)
+        await purgePost(slug, location)
+      }
+    })
+
+    test(`confirms trash once from the ${side} rail`, async ({ page }) => {
+      const slug = `editor-inline-${side}-trash`
+      const title = `Inline ${side} note for Trash`
+      const confirmation = { type: 'confirm', message: `Move '${title}' to trash? You can restore it later.` }
+      try {
+        await seedPost(slug, title, location)
+        const rail = await openInlineNote(page, side, slug)
+        const info = await openNoteInfo(page, rail)
+        const remove = info.getByTestId('note-info-delete')
+
+        const prompts: Array<{ type: string, message: string }> = []
+        let accept = false
+        page.on('dialog', dialog => {
+          prompts.push({ type: dialog.type(), message: dialog.message() })
+          return accept ? dialog.accept() : dialog.dismiss()
+        })
+
+        await remove.click()
+        expect((await page.request.get(`${posts}/${slug}`)).status()).toBe(200)
+        await expect(page).toHaveURL(`${editor}/${slug}`)
+        const cancelledPrompts = prompts.splice(0)
+
+        accept = true
+        await remove.click()
+        await expect(page).toHaveURL(/\/_kanri\/admin\/posts$/, { timeout: 10_000 })
+        expect(prompts).toEqual([confirmation])
+        expect(cancelledPrompts).toEqual([confirmation])
+        expect((await page.request.get(`${posts}/${slug}`)).status()).toBe(404)
+        const trashed = await page.request.get('/api/trash')
+        expect(trashed.ok()).toBe(true)
+        expect(await trashed.json()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ ...location, slug, title }),
+        ]))
+      } finally {
+        await purgePost(slug, location)
+      }
+    })
+  }
 })

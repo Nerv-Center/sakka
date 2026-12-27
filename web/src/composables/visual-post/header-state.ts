@@ -11,11 +11,12 @@ export type SaveState = 'none' | 'not_saved' | 'saving' | 'saved' | 'failed' | '
 /** The copy of the post text in this browser: the time it was last written, kept only in this tab's memory, or none. */
 export type BrowserCopy = { at: number } | 'tab_only' | 'none'
 
-export function saveState(input: { saved: boolean; dirty: boolean; busy: boolean; pending: boolean; failure: OwnerFailure | null }): SaveState {
+/** `conflict`: the server has a newer draft than the text on the page, which is then not what is saved. */
+export function saveState(input: { saved: boolean; dirty: boolean; conflict: boolean; busy: boolean; pending: boolean; failure: OwnerFailure | null }): SaveState {
   const code = input.failure?.code
   if (code === 'signed_out') return 'signed_out'
   if (input.busy) return 'saving'
   if (input.pending || code === 'unconfirmed' || code === 'transport') return 'failed'
-  if (input.dirty || !input.saved) return 'not_saved'
+  if (input.dirty || !input.saved || input.conflict) return 'not_saved'
   return 'saved'
 }

@@ -33,6 +33,10 @@ export function readEditorForm(fields: EditorFormRefs): EditorForm {
     slugManuallyEdited: fields.slugManuallyEdited.value, versionNote: fields.versionNote.value,
   }
 }
+/** The form as a save stores it. An open rename field of an existing post belongs to no save: the rename has a request of its own. */
+export function storedForm(form: EditorForm, isEditing: boolean): EditorForm {
+  return isEditing ? { ...form, customSlug: '', slugEditing: false } : form
+}
 export function applyEditorForm(fields: EditorFormRefs, data: Partial<EditorForm>) {
   function apply<K extends keyof EditorForm>(key: K) {
     const value = data[key]

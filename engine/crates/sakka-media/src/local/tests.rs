@@ -371,8 +371,16 @@ async fn get_meta_path() {
 
 #[tokio::test]
 async fn get_nonexistent_returns_error() {
-    let (_tmp, backend) = setup();
-    assert!(backend.get("nope.txt").await.is_err());
+    let (tmp, backend) = setup();
+    let folder = crate::variants::thumbnail_path("clip.mov");
+    std::fs::create_dir_all(tmp.path().join("media").join(&folder)).unwrap();
+    for name in ["nope.txt", "news/nope.txt", folder.as_str()] {
+        let error = backend.get(name).await.unwrap_err();
+        assert!(crate::is_missing(&error), "{name}");
+        assert_eq!(error.to_string(), format!("File not found: {name}"));
+    }
+    let error = backend.get("..").await.unwrap_err();
+    assert!(!crate::is_missing(&error));
 }
 
 #[tokio::test]
@@ -562,7 +570,32 @@ async fn rename_updates_manifest() {
 #[tokio::test]
 async fn rename_nonexistent_fails() {
     let (_tmp, backend) = setup();
-    assert!(backend.rename("nope.png", "blog/nope.png").await.is_err());
+    let error = backend
+        .rename("nope.png", "blog/nope.png")
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Source file not found: nope.png");
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Rejected(_))
+    ));
+}
+
+#[tokio::test]
+async fn rename_that_moved_the_file_and_failed_is_unknown() {
+    let (tmp, backend) = setup();
+    backend.upload("a.png", b"a", "image/png").await.unwrap();
+    // A folder in place of the manifest, which cannot be written then.
+    let media = tmp.path().join("media");
+    let manifest = media.join(".manifest.json");
+    std::fs::remove_file(&manifest).unwrap();
+    std::fs::create_dir(&manifest).unwrap();
+    let error = backend.rename("a.png", "b.png").await.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Unknown(_))
+    ));
+    assert!(media.join("b.png").exists());
 }
 
 #[tokio::test]
@@ -575,9 +608,12 @@ async fn rename_to_existing_fails() {
         .await
         .unwrap();
 
-    let result = backend.rename("a.png", "blog/b.png").await;
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("already exists"));
+    let error = backend.rename("a.png", "blog/b.png").await.unwrap_err();
+    assert!(error.to_string().contains("already exists"));
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(UploadNewError::Conflict)
+    ));
 }
 
 // --- Variant path round-trip tests ---

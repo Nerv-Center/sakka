@@ -106,7 +106,8 @@
         "published",
         "draft",
         "scheduled",
-        "invalidPublishAt"
+        "invalidPublishAt",
+        "scheduleBlocked"
       ]
     }
   }

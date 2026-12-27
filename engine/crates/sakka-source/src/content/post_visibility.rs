@@ -31,6 +31,20 @@ impl PostVisibility {
     /// Every visibility, from the most open to the most closed.
     pub const ALL: [Self; 3] = [Self::Public, Self::Unlisted, Self::Private];
 
+    /// The one of both that fewer people can read.
+    pub fn narrower(self, other: Self) -> Self {
+        let closedness = |value| match value {
+            Self::Public => 0,
+            Self::Unlisted => 1,
+            Self::Private => 2,
+        };
+        if closedness(other) > closedness(self) {
+            other
+        } else {
+            self
+        }
+    }
+
     /// The lowercase name stored in files, the posts index and API responses.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -125,6 +139,20 @@ mod tests {
         }
         assert_eq!(PostVisibility::recognize("members"), None);
         assert_eq!(PostVisibility::recognize(""), None);
+    }
+
+    #[test]
+    fn the_narrower_visibility_does_not_depend_on_the_order() {
+        use PostVisibility::{Private, Public, Unlisted};
+        for (a, b, expected) in [
+            (Public, Public, Public),
+            (Public, Unlisted, Unlisted),
+            (Public, Private, Private),
+            (Unlisted, Private, Private),
+        ] {
+            assert_eq!(a.narrower(b), expected);
+            assert_eq!(b.narrower(a), expected);
+        }
     }
 
     #[test]

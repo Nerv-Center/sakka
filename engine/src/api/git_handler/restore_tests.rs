@@ -281,8 +281,9 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     );
 }
 
-#[tokio::test]
-async fn restoring_a_public_post_to_private_closes_old_public_output() {
+/// Restore a private version over a public post, which `blocked` keeps off the
+/// site, and return whether the public pages are still served.
+async fn public_pages_after_restoring_a_private_version(blocked: bool) -> bool {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "blog", "public").await;
@@ -301,7 +302,10 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
     )
     .await;
     let path = tmp.path().join("content/blog/general/secret.typ");
-    let public_source = std::fs::read_to_string(&path).unwrap();
+    let public_source = std::fs::read_to_string(&path).unwrap().replace(
+        "visibility = ",
+        "publish_at = \"2020-01-01T00:00:00Z\"\nvisibility = ",
+    );
     std::fs::write(
         &path,
         public_source.replace("visibility = \"public\"", "visibility = \"private\""),
@@ -311,6 +315,13 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
         .execute(&state.pool)
         .await
         .unwrap();
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET publish_at='2020-01-01T00:00:00Z', access_lost_at=$1 WHERE slug='secret'",
+    ))
+    .bind(blocked.then_some(0_i64))
+    .execute(&state.pool)
+    .await
+    .unwrap();
     let version = sakka_git::commit_to_codename(
         tmp.path(),
         "fixture",
@@ -359,12 +370,22 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
             .unwrap()
             .contains("visibility = \"private\"")
     );
+    sakka_db::build_revision::public_pages_ready(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn restoring_a_public_post_to_private_closes_old_public_output() {
     assert!(
-        !sakka_db::build_revision::public_pages_ready(&state.pool)
-            .await
-            .unwrap(),
+        !public_pages_after_restoring_a_private_version(false).await,
         "restoring private source must close the old public generation"
     );
+}
+
+#[tokio::test]
+async fn restoring_a_blocked_post_to_private_keeps_the_public_output() {
+    assert!(public_pages_after_restoring_a_private_version(true).await);
 }
 
 #[tokio::test]
@@ -460,6 +481,124 @@ async fn git_restore_of_a_recorded_post_publishes_the_old_text() {
     assert_eq!(head.live_version, Some(newest));
 }
 
+/// The version that waits for its build would replace what was restored.
+#[tokio::test]
+async fn git_restore_of_a_post_that_is_being_published_writes_no_file() {
+    restore_while_a_newer_version_waits(false).await;
+}
+
+/// The answer would say that readers get that text, and the build then publishes
+/// the newer version.
+#[tokio::test]
+async fn git_restore_to_the_live_text_is_refused_while_a_newer_version_waits() {
+    restore_while_a_newer_version_waits(true).await;
+}
+
+async fn restore_while_a_newer_version_waits(to_live_text: bool) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (uid, session) =
+        create_test_user(&state.pool, "managed-restorer", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "original",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/news/general/original.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let oid = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/news/general/original.typ"],
+        "Original fixture",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
+    let location = sakka_db::post_documents::PostLocation {
+        space: "news".into(),
+        category: "general".into(),
+        slug: "original".into(),
+    };
+    let doc = sakka_db::test_support::post_from_file(&state.pool, actor.grant(), &location, &raw)
+        .await
+        .unwrap();
+    let _writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
+    let edited = if to_live_text {
+        raw.clone()
+    } else {
+        raw.replace("title = \"original\"", "title = \"On disk\"")
+    };
+    assert_eq!(edited == raw, to_live_text);
+    sakka_db::post_documents::record_file_edit(&state.pool, &location, &edited, None)
+        .await
+        .unwrap();
+    let head = sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
+        .await
+        .unwrap();
+    let mut next = head.document.clone();
+    next.metadata.title = "Newer".into();
+    let head = sakka_db::post_documents::save_document(
+        &state.pool,
+        actor.grant(),
+        &doc.post_id,
+        &head.draft_revision,
+        next,
+        None,
+    )
+    .await
+    .unwrap();
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &doc.post_id,
+        &head.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let mirror = tmp.path().join(".repos/fixture/news/general/original.typ");
+    for file in [&path, &mirror] {
+        std::fs::write(file, &edited).unwrap();
+    }
+    let result = restore_source::restore_snapshot(
+        state.clone(),
+        AuthUser {
+            id: uid,
+            username: "managed-restorer".into(),
+            role: "user".into(),
+        },
+        session_headers(&session),
+        RestoreRequest {
+            space: "news".into(),
+            category: "general".into(),
+            slug: "original".into(),
+            version_id: oid,
+        },
+        Some("fixture".into()),
+        "content/news/general/original.typ".into(),
+    )
+    .await;
+    let error = result.unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    assert_eq!(
+        error.1,
+        "This post is being published. Try again in a moment."
+    );
+    for file in [&path, &mirror] {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), edited);
+    }
+}
+
 #[tokio::test]
 async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
     use sakka_content::content::source_envelope::SourceEnvelope;
@@ -553,4 +692,88 @@ async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
             .unwrap(),
         doc
     );
+}
+
+/// A version that brings another publication time names who restored it as the
+/// account that set the time. One with the same time does so only when the post
+/// is a draft, and a draft version names nobody.
+#[tokio::test]
+async fn a_restored_time_names_the_account_that_restored_it() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "timed", "public").await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "timed", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "timed",
+        "general",
+        "held",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/timed/general/held.typ");
+    let current = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        current.replace(
+            "title = \"held\"",
+            "publish_at = \"2099-01-01T00:00:00Z\"\ntitle = \"held\"",
+        ),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='timed'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let scheduled = std::fs::read_to_string(&path).unwrap();
+    let draft = scheduled.replace("draft = false", "draft = true");
+    assert_ne!(draft, scheduled);
+    let mut versions = Vec::new();
+    for source in [&draft, &scheduled] {
+        std::fs::write(&path, source).unwrap();
+        let version = sakka_git::commit_to_codename(
+            tmp.path(),
+            "fixture",
+            &["content/timed/general/held.typ"],
+            "Scheduled version",
+        );
+        versions.push(version.unwrap().unwrap().to_string());
+    }
+    std::fs::write(&path, &current).unwrap();
+    let mut accounts = Vec::new();
+    for version in [1, 1, 0, 1] {
+        let _ = restore(
+            State(state.clone()),
+            Extension(AuthUser {
+                id: actor,
+                username: "restorer".into(),
+                role: "admin".into(),
+            }),
+            session_headers(&session),
+            Json(RestoreRequest {
+                space: "timed".into(),
+                category: "general".into(),
+                slug: "held".into(),
+                version_id: versions[version].clone(),
+            }),
+        )
+        .await
+        .unwrap();
+        let account: Option<i64> =
+            sqlx::query_scalar("SELECT scheduled_by FROM posts WHERE slug='held'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        accounts.push(account);
+        sqlx::query("UPDATE posts SET scheduled_by=NULL")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+    }
+    assert_eq!(accounts, [Some(actor), None, None, Some(actor)]);
 }

@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SavedPost",
+  "description": "A post as a save left it.",
+  "type": "object",
+  "properties": {
+    "byline": {
+      "description": "Authored public credit, included by single-post reads.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "content_type": {
+      "type": "string"
+    },
+    "cover": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "date": {
+      "type": "string"
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "last_editor": {
+      "description": "Most recent contributor whose `public_contributions` is true (or a\ngit-only contributor).  `None` when the post has no visible editors\n(no contributors yet, or all opted out).  Present on single-post\nreads; list endpoints omit it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Contributor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "license": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modified": {
+      "description": "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "parent_category": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_slug": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "publish_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schedule_blocked": {
+      "description": "As in `PostFull`.",
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "sticky": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "visibility": {
+      "$ref": "#/$defs/PostVisibility"
+    }
+  },
+  "required": [
+    "slug",
+    "title",
+    "date",
+    "tags",
+    "draft",
+    "content_type",
+    "visibility",
+    "sticky"
+  ],
+  "$defs": {
+    "Contributor": {
+      "description": "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.",
+      "type": "object",
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "edit_count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "is_local": {
+          "type": "boolean"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "identity",
+        "display_name",
+        "edit_count",
+        "last_seen",
+        "is_local"
+      ]
+    },
+    "PostVisibility": {
+      "description": "Who can read a post.",
+      "oneOf": [
+        {
+          "description": "Listed, and readable by anyone who can read the post's space.",
+          "type": "string",
+          "const": "public"
+        },
+        {
+          "description": "Readable by anyone who can read the post's space, but left out of listings.",
+          "type": "string",
+          "const": "unlisted"
+        },
+        {
+          "description": "Readable only with a grant, a share or a share link.",
+          "type": "string",
+          "const": "private"
+        }
+      ]
+    }
+  }
+}

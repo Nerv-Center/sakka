@@ -18,9 +18,15 @@ export function postStatus(post: Pick<PostEntry, 'draft' | 'publish_at' | 'statu
   return at > now ? 'scheduled' : 'published'
 }
 
+/** Whether the post is a draft that readers have no version of. A blocked schedule leaves a draft a draft. */
+export function isDraft(post: Pick<PostEntry, 'draft' | 'publish_at' | 'status'>, now = Date.now()): boolean {
+  const state = postStatus(post, now)
+  return state === 'draft' || (state === 'scheduleBlocked' && post.draft)
+}
+
 /** The Badge variant that shows a state. */
 export function statusVariant(state: PostState): string {
-  return state === 'invalidPublishAt' ? 'warning' : state
+  return state === 'invalidPublishAt' || state === 'scheduleBlocked' ? 'warning' : state
 }
 
 /** The stored `publish_at` text of a post in the `invalidPublishAt` state, for its badge title. */

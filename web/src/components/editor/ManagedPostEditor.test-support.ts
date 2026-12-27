@@ -19,9 +19,11 @@ export const hoisted = { transport: undefined as unknown as (flight: SaveFlight)
 /** `composing`: whether the stub writing editor reports an open input-method composition. */
 export const editorStub = { composing: false }
 export const auth = { loadUser: (() => {}) as () => Promise<void>, currentUser: (() => {}) as () => Promise<SignedInUser | null> }
+/** `post`: what the server holds, the post the page was opened with unless a test replaces it. */
+export const server = { post: undefined as PostDocumentState | undefined }
 /** The post-documents calls the page makes, as the mocked module returns them. */
 export const api = {
-  getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
+  getPostDocument: vi.fn(async () => server.post ?? postFixture(documentFixture('Saved on the server'), '2')),
   restorePostVersion: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   unpublishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
@@ -52,9 +54,9 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, emits: ['close'], setup(props, { slots, emit }) {
   return () => h('div', { class: 'stub-dialog' }, [slots.heading?.({ titleId: 'dialog-title' }) ?? h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
 } })
-const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false, ReasonButton: false, ButtonTooltip: false, teleport: false, PublishDialog: false }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ScheduleDialog: false, ManagedEditorNotice: false, PostPageHeader: false, ReasonButton: false, ButtonTooltip: false, teleport: false, PublishDialog: false }
 export const wrappers: VueWrapper[] = []
-afterEach(() => { editorStub.composing = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); api.movePostDocument.mockClear(); api.getPostDocument.mockClear(); api.publishPostDocument.mockReset(); api.unpublishPostDocument.mockReset(); api.discardPostDraft.mockReset(); api.getLiveComparison.mockReset(); api.getPostVersions.mockReset() })
+afterEach(() => { editorStub.composing = false; server.post = undefined; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); api.movePostDocument.mockClear(); api.getPostDocument.mockClear(); api.publishPostDocument.mockReset(); api.unpublishPostDocument.mockReset(); api.discardPostDraft.mockReset(); api.getLiveComparison.mockReset(); api.getPostVersions.mockReset() })
 /**
  * `real` names child components to render instead of stubbing, such as ManagedArticleSettings when a test fills in its fields.
  * `props` replaces or adds page props, such as the draft id of a post opened from a file.
@@ -63,6 +65,7 @@ export async function mountEditor(initial?: PostDocumentState, file?: { location
   // Not imported at the top: the mock factories load this module, and what it imports from there skips the mocks.
   // Each test file imports the component itself first, so this returns that mocked copy.
   const { default: ManagedPostEditor } = await import('./ManagedPostEditor.vue')
+  server.post = initial
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', username: 'ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}), ...props }, global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   wrappers.push(wrapper)
@@ -123,13 +126,13 @@ export function signInAs(id: string | null) {
   window.dispatchEvent(new Event('focus'))
 }
 export const draftKey = JSON.stringify(['7', 'blog', 'draft', ids.draft]), postKey = JSON.stringify(['7', 'blog', 'post', ids.post])
-/** Browser storage holding a copy left by an earlier visit, optionally with a save that got no answer. */
-export function storedCopy(target: 'post' | 'draft', pending = false) {
+/** Browser storage holding a copy left by an earlier visit, optionally with a save that got no answer and the text typed after it. */
+export function storedCopy(target: 'post' | 'draft', pending = false, later?: string) {
   const storage = memoryStorage(), snapshot = { revision: 3, document: documentFixture('Unsent') }
   const baseRevision = target === 'post' ? '1' : null
   const flight: SaveFlight = { requestId: ids.request, target: target === 'post' ? { kind: 'post', postId: ids.post } : { kind: 'draft', draftSessionId: ids.draft },
     requested: snapshot, expectedRevision: baseRevision, mode: { kind: 'automatic', editSession: 'earlier-visit' }, ...(target === 'draft' ? { creation: { category: 'journal' } } : {}) }
-  void storage.write(target === 'post' ? postKey : draftKey, { version: 1, baseRevision, snapshot }, pending ? { kind: 'begin', flight } : undefined)
+  void storage.write(target === 'post' ? postKey : draftKey, { version: 1, baseRevision, snapshot: later === undefined ? snapshot : { revision: 4, document: documentFixture(later) } }, pending ? { kind: 'begin', flight } : undefined)
   hoisted.storage = () => storage
   return storage
 }

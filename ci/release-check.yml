@@ -14,9 +14,7 @@
 # (scripts/_pre_push.py).
 
 variables:
-  # Every step that runs Cargo fetches the kiban crates from Codeberg by git
-  # and the rest from crates.io. Cargo's default of three retries gives up
-  # after about 13 s of server errors; twenty wait about three minutes in all.
+  # Local jobs reuse the main workflow's locked Cargo inputs.
   - &cargo_network
     CARGO_NET_RETRY: "20"
 
@@ -40,6 +38,7 @@ steps:
     commands:
       - rustup component add clippy
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_clippy.py --runs local
     depends_on: [check-clippy]
 
@@ -54,6 +53,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py engine --bin-tests other
     depends_on: [test-engine]
 
@@ -62,6 +62,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py engine --bin-tests read-access-walk
     depends_on: [test-engine]
 
@@ -70,6 +71,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py engine --bin-tests write-after-revocation
     depends_on: [test-engine]
 
@@ -78,6 +80,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py engine --bin-tests write-after-cancellation
     depends_on: [test-engine]
 
@@ -91,6 +94,7 @@ steps:
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py no-features
     depends_on: [test-engine]
 
@@ -99,6 +103,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py postgres --bin-tests other
     depends_on: [test-engine-postgres]
 
@@ -107,6 +112,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py postgres --bin-tests read-access-walk
     depends_on: [test-engine-postgres]
 
@@ -115,6 +121,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py postgres --bin-tests write-after-revocation
     depends_on: [test-engine-postgres]
 
@@ -123,6 +130,7 @@ steps:
     environment: *postgres_tests
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
+      - python3 scripts/_cargo_snapshot.py restore
       - python3 scripts/_tests.py postgres --bin-tests write-after-cancellation
     depends_on: [test-engine-postgres]
 

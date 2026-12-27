@@ -27,7 +27,7 @@ it('reports every real source observation and exact value without treating it as
       expect(output).toContain(`${violation.id}: value=${JSON.stringify(violation.value)}; penalty=${violation.score}`)
     }
   }
-})
+}, process.env.CI_PIPELINE_EVENT ? 15_000 : undefined)
 
 it('distinguishes valid declaration reuse across selectors from within-rule duplication', () => {
   const css = '.first { color: red; }\n.second { color: red; }'

@@ -28,6 +28,7 @@ pub async fn delete_preserving_admin_authorized(
     actor: GrantActor<'_>,
 ) -> Result<AuthorizedDelete> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     lock_admin_changes(&mut tx, sakka_content::dates::now_seconds()).await?;
     match crate::grant_authority::current(&mut tx, actor, None).await? {
         GrantStatus::CredentialRevoked => return Ok(AuthorizedDelete::CredentialRevoked),

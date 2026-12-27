@@ -59,10 +59,14 @@ const usageLine = ref<InstanceType<typeof UploadUsageLine> | null>(null)
 const uploadBackendId = useId()
 const {
   settingsForbidden, loadInitialDestinations,
-  showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault,
+  showUpload, uploading, fileInputRef, uploadBackends, uploadBackend, effectiveDefault, isS3, privateToS3,
   canUpload, showBackendPicker, defaultChanged, dragging, refreshingDestinations, refreshFailed,
   onDragEnter, onDragLeave, onDrop, triggerFileInput, handleFileSelect,
-} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, reloadAfterUpload, () => { void usageLine.value?.reload() })
+} = useMediaPageUpload(mediaConfig, error, uploadTargetSpace, {
+  isPrivate: () => uploadTargetInfo()?.visibility === 'private',
+  storage: () => uploadTargetInfo()?.backend_name,
+  reload: async () => { spaces.value = await listSpaces() },
+}, reloadAfterUpload, () => { void usageLine.value?.reload() })
 
 // Selection
 const selected = ref<AdminMediaEntry | null>(null)
@@ -110,23 +114,26 @@ const selectMode = ref(false)
 const bulkMoving = ref(false)
 const showBulkMoveModal = ref(false)
 const bulkMoveTarget = ref('')
+// Shown in the open move dialog, which covers the page's own message.
+const moveError = ref('')
 
 const bulkMode = computed(() => bulkSelected.value.size > 0)
 
 // Single-file move
 const showSingleMoveModal = ref(false)
 const singleMoveTarget = ref('')
+watch([showBulkMoveModal, showSingleMoveModal], () => { moveError.value = '' })
 async function executeSingleMove() {
   if (!selected.value) return
   bulkMoving.value = true
-  error.value = ''
+  error.value = moveError.value = ''
   try {
     await bulkMoveMedia([selected.value.filename], singleMoveTarget.value)
     files.value = await listAdminMedia()
     selected.value = null
     showSingleMoveModal.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
+    moveError.value = toErrorMessage(e, 'Could not move the files. Try again.')
   } finally {
     bulkMoving.value = false
   }
@@ -389,6 +396,15 @@ function uploadTargetSpace(): string | undefined | null {
   return undefined
 }
 
+function storageLabel(name: string): string {
+  return isS3(name) ? mediaText('mediaPage.s3Name', { name }) : name
+}
+
+function uploadTargetInfo(): SpaceInfo | undefined {
+  const target = uploadTargetSpace()
+  return spaces.value.find(space => space.slug === target)
+}
+
 /** Files before a refused one in the same batch are stored, so the list reloads either way. */
 async function reloadAfterUpload() {
   try {
@@ -476,7 +492,7 @@ async function executeBulkDelete() {
 
 async function executeBulkMove() {
   bulkMoving.value = true
-  error.value = ''
+  error.value = moveError.value = ''
   try {
     const result = await bulkMoveMedia([...bulkSelected.value], bulkMoveTarget.value)
     // Re-fetch the full list to get updated filenames
@@ -492,7 +508,7 @@ async function executeBulkMove() {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
+    moveError.value = toErrorMessage(e, 'Could not move the files. Try again.')
     try { files.value = await listAdminMedia() } catch { /* the error above stays shown */ }
   } finally {
     bulkMoving.value = false
@@ -766,6 +782,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <p v-else-if="!loading && mediaConfig && !uploadBackends.length" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadStorageUnavailable') }}
         </p>
+        <p v-else-if="!loading && !effectiveDefault && !canUpload && uploadTargetInfo()?.backend_name" class="mb-3 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadSpaceStorageUnavailable', { name: uploadTargetInfo()?.backend_name }) }}
+        </p>
         <p v-else-if="!loading && !effectiveDefault && !canUpload" class="mb-3 text-xs text-admin-warning-text" role="status">
           {{ mediaText('mediaPage.uploadDefaultUnavailable') }}
         </p>
@@ -795,14 +814,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             >
               <option v-if="!effectiveDefault || !uploadBackend" value="" disabled>{{ mediaText('mediaPage.selectBackend') }}</option>
               <option v-if="effectiveDefault" :value="effectiveDefault">
-                {{ mediaText('mediaPage.uploadDefault', { value: effectiveDefault }) }}
+                {{ mediaText('mediaPage.uploadDefault', { value: storageLabel(effectiveDefault) }) }}
               </option>
               <option
                 v-for="b in uploadBackends.filter(b => b.name !== effectiveDefault)"
                 :key="b.name"
                 :value="b.name"
               >
-                {{ b.name }}
+                {{ storageLabel(b.name) }}
               </option>
             </select>
           </div>
@@ -821,6 +840,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             Cancel
           </button>
         </div>
+        <p v-if="privateToS3" class="mt-3 mb-0 text-xs text-admin-warning-text" role="status">
+          {{ mediaText('mediaPage.uploadPrivateToS3') }}
+        </p>
         <input
           ref="fileInputRef"
           type="file"
@@ -939,6 +961,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       :bulk-selected="bulkSelected"
       :bulk-deleting="bulkDeleting"
       :bulk-moving="bulkMoving"
+      :move-error="moveError"
       :spaces="spaces"
       @delete="executeDelete"
       @bulk-delete="executeBulkDelete"

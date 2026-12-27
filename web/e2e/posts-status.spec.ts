@@ -42,7 +42,7 @@ test('the status badges fit at every width', async ({ page }) => {
       }, layout.columns)
       await page.reload()
       const cell = page.getByRole('row').filter({ hasText: title }).locator('.status-cell')
-      const badges = [cell.locator('.badge--published'), cell.locator('.badge--draft', { hasText: 'Changes not published' })]
+      const badges = [cell.locator('.badge--published'), cell.locator('.badge--warning', { hasText: 'Changes not published' })]
       await expect(badges[1]!, layout.name).toBeVisible()
       const fits = (element: Element) => element.scrollWidth <= element.clientWidth
       expect(await page.locator('.post-table-scroll').evaluate(fits), `${layout.name}: the table scrolls sideways`).toBe(true)

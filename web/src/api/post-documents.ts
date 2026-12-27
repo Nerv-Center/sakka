@@ -37,7 +37,9 @@ export const getPostVersions = (id: string, before?: number): Promise<VersionLis
 export const getPublishedVersionSource = (id: string, version: number): Promise<VersionSource> => request(`${postPath(id)}/versions/published/${version}`, undefined, VersionSource)
 export const getDraftSlotSource = (id: string, slot: number): Promise<VersionSource> => request(`${postPath(id)}/versions/drafts/${slot}`, undefined, VersionSource)
 export const getLiveComparison = (id: string): Promise<LiveComparison> => request(`${postPath(id)}/live`, undefined, LiveComparison)
-export const restorePostVersion = (id: string, expectedRevision: string, source: { publishedVersion: number } | { draftSlot: number }): Promise<PostDocumentState> => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, ...source }), PostDocumentState)
+/** `expectedScheduleVersion`: the schedule this tab knows; only that one moves to the restored text. */
+export const restorePostVersion = (id: string, expectedRevision: string, source: { publishedVersion: number } | { draftSlot: number }, expectedScheduleVersion?: string): Promise<PostDocumentState> =>
+  request(`${postPath(id)}/restore`, json('POST', { expectedRevision, ...source, ...(expectedScheduleVersion !== undefined ? { expectedScheduleVersion } : {}) }), PostDocumentState)
 export const publishPostDocument = (id: string, expectedRevision: string, requestId: string, options: { expectedLiveVersion?: number; note?: string } = {}) =>
   request(`${postPath(id)}/publish`, json('POST', { expectedRevision, requestId,
     ...(options.expectedLiveVersion !== undefined ? { expectedLiveVersion: options.expectedLiveVersion } : {}),

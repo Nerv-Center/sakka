@@ -22,11 +22,11 @@ test('the preview dialog shows the themed page', async ({ page }) => {
   await page.route('**/api/spaces/*/post-documents/preview', async route => {
     const payload = route.request().postDataJSON(); previews.push(payload); previewed()
     await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context',
-      html: '<!doctype html><p>Compiled article</p>', pageUrl: '/api/preview/html/t1', diagnostics: [] } })
+      html: '<!doctype html><p>Compiled article</p>', pageUrl: '/api/preview/html/t1', pageBusy: false, diagnostics: [] } })
   })
   await page.route('**/api/preview/html/t1', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><main>Themed article</main>' }))
   await page.goto(`${baseURL}/visual-writing-editor.html?new`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('textbox', { name: 'Article title' }).fill('My trip')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Article preview' })

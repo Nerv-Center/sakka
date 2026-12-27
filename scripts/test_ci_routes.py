@@ -47,14 +47,14 @@ class RoutingTests(unittest.TestCase):
                      if path.suffix in ('.yml', '.yaml')}
         self.assertEqual({'main.yml', 'postgres.yml'}, set(originals))
         database = {'restore-compile-cache-postgres-database', 'test-database-postgres'}
-        postgres = {'restore-compile-cache-postgres', 'test-engine-postgres'} | database
+        postgres = {'fetch-postgres-cargo', 'restore-compile-cache-postgres', 'test-engine-postgres'} | database
         publication = {'wait-for-postgres-tests', 'sign', 'release', 'publish-prebuilt', 'publish-image', 'check-ci-time-tag'}
-        normal = {'build-editor-syntax', 'build-post-file', 'build-web', 'restore-compile-cache', 'check-format', 'check-clippy',
+        normal = {'fetch-cargo', 'build-editor-syntax', 'build-post-file', 'build-web', 'restore-compile-cache', 'check-format', 'check-clippy',
                   'audit-deps', 'test-engine', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64', 'build-sbom'
                   } | publication | postgres
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
         rust = {'restore-compile-cache', 'check-format', 'check-clippy', 'audit-deps', 'test-engine'} | postgres
-        web = {'build-editor-syntax', 'build-post-file', 'test-web', 'check-ci-time'}
+        web = {'fetch-cargo', 'build-editor-syntax', 'build-post-file', 'test-web', 'check-ci-time'}
         check = normal - publication
         refresh = check | {'upload-compile-cache', 'upload-compile-cache-postgres'}
         # (event, branch, tag, changed file, message, steps that run, success, COMPILE_CACHE)

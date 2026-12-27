@@ -285,7 +285,8 @@ impl LocalBackend {
         Ok(())
     }
 
-    fn rename_blocking(&self, from: &str, to: &str) -> Result<MediaEntry> {
+    /// The paths of a rename whose names are valid and whose source exists.
+    fn rename_paths(&self, from: &str, to: &str) -> Result<(PathBuf, PathBuf)> {
         crate::local_identity::validate_blocking(&self.media_dir, from)?;
         crate::local_identity::validate_blocking(&self.media_dir, to)?;
         // Validate source path
@@ -319,27 +320,46 @@ impl LocalBackend {
             anyhow::bail!("Source file not found: {}", from);
         }
 
-        let dest = self.media_dir.join(to);
+        Ok((src, self.media_dir.join(to)))
+    }
+
+    fn rename_blocking(&self, from: &str, to: &str) -> Result<MediaEntry> {
+        let rejected = |error| UploadNewError::with_text(UploadNewError::Rejected, error);
+        let (src, dest) = self.rename_paths(from, to).map_err(rejected)?;
         if dest.exists() {
-            anyhow::bail!("Destination already exists: '{}'", to);
+            return Err(anyhow::Error::from(UploadNewError::Conflict)
+                .context(format!("Destination already exists: '{to}'")));
         }
 
         // Create parent directory for destination
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
+                .with_context(|| format!("Failed to create directory {}", parent.display()))
+                .map_err(rejected)?;
         }
 
-        crate::local_identity::validate_blocking(&self.media_dir, to)?;
-        std::fs::rename(&src, &dest)
-            .with_context(|| format!("Failed to rename {} to {}", src.display(), dest.display()))?;
+        crate::local_identity::validate_blocking(&self.media_dir, to).map_err(rejected)?;
+        if let Err(error) = std::fs::rename(&src, &dest) {
+            let error = anyhow::Error::from(error).context(format!(
+                "Failed to rename {} to {}",
+                src.display(),
+                dest.display()
+            ));
+            let unmoved = src.is_file() && !dest.exists();
+            return Err(if unmoved {
+                rejected(error)
+            } else {
+                UploadNewError::with_text(UploadNewError::Unknown, error)
+            });
+        }
 
         // Update manifest
         let mut manifest = self.load_manifest();
         if let Some(hash) = manifest.files.remove(from) {
             manifest.files.insert(to.to_string(), hash);
         }
-        self.save_manifest(&manifest)?;
+        self.save_manifest(&manifest)
+            .map_err(|error| UploadNewError::with_text(UploadNewError::Unknown, error))?;
 
         let size = dest.metadata().map(|m| m.len()).unwrap_or(0);
         Ok(MediaEntry {
@@ -501,11 +521,15 @@ impl MediaBackend for LocalBackend {
         }
 
         let path = self.media_dir.join(filename);
-        let is_file = tokio::fs::metadata(&path)
-            .await
-            .is_ok_and(|meta| meta.is_file());
+        let is_file = match tokio::fs::metadata(&path).await {
+            Ok(meta) => meta.is_file(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to read {}", path.display()));
+            }
+        };
         if !is_file {
-            anyhow::bail!("File not found: {}", filename);
+            return Err(crate::missing(format!("File not found: {filename}")));
         }
 
         tokio::fs::read(&path)

@@ -340,6 +340,11 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             get(posts::list_readable)
                 .layer(middleware::map_response(posts::private_inventory_response)),
         )
+        .route(
+            "/posts/readable/count",
+            get(posts::count_readable)
+                .layer(middleware::map_response(posts::private_inventory_response)),
+        )
         .route("/media", get(media::list).post(media::upload))
         .route("/media/upload-usage", get(media::upload_usage))
         // DELETE takes any file path, so no route may put a fixed segment

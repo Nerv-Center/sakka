@@ -53,6 +53,7 @@ fn request(
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: "articles".into(),
@@ -578,7 +579,7 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
             &uuid::Uuid::new_v4().to_string()
         )
         .await,
-        Err(DocumentError::Conflict)
+        Err(DocumentError::QueueFull)
     ));
     let resources: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_publication_resources")
         .fetch_one(&p)
@@ -596,6 +597,7 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
 #[path = "revision_tests.rs"]
 mod revision_tests;
 
+mod pending_tests;
 mod record_delete_tests;
 mod removal_tests;
 mod unpublish_tests;

@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type PortalCatalog = Static<typeof PortalCatalog>;
-export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
+export const PortalCatalog = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     allow_custom_js: Type.Boolean(),
     bylines: Type.Optional(
@@ -100,6 +100,9 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           )
         ),
         license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        limited_editing: Type.Optional(
+          Type.Boolean({ description: "As in [`PostFull`]." })
+        ),
         modified: Type.Optional(
           Type.Union([
             Type.Number({
@@ -166,6 +169,7 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
                 Type.Literal("draft"),
                 Type.Literal("scheduled"),
                 Type.Literal("invalidPublishAt"),
+                Type.Literal("scheduleBlocked"),
               ]),
             },
             { additionalProperties: false }
@@ -489,6 +493,10 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
             ],
           },
           license: { type: ["string", "null"] },
+          limited_editing: {
+            description: "As in [`PostFull`].",
+            type: "boolean",
+          },
           modified: {
             description:
               "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
@@ -542,7 +550,13 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
               scheduledFor: { type: ["string", "null"] },
               state: {
                 type: "string",
-                enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+                enum: [
+                  "published",
+                  "draft",
+                  "scheduled",
+                  "invalidPublishAt",
+                  "scheduleBlocked",
+                ],
               },
             },
             additionalProperties: false,
@@ -600,7 +614,13 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
       },
       PostState: {
         type: "string",
-        enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+        enum: [
+          "published",
+          "draft",
+          "scheduled",
+          "invalidPublishAt",
+          "scheduleBlocked",
+        ],
       },
       PostStatus: {
         type: "object",
@@ -644,7 +664,13 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           scheduledFor: { type: ["string", "null"] },
           state: {
             type: "string",
-            enum: ["published", "draft", "scheduled", "invalidPublishAt"],
+            enum: [
+              "published",
+              "draft",
+              "scheduled",
+              "invalidPublishAt",
+              "scheduleBlocked",
+            ],
           },
         },
         additionalProperties: false,
@@ -750,4 +776,5 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "PortalCatalog",
   }
-)))();
+))
+})();

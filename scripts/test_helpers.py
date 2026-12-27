@@ -123,11 +123,12 @@ class TestTestsRunner(unittest.TestCase):
              mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]), \
              mock.patch.dict(os.environ, {"RUST_TEST_THREADS": "4"}):
             _tests.main()
-        # The workspace passes run sakka's tests, which use the probe; the
-        # sakka-media s3 pass after them does not.
-        for call in run.call_args_list[1:3]:
+        # The passes that run sakka's tests name the probe; the sakka-media s3
+        # pass between them does not need it.
+        calls = run.call_args_list
+        for call in (calls[1], calls[2], calls[5]):
             self.assertEqual(call.kwargs["env"][_tests.PROBE_VARIABLE], PROBE)
-        self.assertEqual([call.args[0] for call in run.call_args_list], [
+        self.assertEqual([call.args[0] for call in calls], [
             PROBE_BUILD,
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=4",
              "--skip", "compiler_process::", "--skip", "api::lsp::",
@@ -140,6 +141,9 @@ class TestTestsRunner(unittest.TestCase):
              "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::",
              "api::resource_bounds::category_delete::"],
             ["cargo", "test", "-p", "sakka-media", "--features", "s3", "--locked", "--", "--test-threads=4"],
+            PROBE_BUILD,
+            ["cargo", "test", "-p", "sakka", "--features", "s3", "--bins", "--locked", "--", "--test-threads=4",
+             "api::media::"],
         ])
 
     def test_web_suite_runs_vitest_through_the_check_kind(self):

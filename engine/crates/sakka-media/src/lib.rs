@@ -99,6 +99,95 @@ impl std::fmt::Display for UploadNewError {
 
 impl std::error::Error for UploadNewError {}
 
+impl UploadNewError {
+    /// `error` as `kind`, which a caller finds with `downcast_ref`, still
+    /// shown with its own text.
+    pub(crate) fn with_text(
+        kind: fn(anyhow::Error) -> Self,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        let text = error.to_string();
+        anyhow::Error::from(kind(error)).context(text)
+    }
+}
+
+/// A request that a remote storage answered with an HTTP status that is not a
+/// success.
+#[derive(Debug)]
+pub struct HttpAnswer {
+    pub(crate) request: &'static str,
+    pub(crate) status: u16,
+}
+
+impl std::fmt::Display for HttpAnswer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} HTTP {}", self.request, self.status)
+    }
+}
+
+impl std::error::Error for HttpAnswer {}
+
+/// The HTTP status a storage answered with, when `error`, from a
+/// [`MediaBackend`], holds one.
+pub fn http_status(error: &anyhow::Error) -> Option<u16> {
+    match error.downcast_ref() {
+        Some(UploadNewError::Rejected(error) | UploadNewError::Unknown(error)) => {
+            http_status(error)
+        }
+        _ if error.is::<Denied>() => Some(403),
+        _ => error
+            .downcast_ref::<HttpAnswer>()
+            .or_else(|| {
+                let missing = error.downcast_ref::<std::io::Error>()?;
+                missing.get_ref()?.downcast_ref()
+            })
+            .map(|answer| answer.status),
+    }
+}
+
+/// The error of a read of a file that the storage does not have, shown as `cause`.
+fn missing(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> anyhow::Error {
+    std::io::Error::new(std::io::ErrorKind::NotFound, cause).into()
+}
+
+/// Whether `error`, from [`MediaBackend::get`], says that the storage does not
+/// have the file. After any other error it may have it.
+pub fn is_missing(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The error of a read that a remote storage does not permit, with its text.
+#[derive(Debug)]
+pub struct Denied(pub(crate) String);
+
+impl std::fmt::Display for Denied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Denied {}
+
+/// Whether `error`, from [`MediaBackend::get`], is the answer 403. A remote
+/// storage also gives it for a file that does not exist, when its key may not
+/// list files, so the file may or may not be there.
+pub fn is_denied(error: &anyhow::Error) -> bool {
+    error.is::<Denied>()
+}
+
+/// Whether `error`, from a [`MediaBackend`], says that a request was cut off
+/// because the storage took too long. The next one can take as long.
+pub fn is_unanswered(error: &anyhow::Error) -> bool {
+    match error.downcast_ref() {
+        Some(UploadNewError::Rejected(error) | UploadNewError::Unknown(error)) => {
+            is_unanswered(error)
+        }
+        _ => error.is::<tokio::time::error::Elapsed>(),
+    }
+}
+
 /// Outcome of a variant-cache eviction pass (see
 /// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
 /// was scanned or evicted, which is also the value returned by the default
@@ -153,8 +242,16 @@ pub trait MediaBackend: Send + Sync {
         )))
     }
 
-    /// Read a file's raw bytes by filename.
+    /// Read a file's raw bytes by filename. For a file that is not there the
+    /// error is one that [`is_missing`] recognises.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
+
+    /// [`Self::get`] for a caller that knows the file's size, if any is
+    /// recorded. A remote storage gives a smaller file less time.
+    async fn get_sized(&self, filename: &str, size: Option<u64>) -> Result<Vec<u8>> {
+        let _ = size;
+        self.get(filename).await
+    }
 
     /// Resolve an encoded variant for streaming without loading its bytes.
     ///
@@ -171,8 +268,24 @@ pub trait MediaBackend: Send + Sync {
     /// List all media entries.
     async fn list(&self) -> Result<Vec<MediaEntry>>;
 
-    /// Rename/move a file from one path to another.
+    /// Rename/move a file from one path to another. Where
+    /// [`Self::rename_copies`], the file under `from` stays, and the caller
+    /// deletes it once nothing refers to it. An error that carries
+    /// [`UploadNewError::Conflict`] or [`UploadNewError::Rejected`] moved
+    /// nothing; after any other one the file can be in either place.
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
+
+    /// [`Self::rename`] with the size of the file, see [`Self::get_sized`].
+    async fn rename_sized(&self, from: &str, to: &str, size: Option<u64>) -> Result<MediaEntry> {
+        let _ = size;
+        self.rename(from, to).await
+    }
+
+    /// Whether [`Self::rename`] writes a copy and leaves the original, as an
+    /// object storage without a rename does.
+    fn rename_copies(&self) -> bool {
+        false
+    }
 
     /// Enforce a global ceiling on total variant-cache bytes.
     ///

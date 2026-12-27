@@ -3,14 +3,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import en from '@/i18n/locales/en.json'
-import type { PostFull } from '@/api/types'
+import type { PostFull, UpdatePost } from '@/api/types'
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
 vi.mock('@/api/client', () => ({
   createPost: vi.fn(),
-  updatePost: vi.fn().mockResolvedValue({ slug: 'members-only' }),
+  updatePost: vi.fn(async (_space: string, _category: string, _slug: string, data: UpdatePost) => ({ ...privatePost, draft: data.draft ?? false })),
   deletePost: vi.fn(),
 }))
 
@@ -43,8 +43,9 @@ function openPrivatePost() {
     slugManuallyEdited: state.slugManuallyEdited,
     selectedSpace: state.selectedSpace, selectedCategory: state.selectedCategory,
     effectiveSlug: state.effectiveSlug, isEditing: state.isEditing, postStatus: state.postStatus,
+    blockedTime: state.blockedTime, limitedEditing: state.limitedEditing, stored: state.stored, unconfirmed: state.unconfirmed, savesItself: state.savesItself,
     isDirty: ref(false), error: ref(''),
-    takeSnapshot: vi.fn(), resetBaseline: vi.fn(),
+    takeSnapshot: vi.fn(), snapshotState: vi.fn(), resetBaseline: vi.fn(),
     draftAutosave: {
       draftKey: () => 'key', setServerHash: vi.fn(), clearDraft: vi.fn(), persistDraft: () => true,
     },
@@ -58,7 +59,7 @@ describe('a private post opened in the editor', () => {
     vi.clearAllMocks()
   })
 
-  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('is sent as private by %s', async action => {
+  it.each(['saveDraft', 'publish', 'updatePublished'] as const)('stays private after %s', async action => {
     const { state, panel, editor } = openPrivatePost()
     await flushPromises()
 
@@ -66,8 +67,7 @@ describe('a private post opened in the editor', () => {
 
     expect(state.visibility.value).toBe('private')
     expect(updatePost).toHaveBeenCalledOnce()
-    expect(updatePost).toHaveBeenCalledWith('blog', 'notes', 'members-only',
-      expect.objectContaining({ visibility: 'private' }))
+    expect(vi.mocked(updatePost).mock.calls[0]![3].visibility).toBe('private')
     panel.unmount()
   })
 })

@@ -45,6 +45,10 @@
         "null"
       ]
     },
+    "limited_editing": {
+      "description": "The reader may change only the title, the text, the publication time and\nthe draft state. A site administrator edits a blocked post of another\nauthor this way.",
+      "type": "boolean"
+    },
     "modified": {
       "description": "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
       "type": [
@@ -70,6 +74,10 @@
         "string",
         "null"
       ]
+    },
+    "schedule_blocked": {
+      "description": "`publish_at` does not publish the post. Its author is told, and a site\nadministrator who may write in its space.",
+      "type": "boolean"
     },
     "slug": {
       "type": "string"

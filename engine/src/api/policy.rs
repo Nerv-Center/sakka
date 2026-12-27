@@ -148,6 +148,12 @@ pub(crate) fn lookup(method: &Method, path: &str) -> Option<AuthLevel> {
     map().get(&format!("{method} {p}")).copied()
 }
 
+/// Whether the route saves a post from the editor.
+pub(crate) fn saves_post(method: &Method, path: &str) -> bool {
+    method == Method::PUT
+        && path.strip_prefix("/api").unwrap_or(path) == "/spaces/{space}/{category}/posts/{slug}"
+}
+
 /// What a route path parameter names, by parameter name. The shared gate and
 /// the existence walk read it, so a parameter that names a space, post or
 /// managed document is checked by one rule wherever it appears.

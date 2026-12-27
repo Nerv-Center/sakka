@@ -419,7 +419,7 @@ async fn purge_waits_for_pending_publication_work() {
     let admin = crate::test_support::writer(&p, admin_id).await;
     assert!(matches!(
         purge_retained_document(&p, admin.grant(), &first.post_id, "1").await,
-        Err(DocumentError::Invalid(reason)) if reason == "Publication work must finish before purge"
+        Err(DocumentError::PublishingInProgress)
     ));
     assert_eq!(
         get_revision(&p, &owner.reader(), &first.post_id, "1")
@@ -454,7 +454,7 @@ async fn purge_accepts_completed_never_published_removal_but_keeps_operation_unt
     .unwrap();
     assert!(matches!(
         purge_retained_document(&p, admin.grant(), &first.post_id, "1").await,
-        Err(DocumentError::Invalid(_))
+        Err(DocumentError::PublishingInProgress)
     ));
     crate::publications::start(&p, &op.id, "never-published-removal")
         .await

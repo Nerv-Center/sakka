@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { rememberMediaUrls } from '@/composables/useMediaUrls'
 import en from '@/i18n/locales/en.json'
-import BackgroundPanel, { backdropSrc, isValidBackdropHeight } from './BackgroundPanel.vue'
+import BackgroundPanel, { isValidBackdropHeight } from './BackgroundPanel.vue'
 import type { BgEffect } from './BackgroundPanel.vue'
 import { DEFAULT_BACKDROP } from '@/composables/useThemePageScope'
 import type { BackdropConfig } from '@/composables/useThemePageScope'
@@ -513,7 +514,7 @@ describe('canClear guard (min-one-active)', () => {
 // ── Backdrop editor: media thumbnail, height validation, media-picker fold ──
 //
 // Unlike the sections above (which replicate internal logic because it isn't
-// exported), backdropSrc/isValidBackdropHeight are real named exports from a
+// exported), isValidBackdropHeight is a real named export from a
 // plain <script> block in BackgroundPanel.vue — imported directly here, not
 // duplicated. The mounted tests exercise the real component wiring.
 
@@ -551,20 +552,6 @@ function mountPanel(overrides: { bgImage?: string; backdrop?: BackdropConfig | n
     },
   })
 }
-
-describe('backdropSrc (finding 3: absolute S3 URLs must not get /media/-prefixed)', () => {
-  it('prefixes /media/ onto a bare relative filename', () => {
-    expect(backdropSrc('x.png')).toBe('/media/x.png')
-  })
-
-  it('leaves an absolute https URL unchanged', () => {
-    expect(backdropSrc('https://cdn.example.com/x.png')).toBe('https://cdn.example.com/x.png')
-  })
-
-  it('leaves an already-rooted /media/ path unchanged', () => {
-    expect(backdropSrc('/media/x.png')).toBe('/media/x.png')
-  })
-})
 
 describe('Backdrop image thumbnail — mounted (finding 3)', () => {
   it('renders the thumbnail with /media/ prefix for a bare filename', () => {
@@ -664,6 +651,22 @@ describe('Media picker: single modal, routed by target (finding 15b)', () => {
     await w.vm.$nextTick()
 
     expect(w.emitted('update:bgImage')?.at(-1)).toEqual(['url(/media/wall.jpg)'])
+  })
+
+  it.each([
+    ['a public file', 'https://cdn.example/files/wall-public.jpg', 'https://cdn.example/files/wall-public.jpg'],
+    ['a private file', 'https://s3.example/bucket/wall-private.jpg?X-Amz-Expires=3600&X-Amz-Signature=abc', '/media/wall-private.jpg'],
+  ])('stores an address without a signature for a wallpaper on S3 (%s)', async (_, listed, stored) => {
+    const name = new URL(listed).pathname.split('/').pop()!
+    rememberMediaUrls([{ name, url: listed }])
+    const w = mountPanel({ backdrop: null })
+    await w.findAll('.bg-mode-btn').find(b => b.text() === 'Image')!.trigger('click')
+    await w.find('.bg-btn').trigger('click')
+    w.findComponent({ name: 'MediaPickerModal' }).vm.$emit('select', `/media/${name}`)
+    await w.vm.$nextTick()
+    expect(w.emitted('update:bgImage')?.at(-1)).toEqual([`url(${stored})`])
+    await w.setProps({ bgImage: `url(${stored})` })
+    expect(w.get('.bg-image-thumb').attributes('src')).toBe(listed)
   })
 
   it('only one modal instance ever exists, even switching target before selecting', async () => {

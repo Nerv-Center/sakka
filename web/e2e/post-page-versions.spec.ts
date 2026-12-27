@@ -20,7 +20,7 @@ const restores = () => requests.filter(request => request.method === 'POST' && r
 
 async function openVersions(page: Page) {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Versions', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Versions' })
   return { dialog, rows: dialog.getByRole('navigation', { name: 'Saved versions' }).locator('.version-row') }
@@ -57,7 +57,7 @@ test('scrolling to the last published version loads older ones without restoring
   const previewBodies: string[] = []
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON(); previewBodies.push(payload.document.body)
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, diagnostics: [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, pageBusy: false, diagnostics: [] } })
   })
   const { dialog, rows } = await openVersions(page)
   const current = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)

@@ -204,7 +204,7 @@ async fn the_management_list_shows_others_posts_by_their_publication_time() {
             .unwrap()
             .into_iter()
             .map(|post| match post {
-                ManagementPost::Legacy(row) => row.slug,
+                ManagementPost::Legacy { row, .. } => row.slug,
                 ManagementPost::Managed(summary) => summary.location.slug,
             })
             .collect();

@@ -6,6 +6,13 @@ use crate::test_fifo::assert_reads_off_runtime;
 
 const SOURCE: &[u8] = b"---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n";
 
+fn stored_title(answer: SaveAnswer) -> String {
+    match answer {
+        SaveAnswer::Stored(post) => post.info.title,
+        SaveAnswer::Changed => panic!("the post was not stored"),
+    }
+}
+
 async fn held_post(space: &str) -> (tempfile::TempDir, Arc<AppState>, std::path::PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
@@ -119,7 +126,7 @@ async fn update_reads_the_source_off_the_runtime_thread() {
     let post = assert_reads_off_runtime(&held_source(&tmp, "held-update"), SOURCE, request)
         .await
         .unwrap();
-    assert_eq!(post.title, "Updated");
+    assert_eq!(stored_title(post), "Updated");
 }
 
 #[tokio::test]
@@ -232,7 +239,7 @@ mod mirror_heads {
         let path = held_path("held-head-update");
         let request = update(State(state.clone()), Extension(user), path, headers, body);
         let post = assert_opens_off_runtime(&config, request).await.unwrap();
-        assert_eq!(post.title, "Updated");
+        assert_eq!(stored_title(post), "Updated");
         assert!(
             history_start(&state, "held-head-update", "held")
                 .await

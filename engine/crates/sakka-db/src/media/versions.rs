@@ -44,7 +44,17 @@ pub(crate) async fn ensure_in(tx: &mut Transaction<'_, Db>, filename: &str) -> R
     Ok(row.0)
 }
 
-pub(super) async fn replace(tx: &mut Transaction<'_, Db>, filename: &str) -> Result<()> {
+/// Give `filename` a new version and return the one this ends.
+pub(super) async fn replace(
+    tx: &mut Transaction<'_, Db>,
+    filename: &str,
+) -> Result<Option<String>> {
+    let ended = sqlx::query_scalar(crate::sq(
+        "SELECT version FROM media_versions WHERE filename = $1",
+    ))
+    .bind(filename)
+    .fetch_optional(&mut **tx)
+    .await?;
     sqlx::query(crate::sq(
         "INSERT INTO media_versions (filename, version) VALUES ($1, $2)
          ON CONFLICT(filename) DO UPDATE SET version = excluded.version",
@@ -53,7 +63,7 @@ pub(super) async fn replace(tx: &mut Transaction<'_, Db>, filename: &str) -> Res
     .bind(uuid::Uuid::new_v4().to_string())
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(ended)
 }
 
 pub(super) async fn lock_matches(

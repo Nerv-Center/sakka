@@ -25,6 +25,7 @@ fn request() -> CreateDocumentRequest {
         mode: crate::post_documents::SaveMode {
             kind: crate::post_documents::SaveKind::Explicit,
             edit_session: None,
+            schedule_version: None,
         },
         space: "news".into(),
         category: "articles".into(),
@@ -279,6 +280,7 @@ async fn post_documents_first_save_keeps_original_source_and_due_time() {
         SaveMode {
             kind: SaveKind::Automatic,
             edit_session: Some("later".into()),
+            schedule_version: None,
         },
         None,
     )

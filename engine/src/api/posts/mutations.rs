@@ -1,7 +1,10 @@
 //! Authenticated post creation and editing, including parent validation and indexing.
+use super::expected_state::{Sender, is_told};
+use super::publish_time::{requested_publish_at, requests_schedule, sets_time, still_to_come};
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_db::post_schedules::{forget_refusal_in, refused_schedule_at, set_scheduled_by_in};
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -10,17 +13,6 @@ fn validate_publication_date(value: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
-}
-
-/// The publication time a request sets: none for an empty value, else a time
-/// the content parser accepts. Text it refuses would hide the post until fixed.
-fn requested_publish_at(value: &str) -> Result<Option<String>, ApiError> {
-    if sakka_content::content::publish_at::is_invalid(value) {
-        return Err(ApiError::bad_request(
-            sakka_content::content::publish_at::INVALID_PUBLISH_AT,
-        ));
-    }
-    Ok(Some(value.to_owned()).filter(|value| !value.is_empty()))
 }
 
 /// The visibility a request asks for: exactly `public`, `unlisted` or `private`.
@@ -256,6 +248,14 @@ pub async fn create(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
+        if sets_time(None, &fm) {
+            let location = sakka_db::post_documents::PostLocation {
+                space: space.clone(),
+                category: category.clone(),
+                slug: slug.clone(),
+            };
+            set_scheduled_by_in(&mut tx, &location, auth_user.account_id()).await?;
+        }
         sakka_db::audit::log_in(
             &mut tx,
             auth_user.account_id(),
@@ -322,22 +322,26 @@ pub async fn update(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
     Json(payload): Json<UpdatePost>,
-) -> Result<Json<PostInfo>, ApiError> {
+) -> Result<SaveAnswer, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
+        let reschedules = requests_schedule(&payload)?;
         let record =
             match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug)
                 .await?
             {
                 managed::LegacyTarget::File => None,
+                managed::LegacyTarget::Record { .. } if reschedules => {
+                    return Err(super::record_edits::open_in_editor());
+                }
                 managed::LegacyTarget::Record {
                     document,
                     live: false,
                 } => {
                     return super::record_edits::save_draft(
-                        &state, &auth_user, &headers, *document, &payload,
+                        &state, &auth_user, &headers, *document, payload,
                     )
                     .await;
                 }
@@ -349,6 +353,21 @@ pub async fn update(
 
         let author_id =
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+        // No other edit runs beside this one, so what they may open now holds until
+        // the edit is stored. The post may have changed while this one waited.
+        let access = if author_id == Some(auth_user.id) {
+            Some(crate::api::access::PostAccess::Author)
+        } else {
+            crate::api::access::require_post_in_view(
+                &state,
+                &auth_user,
+                &space,
+                &category,
+                &slug,
+                crate::api::access::Purpose::Edit,
+            )
+            .await?
+        };
         require_owner_or_admin(&auth_user, author_id)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
 
@@ -360,6 +379,9 @@ pub async fn update(
             .join(format!("{}.typ", slug));
 
         if !path.exists() {
+            if let Some(document) = &record {
+                managed::refuse_off_site(&state, &document.post_id).await?;
+            }
             return Err(ApiError::not_found(format!(
                 "Post not found: {}/{}/{}",
                 space, category, slug
@@ -386,6 +408,29 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
+        let location = sakka_db::post_documents::PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
+        let sender = Sender {
+            user: auth_user.id,
+            access,
+        };
+        // Before the limits below, which would name another reason for a change
+        // that somebody else made.
+        if !payload
+            .expects(&mut *state.pool.acquire().await?, sender, &location, &fm)
+            .await?
+        {
+            return Ok(SaveAnswer::Changed);
+        }
+        let payload = payload.without_expected();
+        if access == Some(crate::api::access::PostAccess::Blocked)
+            && (requested_slug(&payload, &slug)? != slug || changes_other_fields(&fm, &payload)?)
+        {
+            return Err(ApiError::forbidden("Post author access required"));
+        }
         crate::api::access::require_cover_allowed(
             &state,
             &auth_user,
@@ -397,11 +442,27 @@ pub async fn update(
                 .filter(|cover| Some(*cover) != fm.cover.as_deref()),
         )
         .await?;
-        let was_publicly_readable = !fm.draft
-            && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
-
+        if fm.draft
+            && let Some(document) = &record
+        {
+            super::record_edits::refuse_schedule_change(document, &payload)?;
+        }
+        let previous = fm.clone();
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
+        if reschedules && fm.draft {
+            return Err(ApiError::bad_request("A draft cannot be scheduled."));
+        }
+        // A blocked post that was made a draft in its file keeps its time and
+        // stays blocked when the draft is turned off before that time.
+        if payload.publish_at.is_none()
+            && changes.contains(&"publish")
+            && still_to_come(previous.publish_at.as_deref())
+            && refused_schedule_at(&state.pool, &location)
+                .await?
+                .refuses(&location, previous.publish_at.as_deref())
+        {
+            fm.publish_at.clone_from(&previous.publish_at);
+        }
         let new_slug = requested_slug(&payload, &slug)?;
         // The site build leaves out a post whose address breaks the identifier
         // rule, so publishing it would report success for a page never built.
@@ -441,13 +502,6 @@ pub async fn update(
             )
             .await?;
         }
-        let loses_public_readability = was_publicly_readable
-            && (fm.draft
-                || !fm.visibility.is_readable_without_grant()
-                || sakka_content::content::publish_at::hidden_by_publish_at(
-                    fm.publish_at.as_deref(),
-                ));
-
         // Use proper TOML serialization (prevents injection)
         let codename = sakka_db::spaces::get(&state.pool, &space)
             .await?
@@ -469,7 +523,8 @@ pub async fn update(
             .join(&space)
             .join(&category);
 
-        let is_publishing = changes.contains(&"publish");
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("post-save", &auth_user.username).await;
         let mut tx = crate::api::begin_content_write(
             &state.pool,
             &headers,
@@ -479,9 +534,24 @@ pub async fn update(
             Some((&category, &slug)),
         )
         .await?;
+        // The scheduler or a loss of access may have changed the post since.
+        if payload.expected_state.is_some() {
+            let (stored, _) = parse_frontmatter(&tokio::fs::read_to_string(&path).await?)?;
+            if !payload.expects(&mut tx, sender, &location, &stored).await? {
+                return Ok(SaveAnswer::Changed);
+            }
+        }
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
+        let loses_public_readability = record.is_none()
+            && !sakka_db::publications::posts::publicly_readable(&fm)
+            && sakka_db::publications::posts::released_in(&mut tx, &location, &previous)
+                .await
+                .map_err(managed::record_write_error)?;
+        let was_refused = refused_schedule_at(&mut *tx, &location)
+            .await?
+            .refuses(&location, previous.publish_at.as_deref());
         let final_path = if new_slug != slug {
             let new_path = cat_dir.join(format!("{new_slug}.typ"));
             if new_path.exists() {
@@ -499,12 +569,8 @@ pub async fn update(
             changes.push("slug");
             new_path
         } else if record.is_some() {
-            let location = sakka_db::post_documents::PostLocation {
-                space: space.clone(),
-                category: category.clone(),
-                slug: slug.clone(),
-            };
-            managed::record_request_edit_in(&mut tx, &location, &content, &auth_user).await?;
+            managed::record_request_edit_in(&state, &mut tx, &location, &content, &auth_user)
+                .await?;
             path.clone()
         } else {
             sakka_db::posts::upsert_in(
@@ -523,9 +589,29 @@ pub async fn update(
             sakka_db::posts::file_mtime_ms(&final_path)?,
         )
         .await?;
-        if record.is_none() && loses_public_readability {
+        if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
+        let saved_at = sakka_db::post_documents::PostLocation {
+            slug: new_slug.clone(),
+            ..location
+        };
+        // Without the block an administrator could not find the draft again.
+        let drafts = changes.contains(&"unpublish")
+            && access != Some(crate::api::access::PostAccess::Blocked);
+        if drafts || reschedules {
+            forget_refusal_in(&mut tx, &saved_at).await?;
+        }
+        if reschedules || sets_time(Some(&previous), &fm) {
+            set_scheduled_by_in(&mut tx, &saved_at, auth_user.account_id()).await?;
+        }
+        // A blocked post is not public and never becomes so by itself, so the
+        // edit that ends the block publishes it, as turning the draft off does.
+        let is_publishing = !fm.draft
+            && (previous.draft || was_refused)
+            && !refused_schedule_at(&mut *tx, &saved_at)
+                .await?
+                .refuses(&saved_at, fm.publish_at.as_deref());
         if is_publishing {
             sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
                 .await?;
@@ -547,6 +633,7 @@ pub async fn update(
             None,
         )
         .await?;
+        let schedule_blocked = is_told(&mut tx, sender, &saved_at, &fm).await?;
         operation.finish(tx.commit().await).await?;
 
         record_contributor(&state, &auth_user, &space, &category, &new_slug).await;
@@ -561,16 +648,7 @@ pub async fn update(
 
         {
             let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
-            let msg = if is_publishing {
-                append_note(format!("Publish {}", new_slug))
-            } else {
-                let subject = if changes.is_empty() {
-                    format!("Touch {}", new_slug)
-                } else {
-                    format!("Update {}: {}", new_slug, changes.join(", "))
-                };
-                append_note(subject)
-            };
+            let msg = append_note(edit_subject(&new_slug, is_publishing, &changes));
             crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
         }
 
@@ -608,9 +686,31 @@ pub async fn update(
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         info.modified = read_post_mtime(&final_path);
-        Ok(Json(info))
+        Ok(SaveAnswer::stored(info, schedule_blocked))
     })
     .await
+}
+
+/// The first line of the git commit of an edit. A draft turned off without
+/// publishing the post is a change of its `draft` field.
+fn edit_subject(slug: &str, publishes: bool, changes: &[&str]) -> String {
+    if publishes {
+        return format!("Publish {slug}");
+    }
+    if changes.is_empty() {
+        return format!("Touch {slug}");
+    }
+    let changes: Vec<_> = changes
+        .iter()
+        .map(|change| {
+            if *change == "publish" {
+                "draft"
+            } else {
+                *change
+            }
+        })
+        .collect();
+    format!("Update {slug}: {}", changes.join(", "))
 }
 
 pub(crate) async fn record_contributor(
@@ -778,17 +878,46 @@ pub(super) fn apply_update(
         fm.cover = new_val;
     }
 
-    // Publishing clears stale publish_at — but not if a new schedule was
-    // explicitly set in the same request (draft → scheduled transition).
-    if payload.draft == Some(false)
-        && !fm.draft
-        && fm.publish_at.is_some()
-        && changes.contains(&"publish")
-        && !changes.contains(&"schedule")
-    {
+    // Publishing clears a stale time, but not one the request schedules the
+    // draft for: a new one, or the stored one while it is still to come.
+    let schedules = changes.contains(&"schedule")
+        || payload.publish_at.is_some() && still_to_come(fm.publish_at.as_deref());
+    if changes.contains(&"publish") && !schedules {
         fm.publish_at = None;
     }
     Ok(changes)
+}
+
+/// Whether `payload` changes more of the post than its text, title, publication
+/// time and draft state. These are what an administrator may change while the
+/// schedule of the post is blocked; the editor sends all fields with each save.
+fn changes_other_fields(stored: &Frontmatter, payload: &UpdatePost) -> Result<bool, ApiError> {
+    let mut requested = stored.clone();
+    apply_update(&mut requested, &mut String::new(), payload)?;
+    Ok(other_fields(stored)? != other_fields(&requested)?)
+}
+
+/// The fields of a post but its title, publication time and draft state. An
+/// empty text field is the same as none.
+fn other_fields(fm: &Frontmatter) -> Result<String, ApiError> {
+    let mut fm = fm.clone();
+    fm.title.clear();
+    fm.publish_at = None;
+    fm.draft = false;
+    for field in [
+        &mut fm.summary,
+        &mut fm.byline,
+        &mut fm.parent_category,
+        &mut fm.parent_slug,
+        &mut fm.license,
+        &mut fm.cover,
+    ] {
+        *field = field
+            .take()
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+    }
+    Ok(serialize_post(&fm, "")?)
 }
 
 /// The slug an update leaves the post at. Only a changed slug must pass the
@@ -823,4 +952,27 @@ fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
         ));
     }
     Ok(Some(value.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_subject;
+
+    #[test]
+    fn the_commit_of_an_edit_names_a_draft_turned_off_without_publishing() {
+        for (publishes, changes, subject) in [
+            (true, vec!["publish"], "Publish entry"),
+            (true, vec!["schedule"], "Publish entry"),
+            (false, vec!["publish"], "Update entry: draft"),
+            (
+                false,
+                vec!["title", "publish"],
+                "Update entry: title, draft",
+            ),
+            (false, vec!["unpublish"], "Update entry: unpublish"),
+            (false, vec![], "Touch entry"),
+        ] {
+            assert_eq!(edit_subject("entry", publishes, &changes), subject);
+        }
+    }
 }

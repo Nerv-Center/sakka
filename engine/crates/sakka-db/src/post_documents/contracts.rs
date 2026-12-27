@@ -84,6 +84,11 @@ pub enum SaveKind {
 pub struct SaveMode {
     pub kind: SaveKind,
     pub edit_session: Option<String>,
+    /// The version of the schedule the writer saw. An explicit save moves only that
+    /// schedule to the new revision, so text never joins a schedule its writer does not know.
+    /// Left out of the serialized mode when absent, because save receipts hash that form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_version: Option<String>,
 }
 #[derive(Debug)]
 pub enum DocumentError {
@@ -97,6 +102,14 @@ pub enum DocumentError {
     LiveChanged,
     NotPublished,
     PublishingInProgress,
+    /// As many publications of any post wait as the queue takes.
+    QueueFull,
+    /// A file that the post names is getting a new name, so its texts still have the old one.
+    FileBeingRenamed,
+    /// The post has left the site, but its live copy still says that it is public.
+    Withdrawn,
+    /// A publication started or ended after the request had read the post.
+    PublicationChanged,
     CrossSpaceMove,
     UnsupportedSource(String),
     /// A first save names an address another post already uses. Unlike
@@ -138,10 +151,14 @@ impl std::fmt::Display for DocumentError {
             Self::Expired => "Source snapshot expired",
             Self::SourceChanged => "Source configuration changed",
             Self::Conflict => "Document changed",
+            Self::QueueFull => "Too many posts are waiting to be published",
             Self::FileChanged => "File changed",
             Self::LiveChanged => "Live copy changed",
             Self::NotPublished => "Post is not published",
             Self::PublishingInProgress => "Publication is in progress",
+            Self::FileBeingRenamed => "A file in this post is being renamed",
+            Self::Withdrawn => "Post was taken off the site",
+            Self::PublicationChanged => "Publication changed",
             Self::CrossSpaceMove => "Cannot move a post across spaces",
             Self::UnsupportedSource(message) => message,
             Self::AddressInUse => "Address already in use",

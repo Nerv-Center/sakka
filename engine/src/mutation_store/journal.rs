@@ -221,6 +221,31 @@ impl Journal {
         })
     }
 
+    /// Remove `path` only while it is a regular file holding `expected`, the
+    /// bytes the caller checked. `false` leaves anything else in place.
+    pub(crate) fn remove_if_holds(&mut self, path: &Path, expected: &[u8]) -> Result<bool> {
+        let name = relative(path)?;
+        let full = checked(&self.project, &name)?;
+        if !ordinary(&full)?.is_some_and(|metadata| metadata.is_file()) {
+            return Ok(false);
+        }
+        // Recorded before the comparison, so that the action refuses a file that
+        // is saved after it.
+        let Some(before) = state(&full)? else {
+            return Ok(false);
+        };
+        if before.directory() || fs::read(&full)? != expected {
+            return Ok(false);
+        }
+        let backup = self.reserve()?;
+        self.apply(Action::Remove {
+            path: name,
+            before,
+            backup,
+        })?;
+        Ok(true)
+    }
+
     pub(crate) fn mkdir(&mut self, path: &Path) -> Result<()> {
         self.writable()?;
         let name = relative(path)?;

@@ -24,6 +24,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import MediaImage from '@/components/ui/MediaImage.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { resolveLicense } from '@/editor/resolveLicense'
@@ -55,13 +56,65 @@ const spaceDefaultVisibility = ref('')
 const spaceDefaultLicense = ref('')
 const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
-const instanceBackend = ref('')
+const s3Backends = ref<string[]>([])
+// The storage of an upload into a space without its own, by the space's visibility. Null when it is unavailable.
+const uploadBackend = ref<string | null>(null)
+const privateUploadBackend = ref<string | null>(null)
 const spaceGitRemote = ref('')
 const gitRemotes = ref<GitRemoteInfo[]>([])
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceType.value,
-  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value, spaceGitRemote.value,
-])
+// The theme is assigned on the Themes page.
+const formSettings = () => ({
+  name: spaceName.value,
+  description: spaceDescription.value,
+  space_type: spaceType.value,
+  visibility: spaceVisibility.value,
+  default_visibility: spaceDefaultVisibility.value,
+  default_license: spaceDefaultLicense.value,
+  backend_name: spaceBackendName.value,
+  git_remote: spaceGitRemote.value,
+})
+let savedSettings = formSettings()
+// Picking Private takes S3 out of the storage field, so that a private space
+// gets S3 only when somebody picks it there afterwards. This keeps what the
+// field held, while that stands.
+let storageBeforePrivate: string | null = null
+let storagePickedSincePrivate = false
+
+function handleVisibilityPicked() {
+  storagePickedSincePrivate = false
+  if (spaceVisibility.value !== 'private') {
+    if (storageBeforePrivate !== null) spaceBackendName.value = storageBeforePrivate
+    storageBeforePrivate = null
+    return
+  }
+  if (savedSettings.visibility !== 'private' && s3Backends.value.includes(spaceBackendName.value)) {
+    storageBeforePrivate = spaceBackendName.value
+    spaceBackendName.value = s3Backends.value.includes(savedSettings.backend_name)
+      ? ''
+      : savedSettings.backend_name
+  }
+}
+
+function handleStoragePicked() {
+  storagePickedSincePrivate = true
+  storageBeforePrivate = null
+}
+
+function fillForm(data: SpaceInfo) {
+  space.value = data
+  spaceName.value = data.name
+  spaceDescription.value = data.description ?? ''
+  spaceType.value = data.space_type ?? 'blog'
+  spaceVisibility.value = data.visibility ?? 'public'
+  spaceDefaultVisibility.value = data.default_visibility ?? ''
+  spaceDefaultLicense.value = data.default_license ?? ''
+  spaceBackendName.value = data.backend_name ?? ''
+  spaceGitRemote.value = data.git_remote ?? ''
+  storageBeforePrivate = null
+  storagePickedSincePrivate = false
+  savedSettings = formSettings()
+}
+const { isDirty, takeSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -170,27 +223,21 @@ const { loading } = usePageLoad(async () => {
     listMediaBackends(),
     listGitRemotes(),
   ])
-  space.value = spaceData
-  spaceName.value = spaceData.name
-  spaceDescription.value = spaceData.description ?? ''
   // Load theme assignment for this space
   const assigns = await getThemeAssignments()
   const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${slug}`)
   spaceTheme.value = spaceAssign ? spaceAssign[1] : ''
-  spaceType.value = spaceData.space_type ?? 'blog'
-  spaceVisibility.value = spaceData.visibility ?? 'public'
-  spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
-  spaceDefaultLicense.value = spaceData.default_license ?? ''
-  spaceBackendName.value = spaceData.backend_name ?? ''
-  spaceGitRemote.value = spaceData.git_remote ?? ''
   availableBackends.value = backends.backends
-  instanceBackend.value = backends.default_backend
+  s3Backends.value = backends.s3_backends
+  uploadBackend.value = backends.upload_backend
+  privateUploadBackend.value = backends.private_upload_backend
   gitRemotes.value = remotes
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
   categories.value = cats
   allSpaces.value = spaces
+  fillForm(spaceData)
   takeSnapshot()
 }, error)
 
@@ -205,27 +252,37 @@ const themeEditorUrl = computed(() => {
   return `/themes/${theme}`
 })
 
+function storageLabel(name: string): string {
+  return s3Backends.value.includes(name) ? t('settings.mediaSettings.migration.s3Name', { name }) : name
+}
+const defaultStorageLabel = computed(() => {
+  const name = spaceVisibility.value === 'private' ? privateUploadBackend.value : uploadBackend.value
+  return name === null
+    ? t('pages.spaceEditorPage.backendOptionSiteDefaultUnnamed')
+    : t('pages.spaceEditorPage.backendOptionSiteDefault', { value: storageLabel(name) })
+})
 const backendOptions = computed(() => [
-  { name: t('pages.spaceEditorPage.backendOptionSiteDefault', { value: instanceBackend.value }), slug: '' },
-  ...availableBackends.value.map(b => ({ name: b, slug: b })),
+  { name: defaultStorageLabel.value, slug: '' },
+  ...availableBackends.value.map(b => ({ name: storageLabel(b), slug: b })),
 ])
 
 function saveSpace() {
   save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
-    // here must not clobber them.
-    space.value = await updateSpace(slug, {
-      name: spaceName.value,
-      description: spaceDescription.value || undefined,
-      // theme assignment managed on Themes page
-      space_type: spaceType.value,
-      visibility: spaceVisibility.value,
-      default_visibility: spaceDefaultVisibility.value || undefined,
-      default_license: spaceDefaultLicense.value || undefined,
-      backend_name: spaceBackendName.value || undefined,
-      git_remote: spaceGitRemote.value || undefined,
-    })
+    // here must not clobber them. A setting is sent only when it was changed
+    // here, so that a change made elsewhere stays. An empty text clears it.
+    const settings = formSettings()
+    const changed = new Set((Object.keys(settings) as (keyof typeof settings)[])
+      .filter(key => settings[key] !== savedSettings[key]))
+    // The server takes a remote storage off a space made private and logs it,
+    // unless the save names one. So a storage picked here is named, also when
+    // it is the saved one, and the removal of S3 is left to the server.
+    if (settings.visibility === 'private' && savedSettings.visibility !== 'private') {
+      if (storagePickedSincePrivate) changed.add('backend_name')
+      else if (storageBeforePrivate !== null) changed.delete('backend_name')
+    }
+    fillForm(await updateSpace(slug, Object.fromEntries([...changed].map(key => [key, settings[key]]))))
     takeSnapshot()
   })
 }
@@ -408,6 +465,7 @@ async function handleDeleteCategory(
               <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelSpaceVisibility') }}</label>
               <select
                 v-model="spaceVisibility"
+                @change="handleVisibilityPicked"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
                 <option value="public">{{ t('pages.spaceEditorPage.visibilityPublic') }}</option>
@@ -443,9 +501,9 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionMedia') }}</h3>
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.backendOptionSiteDefault', { value: instanceBackend })" :clearable="false" pinned="" />
-            <p class="text-xs text-admin-muted mt-1">
-              {{ t('pages.spaceEditorPage.mediaBackendHint') }}
+            <SearchSelect v-model="spaceBackendName" @update:model-value="handleStoragePicked" :options="backendOptions" :placeholder="defaultStorageLabel" :clearable="false" pinned="" />
+            <p v-if="spaceVisibility === 'private' && s3Backends.includes(spaceBackendName)" class="text-xs text-admin-warning-text mt-1">
+              {{ t('pages.spaceEditorPage.privateToS3Warning') }}
             </p>
           </div>
         </SectionCard>
@@ -546,7 +604,7 @@ async function handleDeleteCategory(
                   :title="t('pages.spaceEditorPage.titleSetIcon')"
                   @click="openIconPicker(cat)"
                 >
-                  <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
+                  <MediaImage v-if="cat.icon" :src="cat.icon" alt="" class="cat-icon-preview" />
                   <div v-else class="i-carbon-image text-xs text-admin-muted"></div>
                 </button>
                 <button
@@ -681,6 +739,7 @@ async function handleDeleteCategory(
   <!-- Category icon picker -->
   <MediaPickerModal
     v-if="iconPickerCatSlug"
+    :upload-space="slug"
     @select="handleIconSelect"
     @close="iconPickerCatSlug = null"
   />

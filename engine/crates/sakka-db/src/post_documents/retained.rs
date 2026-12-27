@@ -64,9 +64,7 @@ pub async fn purge_retained_document(
         return Err(DocumentError::Conflict);
     }
     if publishing_in(&mut tx, post).await? {
-        return Err(DocumentError::Invalid(
-            "Publication work must finish before purge".into(),
-        ));
+        return Err(DocumentError::PublishingInProgress);
     }
     for (table, reason) in [
         (

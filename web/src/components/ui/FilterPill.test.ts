@@ -9,8 +9,7 @@ describe('FilterPill', () => {
     ['accent', ['bg-admin-accent-soft', 'text-admin-accent-text']],
     ['included', ['bg-admin-success-soft', 'text-admin-success-text', 'ring-admin-success-border']],
     ['excluded', ['bg-admin-danger-soft', 'text-admin-danger-text', 'ring-admin-danger-border']],
-    ['draft', ['bg-admin-warning-soft', 'text-admin-warning-text', 'ring-admin-warning-border']],
-    ['published', ['bg-admin-success-soft', 'text-admin-success-text', 'ring-admin-success-border']],
+    ['warning', ['bg-admin-warning-soft', 'text-admin-warning-text', 'ring-admin-warning-border']],
     ['scheduled', ['filter-pill--scheduled']],
   ] as const)('draws the %s colour with admin fill and text classes', (color, classes) => {
     const pill = mount(FilterPill, { props: { color }, slots: { default: 'travel' } })

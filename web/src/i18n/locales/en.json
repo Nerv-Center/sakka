@@ -20,6 +20,14 @@
     "disabled": "Disabled"
   },
   "editor": {
+    "publishedMeanwhile": "This article has been published in the meantime.",
+    "publishedNotScheduled": "This article has been published in the meantime and was not scheduled.",
+    "publishedNotRenamed": "This article has been published in the meantime and its slug was not renamed.",
+    "changedMeanwhile": "The post has changed in the meantime.",
+    "notPublishedMeanwhile": "The post has changed in the meantime and was not published.",
+    "notScheduledMeanwhile": "The post has changed in the meantime and was not scheduled.",
+    "notRenamedMeanwhile": "The post has changed in the meantime and its slug was not renamed.",
+    "changesNotSaved": "Your changes are not saved yet.",
     "rail": {
       "back": "Back",
       "preview": "Toggle preview",
@@ -1013,6 +1021,13 @@
           "appearance": "Appearance",
           "access": "Access",
           "publishing": "Publishing"
+        },
+        "makePrivate": {
+          "title": "Make this space private?",
+          "confirm": "Make private",
+          "newFilesLocal": "New files will go to local storage.",
+          "uploadsRefused": "Nobody can upload files here until an administrator adds local storage.",
+          "s3Files": "{count} file already in this space can still be opened by anyone with the link. | {count} files already in this space can still be opened by anyone with the link."
         }
       }
     },
@@ -1583,6 +1598,12 @@
         "defaultLabel": "Default for uploads",
         "makeDefault": "Make default",
         "savingDefault": "Saving…",
+        "defaultConfirmTitle": "Change default storage",
+        "defaultPublic": "New uploads can be opened by anyone on the internet with the link.",
+        "defaultPrivateKept": "Private spaces are not affected.",
+        "defaultPrivateBlocked": "Private spaces can't upload without local storage.",
+        "s3Label": "S3 storage",
+        "localLabel": "Local storage",
         "unsavedChanges": "Unsaved changes",
         "pauseUploadsWarning": "Saving will pause uploads to {name} until Sakka restarts.",
         "defaultUnavailable": "Default storage is unavailable. Choose a replacement or restore the default and restart Sakka.",
@@ -1615,7 +1636,6 @@
         "add": "Add",
         "cancel": "Cancel",
         "removeConfirmTitle": "Remove backend",
-        "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
         "removedLabel": "removed",
         "required": "Required"
       },
@@ -1625,6 +1645,8 @@
         "toLabel": "To",
         "sourcePlaceholder": "Source backend",
         "destPlaceholder": "Destination backend",
+        "s3Name": "{name} (S3)",
+        "s3Warning": "Private files can be opened by anyone on the internet with the link.",
         "deleteSourceLabel": "Delete from source after transfer",
         "preview": "Preview",
         "migrate": "Migrate",
@@ -3094,11 +3116,9 @@
       "splitLocked": "Split locked",
       "splitDragHint": "Drag to resize, double-click to reset",
       "dropToUpload": "Drop to upload & insert",
-      "publishSettingsTitle": "Publish settings",
       "licenseTitle": "License",
       "coverImageTitle": "Cover image",
-      "renameSlugPrompt": "Rename slug:",
-      "deleteConfirm": "Delete this post? It moves to trash."
+      "renameSlugPrompt": "Rename slug:"
     },
     "themeEditorPage": {
       "loading": "Loading...",
@@ -3131,7 +3151,7 @@
       "placeholderSiteDefault": "Instance default ({value})",
       "sectionMedia": "Media",
       "labelStorageBackend": "Storage backend",
-      "mediaBackendHint": "Requires a site rebuild to take effect.",
+      "privateToS3Warning": "These files can be opened by anyone on the internet with the link.",
       "sectionGitRemote": "Git remote",
       "labelPushContentTo": "Push content to",
       "gitRemoteNone": "None (local only)",
@@ -3164,7 +3184,8 @@
       "deleteCategoryEmptyMsg": "This category is empty. It will be permanently deleted.",
       "delete": "Delete",
       "themeOptionSiteDefault": "Instance default ({value})",
-      "backendOptionSiteDefault": "Instance default ({value})"
+      "backendOptionSiteDefault": "Instance default ({value})",
+      "backendOptionSiteDefaultUnnamed": "Instance default"
     },
     "remixEditorPage": {
       "topBarTitle": "Remix: {filename}",

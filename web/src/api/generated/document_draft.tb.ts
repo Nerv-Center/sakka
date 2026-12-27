@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type DocumentDraft = Static<typeof DocumentDraft>;
-export const DocumentDraft = /* @__PURE__ */ (() => (Type.Object(
+export const DocumentDraft = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     body: Type.String({ description: "Exact raw Typst body." }),
     frontmatter: Type.Object(
@@ -387,4 +387,5 @@ export const DocumentDraft = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "DocumentDraft",
   }
-)))();
+))
+})();

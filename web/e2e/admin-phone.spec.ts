@@ -14,7 +14,7 @@ test('the Posts list status badges stay inside their row on a phone', async ({ p
     await page.goto('/_kanri/posts')
     const row = page.getByRole('row').filter({ hasText: title })
     const cell = row.locator('.status-cell')
-    const badges = [cell.locator('.badge--published'), cell.locator('.badge--draft', { hasText: 'Changes not published' })]
+    const badges = [cell.locator('.badge--published'), cell.locator('.badge--warning', { hasText: 'Changes not published' })]
     await expect(badges[1]!).toBeVisible()
     await expect(cell.getByRole('button')).toHaveCount(0)
     // The row is wider than the column the badges sit in, so each badge is measured against its own cell.

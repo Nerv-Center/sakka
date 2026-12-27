@@ -2,7 +2,7 @@
 //! SQLite writes begin immediate and hold no row locks, so these tests need PostgreSQL.
 use super::write_paths::*;
 use super::*;
-use std::time::Duration;
+use crate::test_support::wait_until_blocked_by;
 
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 const FOREIGN_KEY_VIOLATION: &str = "23503";
@@ -24,25 +24,6 @@ async fn hold_news(p: &crate::Pool) -> SpaceHolder {
         .unwrap()
         .unwrap();
     SpaceHolder { tx, pid }
-}
-
-/// Wait until a transaction on this test's pool is blocked by `holder`.
-async fn wait_until_blocked_by(p: &crate::Pool, holder: i32) {
-    tokio::time::timeout(crate::test_support::HANG_LIMIT, async {
-        loop {
-            let blocked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name=current_setting('application_name') AND $1=ANY(pg_blocking_pids(pid)))")
-                .bind(holder)
-                .fetch_one(p)
-                .await
-                .unwrap();
-            if blocked {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("The writer never waited for the holder's row lock");
 }
 
 /// Whether a row exists and another transaction holds it, from a `FOR UPDATE NOWAIT` read.
@@ -113,7 +94,7 @@ fn spawn_write(
 async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
     let (p, owner) = fixture().await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();
-    crate::post_schedules::schedule_post(
+    let schedule = crate::post_schedules::schedule_post(
         &p,
         owner.grant(),
         &first.post_id,
@@ -137,12 +118,17 @@ async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
     document.body = "Explicit text while the tick holds its schedule".into();
     let result = tokio::time::timeout(
         crate::test_support::HANG_LIMIT,
-        save_document(
+        save_document_once(
             &p,
             owner.grant(),
             &first.post_id,
             &first.draft_revision,
+            &uuid::Uuid::new_v4().to_string(),
             document.clone(),
+            SaveMode {
+                schedule_version: Some(schedule.version),
+                ..SaveMode::default()
+            },
             None,
         ),
     )

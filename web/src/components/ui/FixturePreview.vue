@@ -16,6 +16,7 @@ import PreviewViewport from './PreviewViewport.vue'
 import PreviewStatus from './PreviewStatus.vue'
 
 import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
+import { mediaDisplayUrl } from '@/composables/useMediaUrls'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 
 export interface BgEffectConfig {
@@ -146,7 +147,10 @@ function decoFingerprint(layers: DecorationLayer[]): string {
   return layers.map(l => `${l.id}:${l.placement}:${l.url}:${l.visible}`).join('|')
 }
 
-watch(() => props.decoLayers, (layers) => {
+// The layers with the addresses that show their files here.
+const shownDecoLayers = computed(() => props.decoLayers.map(layer => ({ ...layer, url: mediaDisplayUrl(layer.url) })))
+
+watch(shownDecoLayers, (layers) => {
   const fp = decoFingerprint(layers)
   if (fp !== prevDecoFingerprint) {
     prevDecoFingerprint = fp
@@ -154,7 +158,7 @@ watch(() => props.decoLayers, (layers) => {
   } else {
     injectDecoStyles()
   }
-}, { deep: true })
+})
 
 // --- CSS-only changes → inject into live iframe (no rebuild, no flash) ---
 watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
@@ -218,7 +222,7 @@ function injectBgStyle() {
 
 /** Inject decoration layer styles into the live front iframe without rebuilding. */
 function injectDecoStyles() {
-  const decorations = domDecoLayers(props.decoLayers).map((layer, i) => {
+  const decorations = domDecoLayers(shownDecoLayers.value).map((layer, i) => {
     const styles: Record<string, string> = {
       'z-index': String(i), opacity: String((layer.opacity ?? 100) / 100),
       'mix-blend-mode': layer.blend || 'normal',
@@ -392,7 +396,7 @@ function buildPageBgStyle(): string {
 function buildDecoLayersHTML(): string {
   if (!props.decoLayers || props.decoLayers.length === 0) return ''
 
-  const layerDivs = domDecoLayers(props.decoLayers)
+  const layerDivs = domDecoLayers(shownDecoLayers.value)
     .map((layer, i) => {
       const vis = `data-deco-vis="${layer.visibility || 'both'}"`
       const url = layer.url

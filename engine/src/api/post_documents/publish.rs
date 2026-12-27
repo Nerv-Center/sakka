@@ -2,7 +2,11 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError, reader, writer},
+        post_documents::{
+            PrivateJson,
+            errors::{AuthoringError, refuse_action},
+            reader, writer,
+        },
     },
     serve::AppState,
 };
@@ -33,6 +37,9 @@ pub(crate) async fn publish_post(
     let user = user.clone();
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
+        let publishing = state.media_renames.publishing().await;
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("publish-admission", &user.username).await;
         let operation = sakka_db::publications::posts::enqueue_post_with(
             &state.pool,
             credential.actor(),
@@ -46,9 +53,12 @@ pub(crate) async fn publish_post(
                     action: sakka_db::audit::actions::POST_PUBLISH,
                     detail: None,
                 }),
+                renaming: publishing.names(),
             },
         )
-        .await?;
+        .await
+        .map_err(|error| refuse_action(&state.build_queue, error))?;
+        drop(publishing);
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }

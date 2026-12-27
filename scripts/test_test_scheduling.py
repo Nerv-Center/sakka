@@ -130,14 +130,16 @@ class TestScheduling(unittest.TestCase):
             (fixture / "src").mkdir()
             (fixture / "examples").mkdir()
             (fixture / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n',
+                '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n'
+                '[features]\ns3 = []\n',
                 encoding="utf-8")
             (fixture / "Cargo.lock").write_text(
                 'version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n\n'
                 '[[package]]\nname = "sakka-media"\nversion = "0.0.0"\n',
                 encoding="utf-8")
-            # An engine run without a part ends with sakka-media's s3 tests;
-            # this member has none, so the records hold only sakka's tests.
+            # An engine run without a part ends with the tests that need the s3
+            # feature; neither package here has any, so the records hold only
+            # the tests every build has.
             (fixture / "media/src").mkdir(parents=True)
             (fixture / "media/Cargo.toml").write_text(
                 '[package]\nname = "sakka-media"\nversion = "0.0.0"\nedition = "2024"\n\n[features]\ns3 = []\n',

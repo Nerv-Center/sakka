@@ -71,12 +71,22 @@ describe('MediaConfigResponse', () => {
     default_backend: 'local',
     selected_upload_backend: 'local',
     upload_default: null,
+    private_upload_default: null,
+    private_upload_default_with_s3: null,
     backends: [backend],
     s3_available: false,
     restart_required: ['local'],
   }
   it('requires an effective upload default field even when no backend is available', () => {
     const { upload_default: _u, ...drifted } = valid
+    expect(Value.Check(MediaConfigResponse, drifted)).toBe(false)
+  })
+  it('requires the private upload default even when there is none', () => {
+    const { private_upload_default: _p, ...drifted } = valid
+    expect(Value.Check(MediaConfigResponse, drifted)).toBe(false)
+  })
+  it('requires the private upload default under an S3 default even when there is none', () => {
+    const { private_upload_default_with_s3: _p, ...drifted } = valid
     expect(Value.Check(MediaConfigResponse, drifted)).toBe(false)
   })
   it('requires each backend to report upload availability', () => {

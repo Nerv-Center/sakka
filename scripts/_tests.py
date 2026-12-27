@@ -31,11 +31,11 @@ part, from its build. In the postgres scope --database-tests builds and runs
 only the database tests; CI runs them beside --no-bin-tests, each step in its
 own target directory.
 
-The engine scope also runs sakka-media's tests with its s3 feature, which
-the workspace build leaves off: in a run without a part, and with
---bin-tests other or all. Codeberg's test-engine step runs --no-bin-tests,
-so Codeberg never compiles that build; the local release check and GitHub
-run it with --bin-tests other.
+The engine scope also runs the tests of S3 storages, in sakka-media and in
+sakka, with the s3 feature, which the workspace build leaves off: in a run
+without a part, and with --bin-tests other or all. Codeberg's test-engine
+step runs --no-bin-tests, so Codeberg never compiles those builds; the local
+release check and GitHub run them with --bin-tests other.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -117,6 +117,10 @@ POSTGRES_ENGINE_OTHER_TESTS = (("--test", "*"),)
 # these bin-test groups, never with --no-bin-tests, the part Codeberg runs.
 MEDIA_S3 = ("-p", "sakka-media", "--features", "s3")
 MEDIA_S3_GROUPS = (ALL_BIN_TESTS, OTHER_BIN_TESTS)
+# sakka's own tests of S3 storages also need the feature. Only this module has
+# any, so the run after sakka-media's is limited to it.
+ENGINE_S3 = ("-p", "sakka", "--features", "s3", *BIN_TESTS)
+ENGINE_S3_FILTER = "api::media::"
 
 
 def select_workers() -> int:
@@ -249,15 +253,23 @@ def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str,
 
 
 def run_media_s3_tests(threads: int) -> int:
-    """Run sakka-media's tests built with its s3 feature."""
+    """Run sakka-media's tests and sakka's media tests, built with the s3 feature."""
     print("Running sakka-media tests with the s3 feature...", flush=True)
     result = subprocess.run(["cargo", "test", *MEDIA_S3, "--locked", "--", f"--test-threads={threads}"],
                             cwd=REPO_ROOT)
+    if result.returncode != 0:
+        return result.returncode
+    executable = build_probe(ENGINE_PROBE)
+    if executable is None:
+        return 1
+    print("Running sakka's media tests with the s3 feature...", flush=True)
+    result = subprocess.run(["cargo", "test", *ENGINE_S3, "--locked", "--", f"--test-threads={threads}",
+                             ENGINE_S3_FILTER], cwd=REPO_ROOT, env=dict(os.environ, **{PROBE_VARIABLE: executable}))
     return result.returncode
 
 
 def runs_media_s3(part: str, group: str) -> bool:
-    """Whether an engine run of `part` and bin-test `group` includes sakka-media's s3 tests."""
+    """Whether an engine run of `part` and bin-test `group` includes the tests with the s3 feature."""
     return part == "all" or (part == "bins" and group in MEDIA_S3_GROUPS)
 
 
@@ -305,7 +317,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     part.add_argument("--bin-tests", dest="bin_group", nargs="?", const=ALL_BIN_TESTS, metavar="GROUP",
                       choices=(ALL_BIN_TESTS, *BIN_TEST_GROUPS, OTHER_BIN_TESTS),
                       help="run only the unit tests of binary targets, all of them or one GROUP "
-                           "(in the engine scope, all and other also run sakka-media's tests with its s3 feature): "
+                           "(in the engine scope, all and other also run the tests that need the s3 feature): "
                            + ", ".join((*BIN_TEST_GROUPS, OTHER_BIN_TESTS)))
     parser.set_defaults(part="all")
     parser.add_argument("--no-timing", dest="timing", action="store_false",

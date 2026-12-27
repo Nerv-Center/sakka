@@ -144,7 +144,7 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
       if (!current()) return
       const lineMap = buildMediaLineMap(src)
       const blocks = buildBlockMap(src)
-      const html = injectMediaLineAttrs(result.html, lineMap)
+      const html = injectMediaLineAttrs(result.html, lineMap, result.media_bases)
       previewHtml.value = html
       previewBlocks.value = blocks
 

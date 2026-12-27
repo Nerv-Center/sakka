@@ -179,6 +179,7 @@ fn a_library_focal_point_moves_the_post_card_cover() {
             LibraryFacts {
                 alt_text: None,
                 focal: Some((0, 5000)),
+                ..Default::default()
             },
         )]),
     };

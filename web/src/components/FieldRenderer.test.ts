@@ -98,6 +98,11 @@ describe('FieldRenderer', () => {
     expect(w.emitted('update')?.[0]).toEqual([''])
   })
 
+  it('image field shows the thumbnail of a file chosen from the library', () => {
+    const w = mountField({ name: 'hero_image', label: 'Image', field_type: 'image' }, 'mascot.png')
+    expect(w.find('[data-testid="image-field-thumb"] img').attributes('src')).toBe('/media/mascot.png')
+  })
+
   it('number emits the stepped value, and empty string when reset to inherit', () => {
     // '' routes through setNumberField's delete branch — the override is removed
     // and the engine default applies again.

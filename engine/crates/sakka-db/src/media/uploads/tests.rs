@@ -348,16 +348,22 @@ async fn uncertain_uploads_stay_hidden_and_recover_through_owner_delete_and_retr
         "late remote bytes remain protected after deletion"
     );
 
+    let public = reserve(&pool, &row, Some(uploader), false).await.unwrap();
+    assert!(
+        public.is_none(),
+        "uncertain prior bytes cannot arrive under a public name"
+    );
+    let row = MediaRow {
+        is_private: true,
+        ..row
+    };
     let (retry, previous) = reserve(&pool, &row, Some(uploader), false)
         .await
         .unwrap()
         .unwrap();
     assert!(previous.is_none());
     let published = publish(retry, &row, Some(uploader)).await.unwrap();
-    assert!(
-        published.is_private,
-        "uncertain prior bytes cannot inherit new public metadata"
-    );
+    assert!(published.is_private);
     assert_eq!(published.uploaded_by, Some(uploader));
     assert!(!read_blocked(&pool, &row.filename).await.unwrap());
     let stored = crate::media::find(&pool, &row.filename)
@@ -523,16 +529,18 @@ async fn confirmed_copy_preserves_current_public_row_but_retains_deleted_name() 
     tx.commit().await.unwrap();
     deletion.committed();
     assert!(read_blocked(&pool, &original.filename).await.unwrap());
-    let (retry, _) = reserve(&pool, &original, Some(uploader), false)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        publish(retry, &original, Some(uploader))
-            .await
-            .unwrap()
-            .is_private
-    );
+    for is_private in [false, true] {
+        let later = MediaRow {
+            is_private,
+            ..original.clone()
+        };
+        let reserved = reserve(&pool, &later, Some(uploader), false).await.unwrap();
+        assert_eq!(reserved.is_some(), is_private);
+        if let Some((claim, _)) = reserved {
+            let published = publish(claim, &later, Some(uploader)).await.unwrap();
+            assert!(published.is_private);
+        }
+    }
 }
 
 #[tokio::test]
@@ -906,4 +914,26 @@ async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
         2 * ROUNDS,
         failures.join("\n")
     );
+}
+
+#[tokio::test]
+async fn a_file_is_found_by_its_bytes_once_stored_and_while_its_follow_up_work_runs() {
+    let pool = crate::test_support::pool().await;
+    let owner = owner(&pool, "same-file-uploader").await;
+    let row = media_row(owner);
+    let find = || async {
+        find_by_checksum(&pool, &row.sha256, "", false, "local")
+            .await
+            .unwrap()
+            .map(|row| row.filename)
+    };
+    let (claim, _) = reserve(&pool, &row, Some(owner), false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(find().await, None, "the bytes are not stored yet");
+    let (_, claim) = publish_held(claim, &row, None).await.unwrap();
+    assert_eq!(find().await, Some(row.filename.clone()));
+    claim.uncertain().await.unwrap();
+    assert_eq!(find().await, None, "a later write may have replaced it");
 }

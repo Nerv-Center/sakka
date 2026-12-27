@@ -6,16 +6,13 @@ function makeOpts(overrides: Partial<{
   isLiveMode: boolean
   isDirty: boolean
   saving: boolean
-  postStatus: string
   intervalMs: number
 }> = {}) {
   return {
     isLiveMode: ref(overrides.isLiveMode ?? true),
     isDirty: ref(overrides.isDirty ?? true),
     saving: ref(overrides.saving ?? false),
-    postStatus: ref(overrides.postStatus ?? 'draft'),
-    saveDraft: vi.fn(),
-    updatePublished: vi.fn(),
+    save: vi.fn(),
     intervalMs: ref(overrides.intervalMs ?? 500),
   }
 }
@@ -31,27 +28,15 @@ describe('useLiveBackendAutosave', () => {
 
   // ── Happy path ────────────────────────────────────────────────────────
 
-  it('fires saveDraft after the debounce when in live mode + dirty + draft status', () => {
+  it('saves after the debounce when in live mode + dirty', () => {
     const opts = makeOpts()
     const { schedule } = useLiveBackendAutosave(opts)
 
     schedule()
-    expect(opts.saveDraft).not.toHaveBeenCalled()  // still pending
+    expect(opts.save).not.toHaveBeenCalled()  // still pending
 
     vi.advanceTimersByTime(500)
-    expect(opts.saveDraft).toHaveBeenCalledTimes(1)
-    expect(opts.updatePublished).not.toHaveBeenCalled()
-  })
-
-  it('fires updatePublished when postStatus is published', () => {
-    const opts = makeOpts({ postStatus: 'published' })
-    const { schedule } = useLiveBackendAutosave(opts)
-
-    schedule()
-    vi.advanceTimersByTime(500)
-
-    expect(opts.updatePublished).toHaveBeenCalledTimes(1)
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).toHaveBeenCalledTimes(1)
   })
 
   // ── Debounce semantics ────────────────────────────────────────────────
@@ -66,10 +51,10 @@ describe('useLiveBackendAutosave', () => {
     vi.advanceTimersByTime(100)
     schedule()
     vi.advanceTimersByTime(100)
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(500)
-    expect(opts.saveDraft).toHaveBeenCalledTimes(1)
+    expect(opts.save).toHaveBeenCalledTimes(1)
   })
 
   it('cancel() stops a pending fire', () => {
@@ -81,7 +66,7 @@ describe('useLiveBackendAutosave', () => {
     cancel()
     vi.advanceTimersByTime(1000)
 
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
   })
 
   // ── Gating ────────────────────────────────────────────────────────────
@@ -93,8 +78,7 @@ describe('useLiveBackendAutosave', () => {
     schedule()
     vi.advanceTimersByTime(500)
 
-    expect(opts.saveDraft).not.toHaveBeenCalled()
-    expect(opts.updatePublished).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
   })
 
   it('skips fire when nothing is dirty', () => {
@@ -104,7 +88,7 @@ describe('useLiveBackendAutosave', () => {
     schedule()
     vi.advanceTimersByTime(500)
 
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
   })
 
   // ── In-flight handling ────────────────────────────────────────────────
@@ -116,12 +100,12 @@ describe('useLiveBackendAutosave', () => {
     schedule()
     vi.advanceTimersByTime(500)
     // First fire bailed because saving === true; it re-armed the timer.
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
 
     // Now the save completes — the re-armed timer fires after another interval.
     opts.saving.value = false
     vi.advanceTimersByTime(500)
-    expect(opts.saveDraft).toHaveBeenCalledTimes(1)
+    expect(opts.save).toHaveBeenCalledTimes(1)
   })
 
   // ── Reactive intervalMs ───────────────────────────────────────────────
@@ -135,10 +119,10 @@ describe('useLiveBackendAutosave', () => {
 
     schedule()
     vi.advanceTimersByTime(500)
-    expect(opts.saveDraft).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(700)  // total 1200ms
-    expect(opts.saveDraft).toHaveBeenCalledTimes(1)
+    expect(opts.save).toHaveBeenCalledTimes(1)
   })
 
   // ── Live → blog transition ────────────────────────────────────────────
@@ -153,7 +137,6 @@ describe('useLiveBackendAutosave', () => {
     vi.advanceTimersByTime(500)
 
     // The timer still fired, but the gate in fire() bailed because !isLiveMode.
-    expect(opts.saveDraft).not.toHaveBeenCalled()
-    expect(opts.updatePublished).not.toHaveBeenCalled()
+    expect(opts.save).not.toHaveBeenCalled()
   })
 })

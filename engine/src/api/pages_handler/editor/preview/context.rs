@@ -1,7 +1,10 @@
 //! Build the same database-backed space/category inputs used by public output.
 //! Queries are batched so preview cost does not grow by a query per section.
 
-use crate::{api::ApiError, serve::AppState};
+use crate::{
+    api::ApiError,
+    serve::{AppState, PreviewPermit},
+};
 use sakka_content::{
     content::{category::CategoryConfig, graph::PreloadedConfig, space::SpaceConfig},
     render::manifest::ThemeManifest,
@@ -9,6 +12,13 @@ use sakka_content::{
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiError> {
+    load_context(state, None).await
+}
+
+pub(crate) async fn load_context(
+    state: &AppState,
+    permit: Option<std::sync::Arc<PreviewPermit>>,
+) -> Result<PreloadedConfig, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
     let covers: Vec<String> = rows.iter().filter_map(|row| row.cover.clone()).collect();
     let library_focal = crate::media_read::library_focals(&state.pool, &covers).await?;
@@ -42,10 +52,12 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
     let post_inputs = std::sync::Arc::new(
         sakka_db::publications::posts::list_published_inputs(&state.pool, None).await?,
     );
+    let refused_schedules = sakka_db::post_schedules::refused_schedules(&state.pool).await?;
     let themes_dir = state.project_dir.join("themes");
     // Theme manifests live on disk; parsing them must not block an async worker
     // while a debounced preview is waiting on the database and renderer.
     tokio::task::spawn_blocking(move || -> anyhow::Result<PreloadedConfig> {
+        let _permit = permit;
         let mut structure_by_theme = HashMap::new();
         let mut card_defaults = HashMap::new();
         for entry in std::fs::read_dir(&themes_dir)?.flatten() {
@@ -146,6 +158,7 @@ pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiErro
             spaces,
             categories,
             structure_by_theme,
+            refused_schedules,
             post_inputs: Some(post_inputs),
         })
     })

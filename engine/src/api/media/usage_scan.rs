@@ -86,10 +86,7 @@ pub(super) async fn visible_keys(
                 category.clone(),
                 slug.clone(),
                 meta.visibility,
-                meta.draft
-                    || sakka_content::content::publish_at::hidden_by_publish_at(
-                        meta.publish_at.as_deref(),
-                    ),
+                meta.is_unpublished(),
             ));
         }
     }

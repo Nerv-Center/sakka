@@ -71,6 +71,21 @@ pub struct PostFull {
     #[serde(flatten)]
     pub(super) info: PostInfo,
     pub(super) body: String,
+    /// `publish_at` does not publish the post. Its author is told, and a site
+    /// administrator who may write in its space.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) schedule_blocked: bool,
+    /// The reader may change only the title, the text, the publication time and
+    /// the draft state. A site administrator edits a blocked post of another
+    /// author this way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) limited_editing: bool,
+}
+
+/// How many posts a filtered list holds on all its pages.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct PostCount {
+    pub(super) count: i64,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -82,6 +97,9 @@ pub struct PostEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "sakka_db::post_documents::PostStatus")]
     pub status: Option<sakka_db::post_documents::PostStatus>,
+    /// As in [`PostFull`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limited_editing: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -115,12 +133,17 @@ pub struct UpdatePost {
     pub(super) note: Option<String>,
     pub(super) date: Option<String>,
     pub(super) publish_at: Option<String>,
+    /// `publish_at` schedules the post, also when it is the time that was
+    /// blocked. Without this, sending the stored time back changes nothing.
+    pub(super) reschedule: Option<bool>,
     pub(super) visibility: Option<String>,
     pub(super) sticky: Option<bool>,
     pub(super) parent_category: Option<String>,
     pub(super) parent_slug: Option<String>,
     pub(super) license: Option<String>,
     pub(super) cover: Option<String>,
+    /// Store nothing when the post is something else by now.
+    pub(super) expected_state: Option<ExpectedState>,
 }
 
 #[derive(Deserialize, Default)]
@@ -151,13 +174,16 @@ pub(crate) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     }
 }
 
-impl From<sakka_db::posts::PostRow> for PostEntry {
-    fn from(row: sakka_db::posts::PostRow) -> Self {
+impl PostEntry {
+    /// The entry of a post without a document record. `schedule_blocked` says
+    /// that its publication time does not publish it.
+    pub(super) fn from_row(row: sakka_db::posts::PostRow, schedule_blocked: bool) -> Self {
         let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
         PostEntry {
             status: Some(sakka_db::post_documents::file_status(
                 row.draft,
                 row.publish_at.as_deref(),
+                schedule_blocked,
                 sakka_content::dates::now_seconds(),
             )),
             info: PostInfo {
@@ -185,6 +211,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
             },
             space: row.space,
             category: row.category,
+            limited_editing: false,
         }
     }
 }

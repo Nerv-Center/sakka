@@ -8,8 +8,10 @@ use axum::{
 };
 use tempfile::TempDir;
 mod addresses;
+mod awaited_builds;
 mod draft_actions;
 mod expected_user;
+mod known_schedule;
 mod proposals_gone;
 mod resolve;
 mod versions;
@@ -240,6 +242,7 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
                 mode: sakka_db::post_documents::SaveMode {
                     kind: sakka_db::post_documents::SaveKind::Explicit,
                     edit_session: None,
+                    schedule_version: None,
                 },
                 space: space.into(),
                 category: "articles".into(),

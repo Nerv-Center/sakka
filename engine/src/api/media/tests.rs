@@ -1,11 +1,15 @@
 use super::*;
 
+mod closed_names;
 mod listing_filters;
+mod listing_storages;
 mod listing_usage;
+mod refused_visibility;
 mod revocation;
 mod usage_access;
 mod usage_drafts;
 mod usage_scan;
+mod version_record;
 mod zip_access;
 
 // --- Path traversal (validate_slug from parent mod) ---
@@ -155,7 +159,7 @@ async fn upload_for_test(
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect::<String>();
-    let is_private = derive_is_private_from_space(pool, filename).await;
+    let is_private = home_space(pool, filename).await?.is_private;
     insert_uploaded_media_row(
         pool,
         &sakka_db::media::MediaRow {

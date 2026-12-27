@@ -1,8 +1,8 @@
 //! Admin-gated access to encoded output files.
 use super::*;
 
-/// Inspect an encoded output through the existing admin gate. Direct public
-/// access to `.variants/` stays blocked, including for private originals.
+/// Inspect an encoded output through the existing admin gate. `/media` serves
+/// only the encodes pages link, so this is the way to see any other output.
 pub async fn get_output(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,

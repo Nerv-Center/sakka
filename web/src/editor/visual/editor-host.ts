@@ -28,7 +28,7 @@ export type MediaUpload = { file: File; name?: string; onProgress?(loaded: numbe
  * - `too_large`, `unsupported_type`: the host's own checks before any request, or a 413 or 415 from a host that sends them;
  * - `signed_out`: a 401;
  * - `user_changed`: a 401 because another user is signed in;
- * - `name_taken`: a 409;
+ * - `name_taken`: a 409 because the host has a file of that name;
  * - `timed_out`: a 504;
  * - `no_response`: a network failure;
  * - `over_limit`: a 507, with the host's message in `detail`;

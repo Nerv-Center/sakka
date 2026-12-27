@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::media::destination::{UploadSelection, lease::DestinationLease};
 use crate::serve::AppState;
 use sakka_content::config::{BackendConfig, MediaConfig, SiteConfig};
+use sakka_db::audit::actions;
+use sakka_db::settings::admin_write::AdminWrite;
 
 use super::ApiError;
 
@@ -41,6 +43,13 @@ pub struct MediaConfigResponse {
     /// The usable default for uploads, or null if the selection is unavailable.
     #[schemars(schema_with = "upload_default_schema")]
     pub upload_default: Option<String>,
+    /// The usable default for uploads to private spaces, or null if there is none.
+    #[schemars(schema_with = "upload_default_schema")]
+    pub private_upload_default: Option<String>,
+    /// The default for uploads to private spaces while the upload default is an
+    /// S3 storage, or null if there is none. It does not depend on the current default.
+    #[schemars(schema_with = "upload_default_schema")]
+    pub private_upload_default_with_s3: Option<String>,
     /// All configured backends.
     pub backends: Vec<BackendConfigResponse>,
     /// Whether S3 support is compiled in.
@@ -50,8 +59,8 @@ pub struct MediaConfigResponse {
     pub restart_required: Vec<String>,
 }
 
-// This field is always serialized, including when its value is null.
-fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+// These fields are always serialized, including when their value is null.
+pub(crate) fn upload_default_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     <Option<String> as schemars::JsonSchema>::json_schema(generator)
 }
 
@@ -155,6 +164,8 @@ fn build_response(config: &SiteConfig, state: &AppState) -> MediaConfigResponse 
         default_backend,
         selected_upload_backend: selection.selected,
         upload_default: selection.effective,
+        private_upload_default: selection.private_effective,
+        private_upload_default_with_s3: selection.private_with_s3,
         backends,
         s3_available: cfg!(feature = "s3"),
         restart_required: MediaBackendDefinitions::read(&config.media).differing_from(loaded),
@@ -185,6 +196,14 @@ fn validate_removal(media: &MediaConfig, name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Record a storage change by name only: a definition can hold keys.
+async fn audit_storage(writer: &mut AdminWrite, action: &str, name: &str) -> Result<(), ApiError> {
+    writer
+        .audit(action, Some("settings"), Some(name), None)
+        .await?;
+    Ok(())
+}
+
 /// `PATCH /api/media/config` — choose the default for new uploads.
 pub async fn set_default_upload_backend(
     State(state): State<Arc<AppState>>,
@@ -211,6 +230,12 @@ pub async fn set_default_upload_backend(
             return Ok(Json(response));
         }
 
+        audit_storage(
+            &mut writer,
+            actions::STORAGE_DEFAULT,
+            &response.selected_upload_backend,
+        )
+        .await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
@@ -319,6 +344,7 @@ pub async fn update_config(
             }
         }
 
+        audit_storage(&mut writer, actions::STORAGE_SAVE, &name).await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
@@ -374,6 +400,7 @@ pub async fn delete_backend(
             ));
         }
         config.media.backends.remove(&payload.name);
+        audit_storage(&mut writer, actions::STORAGE_REMOVE, &payload.name).await?;
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;

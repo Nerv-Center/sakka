@@ -90,6 +90,14 @@ mod api {
             }
         }
     }
+    #[cfg(feature = "s3")]
+    mod media {
+        #[test]
+        fn s3() {
+            sakka::assert_probe_built();
+            sakka::record("server s3");
+        }
+    }
 }
 '''
 
@@ -119,7 +127,8 @@ class TestSplit(unittest.TestCase):
         for folder in ("src", "tests", "examples"):
             (fixture / folder).mkdir()
         (fixture / "Cargo.toml").write_text(
-            '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n',
+            '[workspace]\nmembers = ["media"]\n[package]\nname = "sakka"\nversion = "0.0.0"\nedition = "2024"\n'
+            '[features]\ns3 = []\n',
             encoding="utf-8")
         (fixture / "Cargo.lock").write_text(
             'version = 4\n[[package]]\nname = "sakka"\nversion = "0.0.0"\n\n'
@@ -158,7 +167,8 @@ class TestSplit(unittest.TestCase):
         result, binaries = self.run_part("--bin-tests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertCountEqual(binaries, ["binary", "binary isolated", "read access walk", "read access walk isolated",
-                                         "write after revocation", "write after cancellation", "media", "media s3"])
+                                          "write after revocation", "write after cancellation", "media", "media s3",
+                                          "server s3"])
         self.assertCountEqual(everything, others + binaries)
 
     def test_the_binary_test_groups_run_every_binary_test_once(self):
@@ -168,7 +178,8 @@ class TestSplit(unittest.TestCase):
         expected = {"read-access-walk": ["read access walk"],
                     "write-after-revocation": ["write after revocation"],
                     "write-after-cancellation": ["write after cancellation"],
-                    "other": ["binary", "binary isolated", "read access walk isolated", "media", "media s3"]}
+                    "other": ["binary", "binary isolated", "read access walk isolated", "media", "media s3",
+                              "server s3"]}
         runs = []
         for group, tests in expected.items():
             with self.subTest(group=group):

@@ -17,16 +17,6 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-TypeRegistry.Set(
-  "ExtendedOneOf",
-  (schema: any, value) =>
-    1 ===
-    schema.oneOf.reduce(
-      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
-      0
-    )
-);
-
 const OneOf = <T extends TSchema[]>(
   oneOf: [...T],
   options: SchemaOptions = {}
@@ -38,7 +28,17 @@ const OneOf = <T extends TSchema[]>(
   });
 
 export type PreparedInvestigation = Static<typeof PreparedInvestigation>;
-export const PreparedInvestigation = /* @__PURE__ */ (() => (Type.Object(
+export const PreparedInvestigation = /* @__PURE__ */ (() => {
+  TypeRegistry.Set(
+    "ExtendedOneOf",
+    (schema: any, value) =>
+      1 ===
+      schema.oneOf.reduce(
+        (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+        0
+      )
+  );
+  return (Type.Object(
   {
     canonical_reference: Type.String(),
     expires_at: Type.Number({ format: "int64" }),
@@ -93,4 +93,5 @@ export const PreparedInvestigation = /* @__PURE__ */ (() => (Type.Object(
     },
     $id: "PreparedInvestigation",
   }
-)))();
+))
+})();

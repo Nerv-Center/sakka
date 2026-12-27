@@ -10,13 +10,14 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+import type { ConfirmRequest } from '@/composables/useSettingCommit'
 import { toErrorMessage } from '@/utils/error'
 import { isForbidden } from '@/api/http-error'
 
 const props = withDefaults(defineProps<{ scope: SpaceInfo; area: 'settings' | 'customize'; canCustomize?: boolean }>(), { canCustomize: false })
 const emit = defineEmits<{ 'permission-denied': [] }>()
 function _handleFailure(cause: unknown) { if (isForbidden(cause)) emit('permission-denied') }
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const loading = ref(true)
 const error = ref('')
 const values = ref<Record<string, unknown>>({})
@@ -72,6 +73,34 @@ async function load() {
 
 watch(() => props.scope.slug, load, { immediate: true })
 
+/** Making a space private asks first when it uses S3 or has files there. The
+ *  answer is read when Private is picked, not taken from the page's load. */
+function confirmVisibility(next: unknown) {
+  return next === 'private' ? readPrivateQuestion() : null
+}
+
+async function readPrivateQuestion(): Promise<ConfirmRequest | null> {
+  const change = (await getSpaceScopedSettings(props.scope.slug)).private_change
+  if (!change) throw new Error(t('kanri.settings.settingsSurface.loadError'))
+  if (!change.leaves_s3 && !change.s3_files) return null
+  const details: string[] = []
+  if (change.leaves_s3) {
+    details.push(change.private_uploads_refused
+      ? t('kanri.settings.settingsSurface.makePrivate.uploadsRefused')
+      : t('kanri.settings.settingsSurface.makePrivate.newFilesLocal'))
+  }
+  if (change.s3_files) {
+    const count = new Intl.NumberFormat(locale.value).format(change.s3_files)
+    details.push(t('kanri.settings.settingsSurface.makePrivate.s3Files', { count }, change.s3_files))
+  }
+  return {
+    title: t('kanri.settings.settingsSurface.makePrivate.title'),
+    details,
+    confirmLabel: t('kanri.settings.settingsSurface.makePrivate.confirm'),
+    variant: 'primary',
+  }
+}
+
 async function commitDescription(next: unknown) {
   const value = String(next)
   await patchSpaceSettings(props.scope.slug, { description: value === '' ? null : value })
@@ -95,7 +124,7 @@ async function commitDescription(next: unknown) {
         </SettingRow>
       </SectionCard>
       <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.access')" class="ss-section">
-        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" />
+        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" :confirm-when="confirmVisibility" />
       </SectionCard>
       <SectionCard v-if="area === 'settings'" :title="t('kanri.settings.settingsSurface.cards.publishing')" class="ss-section">
         <SettingRow key-name="default_visibility" :scope="scopeRef" :initial-value="values.default_visibility" inherits-from="site.default_visibility" :instance-default="instanceValues['site.default_visibility']" commit-mode="atomic" />

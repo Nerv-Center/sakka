@@ -221,6 +221,7 @@ async fn scoped_legacy_space_listing_uses_effective_privacy_for_external_urls() 
         axum::extract::State(state),
         axum::Extension(member),
         axum::extract::Path("secret".into()),
+        axum::extract::Query(Default::default()),
     )
     .await
     .unwrap();

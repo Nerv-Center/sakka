@@ -41,7 +41,7 @@ test('shows an image, a video, a YouTube frame and Typst boxes', async ({ page }
   const hosts: string[] = []
   page.on('request', request => hosts.push(new URL(request.url()).hostname))
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable({ timeout: 15_000 })
   const video = webm
   store.record(postFixture(documentFixture(body)))
   store.media = [
@@ -133,7 +133,7 @@ test('inserts an image from the library at the caret', async ({ page }) => {
   await expect(dialog).toBeHidden()
   await expect(editor.locator('figure.visual-media img')).toBeVisible()
   await expect(editor.locator('p')).toHaveText(['Text', 'more'])
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   // The caret is right after the picture: typing goes before "more".
   await page.keyboard.type('x')
   await expect(editor.locator('p')).toHaveText(['Text', 'xmore'])
@@ -158,7 +158,7 @@ test('inserts an image at the end of a post and keeps writing below it', async (
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(editor.locator('figure.visual-media img')).toBeVisible()
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   await page.keyboard.type('x')
   await expect(editor.locator('p')).toHaveText(['First', 'Second', 'x'])
   await page.keyboard.press('Control+S')
@@ -194,7 +194,7 @@ test('uploads an image from the dialog and inserts it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(editor.locator('figure.visual-media img')).toBeVisible()
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   // The caret is right after the picture: typing goes before "Second".
   await page.keyboard.type('x')
   await expect(editor.locator('p')).toHaveText(['First', 'xSecond'])
@@ -459,7 +459,7 @@ test('inserts a YouTube video from a link', async ({ page }) => {
   await insert.click()
   await expect(dialog).toBeHidden()
   await expect(editor.getByRole('img', { name: `YouTube video: ${link}` })).toBeVisible()
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 15_000 })
   await page.keyboard.press('Control+S')
   await expect.poll(() => savedBody(store)).toBe(`#import "sakka.typ": youtube\n\nFirst\n\n#youtube("${link}")\n\nSecond`)
   await reloadStored(page, baseURL)

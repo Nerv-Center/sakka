@@ -14,7 +14,29 @@ mod tests;
 pub(crate) struct UploadSelection {
     pub(crate) selected: String,
     pub(crate) effective: Option<String>,
+    /// Where an upload that names no storage keeps a private file. An S3
+    /// default gives way to local storage.
+    pub(crate) private_effective: Option<String>,
+    /// Where such a file goes, or would go, while the default is S3.
+    pub(crate) private_with_s3: Option<String>,
     pub(crate) available: Vec<String>,
+    selected_is_s3: bool,
+}
+
+/// The names of the saved storages that keep their files on this server.
+pub(crate) async fn local_storages(project_dir: &std::path::Path) -> Result<Vec<String>, ApiError> {
+    let config = crate::site_config::load(project_dir).await?;
+    Ok(storages_of_type(&config.media, "local"))
+}
+
+/// The names of the storages of `media` that have the type `backend_type`.
+pub(crate) fn storages_of_type(media: &MediaConfig, backend_type: &str) -> Vec<String> {
+    media
+        .resolved_backends()
+        .into_iter()
+        .filter(|(_, definition)| definition.backend_type == backend_type)
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// Admit a writer whose existing file or job already names the backend.
@@ -87,10 +109,56 @@ impl UploadSelection {
             .unwrap_or(&state.default_backend)
             .clone();
         let effective = available.contains(&selected).then(|| selected.clone());
+        let definitions = config.resolved_backends();
+        let has_type = |name: &str, backend_type: &str| {
+            definitions
+                .get(name)
+                .is_some_and(|definition| definition.backend_type == backend_type)
+        };
+        let selected_is_s3 = has_type(&selected, "s3");
+        let is_local = |name: &&String| has_type(name, "local");
+        let private_with_s3 = available
+            .iter()
+            .filter(is_local)
+            .find(|name| *name == "local")
+            .or_else(|| available.iter().find(is_local))
+            .cloned();
+        let private_effective = if selected_is_s3 {
+            private_with_s3.clone()
+        } else {
+            effective.clone()
+        };
         Self {
             selected,
             effective,
+            private_effective,
+            private_with_s3,
             available,
+            selected_is_s3,
         }
+    }
+
+    /// The default is S3 and no local storage can take private files.
+    pub(crate) fn lacks_private_storage(&self) -> bool {
+        self.selected_is_s3 && self.private_effective.is_none()
+    }
+
+    /// The storage of a file whose upload names none.
+    pub(crate) fn implicit(&self, is_private: bool) -> Result<&str, ApiError> {
+        let name = if is_private {
+            &self.private_effective
+        } else {
+            &self.effective
+        };
+        name.as_deref().ok_or_else(|| {
+            tracing::debug!(backend = %self.selected, is_private, "Upload default is unavailable");
+            if is_private && self.lacks_private_storage() {
+                ApiError::conflict(
+                    "Private spaces need local storage. Add a local storage in the media settings and restart the server, or select a storage for this upload.",
+                )
+            } else {
+                ApiError::conflict("The upload default is unavailable. Select another backend.")
+            }
+        })
     }
 }

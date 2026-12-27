@@ -150,3 +150,59 @@ async fn publish_time_writes_refuse_text_that_is_not_a_time_without_writes() {
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }
+
+/// The editor sends the stored time with every save, also when it schedules a
+/// draft that has one.
+#[tokio::test]
+async fn scheduling_a_draft_for_its_stored_time_does_not_publish_it_now() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tests::make_state(tmp.path()).await;
+    tests::seed_space(&state, "docs").await;
+    std::fs::create_dir_all(tmp.path().join("content/docs/general")).unwrap();
+    let id = sakka_db::users::create(&state.pool, "writer", "hash", sakka_db::users::Role::User)
+        .await
+        .unwrap();
+    sakka_db::permissions::set(&state.pool, id, "docs", "author")
+        .await
+        .unwrap();
+    let user = AuthUser {
+        id,
+        username: "writer".into(),
+        role: "user".into(),
+    };
+    const LATER: &str = "2999-01-01T00:00:00Z";
+    const PASSED: &str = "2000-01-01T00:00:00Z";
+    for (slug, stored, sent, kept) in [
+        ("scheduled", LATER, Some(LATER), Some(LATER)),
+        ("published", LATER, None, None),
+        ("passed", PASSED, Some(PASSED), None),
+    ] {
+        let draft = serde_json::json!({
+            "title": slug, "slug": slug, "body": "Body", "draft": true, "publish_at": stored,
+        });
+        let _ = create(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path(("docs".into(), "general".into())),
+            Json(serde_json::from_value(draft).unwrap()),
+        )
+        .await
+        .unwrap();
+        let mut change = serde_json::json!({"draft": false});
+        if let Some(sent) = sent {
+            change["publish_at"] = sent.into();
+        }
+        let _ = update(
+            State(state.clone()),
+            Extension(user.clone()),
+            Path(("docs".into(), "general".into(), slug.into())),
+            Json(serde_json::from_value(change).unwrap()),
+        )
+        .await
+        .unwrap();
+        let path = tmp.path().join(format!("content/docs/general/{slug}.typ"));
+        let (fm, _) = parse_frontmatter(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(!fm.draft, "{slug}");
+        assert_eq!(fm.publish_at.as_deref(), kept, "{slug}");
+    }
+}

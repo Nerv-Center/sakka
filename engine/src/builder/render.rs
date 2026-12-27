@@ -28,6 +28,7 @@ use sakka_content::content::graph::ContentId;
 use sakka_content::content::graph::SpaceId;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::render::feed;
+use sakka_content::render::library_media::{LibraryFacts, MediaAddresses, apply_to_html};
 use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
@@ -144,7 +145,7 @@ pub(super) fn render_with_portals(
 
     println!("Loading content...");
     // The graph takes the config; keep what the library media pass needs.
-    let media_prefixes = crate::media_read::media_prefixes(&config.media);
+    let media_addresses = MediaAddresses::new(&config.base_url, &config.media);
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
     if let Some(portals) = portals {
         graph.set_portals(portals)?;
@@ -778,7 +779,7 @@ pub(super) fn render_with_portals(
         serde_json::to_vec(&published_themes)?,
     )?;
 
-    apply_library_media(output_dir, &media_prefixes, &library)?;
+    apply_library_media(output_dir, &media_addresses, &library)?;
 
     println!(
         "\nRender complete: {} compiled, {} cached, {} errors",
@@ -814,11 +815,12 @@ pub(super) fn render_with_portals(
     Ok((report, graph.public_owned_snapshots()))
 }
 
-/// Apply library media metadata to every rendered HTML file.
+/// Apply library media metadata and storage addresses to every rendered HTML
+/// file.
 fn apply_library_media(
     output_dir: &Path,
-    prefixes: &[String],
-    facts: &std::collections::HashMap<String, sakka_content::render::library_media::LibraryFacts>,
+    addresses: &MediaAddresses,
+    facts: &std::collections::HashMap<String, LibraryFacts>,
 ) -> Result<()> {
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
@@ -831,7 +833,7 @@ fn apply_library_media(
             continue;
         }
         let original = std::fs::read_to_string(entry.path())?;
-        let html = sakka_content::render::library_media::apply_to_html(&original, prefixes, facts);
+        let html = apply_to_html(&original, addresses, facts);
         if html != original {
             std::fs::write(entry.path(), html)?;
         }

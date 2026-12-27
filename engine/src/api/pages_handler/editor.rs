@@ -60,7 +60,8 @@ pub async fn save(
         return Err(ApiError::conflict("Page changed; reload before saving"));
     }
     validate_draft(&state, &slug, &body.draft, Some(&previous.draft)).await?;
-    let mut writer = super::begin_page_write(&state, &auth_user, &headers).await?;
+    let mut writer =
+        super::begin_page_write(&state, &auth_user, &headers, super::PageChange::Draft).await?;
     let saved = writer
         .save_draft(&slug, &body.draft, body.expected_revision)
         .await?
@@ -109,7 +110,8 @@ async fn accept_publication(
     {
         return Err(ApiError::bad_request("Invalid publication request ID"));
     }
-    let mut writer = super::begin_page_write(&state, &auth_user, &headers).await?;
+    let mut writer =
+        super::begin_page_write(&state, &auth_user, &headers, super::PageChange::Public).await?;
     let operation = writer
         .enqueue_publication(&slug, body.expected_revision, &request_id)
         .await
