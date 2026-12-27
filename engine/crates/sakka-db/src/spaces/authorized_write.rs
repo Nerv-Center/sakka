@@ -28,6 +28,9 @@ pub struct SpaceWrite {
     row: SpaceRow,
     is_system_admin: bool,
     is_space_admin: bool,
+    /// Whether the actor has a role that writes in the space.
+    is_space_writer: bool,
+    makes_files_public: bool,
     /// The storage this write takes off the space, for its audit row.
     removed_storage: Option<String>,
 }
@@ -59,29 +62,31 @@ pub async fn begin_authorized_write(
     let Some(row) = super::get_in(&mut tx, slug).await? else {
         return Ok(BeginSpaceWrite::HiddenOrMissing);
     };
-    let (is_system_admin, is_space_admin) = match actor {
-        GrantActor::GlobalToken => (true, false),
+    let (is_system_admin, space_role) = match actor {
+        GrantActor::GlobalToken => (true, None),
         GrantActor::Personal { user_id, .. } => {
             let role: String = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
                 .bind(user_id)
                 .fetch_one(&mut **tx)
                 .await?;
-            let is_space_admin: bool = sqlx::query_scalar(sq(
-                "SELECT EXISTS (SELECT 1 FROM space_permissions WHERE user_id=$1
-                 AND space_slug=$2 AND role='space-admin')",
+            let space_role: Option<String> = sqlx::query_scalar(sq(
+                "SELECT role FROM space_permissions WHERE user_id=$1 AND space_slug=$2",
             ))
             .bind(user_id)
             .bind(slug)
-            .fetch_one(&mut **tx)
+            .fetch_optional(&mut **tx)
             .await?;
-            (role == "admin", is_space_admin)
+            (role == "admin", space_role)
         }
     };
+    let space_role = space_role.as_deref();
     Ok(BeginSpaceWrite::Granted(SpaceWrite {
         tx,
         row,
         is_system_admin,
-        is_space_admin,
+        is_space_admin: space_role == Some("space-admin"),
+        is_space_writer: space_role.is_some_and(crate::permissions::is_write_role),
+        makes_files_public: false,
         removed_storage: None,
     }))
 }
@@ -112,6 +117,15 @@ impl SpaceWrite {
             self.removed_storage = row.backend_name.take_if(|name| !local.contains(name));
         }
         Ok(())
+    }
+
+    /// Make the private files of the space public too when this write is saved.
+    /// `false` when the actor may not switch a file of the space: that takes a
+    /// role that writes there, which a site administrator may not have.
+    #[must_use]
+    pub fn make_files_public(&mut self) -> bool {
+        self.makes_files_public = self.is_space_writer;
+        self.makes_files_public
     }
 
     /// Check the current presentation policy without releasing the write lock.
@@ -277,13 +291,14 @@ impl SpaceWrite {
     }
 
     /// Persist the current-row edit and optional theme assignment atomically,
-    /// with the `SPACE_UPDATE` audit row naming `actor`.
+    /// with the `SPACE_UPDATE` audit row naming `actor`. A save that makes the
+    /// files of the space public returns how many of them stayed private.
     pub async fn save(
         mut self,
         row: &SpaceRow,
         theme: ThemeChange,
         actor: Option<i64>,
-    ) -> Result<()> {
+    ) -> Result<Option<i64>> {
         super::update_in(&mut self.tx, &self.row.slug, row).await?;
         let scope = format!("space.{}", self.row.slug);
         match theme {
@@ -308,9 +323,20 @@ impl SpaceWrite {
                     .await?;
             }
         }
-        let detail = self
-            .removed_storage
-            .map(|name| format!("Removed the storage {name}, because the space was made private"));
+        let (detail, left) = if self.makes_files_public {
+            anyhow::ensure!(
+                row.visibility.is_readable_without_role(),
+                "the files of a private space stay private"
+            );
+            let made = crate::media::make_public_in_space(&mut self.tx, &self.row.slug).await?;
+            let left = crate::media::count_private_in_space(&mut **self.tx, &self.row.slug).await?;
+            (files_made_public(made, left), Some(left))
+        } else {
+            let detail = self.removed_storage.map(|name| {
+                format!("Removed the storage {name}, because the space was made private")
+            });
+            (detail, None)
+        };
         crate::audit::log_in(
             &mut self.tx,
             actor,
@@ -322,8 +348,23 @@ impl SpaceWrite {
         )
         .await?;
         self.tx.commit().await?;
-        Ok(())
+        Ok(left)
     }
+}
+
+/// The audit detail of a save that made `made` files public and left `left`
+/// private.
+fn files_made_public(made: u64, left: i64) -> Option<String> {
+    let made = match made {
+        0 if left == 0 => return None,
+        1 => "Made 1 file public".to_owned(),
+        made => format!("Made {made} files public"),
+    };
+    Some(match left {
+        0 => made,
+        1 => format!("{made}, 1 file stays private"),
+        left => format!("{made}, {left} files stay private"),
+    })
 }
 
 #[cfg(test)]

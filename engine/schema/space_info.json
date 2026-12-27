@@ -89,6 +89,14 @@
     "name": {
       "type": "string"
     },
+    "private_files": {
+      "description": "In the answer to a save that made the files of the space public only:\nthe number of its files that stayed private.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
     "sections": {
       "type": [
         "array",

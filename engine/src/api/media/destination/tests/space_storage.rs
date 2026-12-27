@@ -4,6 +4,8 @@ use super::private_space::{fixture, send, stored};
 use super::*;
 use std::convert::Infallible;
 
+mod made_public;
+
 /// The instance default is S3, so a space without a choice keeps a private
 /// file on `local` and a public one on `cold`.
 const STORAGES: &str = "

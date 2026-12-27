@@ -13,7 +13,8 @@ pub(super) fn active_tokens() -> &'static Mutex<HashSet<String>> {
     ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-pub(super) fn locally_active(token: &str) -> bool {
+/// Whether the operation `token` is running in this process.
+pub(in crate::media) fn locally_active(token: &str) -> bool {
     active_tokens()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
