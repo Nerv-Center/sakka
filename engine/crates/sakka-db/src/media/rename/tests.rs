@@ -253,3 +253,64 @@ async fn a_move_waits_for_a_space_before_it_changes_another() {
         assert_eq!(covers(&pool, slug).await[0], "blog/new.jpg", "{slug}");
     }
 }
+
+/// Hold `held` in the transaction of a move, start `other`, and record the
+/// move once `other` waits for it. The file is the cover of both spaces.
+#[cfg(feature = "postgres")]
+async fn beside_a_move<T: Send + 'static>(
+    pool: &Pool,
+    held: &str,
+    other: impl Future<Output = T> + Send + 'static,
+) -> T {
+    let mut moving = begin(pool).await.unwrap();
+    let holder = backend(&mut moving).await;
+    crate::grant_authority::lock_space(&mut moving, held)
+        .await
+        .unwrap();
+    let other = tokio::spawn(other);
+    test_support::wait_until_blocked_by(pool, holder).await;
+    record(&mut moving, None, &[("blog/old.jpg", "blog/new.jpg")], &[])
+        .await
+        .unwrap();
+    moving.commit().await.unwrap();
+    let answer = tokio::time::timeout(test_support::HANG_LIMIT, other)
+        .await
+        .expect("both must end")
+        .unwrap();
+    for slug in ["blog", "wiki"] {
+        assert_eq!(covers(pool, slug).await[0], "blog/new.jpg", "{slug}");
+    }
+    answer
+}
+
+/// Deleting a git remote changes every space that uses it, in no fixed order.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn a_move_and_the_deletion_of_a_git_remote_both_end() {
+    use crate::git_remotes::{BeginOperatorWrite, begin_operator_write};
+    for held in ["blog", "wiki"] {
+        let pool = test_support::pool().await;
+        for slug in ["blog", "wiki"] {
+            space(&pool, slug, "public", "blog/old.jpg", "").await;
+        }
+        sqlx::query("UPDATE spaces SET git_remote = 'public'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let operator = test_support::operator(&pool).await;
+        let deletion = {
+            let pool = pool.clone();
+            async move {
+                let BeginOperatorWrite::Granted(mut write) =
+                    begin_operator_write(&pool, operator.grant()).await.unwrap()
+                else {
+                    panic!("the operator may delete a remote");
+                };
+                let cleared = write.delete_and_unassign("public").await.unwrap();
+                write.commit().await.unwrap();
+                cleared
+            }
+        };
+        assert_eq!(beside_a_move(&pool, held, deletion).await, 2, "{held}");
+    }
+}
