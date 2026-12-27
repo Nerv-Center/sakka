@@ -87,7 +87,7 @@ async fn linked_callback_uses_new_mfa_requirement_before_session() {
     .unwrap();
     resume.send(()).unwrap();
     let location = callback.await.unwrap();
-    assert_eq!(location, "/_kanri/login?oidc_error=mfa_required");
+    assert_eq!(location, "/_kanri/login?oidc_error=mfa_not_set_up");
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id=$1")
         .bind(user_id)
         .fetch_one(&state.pool)

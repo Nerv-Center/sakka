@@ -10,6 +10,43 @@
     name: podman
     state: present
 
+# First, while nothing the running container uses has changed. Podman
+# refuses an address range the server already uses, and the run stops here.
+- name: Render sakka.network Quadlet
+  ansible.builtin.template:
+    src: sakka.network.j2
+    dest: "{{ sakka_quadlet_dir }}/sakka.network"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - sakka systemd reload
+    - sakka restart
+
+- name: "Create the Podman network (fails if {{ sakka_network_subnet }} is already in use)"
+  ansible.builtin.systemd:
+    name: sakka-network.service
+    state: started
+    daemon_reload: true
+  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+
+# Podman keeps a network that already exists, whatever its settings are.
+# With another gateway, Sakka would not see the visitors' addresses. Without
+# isolation, containers on other networks could name any client.
+- name: "Check that the network is isolated and its gateway is {{ sakka_network_gateway }} (the role's defaults say how to change it)"
+  ansible.builtin.command:
+    argv:
+      - podman
+      - network
+      - inspect
+      - sakka
+      - --format
+      - '{% raw %}{{ (index .Subnets 0).Gateway }} {{ index .Options "isolate" }}{% endraw %}'
+  register: sakka_network_inspect
+  changed_when: false
+  failed_when: sakka_network_inspect.stdout != sakka_network_gateway ~ ' strict'
+  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+
 - name: Ensure state directory tree exists
   ansible.builtin.file:
     path: "{{ item }}"
@@ -53,12 +90,13 @@
 # Run `sakka token generate` inside a one-shot container. The binary
 # loads sakka.toml, generates a 48-char alphanumeric token, hashes it
 # with argon2id, writes the hash to .secrets.toml in the bind-mounted
-# /site, and prints the raw token to stdout.
+# /site, and prints the raw token to stdout. Podman's default log driver
+# would keep that output in the system journal.
 - name: Generate api_token (one-shot in container)
   when: sakka_should_generate_token
   ansible.builtin.command:
     cmd: >-
-      podman run --rm
+      podman run --rm --log-driver=none
       --volume {{ sakka_state_dir }}/site:/site:Z,U
       --userns auto
       --entrypoint sakka
@@ -77,9 +115,10 @@
       {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
 
       Save this NOW — sakka stored only the argon2id hash; the raw value
-      cannot be recovered. Use it as the bearer token on `Authorization:
-      Bearer <token>` for CLI/script access. Browser sessions use
-      separate cookie auth — this is the master key for automation.
+      cannot be recovered. Send it as `Authorization: Bearer <token>`.
+      It works only for requests from inside the container. Automation
+      from outside needs an administrator's API token, made after
+      signing in with a second factor.
       ───────────────────────────────────────────────────────────────────
 
 - name: Render sakka.container Quadlet

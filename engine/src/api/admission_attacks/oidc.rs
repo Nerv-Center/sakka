@@ -300,7 +300,31 @@ async fn oidc_session_refused_for_admin_without_mfa_outside_localhost() {
     let reply = h.send(callback).await;
     assert_eq!(
         reply.location.as_deref(),
-        Some("/_kanri/login?oidc_error=mfa_required")
+        Some("/_kanri/login?oidc_error=mfa_not_set_up")
+    );
+    assert_eq!(h.sessions_of(id).await, 0);
+    provider.abort();
+}
+
+/// A failed lookup says nothing about the account, so the sign-in page must
+/// not tell its owner to set up two-factor authentication.
+#[tokio::test]
+async fn oidc_authenticator_lookup_failure_is_a_server_error() {
+    let (h, provider) = oidc_harness("oidc-lookup").await;
+    let id = h.user("oidc-lookup", Role::Admin).await;
+    sakka_db::oidc::link(h.pool(), id, "test", SUBJECT)
+        .await
+        .unwrap();
+    let mut cookies = Cookies::default();
+    let callback = begin(&h, WAN, &mut cookies).await.unwrap();
+    sqlx::query("ALTER TABLE user_totp RENAME TO user_totp_unavailable")
+        .execute(h.pool())
+        .await
+        .unwrap();
+    let reply = h.send(callback).await;
+    assert_eq!(
+        reply.location.as_deref(),
+        Some("/_kanri/login?oidc_error=server_error")
     );
     assert_eq!(h.sessions_of(id).await, 0);
     provider.abort();

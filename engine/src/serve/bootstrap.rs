@@ -195,46 +195,36 @@ pub fn run(
         // passkeys, and API tokens are sent over the wire — HTTP exposes them
         // to MITM interception. This doesn't block startup (development use),
         // but makes the risk visible.
-        if let Ok(u) = url::Url::parse(&config.base_url) {
-            let is_http = u.scheme() == "http";
-            let is_local = u.host_str().is_none_or(|h| {
-                h == "localhost" || h == "127.0.0.1" || h == "::1"
-            });
-            if is_http && !is_local {
-                tracing::warn!(
-                    "base_url '{}' uses HTTP — session tokens and passkeys are \
-                     vulnerable to interception. Use HTTPS in production \
-                     (reverse proxy with TLS recommended).",
-                    config.base_url
-                );
-            }
+        if let Ok(url) = url::Url::parse(&config.base_url)
+            && url.scheme() == "http"
+            && has_public_host(&url)
+        {
+            tracing::warn!(
+                "base_url '{}' uses HTTP — session tokens and passkeys are \
+                 vulnerable to interception. Use HTTPS in production \
+                 (reverse proxy with TLS recommended).",
+                config.base_url
+            );
         }
 
         // Install the trusted-proxy set for real-client-IP resolution. Behind a
         // reverse proxy the firewall and audit log must act on the client from
         // X-Forwarded-For (only when the peer is a trusted proxy), not the
         // proxy's own address.
-        let trusted_proxies =
-            crate::api::client_ip::TrustedProxies::from_strings(&config.trusted_proxies);
-        if trusted_proxies.is_empty() {
-            // A TLS-terminating proxy in front (the usual reason base_url is
-            // https) means every request's peer is the proxy — so an empty
-            // trusted_proxies list makes the IP firewall act on the proxy, not
-            // the client: it blocks nobody, or (proxy on loopback) is bypassed.
-            if config.base_url.starts_with("https://") {
-                tracing::warn!(
-                    "trusted_proxies is empty but base_url is HTTPS — if a reverse \
-                     proxy terminates TLS, the IP firewall sees only the proxy and \
-                     cannot block clients. Set trusted_proxies in sakka.toml to the \
-                     proxy address(es)."
-                );
-            }
-        } else {
+        let (proxies, ignored) = split_proxies(&config.trusted_proxies);
+        let trusted_proxies = crate::api::client_ip::TrustedProxies::from_strings(&proxies);
+        for entry in ignored {
+            tracing::warn!("trusted_proxies: {entry:?} is not an IP address or range and is ignored.");
+        }
+        if let Some(warning) = unnamed_proxy_warning(&config.base_url, &trusted_proxies) {
+            tracing::warn!("{warning}");
+        }
+        if !trusted_proxies.is_empty() {
             // A very broad trusted range (a whole /8, or 0.0.0.0/0) trusts far
             // more than the reverse proxy: any host inside it can then forge
             // X-Forwarded-For to spoof its client IP past the firewall / audit
             // log. Warn so the operator narrows it to the specific proxy address.
-            for entry in &config.trusted_proxies {
+            for entry in &proxies {
                 let e = entry.trim();
                 let broad = matches!(e, "0.0.0.0/0" | "::/0")
                     || e.split_once('/')
@@ -252,8 +242,8 @@ pub fn run(
             tracing::info!(
                 "trusted_proxies configured ({} entr{}); real client IP resolved \
                  from X-Forwarded-For for those peers.",
-                config.trusted_proxies.len(),
-                if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
+                proxies.len(),
+                if proxies.len() == 1 { "y" } else { "ies" },
             );
         }
 
@@ -777,7 +767,7 @@ pub fn run(
         let (effective_bind, downgraded) = downgrade_bind_for_dev(bind, has_token);
         if !has_token {
             tracing::warn!("DEV MODE: no api_token_hash configured in sakka.toml.");
-            tracing::warn!("DEV MODE: unauthenticated requests are treated as __dev__ admin.");
+            tracing::warn!("DEV MODE: unauthenticated local requests are treated as __dev__ admin.");
             tracing::warn!("DEV MODE: run `sakka token generate` before exposing this instance.");
         }
         if downgraded {
@@ -792,7 +782,7 @@ pub fn run(
         tracing::info!("CMS at http://{}:{}/_kanri/", effective_bind, port);
         tracing::info!("API at http://{}:{}/api/", effective_bind, port);
         if !has_token {
-            tracing::warn!("No API token configured. All write endpoints are open.");
+            tracing::warn!("No API token configured. All write endpoints are open to local requests.");
             tracing::warn!("Run `sakka token generate` to secure your instance.");
         }
         if watch {
@@ -818,6 +808,37 @@ pub fn run(
         kiban::server::serve(listener,app,shutdown).await?;
 
         Ok(())
+    })
+}
+
+/// Whether `url` names a host other than this machine.
+fn has_public_host(url: &url::Url) -> bool {
+    url.has_host() && !crate::api::names_this_machine(url)
+}
+
+/// Splits `trusted_proxies` into the entries that name a proxy and the ones
+/// that are no address or range.
+pub(super) fn split_proxies(entries: &[String]) -> (Vec<String>, Vec<String>) {
+    entries.iter().cloned().partition(|entry| {
+        crate::api::client_ip::TrustedProxies::parse(std::slice::from_ref(entry)).is_ok()
+    })
+}
+
+/// The startup warning for a site with a public address and no trusted proxy.
+/// Such a site usually has a reverse proxy in front, and its address is
+/// missing from the configuration.
+pub(super) fn unnamed_proxy_warning(
+    base_url: &str,
+    trusted: &crate::api::client_ip::TrustedProxies,
+) -> Option<String> {
+    let public = url::Url::parse(base_url).is_ok_and(|url| has_public_host(&url));
+    (trusted.is_empty() && public).then(|| {
+        format!(
+            "trusted_proxies has no IP address and base_url is {base_url}. Behind a reverse proxy, \
+             Sakka then does not see the visitor's address, so the firewall and the second factor \
+             for administrators may not apply. Make the proxy send X-Forwarded-For and add its IP \
+             address to trusted_proxies in sakka.toml."
+        )
     })
 }
 

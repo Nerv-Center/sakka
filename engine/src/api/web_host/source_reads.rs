@@ -46,7 +46,7 @@ impl SakkaWebHost {
         let mut principal = sakka_db::admission::current(pool, Presented::Session(token))
             .await
             .map_err(unavailable)?;
-        if principal.is_none() && !self.legacy_without_global_token {
+        if principal.is_none() {
             principal = sakka_db::admission::current(pool, Presented::PersonalToken(token))
                 .await
                 .map_err(unavailable)?;

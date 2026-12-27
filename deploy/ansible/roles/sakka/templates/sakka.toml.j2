@@ -8,6 +8,8 @@
 
 title = "{{ sakka_site_title | default(sakka_hostname) }}"
 base_url = "https://{{ sakka_hostname }}"
+# Caddy's requests reach the container from the gateway of its network.
+trusted_proxies = ["{{ sakka_network_gateway }}"]
 description = "{{ sakka_site_description | default('A blog powered by Sakka') }}"
 {% if sakka_posts_per_page is defined %}
 posts_per_page = {{ sakka_posts_per_page }}

@@ -14,6 +14,7 @@ async fn test_register_bootstrap_first_user_becomes_admin() {
     let resp = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "first_admin".to_string(),
             password: "password12345".to_string(),
@@ -37,6 +38,7 @@ async fn test_register_bootstrap_rejects_non_localhost() {
     let err = register(
         State(state),
         crate::api::origin_from("203.0.113.5"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "remote_attacker".to_string(),
             password: "password12345".to_string(),
@@ -59,6 +61,7 @@ async fn test_register_bootstrap_requires_setup_token_in_production() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "first_admin".to_string(),
             password: "password12345".to_string(),
@@ -81,6 +84,7 @@ async fn test_register_bootstrap_accepts_valid_setup_token_remotely() {
     let resp = register(
         State(state),
         crate::api::origin_from("203.0.113.5"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "token_admin".to_string(),
             password: "password12345".to_string(),
@@ -112,6 +116,7 @@ async fn concurrent_bootstrap_requests_create_only_one_admin() {
         register(
             State(state),
             crate::api::origin_from("203.0.113.5"),
+            axum::http::HeaderMap::new(),
             Json(RegisterRequest {
                 username: username.to_string(),
                 password: "password12345".to_string(),
@@ -223,6 +228,7 @@ async fn test_register_when_open() {
     let resp = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "password12345".to_string(),
@@ -250,6 +256,7 @@ async fn test_register_when_closed_no_invitation() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "hacker".to_string(),
             password: "password12345".to_string(),
@@ -302,6 +309,7 @@ async fn test_register_with_valid_invitation() {
     let resp = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "invited".to_string(),
             password: "password12345".to_string(),
@@ -333,6 +341,7 @@ async fn test_register_duplicate_username() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "taken".to_string(),
             password: "anotherpassword".to_string(),
@@ -383,6 +392,7 @@ async fn test_register_password_too_short() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "short".to_string(),
@@ -405,6 +415,7 @@ async fn test_register_username_too_short() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "ab".to_string(),
             password: "password12345".to_string(),
@@ -425,6 +436,7 @@ async fn test_register_username_too_long() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "a".repeat(65),
             password: "password12345".to_string(),
@@ -447,6 +459,7 @@ async fn test_register_username_invalid_chars() {
         let err = register(
             State(state.clone()),
             crate::api::origin_from("127.0.0.1"),
+            axum::http::HeaderMap::new(),
             Json(RegisterRequest {
                 username: bad.to_string(),
                 password: "password12345".to_string(),
@@ -473,6 +486,7 @@ async fn test_register_password_too_long() {
     let err = register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "p".repeat(257),
@@ -500,6 +514,7 @@ async fn register_with_invite(
     register(
         State(state),
         crate::api::origin_from("127.0.0.1"),
+        axum::http::HeaderMap::new(),
         Json(RegisterRequest {
             username: username.to_string(),
             password: "password12345".to_string(),

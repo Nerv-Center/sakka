@@ -24,9 +24,9 @@ license = "AGPL-3.0-or-later"
 # `{ workspace = true }` and layer on crate-specific features (feature sets are
 # additive). Bump a shared version once here and every crate moves together.
 [workspace.dependencies]
-kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
-mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d" }
-banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
+kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "72ef6dab2344ed39327af0c5863de3f53f74b488", default-features = false }
+mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "72ef6dab2344ed39327af0c5863de3f53f74b488" }
+banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "72ef6dab2344ed39327af0c5863de3f53f74b488", default-features = false }
 ribotag = { git = "https://codeberg.org/0xdev/crateyard", rev = "50eb556aa407226ceff936bcf6aa2810e1ecafdf" }
 baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "a147cea4e568175def399ad2a0c340a56a609731" }
 baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "a147cea4e568175def399ad2a0c340a56a609731" }

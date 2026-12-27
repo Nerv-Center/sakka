@@ -7,6 +7,14 @@ sakka_quadlet_dir: /etc/containers/systemd
 # on one host, override per-instance to avoid port conflicts.
 sakka_host_port: "{{ sakka_internal_port }}"
 
+# Podman network of the Sakka containers. Sakka trusts the gateway address
+# to name the client of a request, because Caddy's requests arrive from it.
+# Override both if the range is already in use on the host. To change them
+# later, run `systemctl stop sakka-network.service` (this also stops Sakka)
+# and `podman network rm sakka` before the next apply.
+sakka_network_subnet: 10.89.244.0/24
+sakka_network_gateway: 10.89.244.1
+
 # By default a fresh deploy generates a new api_token (the "ignite key")
 # and emits the raw value to ansible's stdout exactly once. Subsequent
 # applies leave the existing hash alone — flip this to true to force

@@ -2,7 +2,8 @@
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
     ApiError, ApiState, ROUTE_TIMEOUT, access, auth, client_ip, csrf,
-    errors::unauthorized_response, operator_access, policy, require_admin,
+    errors::unauthorized_response, network_boundary::open_without_credential, operator_access,
+    policy, require_admin,
 };
 use axum::response::IntoResponse;
 use kiban::{
@@ -19,29 +20,19 @@ mod source_reads;
 
 pub(crate) struct SakkaWebHost {
     state: ApiState,
-    legacy_without_global_token: bool,
 }
 impl SakkaWebHost {
     pub(crate) fn new(state: ApiState) -> Self {
-        let legacy_without_global_token = state.api_token_hash.is_none();
-        Self {
-            state,
-            legacy_without_global_token,
-        }
+        Self { state }
     }
     fn accepted(
-        &self,
         user: auth::AuthUser,
         input: &AuthenticationInput<'_>,
     ) -> Authentication<auth::AuthUser> {
-        let source = if self.legacy_without_global_token {
-            CredentialSource::Cookie
-        } else {
-            input
-                .credential
-                .map(|credential| credential.source())
-                .unwrap_or(CredentialSource::Cookie)
-        };
+        let source = input
+            .credential
+            .map(|credential| credential.source())
+            .unwrap_or(CredentialSource::Cookie);
         Authentication {
             principal: user,
             source,
@@ -156,13 +147,13 @@ impl SakkaWebHost {
             .map(|credential| credential.expose_secret());
         let origin = self.origin(input.peer, input.headers);
         // This is Sakka's explicit legacy local fallback, not a shared default.
-        if self.legacy_without_global_token {
+        if open_without_credential(state, input.headers) {
             if let Some(token) = token
                 && let Some(user) = self.session_user(origin, token).await?
             {
-                return Ok(self.accepted(user, &input));
+                return Ok(Self::accepted(user, &input));
             }
-            return Ok(self.accepted(
+            return Ok(Self::accepted(
                 auth::AuthUser {
                     id: 0,
                     username: "__dev__".into(),
@@ -175,7 +166,7 @@ impl SakkaWebHost {
             return Err(AuthFailure::new(unauthorized_response()));
         };
         if let Some(user) = self.personal_user(origin, token, true).await? {
-            return Ok(self.accepted(user, &input));
+            return Ok(Self::accepted(user, &input));
         }
         if let Some(hash) = &state.api_token_hash {
             let browser = input
@@ -208,7 +199,7 @@ impl SakkaWebHost {
                         }
                         Err(error) => return Err(Self::lookup_failed(error)),
                     }
-                    return Ok(self.accepted(
+                    return Ok(Self::accepted(
                         auth::AuthUser {
                             id: 0,
                             username: "__machine__".into(),
