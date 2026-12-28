@@ -90,6 +90,18 @@ pub(super) fn delete(instance: &Instance) -> axum::http::Request<axum::body::Bod
 /// takes is judged from a release build.
 const COMMIT_LIMIT: Duration = Duration::from_secs(300);
 
+/// The test router has no background worker. After a 504 the first batch
+/// may not have committed yet, so a single check for runnable jobs can miss it.
+/// Keep the server worker running until the category disappears.
+pub(super) async fn finish_delete(instance: &Instance, since: Instant) -> Duration {
+    tokio::select! {
+        waited = committed(instance, since) => waited,
+        () = crate::api::categories::drive(
+            instance.state.clone(), Duration::ZERO, Duration::from_millis(50),
+        ) => unreachable!("the category deletion worker runs until dropped"),
+    }
+}
+
 /// Wait until the delete of [`CATEGORY`] has committed; how long after
 /// `since` it did.
 pub(super) async fn committed(instance: &Instance, since: Instant) -> Duration {
@@ -209,8 +221,7 @@ async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
     let instance = seeded_with(MANY_POSTS, 0).await;
     let started = Instant::now();
     let probed = probe_while(&instance.app, delete(&instance)).await;
-    crate::api::categories::run_deletions_to_end(&instance.state).await;
-    let commit_time = committed(&instance, started).await;
+    let commit_time = finish_delete(&instance, started).await;
     eprintln!(
         "{MANY_POSTS} posts: status {}, took {:?}, committed after {commit_time:?}, \
          probe answered {:?} late",
