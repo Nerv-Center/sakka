@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, useId } from 'vue'
 import { listAdminMedia, getMediaUsage, deleteMedia, bulkDeleteMedia, downloadMediaZip, bulkMoveMedia, setMediaVisibility } from '@/api/media'
 import { listSpaces } from '@/api/client'
-import type { AdminMediaEntry, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
+import type { AdminMediaEntry, EncodingBatchResponse, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -79,6 +79,11 @@ const encodeFilenames = computed(() => bulkMode.value
 function openEncode() {
   encodeQueued.value = false
   showEncodeModal.value = true
+}
+
+function handleQueued(results: EncodingBatchResponse['results']) {
+  // A retry only reports the retried files. Keep any earlier acceptance.
+  if (results.some(result => result.job_id != null && !result.error)) encodeQueued.value = true
 }
 
 function closeEncode() {
@@ -941,7 +946,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <EncodeMediaModal
       v-if="showEncodeModal"
       :filenames="encodeFilenames"
-      @queued="encodeQueued = true"
+      @queued="handleQueued"
       @close="closeEncode"
     />
 
