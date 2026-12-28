@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import {
-  getSpace, updateSpace, getSettings, getSpaceScopedSettings, listSpaces, listCategories,
+  getSpace, updateSpace, getSettings, getSpaceScopedSettings, listSpaces, listCategories, listCategoryDeletions,
   listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes,
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
@@ -13,7 +13,7 @@ import SpaceEditorPage from './SpaceEditorPage.vue'
 
 vi.mock('@/api/client', () => ({
   getSpace: vi.fn(), updateSpace: vi.fn(), getSettings: vi.fn(), getSpaceScopedSettings: vi.fn(),
-  listSpaces: vi.fn(), listCategories: vi.fn(), listPosts: vi.fn(),
+  listSpaces: vi.fn(), listCategories: vi.fn(), listCategoryDeletions: vi.fn(), listPosts: vi.fn(),
   createCategory: vi.fn(), updateCategory: vi.fn(), deleteCategory: vi.fn(),
   listSpacePermissions: vi.fn(), setSpacePermission: vi.fn(), deleteSpacePermission: vi.fn(),
   listUsers: vi.fn(), getThemeAssignments: vi.fn(), listGitRemotes: vi.fn(),
@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.mocked(getSpace).mockResolvedValue(space as never)
   vi.mocked(updateSpace).mockImplementation(async (_, data) => ({ ...space, ...data }) as never)
   vi.mocked(getSettings).mockResolvedValue({ themes: [], config: {} } as never)
-  for (const list of [listSpaces, listCategories, listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes]) {
+  for (const list of [listSpaces, listCategories, listCategoryDeletions, listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes]) {
     vi.mocked(list).mockResolvedValue([] as never)
   }
   vi.mocked(listMediaBackends).mockResolvedValue({ default_backend: 'local', upload_backend: 'local', private_upload_backend: 'local', backends: ['local'], s3_backends: [] })
