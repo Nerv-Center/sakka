@@ -423,7 +423,7 @@ pub async fn claim_next(
     let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq(&format!(
         "UPDATE baitai_jobs
-            SET status = 'failed', last_error = $2,
+            SET status = 'failed', last_error = $2, completed_at = $4,
                 claimed_by = NULL, claimed_at = NULL, claim_token = NULL
           WHERE id IN (
               SELECT j.id FROM baitai_jobs j
@@ -435,6 +435,7 @@ pub async fn claim_next(
     .bind(cutoff)
     .bind(CREATOR_REVOKED)
     .bind(CREATOR_REVOKED_BATCH)
+    .bind(sakka_content::dates::now_seconds())
     .execute(&mut **tx)
     .await?;
 
@@ -638,15 +639,15 @@ async fn record_failure(
     let error_log_json = serde_json::to_string(&entries)?;
 
     let guard = claimant
-        .map(|_| format!(" AND {}", fence::live_row("$5", "$6", "$7", "$4")))
+        .map(|_| format!(" AND {}", fence::live_row("$6", "$7", "$5", "$4")))
         .unwrap_or_default();
-    let (token, claim) = claimant.unwrap_or((0, ""));
-    let changed = sqlx::query(crate::sq(&format!(
+    let update = sqlx::query(crate::sq(&format!(
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
                 error_log = $2,
                 status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
+                completed_at = CASE WHEN attempts + 1 >= $3 THEN $5 ELSE NULL END,
                 claimed_by = NULL,
                 claimed_at = NULL,
                 claim_token = NULL
@@ -656,13 +657,12 @@ async fn record_failure(
     .bind(&error_log_json)
     .bind(failure.max_attempts)
     .bind(id)
-    .bind(token)
-    .bind(claim)
-    .bind(sakka_content::dates::now_seconds())
-    .execute(&mut **tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .bind(sakka_content::dates::now_seconds());
+    let update = match claimant {
+        Some((token, claim)) => update.bind(token).bind(claim),
+        None => update,
+    };
+    let changed = update.execute(&mut **tx).await?.rows_affected() == 1;
     tx.commit().await?;
     if changed && attempt >= failure.max_attempts {
         prune_terminal_for_creator(pool, row.created_by, row.created_by_key).await?;
@@ -741,14 +741,17 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
 /// `canceled`. Net: the result is discarded and the status is authoritative
 /// immediately.
 pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
+    let mut tx = crate::begin_write(pool).await?;
     let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs
-            SET status='canceled', claimed_by=NULL, claimed_at=NULL, claim_token=NULL
+            SET status='canceled', completed_at=$2, claimed_by=NULL, claimed_at=NULL, claim_token=NULL
           WHERE id=$1 AND status IN ('pending','processing') RETURNING created_by, created_by_key",
     ))
     .bind(id)
-    .fetch_optional(pool)
+    .bind(sakka_content::dates::now_seconds())
+    .fetch_optional(&mut **tx)
     .await?;
+    tx.commit().await?;
     if let Some((user, key)) = creator {
         prune_terminal_for_creator(pool, user, key).await?;
     }

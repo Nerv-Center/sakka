@@ -260,6 +260,7 @@ async fn requeue_in(
             SET status = 'pending', attempts = 0, progress = 0,
                 claimed_by = NULL, claimed_at = NULL, claim_token = NULL,
                 last_error = NULL, error_log = NULL,
+                completed_at = NULL,
                 download_url = NULL, outputs_json = NULL,
                 source_version = (SELECT version FROM media_versions
                                    WHERE filename = baitai_jobs.media_filename),
