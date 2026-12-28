@@ -11,10 +11,12 @@ use axum::http::StatusCode;
 use sakka_db::test_support::HANG_LIMIT;
 use std::time::{Duration, Instant};
 
-/// The last check point the delete passes before it writes, in its own task:
-/// the space write check. The write transaction it opens next, through
+/// The last check point the delete passes before it writes: the first one in
+/// its own task, once it holds the write gate. The access checks and the
+/// category scan before it run in the request, so a request dropped there
+/// writes nothing. The write transaction the task opens next, through
 /// `begin_content_write_for_spaces`, has no check point.
-const BEFORE_WRITE: &str = "request_policy::require_space_write";
+const BEFORE_WRITE: &str = "categories::deletion::delete";
 
 const POSTS: usize = 3;
 /// The account [`delete`] sends the request as.

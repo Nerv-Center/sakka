@@ -68,6 +68,7 @@ pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod build_revision;
 pub mod categories;
+pub mod category_deletions;
 pub mod content_authority;
 pub mod content_dependencies;
 pub mod content_references;

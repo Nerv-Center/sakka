@@ -12,7 +12,7 @@ use sakka_content::content::{
 };
 use sakka_content::navigation::routes::portable_key;
 
-async fn create(p: &Pool, a: &TestWriter, slug: &str) -> PostDocumentState {
+pub(super) async fn create(p: &Pool, a: &TestWriter, slug: &str) -> PostDocumentState {
     post_documents::create_document(
         p,
         a.grant(),
@@ -35,7 +35,7 @@ async fn create(p: &Pool, a: &TestWriter, slug: &str) -> PostDocumentState {
     .unwrap()
 }
 
-async fn fixture() -> (Pool, TestWriter, PostDocumentState) {
+pub(super) async fn fixture() -> (Pool, TestWriter, PostDocumentState) {
     let p = crate::test_support::pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News'),('other','Other')")
         .execute(&p)
@@ -60,7 +60,7 @@ async fn fixture() -> (Pool, TestWriter, PostDocumentState) {
     (p, a, first)
 }
 
-async fn assert_head(p: &Pool, post: &str, category: &str) {
+pub(super) async fn assert_head(p: &Pool, post: &str, category: &str) {
     let head: (String, String) = sqlx::query_as(sq(
         "SELECT category,category_key FROM post_document_heads WHERE post_id=$1",
     ))
@@ -97,7 +97,7 @@ async fn assert_unchanged(p: &Pool, first: &PostDocumentState) {
     assert!(rows(p, "stories").await.is_empty());
 }
 
-async fn trash(p: &Pool, a: &TestWriter, first: &PostDocumentState) {
+pub(super) async fn trash(p: &Pool, a: &TestWriter, first: &PostDocumentState) {
     let op = crate::publications::posts::enqueue_post_removal(
         p,
         a.grant(),

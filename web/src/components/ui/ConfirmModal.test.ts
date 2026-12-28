@@ -44,6 +44,18 @@ describe('ConfirmModal', () => {
     expect(confirmBtn.classes()).not.toContain('btn-primary')
   })
 
+  it('shows an error inside the dialog, and Dismiss asks to clear it', async () => {
+    const w = mountModal({ error: 'Gateway Timeout' })
+    expect(w.text()).toContain('Gateway Timeout')
+    expect(w.get('[role="alert"]').text()).toContain('Gateway Timeout')
+    await w.get('.error-banner-dismiss').trigger('click')
+    expect(w.emitted('dismissError')).toHaveLength(1)
+  })
+
+  it('shows no error banner without an error', () => {
+    expect(mountModal({}).find('.error-banner-dismiss').exists()).toBe(false)
+  })
+
   it('clicking the cancel button emits cancel (not close)', async () => {
     const w = mountModal({})
     await w.get('[data-testid="confirm-modal-cancel"]').trigger('click')

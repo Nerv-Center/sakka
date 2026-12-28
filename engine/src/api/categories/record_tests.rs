@@ -15,14 +15,14 @@ use std::{collections::BTreeSet, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn fixture(
+pub(super) async fn fixture(
     tmp: &TempDir,
     published: bool,
 ) -> (Arc<AppState>, i64, String, PostDocumentState) {
     fixture_with_slug(tmp, published, "entry").await
 }
 
-async fn fixture_with_slug(
+pub(super) async fn fixture_with_slug(
     tmp: &TempDir,
     published: bool,
     slug: &str,
@@ -65,7 +65,7 @@ async fn fixture_with_slug(
     (state, owner, token, first)
 }
 
-async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState) {
+pub(super) async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState) {
     let actor = sakka_db::test_support::writer(&state.pool, owner).await;
     let op = sakka_db::publications::posts::enqueue_post(
         &state.pool,
@@ -90,7 +90,7 @@ async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState)
     .unwrap();
 }
 
-async fn finish_operation(
+pub(super) async fn finish_operation(
     state: &AppState,
     op: &sakka_db::publications::Operation,
     input: Option<&PublishedPostInput>,
@@ -628,6 +628,151 @@ async fn deleting_a_category_refuses_when_general_has_the_draft_only_records_slu
 #[tokio::test]
 async fn deleting_a_category_refuses_when_general_has_an_unindexed_file_with_the_slug() {
     refuse_draft_collision(false).await;
+}
+
+async fn public_titles(state: &Arc<AppState>) -> Vec<serde_json::Value> {
+    let response = crate::api::router(state.clone())
+        .oneshot(crate::api::rbac_http_test::get_request("/posts", None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    json(response)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|post| post["title"].clone())
+        .collect()
+}
+
+/// Publish the fixture's post, then withdraw it with a build that fails: the
+/// post leaves the site, but its file still holds the public text.
+async fn withdraw_with_failed_build(state: &AppState, owner: i64, first: &PostDocumentState) {
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    let head = post_documents::get_document(&state.pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    let op = sakka_db::publications::posts::enqueue_unpublish(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        head.live_version.unwrap(),
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    sakka_db::publications::start(&state.pool, &op.id, &op.id)
+        .await
+        .unwrap();
+    sakka_db::publications::terminal(&state.pool, &op.id, "failed", "Build failed")
+        .await
+        .unwrap();
+}
+
+/// A withdrawn post leaves the site before its build. When that build fails,
+/// its file still holds the public text. Moving the post out of a deleted
+/// category must not list it publicly again, and the file is removed as the
+/// failed build would have removed it.
+#[tokio::test]
+async fn deleting_a_category_keeps_a_withdrawn_post_off_the_site() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, true).await;
+    assert_eq!(public_titles(&state).await, vec!["Entry"]);
+    let original = std::fs::read(tmp.path().join("content/news/articles/entry.typ")).unwrap();
+    withdraw_with_failed_build(&state, owner, &first).await;
+    assert!(public_titles(&state).await.is_empty());
+    assert_eq!(
+        std::fs::read(tmp.path().join("content/news/articles/entry.typ")).unwrap(),
+        original
+    );
+
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["moved_to_general"], 1);
+
+    assert!(public_titles(&state).await.is_empty());
+    let listed: (bool, String) =
+        sqlx::query_as("SELECT draft,visibility FROM posts WHERE space='news' AND slug='entry'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert!(listed.0 || listed.1 != "public", "{listed:?}");
+    assert_address(&state, &first, "general", false).await;
+    assert!(!tmp.path().join("content/news/general/entry.typ").exists());
+    assert!(!tmp.path().join("content/news/articles").exists());
+}
+
+/// A withdrawn post's file with text the site did not write is kept, and the
+/// delete is refused until it is moved or removed.
+#[tokio::test]
+async fn deleting_a_category_keeps_an_edited_file_of_a_withdrawn_post() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, true).await;
+    withdraw_with_failed_build(&state, owner, &first).await;
+    let path = tmp.path().join("content/news/articles/entry.typ");
+    let edited = "---\ntitle='Edited'\ndate='2026-11-13'\n---\nEdited outside sakka";
+    std::fs::write(&path, edited).unwrap();
+
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"],
+        "Move or remove 'entry.typ' before deleting this category"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+    assert!(public_titles(&state).await.is_empty());
+    assert_address(&state, &first, "articles", false).await;
+}
+
+/// A publication can wait without a build. A delete refused for it starts one,
+/// so trying again works.
+#[tokio::test]
+async fn deleting_a_category_while_a_publication_waits_requests_its_build() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, false).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    state.build_queue.idle().await;
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0);
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]

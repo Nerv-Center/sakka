@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import BaseModal from './BaseModal.vue'
+import ErrorBanner from './ErrorBanner.vue'
 
 withDefaults(defineProps<{
   title: string
@@ -14,6 +15,8 @@ withDefaults(defineProps<{
   variant?: 'danger' | 'primary'
   loading?: boolean
   dismissible?: boolean
+  /** Shown first inside the dialog, above the subject and the message. */
+  error?: string
   /** Where the focus goes on closing when the element that opened the modal is gone. */
   fallbackFocus?: () => HTMLElement | null
 }>(), {
@@ -24,6 +27,7 @@ withDefaults(defineProps<{
 const emit = defineEmits<{
   confirm: []
   cancel: []
+  dismissError: []
 }>()
 
 const { t } = useI18n()
@@ -32,6 +36,7 @@ const { t } = useI18n()
 <template>
   <BaseModal :title="title" :dismissible="dismissible" :fallback-focus="fallbackFocus" @close="emit('cancel')">
     <div class="px-5 py-4 text-sm text-admin-muted [overflow-wrap:anywhere]">
+      <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="emit('dismissError')" />
       <div v-if="subject" data-testid="confirm-modal-subject" class="mb-1 flex flex-wrap items-baseline gap-2">
         <code class="min-w-0 px-1.5 py-0.5 rounded border border-solid border-admin-border bg-admin-accent-soft font-mono text-admin-fg [overflow-wrap:anywhere]">{{ subject.name }}</code>
         <span v-if="subject.label">{{ subject.label }}</span>

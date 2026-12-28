@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::Extension;
@@ -21,6 +22,9 @@ pub struct CategoryInfo {
     icon: Option<String>,
     color: Option<String>,
     post_count: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(default)]
+    deleting: bool,
 }
 
 /// Response for `DELETE /spaces/:space/categories/:slug` — how many of the
@@ -31,6 +35,11 @@ pub struct CategoryDeleteResponse {
     pub deleted: String,
     pub moved_to_target: usize,
     pub moved_to_general: usize,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CategoryDeletionStarted {
+    pub deletion: sakka_db::category_deletions::CategoryDeletion,
 }
 
 #[derive(Deserialize)]
@@ -135,6 +144,7 @@ fn info_from_row(row: &CategoryRow, post_count: usize) -> CategoryInfo {
         icon: row.icon.clone(),
         color: row.color.clone(),
         post_count,
+        deleting: false,
     }
 }
 
@@ -150,6 +160,16 @@ pub async fn list(
     // This also verifies the space exists (returns 404 for missing spaces too).
     let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
+    let deleting = match &auth_user {
+        Some(user)
+            if crate::api::require_space_write(&state.pool, user, &space)
+                .await
+                .is_ok() =>
+        {
+            sakka_db::category_deletions::deleting_categories(&state.pool, &space).await?
+        }
+        _ => HashSet::new(),
+    };
 
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
     let space_dir = state.project_dir.join("content").join(&space);
@@ -166,7 +186,11 @@ pub async fn list(
     let categories = rows
         .iter()
         .zip(counts)
-        .map(|(row, post_count)| info_from_row(row, post_count))
+        .map(|(row, post_count)| {
+            let mut info = info_from_row(row, post_count);
+            info.deleting = deleting.contains(&row.slug);
+            info
+        })
         .collect();
 
     Ok(Json(categories))
@@ -288,6 +312,19 @@ pub async fn update(
         // Only a new name renames the category. Other edits keep the stored
         // slug, including one made before slugs were cut to fit.
         let name_changed = payload.name.as_ref().is_some_and(|name| *name != row.name);
+        if sakka_db::category_deletions::unended_in(&mut tx, &space, &slug)
+            .await?
+            .is_some()
+        {
+            return Err(ApiError::conflict("This category is being deleted"));
+        }
+        if name_changed
+            && sakka_db::category_deletions::unended_into_in(&mut tx, &space, &slug).await?
+        {
+            return Err(ApiError::conflict(
+                "This category is the destination of a delete in progress",
+            ));
+        }
         // Apply updates
         if let Some(ref name) = payload.name {
             row.name = name.clone();
@@ -412,6 +449,12 @@ mod deletion;
 #[cfg(test)]
 mod record_tests;
 pub use deletion::delete;
+pub(crate) use deletion::drive;
+#[cfg(test)]
+pub(crate) use deletion::step::{BatchLimits, set_test_limits};
+#[cfg(test)]
+pub(crate) use deletion::{FOLDER_ENTRIES_READ, run_deletions_to_end, run_once};
+pub use deletion::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
 #[cfg(test)]
 mod tests {
@@ -732,7 +775,7 @@ mod tests {
         )
         .await;
 
-        let err = result.err().expect("delete general must be rejected");
+        let err = result.expect_err("delete general must be rejected");
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 

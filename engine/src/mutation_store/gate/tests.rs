@@ -3,6 +3,7 @@
 use super::*;
 use std::io::{Read, Write};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -238,6 +239,60 @@ async fn counters_report_gate_holders_and_waiters() {
         .unwrap()
         .unwrap();
     assert_eq!(observe::counts(tmp.path()), observe::GateCounts::default());
+}
+
+#[tokio::test]
+async fn waiting_writers_take_the_gate_in_arrival_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let holder = exclusive(tmp.path()).await.unwrap();
+    let order = Arc::new(Mutex::new(Vec::new()));
+
+    let writer_a = tokio::spawn({
+        let path = tmp.path().to_owned();
+        let order = order.clone();
+        async move {
+            let gate = exclusive(&path).await.unwrap();
+            order.lock().unwrap().push("A");
+            drop(gate);
+        }
+    });
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while observe::counts(tmp.path()).exclusive_waiting != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "writer A never waited"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    let writer_b = tokio::spawn({
+        let path = tmp.path().to_owned();
+        let order = order.clone();
+        async move {
+            let gate = exclusive(&path).await.unwrap();
+            order.lock().unwrap().push("B");
+            drop(gate);
+        }
+    });
+    let deadline = tokio::time::Instant::now() + sakka_db::test_support::HANG_LIMIT;
+    while observe::counts(tmp.path()).exclusive_waiting != 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "writer B never waited"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    drop(holder);
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, writer_a)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, writer_b)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(*order.lock().unwrap(), vec!["A", "B"]);
 }
 
 #[tokio::test]

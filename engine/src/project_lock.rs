@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(all(feature = "serve", target_os = "linux"))]
 pub(crate) mod linux;
@@ -15,6 +16,10 @@ pub(crate) mod permissions;
 pub(crate) const STORE: &str = ".sakka-mutations";
 pub(crate) const MEDIA_LOCKS: &str = ".sakka-media-locks";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
+/// How often a process waiting for another process's project lock tries it again.
+pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
+/// How long a CLI command waits for a server's project write to end.
+const SOURCE_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     let metadata = match fs::symlink_metadata(path) {
@@ -195,13 +200,25 @@ impl SourceLease {
     }
 }
 
-/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
-pub(crate) fn source(project: &Path) -> Result<SourceLease> {
-    permissions::restore(project)?;
+fn source_within(project: &Path, wait: Duration) -> Result<SourceLease> {
     let project = project.canonicalize()?;
     let file = open(&project)?;
-    fs2::FileExt::try_lock_exclusive(&file)
-        .context("A project write or recovery is active. Retry when it finishes.")?;
+    let started = Instant::now();
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&file) {
+            Ok(()) => break,
+            Err(error)
+                if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+                    && started.elapsed() < wait =>
+            {
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(error) => {
+                return Err(error)
+                    .context("A project write or recovery is active. Retry when it finishes.");
+            }
+        }
+    }
     let lease = SourceLease { _file: file };
     let root = project.join(STORE);
     let operations = root.join("operations");
@@ -246,29 +263,12 @@ pub(crate) fn source(project: &Path) -> Result<SourceLease> {
     Ok(lease)
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn source_releases_lock_with_inherited_descriptor_open() {
-        let project = tempfile::tempdir().unwrap();
-        let writer = source(project.path()).unwrap();
-        let inherited = writer.try_clone_file().unwrap();
-
-        let Err(competing_writer) = source(project.path()) else {
-            panic!("writer holds lock");
-        };
-        assert_eq!(
-            competing_writer
-                .downcast_ref::<std::io::Error>()
-                .unwrap()
-                .kind(),
-            std::io::ErrorKind::WouldBlock
-        );
-
-        drop(writer);
-        let _next_writer = source(project.path()).expect("dropped writer released lock");
-        drop(inherited);
-    }
+/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
+/// Waits up to 10 seconds for a server's project write to end.
+pub(crate) fn source(project: &Path) -> Result<SourceLease> {
+    permissions::restore(project)?;
+    source_within(project, SOURCE_LOCK_WAIT)
 }
+
+#[cfg(test)]
+mod tests;
