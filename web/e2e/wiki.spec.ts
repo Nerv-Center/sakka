@@ -196,7 +196,11 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('the address of a missing page says so and creates nothing', async ({ page }) => {
     await cleanupWikiPosts()
 
+    const missing = page.waitForResponse(response =>
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === `/api/spaces/${SPACE_SLUG}/general/posts/sessions`)
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/sessions`)
+    expect((await missing).status()).toBe(404)
     await expect(page.getByRole('alert')).toHaveText('Post not found', { timeout: 15_000 })
     await expect(page.locator('[data-testid="wikihead-title"]')).toHaveCount(0)
     expect((await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/sessions`)).status).toBe(404)

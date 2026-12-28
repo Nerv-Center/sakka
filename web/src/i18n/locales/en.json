@@ -1650,7 +1650,7 @@
         "file": "file",
         "files": "files",
         "migrated": "migrated",
-        "failed": "failed"
+        "errors": "{n} error | {n} errors"
       }
     },
     "row": {
