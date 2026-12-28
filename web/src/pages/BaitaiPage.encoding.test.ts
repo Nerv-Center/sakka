@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { nextTick, ref } from 'vue'
 import en from '@/i18n/locales/en.json'
 import BaitaiPage from './BaitaiPage.vue'
+import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
+import { cancelBaitaiJob, retryBaitaiJob } from '@/api/client'
 import { formatDateTime } from '@/utils/time-format'
 
 beforeEach(() => { vi.spyOn(console, 'warn') })
@@ -28,12 +30,19 @@ const jobs = [
 ]
 
 const queue = { jobs: ref(jobs), encoderOnline: ref(false), loading: ref(false), error: ref(''), stale: ref(false), connected: ref(true), refreshing: ref(false), lastSyncedAt: ref(Date.now()), elapsedByJobId: ref(new Map()), refresh: vi.fn(), initialLoad: vi.fn() }
-vi.mock('@/composables/useBaitaiQueue', () => ({ useBaitaiQueue: () => queue }))
+vi.mock('@/composables/useBaitaiQueue', () => ({ useBaitaiQueue: vi.fn(() => queue) }))
 const wrappers: ReturnType<typeof mount>[] = []
 beforeEach(() => { queue.jobs.value = jobs.map(j => ({ ...j })); queue.error.value = ''; queue.lastSyncedAt.value = Date.now(); queue.connected.value = true })
-afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
+afterEach(() => {
+  wrappers.splice(0).forEach(w => w.unmount())
+  vi.useRealTimers()
+})
+vi.stubGlobal('EventSource', undefined)
+const list = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({
-  retryBaitaiJob: vi.fn(), cancelBaitaiJob: vi.fn(),
+  listBaitaiJobs: list,
+  retryBaitaiJob: vi.fn().mockResolvedValue(undefined),
+  cancelBaitaiJob: vi.fn().mockResolvedValue(undefined),
   getEncodingCatalog: vi.fn().mockResolvedValue({ presets: [], templates: [], defaults: {}, limits: { image_quality_min: 1, image_quality_max: 100, video_crf_min: 0, video_crf_max: 51, video_max_height: 8192, blender_max_frame: 10000, batch_max_files: 25 }, input_extensions: {} }),
   createEncodingPreset: vi.fn(), updateEncodingPreset: vi.fn(), deleteEncodingPreset: vi.fn(),
 }))
@@ -87,6 +96,33 @@ describe('Encoding jobs and presets page', () => {
 })
 
 describe('Encoding status and context', () => {
+  it.each([
+    { before: 'pending', after: 'canceled', action: cancelBaitaiJob },
+    { before: 'failed', after: 'pending', action: retryBaitaiJob },
+  ] as const)('refetches after acting on a $before row during refresh', async ({ before, after, action }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const real = await vi.importActual<typeof import('@/composables/useBaitaiQueue')>(
+      '@/composables/useBaitaiQueue',
+    )
+    vi.mocked(useBaitaiQueue).mockImplementationOnce(real.useBaitaiQueue)
+    const snapshot = (status: string) => ({ jobs: [{ ...jobs[1], status }], encoder_online: true })
+    let release!: (value: ReturnType<typeof snapshot>) => void
+    const old = new Promise<ReturnType<typeof snapshot>>(resolve => { release = resolve })
+    list.mockReset().mockResolvedValueOnce(snapshot(before))
+      .mockReturnValueOnce(old).mockResolvedValue(snapshot(after))
+
+    const { wrapper } = await render()
+    await wrapper.get('button[title="Refresh"]').trigger('click')
+    expect(list).toHaveBeenCalledTimes(2)
+    await wrapper.get('tbody tr .encoding-button').trigger('click')
+    await flushPromises()
+    expect(action).toHaveBeenCalledWith(2)
+    expect(list).toHaveBeenCalledTimes(2)
+    release(snapshot(before))
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('tbody tr').text()).toContain(after === 'canceled' ? 'Canceled' : 'Pending')
+  })
   it('does not call a browser connection a live encoder', async () => {
     const { wrapper } = await render()
     expect(wrapper.text()).toContain('Encoder offline')
