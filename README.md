@@ -355,6 +355,18 @@ New jobs bind reads and outputs to the current original; deleting, moving, or
 reusing its filename invalidates those URLs. Worker output retries for the same
 original remain valid until the capability expires.
 
+### Video uploads on Windows and macOS
+
+Sakka stores the original video and queues enabled Baitai encodes as usual.
+By default it skips local thumbnail generation (`ffmpeg`) and metadata extraction
+(`ffprobe`), even if an older site has `sandbox = "off"` under `[media]`.
+
+These tools run without a sandbox on Windows and macOS. Only enable them for
+trusted uploads. Set `SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS=1` in the environment
+of the Sakka server and restart it. Remove the variable and restart to disable
+them again. The opt-in cannot override `sandbox = "enforced"`. Linux keeps
+using the configured sandbox policy.
+
 ### Behind a reverse proxy
 
 Add the proxy's address to `sakka.toml`, above the first `[section]`, and restart

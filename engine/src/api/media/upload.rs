@@ -371,6 +371,18 @@ fn refuse_explicit_backend(
     }
 }
 
+// Older sites saved "off" even when the operator never chose a policy.
+// Only the server environment can opt in to running these tools unconfined.
+fn unconfined_video_allowed(
+    mode: baitai_media::confine::SandboxMode,
+    opt_in: Option<&std::ffi::OsStr>,
+) -> bool {
+    use baitai_media::confine::SandboxMode;
+
+    matches!(mode, SandboxMode::Off | SandboxMode::BestEffort)
+        && opt_in == Some(std::ffi::OsStr::new("1"))
+}
+
 /// Queues the encodes a worker makes of a stored file and answers with the
 /// follow-up work this server does itself.
 async fn queue_encodes(
@@ -411,11 +423,17 @@ async fn queue_encodes(
         }
     }
 
-    // Generate video thumbnail in the background (same semaphore).
     if baitai_media::is_video_convertible(name) {
-        let config = load_convert_config(&state.pool).await;
-        followup.thumbnail = config.generate_video_thumbnails;
-        followup.probe = true;
+        if !cfg!(any(windows, target_os = "macos"))
+            || unconfined_video_allowed(
+                baitai_media::confine::sandbox_mode(),
+                std::env::var_os("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref(),
+            )
+        {
+            let config = load_convert_config(&state.pool).await;
+            followup.thumbnail = config.generate_video_thumbnails;
+            followup.probe = true;
+        }
 
         queue_video_encode(state, media_row, authority, presented).await;
     }
