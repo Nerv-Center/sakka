@@ -109,7 +109,7 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       store.record(state); await route.fulfill({ json: state }); return
     }
     // Before it publishes an unchanged draft, the page reads the post again.
-    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'GET' && !latest && openedPublished) {
+    if (url.pathname === `/api/post-documents/${postId}` && method === 'GET' && !latest && openedPublished) {
       const state: PostDocumentState = { ...postFixture(publishedDraft), publishedRevision: '1', liveVersion: live.version,
         status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: live.changed, draftSavedAt: 1_794_492_000,
           live: { version: live.version, publishedAt: 1_794_405_720, publishedBy: live.changed ? null : publishedBy } } }
