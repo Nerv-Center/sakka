@@ -500,7 +500,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
   }
 
   const formattedLastSaved = computed(() => {
-    if (!lastSavedAt.value) return ''
+    if (!lastSavedAt.value || needsSave.value) return ''
     return `saved ${relative(lastSavedAt.value / 1000)}`
   })
 
