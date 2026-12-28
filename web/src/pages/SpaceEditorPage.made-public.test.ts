@@ -8,6 +8,7 @@ import {
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
 import en from '@/i18n/messages'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import SpaceEditorPage from './SpaceEditorPage.vue'
 
 vi.mock('@/api/client', () => ({
@@ -189,3 +190,60 @@ describe('taking a space out of private on this page', () => {
     expect(inBody('dialog')).toBeNull()
   })
 })
+
+it.each(['before', 'after'] as const)(
+  'handles S3 picked %s returning to Private after Cancel',
+  async (when) => {
+    vi.mocked(getSpace).mockResolvedValue({
+      ...space, visibility: 'unlisted', backend_name: 'local',
+    } as never)
+    vi.mocked(listMediaBackends).mockResolvedValue({
+      default_backend: 'local', upload_backend: 'local',
+      private_upload_backend: 'local',
+      backends: ['local', 'bunny'], s3_backends: ['bunny'],
+    })
+
+    const { wrapper, pick, save, visibility } = await open()
+    const name = wrapper.findAll<HTMLInputElement>('input')
+      .find(input => input.element.value === 'Notes')!
+    const storage = wrapper.findAllComponents(SearchSelect)
+      .find(s => (s.props('options') as { slug: string }[])
+        .some(o => o.slug === 'bunny'))!
+
+    async function pickBunny() {
+      expect(storage.props('disabled')).toBe(false)
+      storage.vm.$emit('update:modelValue', 'bunny')
+      await flushPromises()
+      expect(storage.props('modelValue')).toBe('bunny')
+    }
+
+    expect(storage.props('modelValue')).toBe('local')
+    await name.setValue('Diary')
+    if (when === 'before') await pickBunny()
+
+    vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce(files(3))
+    await pick('public')
+    await save()
+    expect(inBody('dialog')!.textContent)
+      .toContain('Make this space public?')
+    await click('confirm-modal-cancel')
+    expect(inBody('dialog')).toBeNull()
+    expect(visibility.element.disabled).toBe(false)
+    expect(sent()).toEqual([])
+
+    await pick('private')
+    if (when === 'after') await pickBunny()
+
+    const selected = storage.props('modelValue')
+    expect(name.element.value).toBe('Diary')
+    await save()
+
+    expect({ selected, calls: sent() }).toEqual({
+      selected: when === 'before' ? 'local' : 'bunny',
+      calls: [['notes', when === 'before'
+        ? { name: 'Diary' }
+        : { name: 'Diary', backend_name: 'bunny' }]],
+    })
+    expect(getSpaceScopedSettings).toHaveBeenCalledOnce()
+  },
+)
