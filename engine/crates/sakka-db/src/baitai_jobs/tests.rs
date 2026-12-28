@@ -630,7 +630,7 @@ async fn a_stale_processing_job_is_reclaimed() {
     // Backdate claimed_at well past the lease window to simulate a dead worker.
     let stale = sakka_content::dates::now_seconds() - LEASE - 100;
     sqlx::query(crate::sq(
-        "UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2",
+        "UPDATE baitai_jobs SET claimed_at=$1, progress=90 WHERE id=$2",
     ))
     .bind(stale)
     .bind(id)
@@ -644,6 +644,7 @@ async fn a_stale_processing_job_is_reclaimed() {
         .expect("reclaim");
     assert_eq!(reclaimed.id, id);
     assert_eq!(reclaimed.claimed_by, Some(tid2));
+    assert_eq!(reclaimed.progress, 0);
 }
 
 #[tokio::test]

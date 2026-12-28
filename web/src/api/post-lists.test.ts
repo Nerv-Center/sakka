@@ -24,6 +24,18 @@ describe('post lists', () => {
     ])
   })
 
+  it('rejects the whole list when the second page fails', async () => {
+    const failure = new Error('Second page failed')
+    vi.mocked(request).mockReset()
+    vi.mocked(request).mockResolvedValueOnce(page(0, 500)).mockRejectedValueOnce(failure)
+
+    await expect(listEveryReadablePost()).rejects.toBe(failure)
+    expect(vi.mocked(request).mock.calls.map(([url]) => url)).toEqual([
+      '/posts/readable?limit=500&offset=0',
+      '/posts/readable?limit=500&offset=500',
+    ])
+  })
+
   it('has a post once when a new one moved it to the next page during the reading', async () => {
     vi.mocked(request).mockReset()
     vi.mocked(request).mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(499, 3))
