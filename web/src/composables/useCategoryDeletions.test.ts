@@ -57,6 +57,16 @@ describe('useCategoryDeletions', () => {
     expect(listCategoryDeletions).toHaveBeenCalledTimes(3)
   })
 
+  it('ignores a completion received after leaving the space', async () => {
+    vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('finished', { remaining: 0 })])
+    const { api, scope, onFinished } = setup()
+    api.add(deletion('running'))
+    const pending = api.load()
+    scope.stop()
+    await pending
+    expect(onFinished).not.toHaveBeenCalled()
+  })
+
   it('polls a delete added from the delete request', async () => {
     vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('running')])
     const { api } = setup()

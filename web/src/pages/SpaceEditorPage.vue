@@ -157,9 +157,17 @@ function postCountLabel(cat: CategoryInfo): string {
   return t('pages.spaceEditorPage.postCount', { n: formatCount(n) }, n)
 }
 
+// A deletion can finish and refresh the list while the page is still loading.
+let categoryRequest = 0
+async function loadCategories() {
+  const request = ++categoryRequest
+  const list = await listCategories(slug)
+  if (request === categoryRequest) categories.value = list
+}
+
 async function reloadCategories() {
   try {
-    categories.value = await listCategories(slug)
+    await loadCategories()
   } catch (e: unknown) {
     error.value = toErrorMessage(e)
   }
@@ -291,14 +299,14 @@ async function loadGitRemotes(): Promise<GitRemoteInfo[]> {
 }
 
 const { loading } = usePageLoad(async () => {
-  const [spaceData, settings, cats, spaces, , backends, remotes] = await Promise.all([
+  const [spaceData, settings, spaces, backends, remotes] = await Promise.all([
     getSpace(slug),
     getSettings(),
-    listCategories(slug),
     listSpaces(),
-    loadPermissions(),
     listMediaBackends(),
     loadGitRemotes(),
+    loadPermissions(),
+    loadCategories(),
     deletions.load(),
   ])
   // Load theme assignment for this space
@@ -313,7 +321,6 @@ const { loading } = usePageLoad(async () => {
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
-  categories.value = cats
   allSpaces.value = spaces
   fillForm(spaceData)
   takeSnapshot()
@@ -481,11 +488,10 @@ async function startDelete(cat: CategoryInfo) {
  * the deletes and the categories again, so the page shows what happened.
  */
 async function deleteWentAhead(category: string): Promise<boolean> {
-  const [, list] = await Promise.all([
+  await Promise.all([
     deletions.load().catch(() => {}),
-    listCategories(slug).catch(() => null),
+    loadCategories().catch(() => {}),
   ])
-  if (list) categories.value = list
   return deletions.forCategory(category) !== undefined || !categories.value.some(c => c.slug === category)
 }
 
@@ -583,6 +589,7 @@ async function handleDeleteCategory(
   <div class="flex-1 overflow-y-auto p-8">
     <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">{{ t('pages.spaceEditorPage.loadingSpace') }}</div>
 
+    <ErrorBanner v-else-if="!space" class="max-w-xl" :message="error" :dismissible="false" />
     <template v-else>
       <div class="max-w-xl space-y-4">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />

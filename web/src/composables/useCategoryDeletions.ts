@@ -27,7 +27,7 @@ export function useCategoryDeletions(space: string, onFinished: (d: CategoryDele
   async function load() {
     const asked = version
     const list = await listCategoryDeletions(space)
-    if (asked !== version) return
+    if (disposed || asked !== version) return
     const running = new Set(deletions.value.filter(d => d.state === 'running').map(d => d.id))
     deletions.value = list
     schedule()

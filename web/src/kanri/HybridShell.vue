@@ -295,7 +295,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         @navigate="goView">
         <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll || isVisualEditor }">
           <RouterView v-slot="{ Component, route }">
-            <component :is="Component" v-on="route.meta.atom === 'spaces' ? { 'space-created': _onSpaceCreated } : {}" />
+            <component
+              :is="Component"
+              :key="route.name === 'space-editor' ? route.path : undefined"
+              v-on="route.meta.atom === 'spaces' ? { 'space-created': _onSpaceCreated } : {}"
+            />
           </RouterView>
         </main>
       </WorkspaceNavigation>
