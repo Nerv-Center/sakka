@@ -84,6 +84,7 @@ pub mod honeypot;
 mod in_memory_tests;
 pub mod investigations;
 pub mod invitations;
+pub mod logs;
 pub mod mac;
 pub mod media;
 pub mod media_cap_revocations;

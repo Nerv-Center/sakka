@@ -430,7 +430,7 @@ const DELETE_LOG_BEFORE: &str =
 
 /// SQLite log text: the UTC second, rounded down.
 #[cfg(feature = "sqlite")]
-fn log_time(time: jiff::Timestamp) -> String {
+pub(crate) fn log_time(time: jiff::Timestamp) -> String {
     let second = time.as_second() - i64::from(time.subsec_nanosecond() < 0);
     sakka_content::dates::utc_seconds_z(second).unwrap_or_default()
 }
@@ -438,7 +438,7 @@ fn log_time(time: jiff::Timestamp) -> String {
 /// PostgreSQL TIMESTAMP text in UTC, cut to whole microseconds as the
 /// column stores them, for years 1 to 9999.
 #[cfg(feature = "postgres")]
-fn log_time(time: jiff::Timestamp) -> String {
+pub(crate) fn log_time(time: jiff::Timestamp) -> String {
     let utc = jiff::tz::TimeZone::UTC.to_datetime(time);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:06}",

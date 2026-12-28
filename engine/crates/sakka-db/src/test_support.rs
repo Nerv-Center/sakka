@@ -12,6 +12,7 @@ pub mod baitai_jobs;
 #[cfg(test)]
 mod captured_tests;
 mod credentials;
+pub mod logs;
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(feature = "sqlite")]
