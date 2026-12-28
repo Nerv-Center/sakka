@@ -67,6 +67,24 @@ describe('HomePanel data source', () => {
     expect(text()).toContain('No spaces yet')
   })
 
+  it('shows the spaces that loaded when the post list fails', async () => {
+    const failure = new Error('Second page failed')
+    vi.mocked(listSpaces).mockResolvedValueOnce([{ slug: 'news', name: 'News' }] as never)
+    vi.mocked(listEveryReadablePost).mockRejectedValueOnce(failure)
+    const errorHandler = vi.fn()
+    const wrapper = mount(HomePanel, { global: { plugins: [router], stubs, config: { errorHandler } } })
+    await flushPromises()
+
+    expect(errorHandler).toHaveBeenCalledOnce()
+    expect(errorHandler.mock.calls[0]![0]).toBe(failure)
+    expect(wrapper.text()).not.toContain('No spaces yet')
+    expect(wrapper.text()).toContain('News')
+    await wrapper.get('[data-testid="home-space-news"]').trigger('click')
+    expect(wrapper.emitted('openSpace')).toEqual([['news']])
+    expect(wrapper.find('.sc-sub').exists()).toBe(false)
+    expect(wrapper.findComponent(DashboardBody).exists()).toBe(false)
+  })
+
   it('hands the count of posts with a blocked schedule to the dashboard', async () => {
     vi.mocked(countBlockedPosts).mockResolvedValue(4)
     const wrapper = mount(HomePanel, { global: { plugins: [router], stubs } })
