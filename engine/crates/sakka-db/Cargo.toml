@@ -35,6 +35,7 @@ mime_guess = { workspace = true }
 webauthn-rs = { workspace = true }
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 tokio    = { workspace = true, features = ["rt", "macros"] }
 tempfile = { workspace = true }
 filetime = "0.2"
@@ -44,3 +45,8 @@ default  = ["sqlite"]
 sqlite   = ["sqlx/sqlite"]
 postgres = ["sqlx/postgres"]
 test-support = []
+
+[[bench]]
+name = "log_pages"
+harness = false
+required-features = ["test-support"]
