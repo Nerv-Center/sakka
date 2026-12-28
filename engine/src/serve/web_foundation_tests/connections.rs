@@ -95,9 +95,7 @@ async fn a_shutdown_ends_while_an_event_stream_is_open() {
         .expect("the open stream blocks the shutdown")
         .unwrap()
         .unwrap();
-    assert!(
-        stopping.elapsed() >= Duration::from_secs(35),
-        "{:?}",
-        stopping.elapsed()
-    );
+    let waited = stopping.elapsed();
+    assert!(waited >= Duration::from_secs(35), "{waited:?}");
+    assert!(waited < Duration::from_secs(36), "{waited:?}");
 }
