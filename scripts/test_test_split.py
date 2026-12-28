@@ -164,6 +164,26 @@ class TestSplit(unittest.TestCase):
                                          "write after revocation", "media", "media s3", "server s3"])
         self.assertCountEqual(everything, others + binaries)
 
+    def test_overlapping_binary_name_runs_in_the_first_matching_group_only(self):
+        source = self.fixture / "src/main.rs"
+        nested = r"""
+        mod api {
+            mod write_after_revocation {
+                #[test]
+                fn both() {
+                    sakka::record("overlap");
+                }
+            }
+        }
+        """
+        source.write_text(BINARY.replace("mod read_access_walk {", "mod read_access_walk {" + nested),
+                          encoding="utf-8")
+        for group, expected in [("read-access-walk", 1), ("write-after-revocation", 0), ("other", 0)]:
+            with self.subTest(group=group):
+                result, runs = self.run_part("--bin-tests", group)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(runs.count("overlap"), expected, runs)
+
     def test_the_binary_test_groups_run_every_binary_test_once(self):
         # An isolated test inside a named group runs in the one-worker pass of
         # the other group, not in its own group's parallel pass.

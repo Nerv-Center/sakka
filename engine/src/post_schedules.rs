@@ -508,4 +508,81 @@ mod tests {
         queue.idle().await;
         db::test_support::cleanup(p).await;
     }
+
+    #[tokio::test]
+    async fn admitted_post_retries_after_legacy_error_and_failed_build_start() {
+        use std::fs;
+
+        let p = scheduled(Waiting::OlderVersion).await;
+        // Leave the managed schedule waiting with no publication in its way.
+        let older = db::publications::next_queued_id(&p).await.unwrap().unwrap();
+        db::publications::terminal(&p, &older, "interrupted", "Cancelled before start")
+            .await
+            .unwrap();
+        assert!(!db::publications::any_pending(&p).await.unwrap());
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        fs::write(
+            project.join("sakka.toml"),
+            "title='Test'\nbase_url='https://example.com'\n",
+        )
+        .unwrap();
+        crate::commands::restore_default_theme(project).unwrap();
+        fs::create_dir_all(project.join("content/blog/misc")).unwrap();
+        fs::create_dir_all(project.join("content/news/articles")).unwrap();
+        sqlx::query("UPDATE spaces SET space_type='blog' WHERE slug='news'")
+            .execute(&p)
+            .await
+            .unwrap();
+
+        let legacy = project.join("content/news/articles/unowned.typ");
+        fs::write(&legacy, RAW).unwrap();
+        crate::mutation_store::test_support::fail_file_commits(&p).await;
+        let output = project.join("public");
+        fs::write(&output, b"").unwrap();
+        let queue = BuildQueue::new(project.into(), output.clone(), p.clone());
+        let renames = MediaRenames::default();
+        let due = "2099-01-02T00:00:00Z".parse().unwrap();
+        let tick = || run_tick(project, &p, &queue, &renames, due);
+
+        let released = || db::post_schedules::released_since(&p, None, due);
+        assert_eq!(released().await.unwrap(), 0);
+        let error = tick().await.unwrap_err();
+        queue.idle().await;
+        let message = error.to_string();
+        assert!(message.starts_with("Scheduled source publication failed ("), "{message}");
+        assert_eq!(queue.requested(), 1);
+        assert!(queue.could_not_start());
+        assert_eq!(queue.last_started(), None);
+        let id: String = sqlx::query_scalar(
+            "SELECT operation_id FROM post_document_schedules WHERE state='admitted'",
+        )
+        .fetch_one(&p)
+        .await
+        .unwrap();
+        let queued = db::publications::next_queued_id(&p).await.unwrap();
+        assert_eq!(queued.as_ref(), Some(&id));
+
+        // Remove the failed legacy input so the retry has no fresh work.
+        fs::remove_file(legacy).unwrap();
+        fs::remove_file(output).unwrap();
+        sqlx::query("INSERT INTO fs_http_parent VALUES (999)")
+            .execute(&p)
+            .await
+            .unwrap();
+        assert_eq!(released().await.unwrap(), 0);
+        tick().await.unwrap();
+        queue.idle().await;
+        assert_eq!(queue.requested(), 2);
+        assert!(!queue.could_not_start());
+        assert!(queue.last_started().is_some());
+        let op = db::publications::get(&p, &id).await.unwrap().unwrap();
+        assert_eq!(op.status, "succeeded");
+        assert!(!db::publications::any_pending(&p).await.unwrap());
+
+        tick().await.unwrap();
+        assert_eq!(queue.requested(), 2);
+        db::test_support::cleanup(p).await;
+    }
 }
