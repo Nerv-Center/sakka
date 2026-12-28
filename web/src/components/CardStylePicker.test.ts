@@ -20,6 +20,7 @@ vi.mock('@/api/client', () => ({
   updateUserPreferences: vi.fn().mockResolvedValue({}),
 }))
 
+import { getCardStyles, getComponentConfig, type ComponentConfigState } from '@/api/client'
 import CardStylePicker from './CardStylePicker.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 
@@ -164,3 +165,75 @@ describe('CardStylePicker previews follow admin light/dark', () => {
     w.unmount()
   })
 })
+
+it('ignores a previous theme default that arrives after switching', async () => {
+  let release!: (value: ComponentConfigState) => void
+  vi.mocked(getComponentConfig).mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+  const w = mountPicker()
+  try {
+    await flushPromises()
+    vi.mocked(getCardStyles).mockResolvedValueOnce([{ key: 'glass', has_body: true }, { key: 'minimal', has_body: false }])
+    await w.setProps({ theme: 'ocean' })
+    await flushPromises()
+    release({ values: { image_style: 'minimal' }, sources: {}, inherited: {} })
+    await flushPromises()
+    expect(w.get('[data-testid="card-style-trigger"] iframe').attributes('src'))
+      .toBe('/api/themes/ocean/card-styles/glass/preview')
+  } finally {
+    w.unmount()
+  }
+})
+
+it('does not preview a previous theme’s style while the new catalog loads', async () => {
+  const w = mountPicker('minimal')
+  const frame = '[data-testid="card-style-trigger"] iframe'
+  try {
+    await flushPromises()
+    expect(w.get(frame).attributes('src')).toContain('/minimal/preview')
+    let release!: (styles: Awaited<ReturnType<typeof getCardStyles>>) => void
+    vi.mocked(getCardStyles).mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    await w.setProps({ theme: 'ocean' })
+    const early = w.find(frame).exists()
+    release([{ key: 'glass', has_body: true }])
+    await flushPromises()
+    expect(early).toBe(false)
+    expect(w.get(frame).attributes('src')).toBe('/api/themes/ocean/card-styles/glass/preview')
+  } finally {
+    w.unmount()
+  }
+})
+
+it.each(['', 'retired', 'minimal'])(
+  'only requests a known preview key while resolving "%s"',
+  async modelValue => {
+    let resolveDefault!: (value: ComponentConfigState) => void
+    const pending = new Promise<ComponentConfigState>(resolve => {
+      resolveDefault = resolve
+    })
+    vi.mocked(getComponentConfig).mockClear().mockReturnValueOnce(pending)
+
+    const w = mountPicker(modelValue)
+    const frame = '[data-testid="card-style-trigger"] iframe'
+
+    try {
+      await flushPromises()
+      expect(getComponentConfig).toHaveBeenCalledOnce()
+      const earlySources = w.findAll(frame).map(f => f.attributes('src'))
+
+      resolveDefault({
+        values: { image_style: 'glass' },
+        sources: {},
+        inherited: {},
+      })
+      await flushPromises()
+
+      const base = '/api/themes/vanilla-base/card-styles/'
+      expect(earlySources).toEqual(modelValue === 'minimal' ? [base + 'minimal/preview'] : [])
+      expect(w.get(frame).attributes('src')).toBe(
+        base + (modelValue === 'minimal' ? 'minimal' : 'glass') + '/preview',
+      )
+    } finally {
+      w.unmount()
+    }
+  },
+)
