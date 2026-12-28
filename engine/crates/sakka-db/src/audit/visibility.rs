@@ -98,20 +98,13 @@ pub(crate) fn post_address<'a>(
     }
 }
 
-/// A private content event requires current explicit space administration.
-/// An event naming a post shows only while the reader may see that post; once
-/// the post is gone, only to the user who acted.
-pub async fn list(
-    pool: &Pool,
-    actor: i64,
-    user: Option<i64>,
-    resource: Option<(&str, &str)>,
-    limit: i64,
-    offset: i64,
-) -> anyhow::Result<Vec<AuditRow>> {
+/// A selection with the actor's audit visibility applied. Use a fixed SQL
+/// projection for `columns`. Additional predicates must start with `AND`.
+pub(crate) fn visible_select(columns: &'static str, actor: i64) -> QueryBuilder<Db> {
     let mut query = QueryBuilder::<Db>::new("WITH actor AS (SELECT ");
-    query.push_bind(actor).push(
-        " AS id) SELECT a.* FROM audit_log a CROSS JOIN actor WHERE (
+    query.push_bind(actor).push(" AS id) SELECT ").push(columns);
+    query.push(
+        " FROM audit_log a CROSS JOIN actor WHERE (
         a.scope_key='' OR a.scope_key=('user:' || CAST(actor.id AS TEXT)) OR EXISTS (
         SELECT 1 FROM content_references r JOIN spaces s ON s.slug=r.slug
         WHERE r.key=a.scope_key AND r.kind='space' AND r.state=0 AND (
@@ -125,6 +118,21 @@ pub async fn list(
         WHERE gone.space=a.post_space AND gone.category=a.post_category AND gone.slug=a.post_slug)))",
         crate::reach::post("actor.id", "p")
     ));
+    query
+}
+
+/// A private content event requires current explicit space administration.
+/// An event naming a post shows only while the reader may see that post; once
+/// the post is gone, only to the user who acted.
+pub async fn list(
+    pool: &Pool,
+    actor: i64,
+    user: Option<i64>,
+    resource: Option<(&str, &str)>,
+    limit: i64,
+    offset: i64,
+) -> anyhow::Result<Vec<AuditRow>> {
+    let mut query = visible_select("a.*", actor);
     if let Some(user) = user {
         query.push(" AND a.user_id=").push_bind(user);
     }
@@ -142,3 +150,6 @@ pub async fn list(
         .push_bind(offset);
     Ok(query.build_query_as::<AuditRow>().fetch_all(pool).await?)
 }
+
+#[cfg(test)]
+mod tests;
