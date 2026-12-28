@@ -1,5 +1,6 @@
 //! Authenticated category routes move records and temporary content files together.
 //! Fixtures promote real export receipts without invoking the compiler.
+use crate::api::categories::{self, BatchLimits};
 use crate::api::rbac_http_test::{create_test_user, make_state, seed_space};
 use crate::serve::AppState;
 use axum::{
@@ -140,6 +141,26 @@ async fn json(response: Response) -> serde_json::Value {
     serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap()
 }
 
+/// These checks inspect the synchronous response. Keep the post and record
+/// limits, but don't let a slow filesystem split a tiny fixture across batches.
+async fn delete_in_one_batch(state: &Arc<AppState>, token: &str) -> serde_json::Value {
+    categories::set_test_limits(
+        &state.project_dir,
+        BatchLimits {
+            time: std::time::Duration::from_secs(3600),
+            ..BatchLimits::DEFAULT
+        },
+    );
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
 async fn assert_address(
     state: &AppState,
     first: &PostDocumentState,
@@ -196,13 +217,7 @@ async fn deleting_a_category_moves_draft_only_records_to_general() {
     )
     .await
     .unwrap();
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    let body = delete_in_one_batch(&state, &token).await;
     assert_eq!(body["moved_to_general"], 2);
     assert_eq!(body["moved_to_target"], 0);
     assert_address(&state, &first, "general", false).await;
@@ -223,13 +238,7 @@ async fn deleting_a_category_moves_a_published_record_with_its_file() {
     let tmp = TempDir::new().unwrap();
     let (state, _, token, first) = fixture(&tmp, true).await;
     let original = std::fs::read(tmp.path().join("content/news/articles/entry.typ")).unwrap();
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    let body = delete_in_one_batch(&state, &token).await;
     assert_eq!(body["moved_to_general"], 1);
     assert_eq!(
         std::fs::read(tmp.path().join("content/news/general/entry.typ")).unwrap(),
@@ -255,13 +264,7 @@ async fn deleting_a_category_moves_a_trashed_record_to_general() {
     .unwrap();
     finish_operation(&state, &op, None).await;
     std::fs::remove_file(tmp.path().join("content/news/articles/entry.typ")).unwrap();
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    delete_in_one_batch(&state, &token).await;
     let head: (String, Option<i64>) =
         sqlx::query_as("SELECT category,deleted_at FROM post_document_heads WHERE post_id=$1")
             .bind(&first.post_id)
@@ -450,6 +453,15 @@ async fn renaming_a_category_with_a_damaged_published_copy_is_500() {
 
 #[tokio::test]
 async fn deleting_a_category_does_not_reserve_a_legacy_posts_address_in_general() {
+    check_legacy_address(false).await;
+}
+
+#[tokio::test]
+async fn finishing_a_delete_in_another_batch_keeps_the_legacy_address_editable() {
+    check_legacy_address(true).await;
+}
+
+async fn check_legacy_address(split: bool) {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token, first) = fixture_with_slug(&tmp, true, "about").await;
     // An unfinished export still holds the former public address.
@@ -507,13 +519,32 @@ async fn deleting_a_category_does_not_reserve_a_legacy_posts_address_in_general(
     )
     .await
     .unwrap();
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    if split {
+        categories::set_test_limits(
+            &state.project_dir,
+            BatchLimits {
+                time: std::time::Duration::ZERO,
+                ..BatchLimits::DEFAULT
+            },
+        );
+        let response = crate::api::router(state.clone())
+            .oneshot(request("DELETE", &token, serde_json::json!({})))
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = json(response).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert_eq!(body["deletion"]["phase"], "records");
+        assert_eq!(body["deletion"]["moved_to_general"], 1);
+        categories::run_deletions_to_end(&state).await;
+    } else {
+        delete_in_one_batch(&state, &token).await;
+    }
+    assert!(
+        !sakka_db::categories::exists(&state.pool, "news", "articles")
+            .await
+            .unwrap()
+    );
     let claims: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_route_reservations WHERE space='news' AND category='general' AND slug='about'")
         .fetch_one(&state.pool).await.unwrap();
     assert_eq!(
@@ -686,13 +717,7 @@ async fn deleting_a_category_keeps_a_withdrawn_post_off_the_site() {
         original
     );
 
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    let body = delete_in_one_batch(&state, &token).await;
     assert_eq!(body["moved_to_general"], 1);
 
     assert!(public_titles(&state).await.is_empty());
@@ -766,13 +791,7 @@ async fn deleting_a_category_while_a_publication_waits_requests_its_build() {
     .await
     .unwrap();
     assert_eq!(waiting, 0);
-    let response = crate::api::router(state.clone())
-        .oneshot(request("DELETE", &token, serde_json::json!({})))
-        .await
-        .unwrap();
-    let status = response.status();
-    let body = json(response).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    delete_in_one_batch(&state, &token).await;
 }
 
 #[tokio::test]
