@@ -76,3 +76,45 @@ it('follows a change of the time zone', () => {
     else process.env.TZ = zone
   }
 })
+
+const dateParts = { day: 'numeric', month: 'short', year: 'numeric' } as const
+const timeParts = { hour: 'numeric', minute: '2-digit' } as const
+
+// Etc/GMT signs are reversed. Both clocks lie outside the range of Date if read as UTC.
+for (const { iso, timeZone, clock } of [
+  { iso: '+275760-09-13T00:00:00.000Z', timeZone: 'Etc/GMT-1', clock: [275760, 9, 13, 1, 0] },
+  { iso: '-271821-04-20T00:00:00.000Z', timeZone: 'Etc/GMT+1', clock: [-271821, 4, 19, 23, 0] },
+]) {
+  for (const [name, format, parts] of [
+    ['formatDate', formatDate, dateParts],
+    ['formatDateTime', formatDateTime, { ...dateParts, ...timeParts }],
+    ['formatTime', formatTime, timeParts],
+  ] as const) {
+    it.each([iso, Date.parse(iso) / 1000])(`${name} formats %j in ${timeZone}`, value => {
+      const zone = process.env.TZ
+      const originalZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      try {
+        // Warm the same formatter even when this test runs alone.
+        process.env.TZ = 'UTC'
+        expect(new Date(0).getTimezoneOffset()).toBe(0)
+        expect(format(0, 'en-GB')).toBe(new Intl.DateTimeFormat('en-GB', { ...parts, timeZone: 'UTC' }).format(0))
+
+        process.env.TZ = timeZone
+        const instant = new Date(iso)
+        expect([
+          instant.getFullYear(), instant.getMonth() + 1, instant.getDate(),
+          instant.getHours(), instant.getMinutes(),
+        ]).toEqual(clock)
+        const expected = new Intl.DateTimeFormat('en-GB', { ...parts, timeZone }).format(instant)
+        expect(new Intl.DateTimeFormat('en-GB', parts).format(instant)).toBe(expected)
+        expect(format(value, 'en-GB')).toBe(expected)
+      } finally {
+        // On Windows, deleting TZ alone leaves Node's clock in the last zone.
+        process.env.TZ = zone ?? originalZone
+        if (zone === undefined) delete process.env.TZ
+      }
+      expect(process.env.TZ).toBe(zone)
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(originalZone)
+    })
+  }
+}
