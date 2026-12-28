@@ -253,15 +253,16 @@ fn source_envelope_synthetic_noop_corpus() {
 
     for (name, header, separator, body) in cases {
         let raw = format!("{header}{separator}{body}");
-        let envelope = SourceEnvelope::parse(raw.clone())
-            .unwrap_or_else(|err| panic!("{name}: {err:?}"));
+        let envelope =
+            SourceEnvelope::parse(raw.clone()).unwrap_or_else(|err| panic!("{name}: {err:?}"));
         let draft = envelope.draft();
 
         assert_eq!(draft.frontmatter.raw, header, "{name}");
         assert_eq!(draft.frontmatter.body_separator, separator, "{name}");
         assert_eq!(draft.body, body, "{name}");
 
-        let saved = envelope.apply(&draft)
+        let saved = envelope
+            .apply(&draft)
             .unwrap_or_else(|err| panic!("{name}: {err:?}"));
         assert_eq!(saved.raw().as_bytes(), raw.as_bytes(), "{name}");
     }

@@ -551,7 +551,10 @@ mod tests {
         let error = tick().await.unwrap_err();
         queue.idle().await;
         let message = error.to_string();
-        assert!(message.starts_with("Scheduled source publication failed ("), "{message}");
+        assert!(
+            message.starts_with("Scheduled source publication failed ("),
+            "{message}"
+        );
         assert_eq!(queue.requested(), 1);
         assert!(queue.could_not_start());
         assert_eq!(queue.last_started(), None);
