@@ -40,11 +40,17 @@ const narrowViewport = useBreakpoint('(max-width: 767px)')
 const isMobile = computed(() => props.layout === 'cards' || (props.layout !== 'table' && narrowViewport.value))
 
 const sortableColumns = computed(() => props.columns.filter(c => c.sortable !== false))
+const singleSortedColumn = computed(() => {
+  const [column] = sortableColumns.value
+  const sort = props.sort
+  if (sortableColumns.value.length === 1 && sort?.direction && sort.column === column?.key) return column
+  return undefined
+})
 
 function onMobileSortChange(e: Event) {
   const value = (e.target as HTMLSelectElement).value
   if (!value) return
-  emit('sort', value)
+  emit('sort', singleSortedColumn.value?.key ?? value)
 }
 
 function isRowExpanded(row: T): boolean {
@@ -157,12 +163,19 @@ function isRowSelected(row: T): boolean {
         <span>{{ t('ui.dataTable.sortBy') }}</span>
         <select
           class="text-xs py-1 px-2 rounded-md ring-1 ring-admin-border border-none bg-admin-surface text-admin-fg cursor-pointer"
-          :value="sort?.column ?? ''"
+          :value="singleSortedColumn ? sort?.direction : sort?.column ?? ''"
+          :aria-label="t('ui.dataTable.sortBy')"
           @change="onMobileSortChange"
         >
-          <option v-for="col in sortableColumns" :key="col.key" :value="col.key">
-            {{ col.label }}{{ sort?.column === col.key ? (sort.direction === 'desc' ? ' \u2193' : ' \u2191') : '' }}
-          </option>
+          <template v-if="singleSortedColumn">
+            <option value="asc">{{ singleSortedColumn.label }} ↑</option>
+            <option value="desc">{{ singleSortedColumn.label }} ↓</option>
+          </template>
+          <template v-else>
+            <option v-for="col in sortableColumns" :key="col.key" :value="col.key">
+              {{ col.label }}{{ sort?.column === col.key ? (sort.direction === 'desc' ? ' \u2193' : ' \u2191') : '' }}
+            </option>
+          </template>
         </select>
         <span
           v-if="selectable"

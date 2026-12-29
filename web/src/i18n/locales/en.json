@@ -2874,6 +2874,17 @@
     "logsPage": {
       "title": "Logs",
       "loading": "Loading logs...",
+      "entriesLabel": "log entries",
+      "loadingPage": "Loading page {page}",
+      "pageLoadFailed": "Could not load page {page}.",
+      "emptyFiltered": "No log entries match the filters.",
+      "encodeNewestOnly": "Only the 100 newest encoding jobs are listed.",
+      "sourceFailed": {
+        "audit": "Could not load audit entries.",
+        "firewall": "Could not load firewall entries.",
+        "honeypot": "Could not load honeypot entries.",
+        "encode": "Could not load encoding jobs."
+      },
       "count": "{n} log entry | {n} log entries",
       "allCategories": "All",
       "severity": "Severity",
@@ -3009,9 +3020,7 @@
           "network": "network",
           "instance": "site"
         }
-      },
-      "honeypotLoadFailed": "Could not load honeypot activity. Reload the page to try again.",
-      "loadingHoneypot": "Loading honeypot activity…"
+      }
     },
     "layoutPage": {
       "loading": "Loading...",
@@ -3374,6 +3383,7 @@
       "detailCreated": "Created",
       "detailStarted": "Started",
       "detailCompleted": "Completed",
+      "detailNotRecorded": "Not recorded",
       "detailElapsed": "Elapsed",
       "encodeSettings": "Encode settings",
       "attemptsCount": "Attempts: {n}",
