@@ -19,7 +19,7 @@ async fn during_compile(
 ) -> BuildReport {
     let queue = BuildQueue::new(project.into(), project.join("public"), pool.clone());
     let (started, resume) = install("build-compile", &project.to_string_lossy());
-    let build = tokio::spawn({
+    let mut build = tokio::spawn({
         let queue = queue.clone();
         async move { queue.build().await }
     });
@@ -31,7 +31,10 @@ async fn during_compile(
     .await;
     let (pages, render) = install("build-pages", &project.to_string_lossy());
     resume.send(()).unwrap();
-    timeout(HANG_LIMIT, pages).await.unwrap().unwrap();
+    tokio::select! {
+        result = &mut build => panic!("build ended before rendering pages: {result:?}"),
+        result = timeout(HANG_LIMIT, pages) => result.unwrap().unwrap(),
+    }
     let first_render = queue.attempts();
     let pending = test_support::pending_journals(project);
     let held = counts(project).shared_held;
@@ -273,4 +276,46 @@ async fn build_lock_compile_error_keeps_published_generation() {
     assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
     assert!(page(project, "legacy").await.1.contains("Firsttext"));
     assert_eq!(counts(project), Default::default());
+}
+
+#[tokio::test]
+async fn build_lock_retries_superseded_compile_error() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "#no-such-function()").await;
+    let operation = sakka_db::publications::posts::enqueue_post(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    // Discard the partial cache from the failed attempt, including the valid post.
+    let (mut cold, pass) = install("build-counts", &format!("{}:2:0", project.display()));
+    pass.send(()).unwrap();
+    during_compile(project, &pool, 2, async {
+        let before = sakka_db::build_revision::read(&pool).await.unwrap();
+        legacy(project, &pool, "Correctedtext").await;
+        assert!(sakka_db::build_revision::read(&pool).await.unwrap() > before);
+    })
+    .await;
+    cold.try_recv()
+        .expect("expected both posts to compile on retry");
+    assert_eq!(
+        sakka_db::publications::get(&pool, &operation.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+    assert!(page(project, "legacy").await.1.contains("Correctedtext"));
+    assert!(page(project, "entry").await.1.contains("CAPTURED CSV A"));
+    assert!(
+        fs::read_to_string(path(project))
+            .unwrap()
+            .contains("Body A")
+    );
 }

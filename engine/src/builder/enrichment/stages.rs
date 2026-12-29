@@ -14,15 +14,19 @@ pub(super) fn resume_render(
     pool: &sakka_db::Pool,
     revision: i64,
     themes: &ThemeInputs,
-    cache: &BuildCache,
+    cache: Option<&BuildCache>,
 ) -> Result<crate::mutation_store::ReadGate> {
     let guard = handle
         .block_on(crate::mutation_store::recovery::read(project, pool))
         .map_err(mutation_error)?;
     // The input-keyed cache remains usable even if this generation is stale.
-    compilation::save(cache, project);
+    if let Some(cache) = cache {
+        compilation::save(cache, project);
+    }
+    // A writer may have already corrected the source that failed compilation.
+    // Failed attempts need only the revision check and never render pages.
     if handle.block_on(sakka_db::build_revision::read(pool))? != revision
-        || !themes.unchanged(&project.join("themes"))?
+        || (cache.is_some() && !themes.unchanged(&project.join("themes"))?)
     {
         return Err(sakka_db::build_revision::PublicInputChanged.into());
     }

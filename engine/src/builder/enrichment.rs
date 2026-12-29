@@ -427,17 +427,21 @@ pub(super) async fn build_in_generation(
                     runtime: Some(&cover_rows.handle),
                 })?;
                 drop(sources);
-                let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants)?;
-                let page_themes = crate::builder::render::page_themes(&standalone_pages)?;
-                themes.include_structures(compiled.graph.unique_themes(), &page_themes);
+                let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants);
+                let page_themes = crate::builder::render::page_themes(&standalone_pages);
+                if let (Ok(result), Ok(names)) = (&compiled, &page_themes) {
+                    themes.include_structures(result.graph.unique_themes(), names);
+                }
                 let sources = stages::resume_render(
                     &cover_rows.handle,
                     &proj_for_build,
                     &cover_rows.pool,
                     public_revision,
                     &themes,
-                    &compiled.cache,
+                    compiled.as_ref().ok().map(|result| &result.cache),
                 )?;
+                let compiled = compiled?;
+                let page_themes = page_themes?;
                 let rendered = render_pages(
                     compiled,
                     PageInputs {

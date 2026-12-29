@@ -133,23 +133,42 @@ impl ThemeInputs {
         self.manifests.get(theme)?.card.as_ref()
     }
 
+    fn effective_structure(
+        &self,
+        theme: &str,
+        overrides: &HashMap<String, Structure>,
+    ) -> Option<Structure> {
+        let mut values = self.manifests.get(theme)?.structure.clone()?;
+        if let Some(delta) = overrides.get(theme) {
+            values.extend(delta.clone());
+        }
+        (!values.is_empty()).then_some(values)
+    }
+
     pub(super) async fn structures(
         &mut self,
         pool: &sakka_db::Pool,
     ) -> Result<HashMap<String, Structure>> {
+        // A stored override is dormant until a valid manifest exists. Capture
+        // it now so a new manifest can be checked without another SQL pass.
+        let scopes: Vec<_> = self
+            .directories
+            .iter()
+            .map(|theme| (theme.clone(), "default".to_owned()))
+            .collect();
+        self.structure_overrides =
+            sakka_db::theme_configs::get_many_for_key(pool, "structure", &scopes)
+                .await?
+                .into_iter()
+                .filter_map(|((theme, _), raw)| {
+                    serde_json::from_value::<Structure>(raw)
+                        .ok()
+                        .map(|values| (theme, values))
+                })
+                .collect();
         let mut out = HashMap::new();
-        for (theme, manifest) in &self.manifests {
-            let Some(mut values) = manifest.structure.clone() else {
-                continue;
-            };
-            if let Some(v) =
-                sakka_db::theme_configs::get(pool, theme, "default", "structure").await?
-                && let Ok(delta) = serde_json::from_value::<Structure>(v)
-            {
-                values.extend(delta.clone());
-                self.structure_overrides.insert(theme.clone(), delta);
-            }
-            if !values.is_empty() {
+        for theme in &self.directories {
+            if let Some(values) = self.effective_structure(theme, &self.structure_overrides) {
                 out.insert(theme.clone(), values);
             }
         }
@@ -180,14 +199,10 @@ impl ThemeInputs {
             return Ok(false);
         }
         for name in &self.used {
-            let effective = |snapshot: &Self| {
-                let mut values = snapshot.manifests.get(name)?.structure.clone()?;
-                if let Some(delta) = self.structure_overrides.get(name) {
-                    values.extend(delta.clone());
-                }
-                Some(values)
-            };
-            if effective(self) != effective(&now) {
+            if self.directories.contains(name) != now.directories.contains(name)
+                || self.effective_structure(name, &self.structure_overrides)
+                    != now.effective_structure(name, &self.structure_overrides)
+            {
                 return Ok(false);
             }
         }
@@ -295,5 +310,47 @@ mod tests {
         assert!(themes.unchanged(dir).unwrap());
         fs::create_dir(dir.join("missing")).unwrap();
         assert!(!themes.unchanged(dir).unwrap());
+    }
+
+    async fn adding_empty_manifest(with_override: bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let folder = dir.join("editorial");
+        fs::create_dir(&folder).unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        if with_override {
+            sakka_db::theme_configs::set(
+                &pool,
+                "editorial",
+                "default",
+                "structure",
+                &serde_json::json!({"density":"compact"}),
+            )
+            .await
+            .unwrap();
+        }
+        let mut themes = ThemeInputs::read(dir).unwrap();
+        themes.select(dir, HashSet::from(["editorial".into()]));
+        themes.include_structures(vec!["editorial"], &[]);
+        let before = themes.structures(&pool).await.unwrap();
+        assert!(before.is_empty());
+        fs::write(folder.join("theme.toml"), "name='Editorial'").unwrap();
+        let after = ThemeInputs::read(dir)
+            .unwrap()
+            .structures(&pool)
+            .await
+            .unwrap();
+        assert_eq!(after.contains_key("editorial"), with_override);
+        assert_eq!(themes.unchanged(dir).unwrap(), before == after);
+    }
+
+    #[tokio::test]
+    async fn build_lock_empty_manifest_preserves_structure() {
+        adding_empty_manifest(false).await;
+    }
+
+    #[tokio::test]
+    async fn build_lock_empty_manifest_activates_dormant_override() {
+        adding_empty_manifest(true).await;
     }
 }
