@@ -9,13 +9,14 @@ import tempfile
 import time
 import unittest
 from contextlib import closing, contextmanager, redirect_stdout
+from itertools import count
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from _bench_build_lock import (
-    Reply, classify_outcomes, cold_phase, managed_comparison, managed_plan,
+    Reply, classify_outcomes, cold_phase, legacy_run, managed_comparison, managed_plan,
     managed_post, observe_managed, prepare_seed, provision_logouts, read_baseline,
-    reset_caches, run, settle, timed_probe, watch_build,
+    reset_caches, run, settle, summarize_cold, summarize_managed, timed_probe, watch_build,
 )
 
 
@@ -149,6 +150,47 @@ class BenchBuildLockTests(unittest.TestCase):
             settle(rows, lambda row: next(observations[row["index"]]), limit=1)
         self.assertEqual([row["durable"] for row in rows], ["stored", "unknown"])
 
+    def test_busy_reconciliation_reports_unknown_in_both_publish_summaries(self) -> None:
+        busy = sqlite3.OperationalError("database is locked")
+        busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        server = Mock()
+        server.call.return_value = Reply(200, 0.1)
+        server.log_counts.return_value = {}
+        results = Mock()
+        results.elapsed.return_value = 0.0
+        rows = [{"end": "succeeded", "create_request_id": "create", "publish_request_id": "publish"}]
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            with patch("_bench_build_lock.database", side_effect=busy), \
+                    patch("_bench_build_lock.category", return_value="fixture"), \
+                    patch("_bench_build_lock.time.monotonic", side_effect=count(step=121)):
+                self.assertFalse(legacy_run(server, site, results, "session", "Publish Serial", 1))
+                self.assertFalse(settle(rows, lambda row: observe_managed(site, row), limit=1))
+                self.assertFalse(summarize_managed(server, results, "Managed Serial", rows, 1, 0, {}, None))
+
+        legacy = next(event.kwargs for event in results.record.call_args_list if event.args[0] == "legacy_finished")
+        managed = next(event.kwargs for event in results.record.call_args_list if event.args[0] == "managed_finished")
+        self.assertEqual(legacy["durable"], {"unknown": 120})
+        self.assertEqual(legacy["drain"], "inconclusive")
+        self.assertEqual(legacy["storage_unavailable"], 120)
+        self.assertEqual(legacy["stored"], 0)
+        self.assertEqual(legacy["counts"]["reported_success_missing"], 0)
+        self.assertEqual(legacy["counts"]["legacy_storage_disagreements"], 0)
+        self.assertEqual(legacy["file_storage_disagreements"], 0)
+        self.assertEqual(managed["drain"], "inconclusive")
+        self.assertEqual(managed["full"]["storage_unavailable"], 1)
+        self.assertEqual(managed["full"]["stored"], 0)
+        self.assertEqual(managed["full"]["completed_in_window"], 0)
+        self.assertEqual(managed["full"]["counts"]["managed_reported_success_missing"], 0)
+        self.assertIsNone(rows[0]["stored"])
+        self.assertIsNone(rows[0]["end_db"])
+
+    def test_cold_summary_marks_unobserved_contention_insufficient(self) -> None:
+        results = Mock()
+        states = {"requested_at": 1, "ended_at": 2, "end": "succeeded"}
+        self.assertIs(summarize_cold(results, "writer", [], states, {}, 1), False)
+        self.assertEqual(results.record.call_args.kwargs["measurement"], "insufficient")
+
     def test_managed_late_completion_is_censored_for_latency(self) -> None:
         server = Mock()
         server.call.side_effect = [
@@ -212,7 +254,8 @@ class BenchBuildLockTests(unittest.TestCase):
                     patch("_bench_build_lock.prepare_seed", return_value=({"files": {}}, False)), \
                     patch("_bench_build_lock.fixture", side_effect=fixture), \
                     patch("_bench_build_lock.bootstrap", return_value="session"), \
-                    patch("_bench_build_lock.sample_build"), patch("_bench_build_lock.time.sleep"), \
+                    patch("_bench_build_lock.sample_build", side_effect=[True, False, True]) as cold, \
+                    patch("_bench_build_lock.time.sleep"), \
                     patch("_bench_build_lock.legacy_run", side_effect=[False, True]), \
                     patch("_bench_build_lock.managed_serial", return_value=(10, False)), \
                     patch("_bench_build_lock.managed_parallel", return_value=True):
@@ -220,8 +263,10 @@ class BenchBuildLockTests(unittest.TestCase):
             self.assertEqual(started, ["Cold Builds", "Publish Serial", "Publish Parallel",
                                        "Managed Serial", "Managed Parallel"])
             self.assertEqual(stopped, started)
+            self.assertEqual([call.args[-1] for call in cold.call_args_list], ["plain", "writer", "holds"])
             lines = (path / "run" / "measurements.jsonl").read_text(encoding="utf-8").splitlines()
-            self.assertEqual(json.loads(lines[-1])["inconclusive_workloads"], ["Publish Serial", "Managed Serial"])
+            self.assertEqual(json.loads(lines[-1])["inconclusive_workloads"],
+                             ["Cold Builds", "Publish Serial", "Managed Serial"])
 
 
 if __name__ == "__main__":

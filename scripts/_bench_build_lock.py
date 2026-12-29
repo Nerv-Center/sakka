@@ -10,6 +10,10 @@ Set SAKKA_BENCH_REVISION, SAKKA_BENCH_TOOLCHAIN, and SAKKA_BENCH_SCHEDULER
 to identify the binary build, especially when it came from another checkout.
 Set SAKKA_BENCH_BASELINE_RESULTS to the baseline's measurements.jsonl on the
 comparison run to use its managed request counts and concurrency.
+If a candidate needs smaller samples after a full baseline, run the candidate
+independently with that variable unset so it can select five and ten requests.
+Then rerun the original binary using that candidate's measurements.jsonl as
+SAKKA_BENCH_BASELINE_RESULTS to measure the same counts and concurrency.
 """
 from __future__ import annotations
 
@@ -147,11 +151,14 @@ def reset_caches(site: Path) -> None:
 
 def classify_outcomes(legacy: list[dict], managed: list[dict]) -> dict[str, int]:
     return {
-        "saved_after_timeout": sum(r["status"] in {408, 504, "timeout"} and r["stored"] for r in legacy),
-        "saved_after_error": sum(r["status"] != 200 and r["stored"] for r in legacy),
-        "reported_success_missing": sum(r["status"] == 200 and not r["stored"] for r in legacy),
-        "legacy_storage_disagreements": sum((r["exists_api"] == 200) != r["stored"] for r in legacy),
-        "managed_reported_success_missing": sum(r["end"] == "succeeded" and not r["stored"] for r in managed),
+        "saved_after_timeout": sum(r["status"] in {408, 504, "timeout"} and r["stored"] is True for r in legacy),
+        "saved_after_error": sum(r["status"] != 200 and r["stored"] is True for r in legacy),
+        "reported_success_missing": sum(r["status"] == 200 and r["stored"] is False for r in legacy),
+        "legacy_storage_disagreements": sum(
+            r["stored"] is not None and r["exists_api"] in {200, 404} and (r["exists_api"] == 200) != r["stored"]
+            for r in legacy
+        ),
+        "managed_reported_success_missing": sum(r["end"] == "succeeded" and r["stored"] is False for r in managed),
         "terminal_failures": sum(r["end"] in TERMINAL - {"succeeded"} for r in managed),
         "durable_terminal_failures": sum(r.get("end_db") in TERMINAL - {"succeeded"} for r in managed),
         "unfinished": sum(r["end"] == "unfinished" for r in managed),
@@ -454,7 +461,7 @@ def watch_build(server: Server, results: Results, session: str, name: str, state
 
 
 def summarize_cold(results: Results, name: str, rows: list[dict], states: dict,
-                   counts: dict, missed: int) -> None:
+                   counts: dict, missed: int) -> bool:
     probe_names = list(PROBES) + ({"writer": ["writer_logout"], "holds": ["hold_logout"]}.get(name, []))
     groups = {phase: {probe: [] for probe in probe_names}
               for phase in ("pre_build", "building", "unconfirmed", "post_build")}
@@ -469,6 +476,7 @@ def summarize_cold(results: Results, name: str, rows: list[dict], states: dict,
     missing = [probe for probe in probe_names
                if not any(isinstance(row["status"], int) or row["status"] == "timeout"
                           for row in overlapping[probe])]
+    observed = not missing and not missed and states.get("end") == "succeeded"
     results.record(
         "cold_round_finished", round=name, status=states.get("end", "unfinished"),
         build_s=round(states["ended_at"] - states["requested_at"], 3) if "ended_at" in states else None,
@@ -478,12 +486,13 @@ def summarize_cold(results: Results, name: str, rows: list[dict], states: dict,
             "statuses": dict(Counter(str(row["status"]) for row in samples)),
         } for probe, samples in by_probe.items()} for phase, by_probe in groups.items()},
         missed_logout_attempts=missed, missing_overlapping_probes=missing,
-        measurement="insufficient" if missing or missed or states.get("end") != "succeeded" else "observed",
+        measurement="observed" if observed else "insufficient",
         log_counts=counts,
     )
+    return observed
 
 
-def sample_build(server: Server, site: Path, results: Results, session: str, name: str) -> None:
+def sample_build(server: Server, site: Path, results: Results, session: str, name: str) -> bool:
     required = {"writer": 1, "holds": ROUND_LIMIT // HOLD_SPACING}.get(name, 0)
     cookies = provision_logouts(server, results, name, required) if required else deque()
     reset_caches(site)
@@ -536,10 +545,11 @@ def sample_build(server: Server, site: Path, results: Results, session: str, nam
     states.setdefault("requested_at", time.monotonic())
     if name != "plain" and not dispatched_logouts and not missed:
         missed = 1
-    summarize_cold(results, name, [future.result() for future in pending], states,
-                   changed_counts(counts, server.log_counts()), missed)
+    observed = summarize_cold(results, name, [future.result() for future in pending], states,
+                              changed_counts(counts, server.log_counts()), missed)
     if states.get("end") != "succeeded":
         raise RuntimeError(f"cold build {name} did not succeed")
+    return observed
 
 
 def category(server: Server, session: str, name: str, deadline: float | None = None) -> str:
@@ -602,15 +612,17 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
     with ThreadPoolExecutor(max_workers=width) as pool:
         rows = list(pool.map(post, range(1, 121)))
     publish_s = round(time.monotonic() - started, 3)
+
     def observe(row: dict) -> str:
         slug = row["slug"]
+        exists_file = (site / "content" / SPACE / slug_prefix / f"{slug}.typ").is_file()
+        row.update(exists_file=exists_file, stored=None)
         with database(site, timeout=0.1) as db:
             stored = db.execute(
                 "SELECT 1 FROM posts WHERE space = ? AND category = ? AND slug = ? "
                 "AND draft = 0 AND visibility = 'public'", (SPACE, slug_prefix, slug),
             ).fetchone()
-        exists_file = (site / "content" / SPACE / slug_prefix / f"{slug}.typ").is_file()
-        row.update(exists_file=exists_file, stored=bool(stored))
+        row["stored"] = bool(stored)
         if stored and exists_file:
             return "stored"
         return "rejected" if rejected(row["status"]) and not (stored or exists_file) else "unknown"
@@ -628,8 +640,9 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
         results.record("request", run=name, probe="legacy_verify", **row)
     results.record(
         "legacy_finished", run=name, publish_s=publish_s, latency=latency([r["took_s"] for r in rows]),
-        statuses=dict(Counter(str(r["status"]) for r in rows)), stored=sum(r["stored"] for r in rows),
-        file_storage_disagreements=sum(r["stored"] != r["exists_file"] for r in rows),
+        statuses=dict(Counter(str(r["status"]) for r in rows)), stored=sum(r["stored"] is True for r in rows),
+        storage_unavailable=sum(r["stored"] is None for r in rows),
+        file_storage_disagreements=sum(r["stored"] is not None and r["stored"] != r["exists_file"] for r in rows),
         counts=classify_outcomes(rows, []), durable=dict(Counter(r["durable"] for r in rows)),
         drain="settled" if drained else "inconclusive",
         log_counts=changed_counts(counts, server.log_counts()),
@@ -703,8 +716,9 @@ def record_managed(results: Results, name: str, row: dict, **fields: object) -> 
 
 
 def observe_managed(site: Path, row: dict) -> str:
+    row.update(stored=None, end_db=None)
     if row.get("not_started"):
-        row.update(stored=False, end_db=None)
+        row["stored"] = False
         return "not_started"
     with database(site, timeout=0.1) as db:
         receipt = db.execute(
@@ -780,7 +794,8 @@ def summarize_managed(server: Server, results: Results, name: str, rows: list[di
         "terminal_latency": latency([r["to_end_s"] for r in rows if "to_end_s" in r]),
         "ends": dict(Counter(r["end"] for r in rows)),
         "durable_ends": dict(Counter(r["durable"] for r in rows)),
-        "stored": sum(r["stored"] for r in rows),
+        "stored": sum(r["stored"] is True for r in rows),
+        "storage_unavailable": sum(r["stored"] is None for r in rows),
         "counts": classify_outcomes([], rows),
     }
 
@@ -886,14 +901,18 @@ def run(binary: Path, output: Path, seed: Path) -> None:
             with (seed / "manifest.json").open("x", encoding="utf-8") as seal:
                 json.dump(manifest, seal, sort_keys=True)
         session = bootstrap(server, site)
+        cold_observed = True
         for name in ("plain", "writer", "holds"):
             try:
-                sample_build(server, site, results, session, name)
+                if not sample_build(server, site, results, session, name):
+                    cold_observed = False
             except RuntimeError as error:
                 results.record("cold_round_failed", round=name, error=str(error))
-                inconclusive.append("Cold Builds")
+                cold_observed = False
                 break
             time.sleep(10)
+        if not cold_observed:
+            inconclusive.append("Cold Builds")
 
     for folder, name, width in (("legacy-serial", "Publish Serial", 1), ("legacy-parallel", "Publish Parallel", 20)):
         stage = output / folder
