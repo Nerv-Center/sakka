@@ -59,12 +59,32 @@ pub(super) fn prepare(project: &Path, generation: &BuildGeneration, compress: bo
         project,
         generation.path(),
     )?;
-    prepare_output(generation.path(), &config.base_url, compress)
+    prepare_output(
+        #[cfg(all(test, feature = "serve"))]
+        None,
+        generation.path(),
+        &config.base_url,
+        compress,
+    )
 }
 
-pub(super) fn prepare_output(output: &Path, base_url: &str, compress: bool) -> Result<()> {
+pub(super) fn prepare_output(
+    #[cfg(all(test, feature = "serve"))] project: Option<&Path>,
+    output: &Path,
+    base_url: &str,
+    compress: bool,
+) -> Result<()> {
     crate::builder::assets::version_page_controls(output, base_url)?;
     if compress {
+        #[cfg(all(test, feature = "serve"))]
+        if let Some(project) = project {
+            tokio::runtime::Handle::current().block_on(
+                crate::api::auth::credential_race_tests::pause(
+                    "build-compress",
+                    &project.to_string_lossy(),
+                ),
+            );
+        }
         precompress_static_assets(output)?;
     }
     Ok(())

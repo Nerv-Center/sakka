@@ -92,6 +92,7 @@ fn owned_export_documents_are_never_copied_with_public_media() {
         &tmp.path().join("content"),
         &out,
         &["game"].into_iter().collect(),
+        None,
     )
     .unwrap();
     assert!(out.join("game/cover.png").is_file());

@@ -17,7 +17,7 @@ use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
 use crate::builder::enrichment::config::BuildConfig;
 use crate::builder::pipeline;
-use crate::builder::render::{PageInputs, compilation, render_pages, run_hooks};
+use crate::builder::render::{PageInputs, compilation, render_pages};
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -456,23 +456,24 @@ pub(super) async fn build_in_generation(
                         shared_sidebars,
                         portal_snippets: &snippets,
                         page_themes,
-                        save_cache: false,
+                        synchronous: false,
                         #[cfg(test)]
                         runtime: Some(&cover_rows.handle),
                     },
                 )?;
                 Ok((sources, rendered))
             })();
-            let _ = tx.send((generation, result));
+            let _ = tx.send((generation, cover_rows, result));
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
-    let (generation, result) = rx
+    let (generation, cover_rows, result) = rx
         .await
         .map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
     let (
         sources,
         crate::builder::render::Rendered {
             mut report,
+            cards,
             owned_exports,
         },
     ) = result?;
@@ -555,6 +556,8 @@ pub(super) async fn build_in_generation(
             }
         })
         .await??;
+    drop(sources);
+    let generation = stages::draw_cards(project_dir.clone(), generation, cards, cover_rows).await?;
     let mut receipt_tx = pool.begin().await?;
     sakka_db::post_exports::record_in(
         &mut receipt_tx,
@@ -566,22 +569,16 @@ pub(super) async fn build_in_generation(
     receipt_tx.commit().await?;
     let post_generation = generation.id().to_owned();
     sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
-    let generation = tokio::task::spawn_blocking(move || {
-        let _sources = sources;
-        run_hooks(
-            &post_build_hooks,
-            "post_build",
-            &project_dir,
-            generation.path(),
-        )?;
-        pipeline::prepare_output(generation.path(), &base_url, minify)?;
-        Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))
-    })
-    .await??;
-    // Keep the database guard only through the final activation/export step,
-    // after compilation, hooks and compression have finished.
-    // Release shared admission before waiting for exclusive finalization.
-    // The output-generation writer remains owned throughout this transition.
+    let generation = stages::prepare_generation(
+        project_dir,
+        generation,
+        &pool,
+        post_build_hooks,
+        base_url,
+        minify,
+    )
+    .await?;
+    // The generation writer remains owned through exclusive finalization.
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "build-before-public-guard",

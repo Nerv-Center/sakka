@@ -3,12 +3,12 @@
 use crate::builder::BuildReport;
 use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
-use crate::builder::assets::copy_content_assets;
 use crate::builder::assets::copy_theme_static_assets;
 use crate::builder::assets::minify_static_assets;
+use crate::builder::assets::{CardOverrides, copy_content_assets};
 use crate::builder::markup::finalize_card_videos;
 use crate::builder::markup::generate_search_index;
-use crate::builder::og_images::generate_og_images;
+use crate::builder::og_images::{CardColors, generate_og_images};
 use crate::compiler_process::supervisor;
 use anyhow::Context;
 use anyhow::Result;
@@ -118,7 +118,7 @@ pub(super) fn render_with_portals(
             shared_sidebars,
             portal_snippets,
             page_themes: page_themes(standalone_pages)?,
-            save_cache: true,
+            synchronous: true,
             #[cfg(all(test, feature = "serve"))]
             runtime,
         },
@@ -138,12 +138,55 @@ pub(super) struct PageInputs<'a> {
     pub shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
     pub portal_snippets: &'a [sakka_content::page_document::ManagedSnippet],
     pub page_themes: Vec<String>,
-    pub save_cache: bool,
+    pub synchronous: bool,
     #[cfg(all(test, feature = "serve"))]
     pub runtime: Option<&'a tokio::runtime::Handle>,
 }
 
+pub(super) struct CardInputs {
+    graph: ContentGraph,
+    overrides: CardOverrides,
+    colors: CardColors,
+    library: std::collections::HashMap<String, LibraryFacts>,
+}
+
+impl CardInputs {
+    #[cfg(feature = "serve")]
+    pub(super) fn draw(
+        self,
+        project: &Path,
+        output: &Path,
+        rows: &dyn crate::media_read::LoadMediaRows,
+    ) -> Result<()> {
+        self.draw_images(project, output, rows)?;
+        self.overrides.apply()
+    }
+
+    fn draw_images(
+        &self,
+        project: &Path,
+        output: &Path,
+        rows: &dyn crate::media_read::LoadMediaRows,
+    ) -> Result<()> {
+        println!("Generating social cards...");
+        if let Some(warning) = generate_og_images(
+            &self.graph,
+            &self.colors,
+            project,
+            output,
+            supervisor::card_renderer(),
+            rows,
+            &self.library,
+        )? {
+            tracing::warn!("{warning}");
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Rendered {
+    #[cfg(feature = "serve")]
+    pub cards: CardInputs,
     pub report: BuildReport,
     pub owned_exports: sakka_content::navigation::identity::OwnedSnapshots,
 }
@@ -185,7 +228,7 @@ pub(super) fn render_pages(
         shared_sidebars,
         portal_snippets,
         page_themes,
-        save_cache,
+        synchronous,
         #[cfg(all(test, feature = "serve"))]
         runtime,
     } = input;
@@ -543,25 +586,20 @@ pub(super) fn render_pages(
     let search_json = generate_search_index(&graph);
     std::fs::write(output_dir.join("search-index.json"), search_json)?;
 
-    // Generate og:image social cards
-    println!("Generating social cards...");
-    let library = cover_rows.library()?;
-    if let Some(warning) = generate_og_images(
-        &graph,
-        &themes_dir,
-        project_dir,
-        output_dir,
-        supervisor::card_renderer(),
-        cover_rows,
-        &library,
-    )? {
-        tracing::warn!("{warning}");
-    }
-
-    // The server already saved this cache before checking for stale inputs.
-    if save_cache {
+    let colors = CardColors::capture(&graph, &themes_dir);
+    let mut cards = CardInputs {
+        graph,
+        colors,
+        library: cover_rows.library()?,
+        overrides: CardOverrides::default(),
+    };
+    // CLI builds draw before saving the cache and copying authored assets.
+    // The server already saved its cache and will draw after enrichment.
+    if synchronous {
+        cards.draw_images(project_dir, output_dir, cover_rows)?;
         compilation::save(&cache, project_dir);
     }
+    let graph = &cards.graph;
 
     // Copy only themes referenced by rendered pages. Unassigned theme source
     // must not enter the public output generation.
@@ -593,13 +631,18 @@ pub(super) fn render_pages(
         .into_iter()
         .map(|(_, space)| space.slug.as_str())
         .collect();
-    copy_content_assets(&content_dir, output_dir, &included_spaces)?;
+    copy_content_assets(
+        &content_dir,
+        output_dir,
+        &included_spaces,
+        (!synchronous).then_some(&mut cards.overrides),
+    )?;
     std::fs::write(
         output_dir.join(crate::publication::PUBLISHED_THEMES_MANIFEST),
         serde_json::to_vec(&published_themes)?,
     )?;
 
-    apply_library_media(output_dir, &media_addresses, &library)?;
+    apply_library_media(output_dir, &media_addresses, &cards.library)?;
 
     println!(
         "\nRender complete: {} compiled, {} cached, 0 errors",
@@ -635,6 +678,8 @@ pub(super) fn render_pages(
     Ok(Rendered {
         report,
         owned_exports: graph.public_owned_snapshots(),
+        #[cfg(feature = "serve")]
+        cards,
     })
 }
 

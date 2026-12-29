@@ -38,6 +38,7 @@ async fn assert_admin_progress(flow: &'static str) {
     let building = tokio::spawn(async move { queue.build().await });
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
 
+    let held = counts(project).shared_held;
     let origin = "https://site.example";
     let progress = timeout(Duration::from_secs(1), async {
         let logout = tokio::spawn(app.clone().oneshot(cookie_request(
@@ -73,6 +74,7 @@ async fn assert_admin_progress(flow: &'static str) {
         .unwrap()
         .unwrap()
         .unwrap();
+    assert_eq!(held, 0, "source guard retained during {flow}");
     assert_eq!(
         progress.unwrap_or_else(|_| panic!("requests stalled while paused at {flow}")),
         (
@@ -86,4 +88,14 @@ async fn assert_admin_progress(flow: &'static str) {
 #[tokio::test]
 async fn build_lock_compile_allows_writer_and_reader() {
     assert_admin_progress("build-compile").await;
+}
+
+#[tokio::test]
+async fn build_lock_cards() {
+    assert_admin_progress("build-cards").await;
+}
+
+#[tokio::test]
+async fn build_lock_compression() {
+    assert_admin_progress("build-compress").await;
 }

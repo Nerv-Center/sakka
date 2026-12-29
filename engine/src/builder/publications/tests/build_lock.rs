@@ -184,6 +184,20 @@ async fn build_lock_rollback() {
 
 #[tokio::test]
 async fn build_lock_withdrawal() {
+    withdrawal("build-compile").await;
+}
+
+#[tokio::test]
+async fn build_lock_cards_withdrawal() {
+    withdrawal("build-cards").await;
+}
+
+#[tokio::test]
+async fn build_lock_compression_withdrawal() {
+    withdrawal("build-compress").await;
+}
+
+async fn withdrawal(flow: &'static str) {
     let (tmp, pool, actor, first) = fixture().await;
     let project = tmp.path();
     publish(project, &pool, &actor, &first).await;
@@ -192,7 +206,7 @@ async fn build_lock_withdrawal() {
         .unwrap();
     legacy(project, &pool, "News").await;
     assert_eq!(page(project, "entry").await.0, StatusCode::OK);
-    during_compile(project, &pool, 2, async {
+    let withdraw = async {
         let before = sakka_db::build_revision::read(&pool).await.unwrap();
         sakka_db::publications::posts::enqueue_unpublish(
             &pool,
@@ -204,8 +218,38 @@ async fn build_lock_withdrawal() {
         .await
         .unwrap();
         assert!(sakka_db::build_revision::read(&pool).await.unwrap() > before);
-    })
-    .await;
+    };
+    if flow == "build-compile" {
+        during_compile(project, &pool, 2, withdraw).await;
+    } else {
+        let output = project.join("public");
+        let previous = Snapshot::open(&output).unwrap();
+        let queue = BuildQueue::new(project.into(), output.clone(), pool.clone());
+        let (started, resume) = install(flow, &project.to_string_lossy());
+        let build = tokio::spawn({
+            let queue = queue.clone();
+            async move { queue.build().await }
+        });
+        timeout(HANG_LIMIT, started).await.unwrap().unwrap();
+        let progress = timeout(Duration::from_secs(1), async {
+            let _writer = recovery::acquire(project, &pool).await.unwrap();
+            withdraw.await;
+        })
+        .await;
+        let (retry, render) = install("build-pages", &project.to_string_lossy());
+        resume.send(()).unwrap();
+        if progress.is_ok() {
+            timeout(HANG_LIMIT, retry).await.unwrap().unwrap();
+            assert_eq!(Snapshot::open(&output).unwrap().path(), previous.path());
+            render.send(()).unwrap();
+        } else {
+            drop(render);
+        }
+        timeout(HANG_LIMIT, build).await.unwrap().unwrap().unwrap();
+        progress.unwrap_or_else(|_| panic!("withdrawal blocked at {flow}"));
+        assert_eq!(queue.attempts(), 2);
+        assert_eq!(counts(project), Default::default());
+    }
     let source = SourceEnvelope::parse(fs::read_to_string(path(project)).unwrap()).unwrap();
     assert!(source.metadata().draft);
     assert_eq!(page(project, "entry").await.0, StatusCode::NOT_FOUND);
@@ -318,4 +362,103 @@ async fn build_lock_retries_superseded_compile_error() {
             .unwrap()
             .contains("Body A")
     );
+}
+
+#[tokio::test]
+async fn build_lock_hook() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "News").await;
+    let output = project.join("public");
+    let queue = BuildQueue::new(project.into(), output.clone(), pool.clone());
+    timeout(HANG_LIMIT, queue.build()).await.unwrap().unwrap();
+    let previous = Snapshot::open(&output).unwrap();
+    let config = project.join("sakka.toml");
+    let original = fs::read_to_string(&config).unwrap();
+    let configure = |commands: &[&str]| {
+        fs::write(
+            &config,
+            format!(
+                "{original}\n[hooks]\npost_build = {}\n",
+                serde_json::to_string(commands).unwrap()
+            ),
+        )
+        .unwrap();
+    };
+    let probe = format!(
+        "\"{}\" --build-hook ready release calls",
+        crate::compiler_process::tests::support::probe_path().display()
+    );
+    #[cfg(windows)]
+    let copy = r#"type fixture.txt > "%SAKKA_OUTPUT_DIR%\copy.txt""#;
+    #[cfg(not(windows))]
+    let copy = r#"cat fixture.txt > "$SAKKA_OUTPUT_DIR/copy.txt""#;
+    configure(&[copy, &probe]);
+    let input = project.join("fixture.txt");
+    fs::write(&input, "old").unwrap();
+    let (cards, draw) = install("build-cards", &project.to_string_lossy());
+    let build = tokio::spawn({
+        let queue = queue.clone();
+        async move { queue.build().await }
+    });
+    timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
+    let updated = timeout(Duration::from_secs(1), async {
+        let _writer = recovery::acquire(project, &pool).await.unwrap();
+        fs::write(input, "committed").unwrap();
+    })
+    .await;
+    draw.send(()).unwrap();
+    timeout(HANG_LIMIT, async {
+        while !project.join("ready").exists() {
+            assert!(!build.is_finished(), "build ended before the hook");
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let writer = tokio::spawn({
+        let project = project.to_owned();
+        let pool = pool.clone();
+        async move {
+            let _writer = recovery::acquire(&project, &pool).await.unwrap();
+            fs::read_to_string(project.join("calls")).unwrap()
+        }
+    });
+    let gates = timeout(HANG_LIMIT, async {
+        loop {
+            let gates = counts(project);
+            if gates.exclusive_waiting > 0 || writer.is_finished() {
+                break gates;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let active = Snapshot::open(&output).unwrap();
+    fs::write(project.join("release"), "go").unwrap();
+    let calls = timeout(HANG_LIMIT, writer).await.unwrap().unwrap();
+    timeout(HANG_LIMIT, build).await.unwrap().unwrap().unwrap();
+    assert!(gates.shared_held > 0 && gates.exclusive_waiting > 0);
+    assert_eq!(active.path(), previous.path());
+    assert!(!active.path().join("copy.txt").exists());
+    assert_eq!(calls.lines().collect::<Vec<_>>(), ["done"]);
+    updated.expect("fixture writer blocked while drawing cards");
+    let published = Snapshot::open(&output).unwrap();
+    assert_eq!(
+        fs::read_to_string(published.path().join("copy.txt")).unwrap(),
+        "committed"
+    );
+
+    configure(&["exit 7"]);
+    let error = timeout(HANG_LIMIT, queue.build())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("post_build hook exited"),
+        "{error}"
+    );
+    assert_eq!(Snapshot::open(&output).unwrap().path(), published.path());
+    assert_eq!(counts(project), Default::default());
 }

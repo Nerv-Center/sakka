@@ -43,7 +43,7 @@ async fn build_source_capture_waits_for_recovery() {
     assert!(!premature, "build captured files during recovery");
 }
 
-async fn cancel_worker(flow: &'static str) {
+async fn cancel_worker(flow: &'static str, protected: bool) {
     let tmp = TempDir::new().unwrap();
     let project = tmp.path();
     fs::write(
@@ -67,7 +67,7 @@ async fn cancel_worker(flow: &'static str) {
         None,
     ));
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
-    assert!(counts(project).shared_held > 0);
+    assert_eq!(counts(project).shared_held > 0, protected);
     let writer = tokio::spawn({
         let root = project.to_owned();
         async move {
@@ -75,8 +75,14 @@ async fn cancel_worker(flow: &'static str) {
         }
     });
     timeout(HANG_LIMIT, async {
-        while counts(project).exclusive_waiting != 1 {
-            tokio::task::yield_now().await;
+        if protected {
+            while counts(project).exclusive_waiting != 1 {
+                tokio::task::yield_now().await;
+            }
+        } else {
+            while !writer.is_finished() {
+                tokio::task::yield_now().await;
+            }
         }
     })
     .await
@@ -101,25 +107,39 @@ async fn cancel_worker(flow: &'static str) {
     .await
     .unwrap();
     assert_eq!(counts(project), Default::default());
-    assert!(
-        paused.shared_held > 0 && paused.exclusive_waiting == 1,
-        "{paused:?}"
-    );
+    if protected {
+        assert!(
+            paused.shared_held > 0 && paused.exclusive_waiting == 1,
+            "{paused:?}"
+        );
+    } else {
+        assert_eq!(paused, Default::default());
+    }
     assert!(retained);
     assert!(crate::publication::Snapshot::open(&output).is_err());
 }
 
 #[tokio::test]
 async fn build_lock_cancel_config_worker() {
-    cancel_worker("build-config-worker").await;
+    cancel_worker("build-config-worker", true).await;
 }
 
 #[tokio::test]
 async fn build_lock_cancel_source_worker() {
-    cancel_worker("build-source-worker").await;
+    cancel_worker("build-source-worker", true).await;
 }
 
 #[tokio::test]
 async fn build_lock_cancel_validation_worker() {
-    cancel_worker("build-validation-worker").await;
+    cancel_worker("build-validation-worker", true).await;
+}
+
+#[tokio::test]
+async fn build_lock_cancel_card_worker() {
+    cancel_worker("build-cards", false).await;
+}
+
+#[tokio::test]
+async fn build_lock_cancel_compression_worker() {
+    cancel_worker("build-compress", false).await;
 }

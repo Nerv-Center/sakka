@@ -79,12 +79,36 @@ enum Spelling {
     Refused,
 }
 
+/// Effective card colours after template exclusions. Drawing must never
+/// reread a theme that a writer may have replaced since rendering.
+pub(super) struct CardColors(HashMap<String, og::ThemeColors>);
+
+impl CardColors {
+    pub(super) fn capture(graph: &ContentGraph, themes: &Path) -> Self {
+        let default = graph.config().theme();
+        let mut palettes = HashMap::from([(default.to_owned(), theme_colors(themes, default))]);
+        for (_, space) in graph.spaces() {
+            let name = card_theme(space.config.theme.as_deref(), default);
+            if !palettes.contains_key(name) {
+                palettes.insert(name.to_owned(), theme_colors(themes, name));
+            }
+        }
+        Self(palettes)
+    }
+}
+
+fn card_theme<'a>(assigned: Option<&'a str>, default: &'a str) -> &'a str {
+    // An absent override inherits the site theme. Explicit empty and
+    // "default" assignments retain the built-in palette.
+    sakka_content::config::effective_default_theme(assigned.or(Some(default)))
+}
+
 /// Writes the post and space cards and the site card into `output_dir`,
 /// copying those the card store in `project_dir` has and drawing the others
 /// through `cards`. Returns the site icon warning of this build, if any.
 pub(super) fn generate_og_images(
     graph: &ContentGraph,
-    themes_dir: &Path,
+    colors: &CardColors,
     project_dir: &Path,
     output_dir: &Path,
     cards: &CompilerService,
@@ -93,9 +117,7 @@ pub(super) fn generate_og_images(
 ) -> Result<Option<String>> {
     let config = graph.config();
 
-    // Extract theme colors from the active theme's style.css
-    let theme_name = config.theme();
-    let colors = theme_colors(themes_dir, theme_name);
+    let site_colors = &colors.0[config.theme()];
 
     // Load site icon if configured; every card shares the one copy, hashed
     // once.
@@ -237,9 +259,9 @@ pub(super) fn generate_og_images(
                 .take(CARD_TAGS)
                 .cloned()
                 .collect(),
-            bg: colors.bg.clone(),
-            fg: colors.fg.clone(),
-            accent: colors.accent.clone(),
+            bg: site_colors.bg.clone(),
+            fg: site_colors.fg.clone(),
+            accent: site_colors.accent.clone(),
             cover_focal: None,
         };
         let out_file = output_dir.join(&route).join("og-image.png");
@@ -254,25 +276,9 @@ pub(super) fn generate_og_images(
     }
 
     // ── Per-space identity cards ───────────────────────────────────────────
-    // One og:card per space — colors come from the space's effective theme
-    // (cached per theme slug); cover (if any) composites under the title-card.
-    let mut space_theme_colors: HashMap<String, og::ThemeColors> = HashMap::new();
-    for (_space_id, space) in graph.spaces() {
-        let theme_name = space
-            .config
-            .theme
-            .as_deref()
-            .unwrap_or_else(|| config.theme());
-        // Normalize the "default"/"" sentinels to the built-in theme so we never
-        // build a bogus themes/""/style.css path (→ wrong-color fallback).
-        let theme_name = if theme_name.is_empty() || theme_name == "default" {
-            "vanilla-base"
-        } else {
-            theme_name
-        };
-        let colors_for_space = space_theme_colors
-            .entry(theme_name.to_string())
-            .or_insert_with(|| theme_colors(themes_dir, theme_name));
+    for (_, space) in graph.spaces() {
+        let name = card_theme(space.config.theme.as_deref(), config.theme());
+        let colors_for_space = &colors.0[name];
 
         let route = format!("{}/{}", type_prefix(&space.config.space_type), space.slug);
         let text = CardText {
@@ -310,9 +316,9 @@ pub(super) fn generate_og_images(
         category_name: String::new(),
         date: String::new(),
         tags: Vec::new(),
-        bg: colors.bg.clone(),
-        fg: colors.fg.clone(),
-        accent: colors.accent.clone(),
+        bg: site_colors.bg.clone(),
+        fg: site_colors.fg.clone(),
+        accent: site_colors.accent.clone(),
         cover_focal: None,
     };
     all_cards.push(new_card(
