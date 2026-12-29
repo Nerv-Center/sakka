@@ -37,23 +37,6 @@ mod owned_pages;
 mod portals;
 mod routes;
 
-/// Resolve "the default theme" the one way it's meant everywhere in this
-/// module: TOML `default_theme`, overridden by the DB `site.default_theme`
-/// setting. This is the value `TemplateEngine::load_lenient` treats as
-/// fatal-if-broken and every "excluded theme -> default" fallback in
-/// CLI and queued builds anchor on — both used to recompute it via their
-/// own separately-typed-out `SiteConfig::load` + `apply_overrides` +
-/// `.theme()` sequence, which is exactly the kind of duplication that lets
-/// the two silently drift apart if only one call site is ever updated.
-pub(super) fn resolve_default_theme(
-    project_dir: &Path,
-    overrides: &sakka_content::config::SiteOverrides,
-) -> Result<String> {
-    let mut cfg = SiteConfig::load(project_dir)?;
-    cfg.apply_overrides(overrides);
-    Ok(cfg.theme().to_string())
-}
-
 pub(super) fn render_into(
     project_dir: &Path,
     output_dir: &Path,
@@ -72,11 +55,13 @@ pub(super) fn render_into(
     cover_rows: &dyn crate::media_read::LoadMediaRows,
     shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
 ) -> Result<BuildReport> {
+    let mut config = SiteConfig::load(project_dir)?;
+    config.apply_overrides(overrides);
     render_with_portals(
         project_dir,
         output_dir,
         include_drafts,
-        overrides,
+        config,
         spoiler_labels_json,
         home,
         standalone_pages,
@@ -89,6 +74,8 @@ pub(super) fn render_into(
         None,
         &[],
         None,
+        #[cfg(all(test, feature = "serve"))]
+        None,
     )
     .map(|(report, _)| report)
 }
@@ -97,7 +84,7 @@ pub(super) fn render_with_portals(
     project_dir: &Path,
     output_dir: &Path,
     include_drafts: bool,
-    overrides: &sakka_content::config::SiteOverrides,
+    mut config: SiteConfig,
     spoiler_labels_json: &str,
     home: &sakka_content::page_document::PageDocument,
     standalone_pages: &[PageData],
@@ -110,12 +97,11 @@ pub(super) fn render_with_portals(
     portals: Option<&[sakka_content::space_portal::PortalSnapshot]>,
     portal_snippets: &[sakka_content::page_document::ManagedSnippet],
     owned: Option<sakka_content::navigation::identity::OwnedSnapshots>,
+    #[cfg(all(test, feature = "serve"))] runtime: Option<&tokio::runtime::Handle>,
 ) -> Result<(
     BuildReport,
     sakka_content::navigation::identity::OwnedSnapshots,
 )> {
-    let mut config = SiteConfig::load(project_dir)?;
-    config.apply_overrides(overrides);
     // Set standalone pages nav entries on config
     for p in standalone_pages {
         if p.in_nav {
@@ -126,7 +112,6 @@ pub(super) fn render_with_portals(
             });
         }
     }
-    // Custom nav links are set on config by build_async before calling build()
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_modules(project_dir, 0)?;
@@ -229,6 +214,13 @@ pub(super) fn render_with_portals(
 
     // Phase 2: compile cache misses in parallel.
     if !to_compile.is_empty() {
+        #[cfg(all(test, feature = "serve"))]
+        if let Some(runtime) = runtime {
+            runtime.block_on(crate::api::auth::credential_race_tests::pause(
+                "build-compile",
+                &project_dir.to_string_lossy(),
+            ));
+        }
         println!(
             "Compiling {} post{} ({} cached)...",
             to_compile.len(),
@@ -392,7 +384,7 @@ pub(super) fn render_with_portals(
             theme_names.push(theme);
         }
     }
-    let default_theme = resolve_default_theme(project_dir, overrides)?;
+    let default_theme = graph.config().theme().to_owned();
     // A non-default theme whose templates fail to parse (or whose directory
     // has gone missing) is excluded rather than failing the whole build; the
     // default theme's own failure stays fatal. Excluded content falls back

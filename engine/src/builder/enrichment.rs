@@ -1,6 +1,7 @@
 //! Loads database build settings and enriches rendered output asynchronously.
 
 mod components;
+mod config;
 mod media;
 pub(super) use components::append_component_vars;
 
@@ -9,8 +10,9 @@ use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
+use crate::builder::enrichment::config::BuildConfig;
 use crate::builder::pipeline;
-use crate::builder::render::render_with_portals;
+use crate::builder::render::{render_with_portals, run_hooks};
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -218,7 +220,26 @@ pub(super) async fn build_in_generation(
     }
     let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
         serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
-    let config = crate::site_config::load(&project_dir).await?;
+    let BuildConfig {
+        site: mut config,
+        #[cfg(feature = "analytics")]
+        analytics_snippet,
+    } = tokio::task::spawn_blocking({
+        let project_dir = project_dir.clone();
+        move || BuildConfig::load(&project_dir)
+    })
+    .await??;
+    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    // Custom nav links are instance data.
+    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await?
+        && !json.is_empty()
+        && json != "[]"
+        && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json)
+    {
+        overrides.nav_links = Some(links);
+    }
+    config.apply_overrides(&overrides);
+    let allow_custom_js = config.security.allow_custom_js;
     // The server passes the list it computed at boot from the configuration
     // its media backends were created from; other callers take it from the
     // configuration this build loads.
@@ -228,19 +249,20 @@ pub(super) async fn build_in_generation(
         crate::builder::shared_sidebars(
             sidebar_snapshots,
             snippets.clone(),
-            config.security.allow_custom_js,
+            allow_custom_js,
             false,
             None,
         )
         .await?,
     );
     let minify = true;
-    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    // The site and homepage themes, from the same sakka.toml and overrides
-    // the render uses.
-    let site = crate::site_themes::SiteThemes::from(&config, &overrides)
-        .with_rendered_homepage(&project_dir.join("themes"))
-        .await;
+    let themes_dir = project_dir.join("themes");
+    let site = crate::site_themes::SiteThemes {
+        default: config.theme().to_owned(),
+        homepage: config.home_theme().to_owned(),
+    }
+    .with_rendered_homepage(&themes_dir)
+    .await;
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
     // The home is the published home Portal, or this operation's revision.
     // Until startup has moved the legacy setting, convert it in memory.
@@ -270,15 +292,6 @@ pub(super) async fn build_in_generation(
     } else {
         None
     };
-    // Custom nav links — instance data (settings), not theme data.
-    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await?
-        && !json.is_empty()
-        && json != "[]"
-        && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json)
-    {
-        overrides.nav_links = Some(links);
-    }
-
     // Standalone pages
     let standalone_pages: Vec<PageData> = {
         let mut rows = sakka_db::pages::list_full(&pool).await?;
@@ -317,7 +330,6 @@ pub(super) async fn build_in_generation(
     // overrides reach the rendered site as `<body data-<key>="<value>">`.
     let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await?;
 
-    let themes_dir = project_dir.join("themes");
     // A dangling space assignment (below) falls back onto the exact theme
     // the build uses as its anchor.
     let default_theme = site.default.clone();
@@ -443,6 +455,8 @@ pub(super) async fn build_in_generation(
     let (tx, rx) = tokio::sync::oneshot::channel();
     let capture = sources.clone();
     let addresses = MediaAddresses::new(&config.base_url, &config.media);
+    let post_build_hooks = config.hooks.post_build.clone();
+    let base_url = config.base_url.clone();
     let cover_rows = crate::media_read::DbMediaRows {
         handle: tokio::runtime::Handle::current(),
         pool: pool.clone(),
@@ -457,7 +471,7 @@ pub(super) async fn build_in_generation(
                 &proj_for_build,
                 &out,
                 include_drafts,
-                &overrides,
+                config,
                 &spoiler_labels_json,
                 &home,
                 &standalone_pages,
@@ -470,6 +484,8 @@ pub(super) async fn build_in_generation(
                 Some(&portals),
                 &snippets,
                 Some(owned),
+                #[cfg(test)]
+                Some(&cover_rows.handle),
             );
             let _ = tx.send((generation, result));
         })
@@ -488,9 +504,7 @@ pub(super) async fn build_in_generation(
     append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
-    let config = crate::site_config::load(&project_dir).await?;
-    let (css_block, js_block) =
-        resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
+    let (css_block, js_block) = resolve_custom_snippets(&pool, allow_custom_js).await?;
     if !css_block.is_empty() {
         append_custom_css(&output_dir, &css_block).await?;
     }
@@ -504,14 +518,11 @@ pub(super) async fn build_in_generation(
     inject_bg_effect(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
     inject_deco_layers(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
 
-    // Inject analytics script into all HTML pages (only if feature enabled).
-    // It reads sakka.toml and rewrites every page, so it runs off the runtime.
     #[cfg(feature = "analytics")]
-    tokio::task::spawn_blocking({
-        let (project_dir, output_dir) = (project_dir.clone(), output_dir.clone());
-        move || inject_analytics(&project_dir, &output_dir)
-    })
-    .await??;
+    if let Some(snippet) = analytics_snippet {
+        let output_dir = output_dir.clone();
+        tokio::task::spawn_blocking(move || inject_analytics(&output_dir, &snippet)).await??;
+    }
 
     let export_project = project_dir.clone();
     let check_exports = owned_exports.clone();
@@ -544,7 +555,13 @@ pub(super) async fn build_in_generation(
     let post_generation = generation.id().to_owned();
     sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
     let generation = tokio::task::spawn_blocking(move || {
-        pipeline::prepare(&project_dir, &generation, minify)?;
+        run_hooks(
+            &post_build_hooks,
+            "post_build",
+            &project_dir,
+            generation.path(),
+        )?;
+        pipeline::prepare_output(generation.path(), &base_url, minify)?;
         Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))
     })
     .await??;
@@ -614,27 +631,9 @@ async fn prepare_build_settings(pool: &sakka_db::Pool) -> Result<()> {
     Ok(())
 }
 
-/// Read `[analytics]` from sakka.toml and inject the script into all HTML files.
+/// Inject the captured analytics snippet into every rendered HTML page.
 #[cfg(feature = "analytics")]
-pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
-    // Read the raw TOML to extract the [analytics] section
-    let toml_path = project_dir.join("sakka.toml");
-    let toml_str = std::fs::read_to_string(&toml_path)?;
-
-    #[derive(serde::Deserialize)]
-    struct Partial {
-        analytics: Option<sakka_analytics::AnalyticsConfig>,
-    }
-    let parsed: Partial = toml::from_str(&toml_str).unwrap_or(Partial { analytics: None });
-
-    let Some(config) = parsed.analytics else {
-        return Ok(());
-    };
-    let snippet = config.snippet();
-    if snippet.is_empty() {
-        return Ok(());
-    }
-
+fn inject_analytics(output_dir: &Path, snippet: &str) -> Result<()> {
     // Walk all .html files in output and inject
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;

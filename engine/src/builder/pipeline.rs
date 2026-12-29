@@ -59,9 +59,13 @@ pub(super) fn prepare(project: &Path, generation: &BuildGeneration, compress: bo
         project,
         generation.path(),
     )?;
-    crate::builder::assets::version_page_controls(generation.path(), &config.base_url)?;
+    prepare_output(generation.path(), &config.base_url, compress)
+}
+
+pub(super) fn prepare_output(output: &Path, base_url: &str, compress: bool) -> Result<()> {
+    crate::builder::assets::version_page_controls(output, base_url)?;
     if compress {
-        precompress_static_assets(generation.path())?;
+        precompress_static_assets(output)?;
     }
     Ok(())
 }

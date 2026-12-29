@@ -759,7 +759,13 @@ impl SiteConfig {
         let path = project_dir.join("sakka.toml");
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
-        let mut config: SiteConfig = toml::from_str(&content)?;
+        Self::from_project_toml(project_dir, &content)
+    }
+
+    /// Parse the supplied project TOML, normalizing its URL and overlaying
+    /// secrets from the project's `.secrets.toml`.
+    pub fn from_project_toml(project_dir: &Path, text: &str) -> Result<Self> {
+        let mut config: SiteConfig = toml::from_str(text)?;
         config.base_url = trim_base_url(&config.base_url).to_string();
 
         // Overlay secrets from .secrets.toml (if it exists)
