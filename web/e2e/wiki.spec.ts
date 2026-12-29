@@ -396,17 +396,16 @@ async function editAsContributor(page: Page, slug: string, title: string) {
     await input.press('Enter')
   }, 'update')
 
-  const url = apiBase() + `/spaces/${SPACE_SLUG}/general/posts/${slug}/contributors`
-  const [response] = await Promise.all([
-    page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
-    page.reload(),
-  ])
-  expect(response.ok()).toBe(true)
+  // The save and reload both refresh contributors. Read the stored edit
+  // independently so navigating cannot discard the response body.
+  const response = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}/contributors`)
+  expect(response.ok).toBe(true)
   const { contributors, last_editor } = await response.json()
   expect(last_editor).toMatchObject({ identity: expect.stringMatching(/^e2e_admin@.+$/), is_local: true })
   // Creating the seed already recorded one edit, even before opting in.
   expect(last_editor.edit_count).toBeGreaterThan(1)
   expect(contributors).toContainEqual(last_editor)
+  await page.reload()
   await expect(heading).toBeVisible({ timeout: 15_000 })
   await expect(heading).toHaveText(title)
   const stack = page.getByTestId('wikihead-contributors')
@@ -455,7 +454,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     await expect(preference.getByRole('switch')).not.toBeChecked()
   })
 
-  test('clicking a contributor navigates to /u/<identity>', async ({ page }) => {
+  test('clicking a contributor opens the matching profile', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed a post owned by the admin.
     await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
@@ -474,7 +473,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
 
     const { avatar, identity } = await editAsContributor(page, 'contrib-test-2', 'Click Target (edited)')
     await avatar.click()
-    await expect(page).toHaveURL(`/u/${encodeURIComponent(identity)}`, { timeout: 5_000 })
+    await expect(page).toHaveURL(`/_kanri/u/${encodeURIComponent(identity)}`, { timeout: 5_000 })
     // Profile page should show "Local user" since the admin is the only contributor.
     await expect(page.locator('text=Local user')).toBeVisible({ timeout: 5_000 })
 
